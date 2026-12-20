@@ -98,6 +98,12 @@ const EvalJudge = Schema.Struct({
     description: 'The judge’s hard budget for the whole eval, in micro-dollars: a judge call that would pass it scores 0 instead of running.',
   }),
   price: Schema.optionalKey(Price),
+  account: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        'A `claude` or `codex` account of `evals.accounts`: the judge runs as one turn of that CLI on the subscription, `model` being the CLI’s model. No price needed, and it bills no tokens.',
+    }),
+  ),
 })
 
 /** What `evals.estimate` and `evals.run` take: the cross product of tasks and configurations, repeated. */
@@ -325,4 +331,18 @@ export const evalsResults = defineOperation({
   error: EvalFailure,
 })
 
-export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory] as const
+export const evalsAsk = defineOperation({
+  id: 'evals.ask',
+  kind: 'mutation',
+  description:
+    'One judge turn on an eval judge (an API model, or a claude or codex subscription account of `evals.accounts`): a system prompt and one message in, the answer out. What a plugin judging eval results (skill-bench’s pairwise judge) calls. Spends tokens or subscription quota.',
+  input: Schema.Struct({
+    judge: EvalJudge.mapFields(fields => ({ model: fields.model, account: fields.account })),
+    system: Schema.String,
+    content: Schema.String,
+  }),
+  output: Schema.Struct({ text: Schema.String, costMicros: Count, cutShort: Schema.Boolean }),
+  error: Schema.Union([EvalRefused, EvalFailure]),
+})
+
+export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory, evalsAsk] as const

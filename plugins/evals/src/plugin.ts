@@ -5,7 +5,7 @@ import { migrate } from '@notrecode/storage'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
-import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, operations } from './contracts.ts'
+import { evalsAsk, evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, operations } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import type { EvalsOptions } from './options.ts'
 import { makeRunner } from './runner.ts'
@@ -41,6 +41,7 @@ export const evalsPlugin = (options: EvalsOptions = {}) =>
         contribute(evalsEstimate).impl({ name: 'builtin', strength: 'default', run: runner.estimate }),
         contribute(evalsRun).impl({ name: 'cli', strength: 'default', run: runner.run }),
         contribute(evalsResults).impl({ name: 'sqlite', strength: 'default', run: runner.read }),
+        contribute(evalsAsk).impl({ name: 'judge', strength: 'default', run: runner.ask }),
         exposures,
         contributeUi({ plugin: 'evals', entries: [evalsPanel] }),
       ]

@@ -227,7 +227,13 @@ export const makeBench = (services: BenchServices) => {
       const judged = chosen.filter(task => !isTrigger(task))
       const comparisons = input.judge === undefined ? 0 : judged.length * repeats * 2
       const priceOf = yield* listedPrices
-      const judgePrice = input.judge === undefined ? null : (input.judge.price ?? priceOf(input.judge.model))
+      // A subscription judge bills no tokens: priced at zero, as evals prices it.
+      const judgePrice =
+        input.judge === undefined
+          ? null
+          : input.judge.account !== undefined
+            ? { inputPerMillion: 0, outputPerMillion: 0 }
+            : (input.judge.price ?? priceOf(input.judge.model))
       const perCall = judgePrice === null ? 0 : pairwiseGuessMicros(judgePrice)
       const refusals = [...estimate.refusals]
       if (input.judge !== undefined && judgePrice === null && comparisons > 0)
@@ -283,7 +289,13 @@ export const makeBench = (services: BenchServices) => {
     const pairwise =
       input.judge === undefined || prepared.judgePrice === null
         ? null
-        : yield* makePairwise({ kernel, model: input.judge.model, budgetMicros: input.judge.budgetMicros, price: prepared.judgePrice })
+        : yield* makePairwise({
+            kernel,
+            model: input.judge.model,
+            account: input.judge.account,
+            budgetMicros: input.judge.budgetMicros,
+            price: prepared.judgePrice,
+          })
     const other = { a: 'b', b: 'a' } as const
     const toSide = (pick: PairwisePick, first: 'a' | 'b') => {
       if (pick.winner === null || pick.winner === 'tie') return pick.winner
@@ -376,7 +388,7 @@ export const makeBench = (services: BenchServices) => {
       dry: input.dry === true,
       mode: prepared.mode,
       model: input.model ?? null,
-      judgeModel: input.judge?.model ?? null,
+      judgeModel: input.judge === undefined ? null : input.judge.account === undefined ? input.judge.model : `${input.judge.model} on ${input.judge.account}`,
       a: aSummary,
       b: bSummary,
       triggers: { a: triggersOf('a', prepared.a), b: triggersOf('b', prepared.b) },

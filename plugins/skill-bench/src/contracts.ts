@@ -122,6 +122,12 @@ const Judge = Schema.Struct({
     description: 'The judge’s hard budget, in micro-dollars, held twice: once for rubric scorers, once for the pairwise comparisons.',
   }),
   price: Schema.optionalKey(Price),
+  account: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        'A `claude` or `codex` account of `evals.accounts`: the judge runs as that CLI on the subscription, with `model` as its model. No price needed.',
+    }),
+  ),
 })
 
 const Plan = {

@@ -4,7 +4,7 @@
     {
       "id": "run",
       "title": "Run eval tasks under several agent configurations, isolated, cost-gated and scored",
-      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.notrecode/evals/<name>.eval.json`) that runs dry at once. Dry runs replay scripted transcripts at zero tokens.",
+      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget, or a claude or codex subscription account's CLI turn; evals.ask is that judge turn for other plugins) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.notrecode/evals/<name>.eval.json`) that runs dry at once. Dry runs replay scripted transcripts at zero tokens.",
       "surfaces": ["cli", "agent", "mcp", "web"],
       "evidence": {
         "web": {
@@ -19,9 +19,14 @@
         }
       },
       "evidenceVersion": 1,
-      "operations": ["evals.tasks", "evals.new", "evals.estimate", "evals.run", "evals.results", "evals.history"],
+      "operations": ["evals.tasks", "evals.new", "evals.estimate", "evals.run", "evals.results", "evals.history", "evals.ask"],
       "settings": [],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/evals/test/judge-call.test.ts",
+          "test": "runs claude -p with no tools or settings on a copy of the login, reads its result, and keeps a refreshed login"
+        },
         {
           "kind": "system",
           "file": "plugins/evals/test/evals.system.test.ts",

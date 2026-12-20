@@ -1,7 +1,6 @@
-import type { Submission } from '@notrecode/evals/contracts'
+import { evalsAsk, type Submission } from '@notrecode/evals/contracts'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { modelsInvoke } from '@notrecode/models/contracts'
-import { Effect, Option, Ref, Schema, Stream } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
 
 /**
  * A blind pairwise judge: one model turn reads the task and two anonymous submissions, labelled only by the order they
@@ -49,9 +48,19 @@ export interface PairwisePick {
   readonly reason: string
 }
 
-/** A judge bound to one model and one budget for a whole match: a call whose guess would pass what is left does not run. */
-export const makePairwise = (input: { readonly kernel: KernelShape; readonly model: string; readonly budgetMicros: number; readonly price: Price }) =>
+/**
+ * A judge bound to one model (on a subscription account when one is named) and one budget for a whole match: a call whose
+ * guess would pass what is left does not run. Each call is an `evals.ask` turn, the same judge the eval's rubric uses.
+ */
+export const makePairwise = (input: {
+  readonly kernel: KernelShape
+  readonly model: string
+  readonly account: string | undefined
+  readonly budgetMicros: number
+  readonly price: Price
+}) =>
   Effect.map(Ref.make(0), spent => {
+    const label = input.account === undefined ? input.model : `${input.model} on ${input.account}`
     const compare = (request: { readonly prompt: string; readonly first: Submission; readonly second: Submission }) =>
       Effect.gen(function* () {
         const content = [
@@ -62,19 +71,17 @@ export const makePairwise = (input: { readonly kernel: KernelShape; readonly mod
         const before = yield* Ref.get(spent)
         if (before + guessOf(content, input.price) > input.budgetMicros)
           return { winner: null, reason: `not compared: the judge budget of ${input.budgetMicros} µ$ is spent (${before} µ$ so far)` } satisfies PairwisePick
-        const parts = yield* input.kernel
-          .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
-          .pipe(Stream.runCollect, Effect.result)
-        if (parts._tag === 'Failure') return { winner: null, reason: `the judge ${input.model} failed: ${parts.failure.message}` } satisfies PairwisePick
-        const finish = parts.success.find(part => part._tag === 'Finish')
-        yield* Ref.update(spent, total => total + (finish?.costMicros ?? 0))
+        const judge = input.account === undefined ? { model: input.model } : { model: input.model, account: input.account }
+        const answered = yield* input.kernel.invoke(evalsAsk, { judge, system, content }).pipe(Effect.result)
+        if (answered._tag === 'Failure') return { winner: null, reason: `the judge ${label} failed: ${answered.failure.message}` } satisfies PairwisePick
+        yield* Ref.update(spent, total => total + answered.success.costMicros)
 
-        const answer = parts.success.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
+        const answer = answered.success.text
         return Option.match(readPick(answer), {
           onNone: (): PairwisePick => ({ winner: null, reason: `the judge answered no pick: ${answer.slice(0, 200)}` }),
           onSome: (pick): PairwisePick => pick,
         })
-      }).pipe(Effect.withSpan('skill-bench pairwise call', { attributes: { model: input.model } }))
+      }).pipe(Effect.withSpan('skill-bench pairwise call', { attributes: { judge: label } }))
 
     return { compare, spent: Ref.get(spent) }
   })

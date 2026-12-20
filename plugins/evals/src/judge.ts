@@ -1,6 +1,5 @@
-import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { modelsInvoke } from '@notrecode/models/contracts'
-import { Effect, Option, Ref, Schema, Stream } from 'effect'
+import { Effect, Option, Ref, Schema } from 'effect'
+import type { JudgeCall } from './judge-call.ts'
 import type { Judge } from './scorers.ts'
 
 /**
@@ -43,8 +42,9 @@ export const judgeGuessMicros = (price: { readonly inputPerMillion: number; read
  * the reason instead of running, and each call adds what it actually spent.
  */
 export const makeJudge = (input: {
-  readonly kernel: KernelShape
-  readonly model: string
+  readonly call: JudgeCall
+  /** How the judge is named in a reason: its model, or its model on a subscription account. */
+  readonly label: string
   readonly budgetMicros: number
   readonly price: { readonly inputPerMillion: number; readonly outputPerMillion: number }
 }) =>
@@ -57,24 +57,20 @@ export const makeJudge = (input: {
         const before = yield* Ref.get(spent)
         if (before + guessOf(content, input.price) > input.budgetMicros)
           return { score: 0, reason: `not judged: the judge budget of ${input.budgetMicros} µ$ is spent (${before} µ$ so far)` }
-        const parts = yield* input.kernel
-          .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
-          .pipe(Stream.runCollect, Effect.result)
-        if (parts._tag === 'Failure') return { score: 0, reason: `the judge ${input.model} failed: ${parts.failure.message}` }
-        const finish = parts.success.find(part => part._tag === 'Finish')
-        yield* Ref.update(spent, total => total + (finish?.costMicros ?? 0))
+        const answered = yield* Effect.result(input.call({ system, content }))
+        if (answered._tag === 'Failure') return { score: 0, reason: `the judge ${input.label} failed: ${answered.failure.message}` }
+        const answer = answered.success
+        yield* Ref.update(spent, total => total + answer.costMicros)
 
-        const answer = parts.success.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
-        return Option.match(readVerdict(answer), {
+        return Option.match(readVerdict(answer.text), {
           onNone: () => ({
             score: 0,
-            reason:
-              finish?.reason === 'length'
-                ? `the judge ${input.model} ran out of output before its verdict: pick a judge that reasons less`
-                : `the judge answered no score: ${answer.slice(0, 200)}`,
+            reason: answer.cutShort
+              ? `the judge ${input.label} ran out of output before its verdict: pick a judge that reasons less`
+              : `the judge answered no score: ${answer.text.slice(0, 200)}`,
           }),
           onSome: verdict => verdict,
         })
-      }).pipe(Effect.withSpan('eval judge call', { attributes: { model: input.model } }))
+      }).pipe(Effect.withSpan('eval judge call', { attributes: { judge: input.label } }))
     return { judge, spent: Ref.get(spent) }
   })

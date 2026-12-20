@@ -5,6 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Stream } from 'effect'
 import { makeJudge } from '../src/judge.ts'
+import { modelCall } from '../src/judge-call.ts'
 
 /**
  * A judge model as the kernel serves one: an `impl` of `models.invoke` that answers like a reasoning model, spending its
@@ -56,7 +57,7 @@ describe('the eval judge', () => {
     Effect.gen(function* () {
       const seen: Array<ModelRequest> = []
       const kernel = yield* makeKernel([reasoningJudge(seen)])
-      const bound = yield* makeJudge({ kernel, model: 'test/judge', budgetMicros: 100_000, price })
+      const bound = yield* makeJudge({ call: modelCall(kernel, 'test/judge'), label: 'test/judge', budgetMicros: 100_000, price })
       const verdict = yield* bound.judge({ prompt: 'Plan it.', rubric: 'Each chunk names its test.', submission: 'The plan.' })
       assert.deepStrictEqual(verdict, { score: 0.6, reason: 'two points of five are missing' })
       assert.strictEqual(seen[0]?.reasoningEffort, 'low')
@@ -93,7 +94,7 @@ describe('the eval judge', () => {
           ]),
         }),
       ])
-      const bound = yield* makeJudge({ kernel, model: 'test/judge', budgetMicros: 100_000, price })
+      const bound = yield* makeJudge({ call: modelCall(kernel, 'test/judge'), label: 'test/judge', budgetMicros: 100_000, price })
       const verdict = yield* bound.judge({ prompt: 'p', rubric: 'r', submission: 's' })
       assert.strictEqual(verdict.score, 0)
       assert.include(verdict.reason, 'ran out of output')

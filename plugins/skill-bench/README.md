@@ -31,6 +31,8 @@ notre skill-bench draft --source '{"dir":"/abs/path/release-notes"}' --model ope
 # read and edit ~/.notrecode/evals/skill-release-notes-*.eval.json (or the project's .notrecode/evals), then:
 notre skill-bench estimate --a '{"dir":"/abs/path/release-notes"}' --b '"none"' --budget-micros 200000 \
   --judge.model opencode-go/glm-5.1 --judge.budget-micros 100000
+# or judge on a subscription: a claude or codex account of evals.accounts, no API key, no price
+#   --judge.model gpt-6.3-astra --judge.account codex-main --judge.budget-micros 1
 notre skill-bench run … --accept-total-micros <the estimate's total>
 notre skill-bench leaderboard
 ```
@@ -62,5 +64,6 @@ notre skill-bench leaderboard
 
 `skillbench.estimate` adds the eval's estimate and the pairwise judging's (two calls per judged pair, priced from the
 judge's model). The judge has its own hard budget (`judge.budgetMicros`): an estimate above it is refused, and so is a
-judge whose price is unknown. `skillbench.run` refuses a match above `acceptTotalMicros`. A draft is one call, refused
+judge whose price is unknown. A judge on a subscription `account` runs each comparison as one `evals.ask` CLI turn
+and is priced at zero. `skillbench.run` refuses a match above `acceptTotalMicros`. A draft is one call, refused
 above its own `budgetMicros`, and never overwrites a file.

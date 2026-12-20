@@ -134,6 +134,12 @@ compare, and its budget is its own. The estimate shows the judge's share; a judg
 scores 0 with the reason instead of running. The judge reads only the prompt, the rubric and the submission, never the
 run's thread. Each row records the judge model and what it spent, apart from the run's cost.
 
+On a subscription, give the judge an `account`: a `claude` or `codex` account of `accounts`. Each judge call is then one
+turn of that CLI (`claude -p` with no tools and no user settings, or `codex exec` read-only) in a scratch config
+directory holding a copy of the login, refreshed back like a run's; `model` is the CLI's model. It bills no tokens, so
+it needs no price and spends 0 µ$ of its budget. `evals.ask` is the same judge turn for a plugin that judges eval
+results itself (`skill-bench`'s pairwise judge).
+
 ## Settings (`notre config search evals`)
 
 | Key           | Default                   | Meaning                                                                                                                                                                                                                                                       |

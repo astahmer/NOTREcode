@@ -1,4 +1,4 @@
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -8,6 +8,7 @@ import {
   EvalFailure,
   EvalRefused,
   type EvalResult,
+  type evalsAsk,
   type evalsEstimate,
   type evalsNew,
   type evalsRun,
@@ -15,6 +16,7 @@ import {
   type Submission,
 } from './contracts.ts'
 import { judgeGuessMicros, makeJudge } from './judge.ts'
+import { cliCall, modelCall } from './judge-call.ts'
 import type { EvalAccount, EvalsOptions, EvalTask } from './options.ts'
 import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
@@ -24,6 +26,9 @@ import { builtinTasks } from './tasks.ts'
 import { promptMicros, recordedCost, type TurnPrice, type TurnStop, watchTurn } from './turn-guard.ts'
 
 type Plan = typeof evalsEstimate.input.Type
+
+/** What picks a judge: its model, and the subscription account it runs on, if any. */
+type JudgeRoute = { readonly model: string; readonly account?: string | undefined }
 
 /** What a run reads of `notre -p`'s result line and `usage.report`: the settled state, its thread, and the thread's spend. */
 const RunSummary = Schema.Struct({ type: Schema.Literal('result'), threadId: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) })
@@ -375,7 +380,15 @@ export const makeRunner = (services: RunnerServices) => {
         if (task !== undefined && task.script === undefined)
           refusals.push(`task ${task.id} has no script, so it cannot run dry: give it one or run it for real`)
     const judged = cells.reduce((sum, cell) => sum + judgesOf(cell.task), 0)
-    const judgePrice = input.judge === undefined ? null : (input.judge.price ?? listed.find(model => model.id === input.judge?.model)?.price ?? null)
+    const judgeAccount = judgeAccountOf(input.judge)
+    if (typeof judgeAccount === 'string') refusals.push(judgeAccount)
+    // A subscription judge bills no tokens: priced at zero, its budget is never the limit.
+    const judgePrice =
+      input.judge === undefined
+        ? null
+        : input.judge.account !== undefined
+          ? { inputPerMillion: 0, outputPerMillion: 0 }
+          : (input.judge.price ?? listed.find(model => model.id === input.judge?.model)?.price ?? null)
     const judgeMicros = judgePrice === null ? 0 : judged * judgeGuessMicros(judgePrice)
     if (judged > 0 && input.judge === undefined)
       refusals.push('a task has a judge scorer and the eval names no judge: pass `judge: { model, budgetMicros }` (the same model grades every configuration)')
@@ -398,6 +411,41 @@ export const makeRunner = (services: RunnerServices) => {
 
     return { cells, refusals, totalMicros, judgeMicros, judgePrice }
   })
+
+  /** The judge's subscription account, `null` for an API model, or why the named one cannot judge. */
+  const judgeAccountOf = (judge: JudgeRoute | undefined) => {
+    if (judge?.account === undefined) return null
+    const account = (options.accounts ?? []).find(candidate => candidate.id === judge.account)
+    if (account === undefined) return `no account of evals.accounts is called ${judge.account}: \`notre config search evals.accounts\` lists them`
+    if (account.kind !== 'claude' && account.kind !== 'codex')
+      return `the judge account ${account.id} is a ${account.kind} account: a judge runs on a claude or codex one`
+    return { id: account.id, kind: account.kind, credentials: account.credentials }
+  }
+
+  /** How results name the judge: its model, and the account when it runs on a subscription. */
+  const judgeLabel = (judge: JudgeRoute) => (judge.account === undefined ? judge.model : `${judge.model} on ${judge.account}`)
+
+  /** One judge turn: the account's CLI on a subscription, else the model through models.invoke. */
+  const judgeCallOf = (judge: JudgeRoute, kernel: KernelShape) => {
+    const account = judgeAccountOf(judge)
+    return account === null || typeof account === 'string'
+      ? modelCall(kernel, judge.model)
+      : cliCall({ fs, path, spawner: services.spawner, scratchRoot: options.scratchRoot, account, model: judge.model })
+  }
+
+  /** One turn on a judge, for a plugin that judges eval results itself. */
+  const ask = (input: typeof evalsAsk.input.Type) =>
+    Effect.gen(function* () {
+      const account = judgeAccountOf(input.judge)
+      if (typeof account === 'string')
+        return yield* new EvalRefused({ message: account, hint: 'Name a claude or codex account of evals.accounts, or none for an API model.' })
+      return yield* judgeCallOf(
+        input.judge,
+        yield* Kernel,
+      )({ system: input.system, content: input.content }).pipe(
+        Effect.mapError(error => new EvalFailure({ message: error.message, hint: 'Check the judge account signs in with its CLI, or pick another judge.' })),
+      )
+    })
 
   const estimate = (input: Plan) =>
     Effect.map(plan(input), planned => ({
@@ -776,10 +824,10 @@ export const makeRunner = (services: RunnerServices) => {
       input.judge === undefined
         ? { model: null, judge: noJudge, spent: Effect.succeed(0) }
         : {
-            model: input.judge.model,
+            model: judgeLabel(input.judge),
             ...(yield* makeJudge({
-              kernel,
-              model: input.judge.model,
+              call: judgeCallOf(input.judge, kernel),
+              label: judgeLabel(input.judge),
               budgetMicros: input.judge.budgetMicros,
               price: planned.judgePrice ?? { inputPerMillion: 0, outputPerMillion: 0 },
             })),
@@ -813,5 +861,5 @@ export const makeRunner = (services: RunnerServices) => {
 
   const history = (input: { readonly task?: string; readonly limit?: number }) => services.store.history({ task: input.task ?? null, limit: input.limit ?? 50 })
 
-  return { tasks: loadTasks, create, estimate, run, read, history }
+  return { tasks: loadTasks, create, estimate, run, read, history, ask }
 }
