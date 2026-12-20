@@ -197,7 +197,7 @@
         {
           "kind": "system",
           "file": "plugins/agent-runtimes/test/codex-guard-hook.system.test.ts",
-          "test": "trust, then revoke, through Codex itself; a launch into a home notrecode did not make writes nothing"
+          "test": "trust, then revoke, through Codex itself; set to notrecode homes, a launch into a home notrecode did not make writes nothing"
         }
       ]
     }
