@@ -54,7 +54,7 @@ describe('web: a thread list row names its model', () => {
               const slot = page.locator('#threads li[data-thread]', { hasText: 'Name the model desktop' }).locator('[data-part="row-model"]')
               yield* Effect.promise(() => slot.getByText('default').waitFor({ timeout: 10_000 }))
               const box = yield* Effect.promise(() => slot.boundingBox())
-              assert.strictEqual(Math.round(box?.width ?? 0), 112, 'the named model column is 112 px whatever the name')
+              assert.strictEqual(Math.round(box?.width ?? 0), 96, 'the named model column is 96 px whatever the name')
               yield* paths.shoot(page, `thread-row-model/${viewport.name}-02-names.png`)
             }
             yield* Effect.promise(() => page.close())

@@ -1007,7 +1007,8 @@ describe('the thread list row names its model', () => {
       s.expect(modelOf('b')).toBeAbsent()
       listOption(s, 'display:modelNames')
       s.resolve(RememberListDisplay, Component.noop)
-      s.expect(modelOf('a')).toHaveText('deepseek-v4.1-flash')
+      // The maker's logo says who made it: the name is the model's short one (owner 2026-12-20).
+      s.expect(modelOf('a')).toHaveText('V4.1 Flash')
       s.expect(modelOf('b')).toBeAbsent()
     }),
   )
@@ -1027,7 +1028,7 @@ describe('the thread list row names its model', () => {
       s.expect(modelOf('cli')).toBeAbsent()
       listOption(s, 'display:modelNames')
       s.resolve(RememberListDisplay, Component.noop)
-      s.expect(modelOf('a')).toHaveText('claude-opus-5-5')
+      s.expect(modelOf('a')).toHaveText('Opus 5.5')
       s.expect(Locator.attr('data-maker')).toBeAbsent()
       listOption(s, 'display:modelNames')
       s.resolve(RememberListDisplay, Component.noop)
@@ -1046,6 +1047,20 @@ describe('the thread list row names its model', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'cli'), Locator.attr('data-maker', 'claude'))).toExist()
       s.expect(Locator.attr('data-creator')).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-thread', 'mine'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: with Model names on, a row with no model of ours names the agent that made it, also one made over MCP', () =>
+    Effect.gen(function* () {
+      const mirrored: Thread = { ...thread('cli', 2), createdBy: { id: 'agent:claude-code', kind: 'agent', installation: null } }
+      const delegated: Thread = { ...thread('mcp', 1), createdBy: { id: 'mcp:claude-code', kind: 'mcp', installation: null } }
+      const s = yield* loadedScene([mirrored, delegated])
+      const modelOf = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-model'))
+      s.expect(Locator.inside(Locator.attr('data-thread', 'mcp'), Locator.attr('data-maker', 'claude'))).toExist()
+      listOption(s, 'display:modelNames')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(modelOf('cli')).toHaveText('Claude Code')
+      s.expect(modelOf('mcp')).toHaveText('Claude Code')
     }),
   )
 

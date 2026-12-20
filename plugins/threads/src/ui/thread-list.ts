@@ -57,6 +57,7 @@ import { projectNames } from './project-names.ts'
 import { type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { prefetchThreadPanel } from './thread-prefetch.ts'
+import { agentShortName, modelShortName } from './model-short-name.ts'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -1763,11 +1764,16 @@ const styles = {
     alignItems: 'center',
     gap: 1,
     flex: 'none',
+    justifyContent: 'flex-end',
+    // Never narrower than the hover tools drawn over it, so they never cover the subagent count beside it.
+    minWidth: '60px',
     height: '32px',
     paddingRight: 1.25,
     pointerEvents: 'none',
     wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
-    phone: { height: '44px' },
+    // A finger's row keeps its tools in the flow, after the trail: nothing to make room for.
+    touch: { minWidth: 0 },
+    phone: { height: '44px', minWidth: 0 },
   }),
   rowTools: css.class({
     position: 'absolute',
@@ -1832,7 +1838,7 @@ const styles = {
    * With names on, one width whatever the name: the names start at one edge down the list and the logo never moves. Its
    * own class rather than an override of `modelSlot`'s width: two atomic widths on one element resolve by sheet order.
    */
-  modelNamed: css.class({ ...modelSlotBase, width: '112px', minWidth: 0 }),
+  modelNamed: css.class({ ...modelSlotBase, width: '96px', minWidth: 0 }),
   modelName: css.class({ color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   /** Regular density's second line, under the title: what the run does, or what it asks in the attention colour. */
   detail: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, paddingBottom: 0.75, $raw: { marginTop: '-4px' } }),
@@ -3788,20 +3794,23 @@ const makeThreadList = (compact: boolean) =>
       const modelMark = (thread: Thread) => {
         if (!model.modelLogos && !model.modelNames) return []
         const model_ = model.facts[thread.id]?.model ?? ''
-        // A mirrored CLI session has no turn of ours: its maker is the agent that made it (`agent:claude-code`).
-        const agent = thread.createdBy.kind === 'agent' ? thread.createdBy.id.replace(/^agent:/, '') : ''
+        // A mirrored CLI session has no turn of ours: its maker is the agent that made it (`agent:claude-code`), as is a
+        // thread an outside agent opened over MCP (`mcp:claude-code`).
+        const agent = thread.createdBy.kind === 'agent' || thread.createdBy.kind === 'mcp' ? thread.createdBy.id.replace(/^(agent|mcp):/u, '') : ''
         // Every row with a mark is one column: an agent's logo keeps the named width while names are on, so it sits
         // where the other rows' logos do. A row with nothing to show keeps one logo's width, not the title's room.
         const slot = model.modelNames ? styles.modelNamed : styles.modelSlot
         if (model_ === '' && agent === '') return [h.span.class(styles.modelSlot).attr('aria-hidden', 'true')]
-        if (model_ === '' && !model.modelLogos) return []
         if (model_ === '')
           return [
             h.span
               .class(slot)
               .attr('data-part', 'row-model')
               .attr('data-tip', agent)
-              .children(providerIcon(h, { agent, provider: '', model: '' })),
+              .children(
+                ...(model.modelLogos ? [providerIcon(h, { agent, provider: '', model: '' })] : []),
+                ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(agentShortName(agent))] : []),
+              ),
           ]
         const account = model.facts[thread.id]?.account ?? ''
         return [
@@ -3811,7 +3820,7 @@ const makeThreadList = (compact: boolean) =>
             .attr('data-tip', [model_, account].filter(each => each !== '').join(' · '))
             .children(
               ...(model.modelLogos ? routeIcons(h, { model: model_ }) : []),
-              ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(model_.slice(model_.indexOf('/') + 1))] : []),
+              ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(modelShortName(model_))] : []),
             ),
         ]
       }
