@@ -36,6 +36,16 @@
           "test": "draws the roster and the feed of a team created on a real repository, and opens a feed row"
         },
         {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: a member shows their profile picture over the initial once it is read, and keeps the initial without one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "maps a member to a person only when that is unambiguous: its own row on a team this installation created, else its installation"
+        },
+        {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
           "phone": "apps/web/artifacts/team-02-panel-phone.png"

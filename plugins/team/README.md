@@ -45,6 +45,11 @@ person's laptop and server are two installations and one person. `team.join {url
 `team.list` answers `people` — the roster's members grouped by person, people in did order. `person` is self-declared like
 `name`: it groups a roster and grants nothing, so a forged one changes a list, never an access.
 
+In the Team panel a member row shows that member's profile picture over its initial when the row maps cleanly to a
+participant (`memberPerson`, M31): on a team this installation owns, the owner row is the local person; any other row is
+the peer profile of the member's installation. This installation's own row on a joined team, and the feed's comments
+(a bare author id), keep their initial (plans/work/multiplayer.md D90).
+
 ### A roster written before v2 keeps verifying
 
 `repos`, `joinPolicy` and a member's `person` are optional in the contract and `NULL` in the table, and `team.list` reads

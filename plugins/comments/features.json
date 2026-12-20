@@ -256,6 +256,53 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "faces-any-message",
+      "title": "A discussion on any message, under each author's profile picture",
+      "summary": "Comment opens a discussion on a person's message as on an agent's reply, and a commenter's discussion stays a comment for people, never a message to the agent. Each comment's author shows their profile picture before their name when participants.resolve answers a profile of that same person and installation; an agent, a person without a picture, a refused read and a picture still loading keep the name alone, as before. The faces are read once per opened card.",
+      "surfaces": ["web"],
+      "operations": ["comments.add", "comments.watch", "participants.resolve", "participants.avatar"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "shows each person's profile picture beside their name once it is read; an agent, a person without one and a picture still loading keep the name alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/any-message.effect.test.ts",
+          "test": "a commenter opens a discussion on a person's message as on an agent's reply, and it never reaches the agent"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "keys each picture by person and installation, and keeps only the profile of that same person"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "answers no picture when the profiles cannot be read, and asks nothing for nobody"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/comments/artifacts/desktop-04-faces.webp",
+          "phone": "plugins/comments/artifacts/phone-04-faces.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-populated", "comments-phone"],
+          "screenshots": ["plugins/comments/artifacts/desktop-04-faces.webp", "plugins/comments/artifacts/phone-04-faces.webp"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

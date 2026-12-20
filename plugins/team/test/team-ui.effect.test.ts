@@ -5,6 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { TeamComment, TeamFeedProblem, TeamFeedRow, TeamMember, TeamView } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import {
   AskRemoveMember,
   Comment,
@@ -13,6 +14,7 @@ import {
   JoinWithLink,
   LoadComments,
   LoadTeam,
+  memberPerson,
   RemoveMember,
   SetLevel,
   SetRole,
@@ -172,6 +174,58 @@ describe('Team on Effect UI', () => {
         .toExist()
     }),
   )
+
+  // M31: a member wears the profile picture of the person they map to, over the initial; anyone who does not map keeps it.
+  it.effect('scene: a member shows their profile picture over the initial once it is read, and keeps the initial without one', () =>
+    Effect.gen(function* () {
+      const photo = (name: string) => inMember(name, Locator.attr('data-part', 'photo'))
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      assert.deepStrictEqual(s.subscriptions, ['teamUrl'], 'no roster, no face to read')
+      s.resolve(LoadTeam, loaded({ rows: [] }))
+      // This installation created the team, so its owner row is its own person (a local profile); Ada is a peer's.
+      const people = [
+        { id: 'owner', installation: null },
+        { id: 'Ada', installation: did('Ada') },
+      ]
+      const read = ProfilePictures.watch(people, pictures => TeamMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, ['teamUrl', read])
+      s.expect(inMember('Ada', Locator.attr('data-member-face', ''))).toHaveText('A')
+      s.expect(photo('Ada')).toBeAbsent()
+
+      s.subscription(read, TeamMessage.Faces({ pictures: { 'owner@': 'data:image/png;base64,AA==' } }))
+      s.expect(photo('owner')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      // The initial stays under the picture, so a picture that fails to draw leaves the face it had.
+      s.expect(inMember('owner', Locator.attr('data-member-face', ''))).toHaveText('o')
+      s.expect(photo('Ada')).toBeAbsent()
+      s.expect(inMember('Ada', Locator.attr('data-member-face', ''))).toHaveText('A')
+
+      // A later read is the whole answer: the owner removed the picture and Ada set one, so the faces follow it.
+      s.subscription(read, TeamMessage.Faces({ pictures: { [ProfilePictures.keyOf({ id: 'Ada', installation: did('Ada') })]: 'data:image/png;base64,AB==' } }))
+      s.expect(photo('owner')).toBeAbsent()
+      s.expect(inMember('owner', Locator.attr('data-member-face', ''))).toHaveText('o')
+      s.expect(photo('Ada')).toHaveAttribute('src', 'data:image/png;base64,AB==')
+    }),
+  )
+
+  it('maps a member to a person only when that is unambiguous: its own row on a team this installation created, else its installation', () => {
+    const own = team()
+    assert.deepStrictEqual(
+      own.signed.roster.members.map(member => memberPerson(own, member)),
+      [
+        { id: 'owner', installation: null },
+        { id: 'Ada', installation: did('Ada') },
+      ],
+    )
+    // A team this installation joined: its own row is not known from the roster, so every row is a peer's.
+    const joined = team({ own: false })
+    assert.deepStrictEqual(
+      joined.signed.roster.members.map(member => memberPerson(joined, member)),
+      [
+        { id: 'owner', installation: did('owner') },
+        { id: 'Ada', installation: did('Ada') },
+      ],
+    )
+  })
 
   it.effect('scene: Make admin runs team.promote for that member, and Make member runs team.demote', () =>
     Effect.gen(function* () {
