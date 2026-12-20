@@ -1,8 +1,9 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
-import { Deferred, Effect, FileSystem, Glob, Option, Path, Semaphore, Stream } from 'effect'
-import { Base64 } from 'effect/encoding'
+import { Clock, Deferred, Effect, FileSystem, Glob, Option, Path, Semaphore, Stream } from 'effect'
+import { SecureRandom } from 'effect/crypto'
+import { Base64, Hex } from 'effect/encoding'
 import {
   type AnyEntry,
   BinaryFile,
@@ -14,6 +15,10 @@ import {
   FsFailure,
   fsApplyPatch,
   fsCheckImages,
+  fsDownload,
+  fsDownloadBytes,
+  FsDownloadExpired,
+  fsDownloadRoute,
   fsBrowseRoots,
   fsEdit,
   fsGlob,
@@ -96,6 +101,15 @@ const treeOrder = (left: FsEntry, right: FsEntry) =>
   (left.kind === 'directory' ? 0 : 1) - (right.kind === 'directory' ? 0 : 1) ||
   left.name.localeCompare(right.name, 'en', { numeric: true, sensitivity: 'base' }) ||
   (left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
+
+/** How long a download link opens its file: long enough to click it, short enough that a copied link soon opens nothing. */
+const downloadLifetimeMillis = 5 * 60_000
+
+/** A `.env` file, which no link carries off the machine, wherever it sits. */
+const envFile = /^\.env(?:\..*)?$/u
+
+/** A file name as one URL path segment the stream route accepts: no separator, no NUL. The anchor's `download` keeps the real name. */
+const urlSafeName = (name: string) => name.replace(/[\\/\0]/gu, '_')
 
 export const fsContributions = Effect.fn('fs contributions')(function* (options: {
   readonly resolve: Resolver
@@ -248,6 +262,58 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     })
 
   /**
+   * One path anywhere on the machine, for the owner: `~` expands against the server's home, and the tools' guard keeps
+   * .env files and the hidden folders at the top of home or a volume closed, where the path is typed and where a link
+   * really leads. `absolute` is what was typed, made absolute; `real` is where it leads, the place to read.
+   */
+  const anywhere = (typed: string) =>
+    Effect.gen(function* () {
+      yield* requireOwner(typed)
+      const home = yield* homeFolder
+      const volumes = yield* volumesOf
+      // A home or volume reached through a link (/home → /var/home) is judged where it really leads as well.
+      const roots = yield* Effect.forEach([home, ...volumes.map(volume => volume.path)], root =>
+        fs.realPath(root).pipe(
+          Effect.map(real => (real === root ? [root] : [root, real])),
+          Effect.orElseSucceed(() => [root]),
+        ),
+      )
+      const closed = closedAnywhere(roots.flat())
+      const trimmed = typed.trim()
+      const named = trimmed === '~' ? home : trimmed.startsWith('~/') ? path.join(home.trim(), trimmed.slice(2)) : trimmed
+      if (!path.isAbsolute(named))
+        return yield* new FsPathRefused({
+          path: typed,
+          reason: 'not-absolute',
+          hint: 'Type an absolute path starting with /, or a home path starting with ~/; a bare name is searched in the workspace only.',
+        })
+      const absolute = path.normalize(named.length > 1 && named.endsWith('/') ? named.slice(0, -1) : named)
+      if (closed(absolute))
+        return yield* new FsPathRefused({
+          path: absolute,
+          reason: 'secret',
+          hint: 'The file tools keep .env files and the hidden folders at the top of home or of a volume closed. Open it on the machine itself, or move it out of there.',
+        })
+      const info = yield* statOf({ root: absolute === '/' ? '/' : path.dirname(absolute), absolute, relative: absolute })
+      if (Option.isNone(info))
+        return yield* new FileNotFound({ path: absolute, hint: `Nothing exists at ${absolute}. Check the spelling, or browse its folder from ~.` })
+      // A symbolic link must not become a way around the guard: judge where it really leads, and read there. Only
+      // the reported path stays what the person typed, so the panel can show it back.
+      const real = yield* fs.realPath(absolute).pipe(
+        Effect.mapError(toFsFailure(absolute)),
+        Effect.orElseSucceed(() => absolute),
+      )
+      if (real !== absolute && closed(real))
+        return yield* new FsPathRefused({
+          path: absolute,
+          reason: 'secret',
+          hint: `${absolute} leads to ${real}, which the file tools keep closed. Open it on the machine itself, or move it out of there.`,
+        })
+
+      return { home, closed, absolute, real, info: info.value }
+    })
+
+  /**
    * Open any path on the machine (owner, 2026-12-11): `~` expands against the server's home, a folder answers its
    * entries one level deep, a file its text or image, and the tools' guard keeps .env files and the hidden folders at
    * the top of home or a volume closed. Read-only, owner-only, one span per read.
@@ -257,58 +323,18 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        yield* requireOwner(input.path)
-        const home = yield* homeFolder
-        const volumes = yield* volumesOf
-        // A home or volume reached through a link (/home → /var/home) is judged where it really leads as well.
-        const roots = yield* Effect.forEach([home, ...volumes.map(volume => volume.path)], root =>
-          fs.realPath(root).pipe(
-            Effect.map(real => (real === root ? [root] : [root, real])),
-            Effect.orElseSucceed(() => [root]),
-          ),
-        )
-        const closed = closedAnywhere(roots.flat())
-        const trimmed = input.path.trim()
-        const named = trimmed === '~' ? home : trimmed.startsWith('~/') ? path.join(home.trim(), trimmed.slice(2)) : trimmed
-        if (!path.isAbsolute(named))
-          return yield* new FsPathRefused({
-            path: input.path,
-            reason: 'not-absolute',
-            hint: 'Type an absolute path starting with /, or a home path starting with ~/; a bare name is searched in the workspace only.',
-          })
-        const absolute = path.normalize(named.length > 1 && named.endsWith('/') ? named.slice(0, -1) : named)
-        if (closed(absolute))
-          return yield* new FsPathRefused({
-            path: absolute,
-            reason: 'secret',
-            hint: 'The file tools keep .env files and the hidden folders at the top of home or of a volume closed. Open it on the machine itself, or move it out of there.',
-          })
-        const info = yield* statOf({ root: absolute === '/' ? '/' : path.dirname(absolute), absolute, relative: absolute })
-        if (Option.isNone(info))
-          return yield* new FileNotFound({ path: absolute, hint: `Nothing exists at ${absolute}. Check the spelling, or browse its folder from ~.` })
-        // A symbolic link must not become a way around the guard: judge where it really leads, and read there. Only
-        // the reported path stays what the person typed, so the panel can show it back.
-        const real = yield* fs.realPath(absolute).pipe(
-          Effect.mapError(toFsFailure(absolute)),
-          Effect.orElseSucceed(() => absolute),
-        )
-        if (real !== absolute && closed(real))
-          return yield* new FsPathRefused({
-            path: absolute,
-            reason: 'secret',
-            hint: `${absolute} leads to ${real}, which the file tools keep closed. Open it on the machine itself, or move it out of there.`,
-          })
+        const { home, closed, absolute, real, info } = yield* anywhere(input.path)
         const root = yield* rootOf(input.thread)
         const base = {
           path: absolute,
           insideWorkspace: insideRoot(path, root, real) !== undefined,
           home,
           parent: absolute === '/' ? null : path.dirname(absolute),
-          bytes: Number(info.value.size),
-          modifiedAt: Option.getOrNull(info.value.mtime)?.getTime() ?? null,
+          bytes: Number(info.size),
+          modifiedAt: Option.getOrNull(info.mtime)?.getTime() ?? null,
         }
         const target: Resolved = { root: real === '/' ? '/' : path.dirname(real), absolute: real, relative: real }
-        if (info.value.type === 'Directory') {
+        if (info.type === 'Directory') {
           const read = yield* fs.readDirectoryEntries(real).pipe(Effect.mapError(toFsFailure(absolute)))
           const entries: Array<AnyEntry> = read
             .filter(entry => !(entry.type === 'Directory' && vcsDirectories.has(entry.name)))
@@ -331,7 +357,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
             base64: null,
           }
         }
-        if (info.value.type !== 'File') return yield* new FileNotFound({ path: absolute, hint: `${absolute} is not a file the panel can open.` })
+        if (info.type !== 'File') return yield* new FileNotFound({ path: absolute, hint: `${absolute} is not a file the panel can open.` })
         if (base.bytes > limits.fileBytes)
           return yield* new FileTooLarge({
             path: absolute,
@@ -351,6 +377,98 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
 
         return { ...base, kind: read.kind, entries: [], truncated: false, text: read.text, mediaType: null, base64: null }
       }).pipe(Effect.withSpan('file open')),
+  })
+
+  /**
+   * The links `fs.download` handed out, by ticket: in memory only, so a restart closes every one. A link lives a few
+   * minutes and opens the file it was made for, read where it really led when it was made.
+   */
+  const downloads = new Map<string, { readonly real: string; readonly expiresAt: number }>()
+
+  /**
+   * A short-lived link that downloads one file (VS Code's explorer Download…, GitHub's Download raw file): a workspace
+   * path by the file tools' read rules, any other absolute or `~/…` path by `fs.open`'s, owner only. A directory is
+   * refused, so an archive the agent made is what travels. The ticket is 32 random bytes, the link's only credential.
+   */
+  const download = contribute(fsDownload).impl({
+    name: 'download',
+    strength: 'default',
+    run: input =>
+      Effect.gen(function* () {
+        const typed = input.path.trim()
+        const fromHome = typed === '~' || typed.startsWith('~/')
+        const fromMachine = Effect.map(anywhere(typed), found => ({ shown: found.absolute, real: found.real, info: found.info }))
+        // `~/…` is never a workspace path; an absolute one is the workspace's while it lies inside it.
+        const inWorkspace = resolveIn(typed, input.thread, 'read').pipe(
+          Effect.flatMap(target =>
+            Effect.gen(function* () {
+              const info = yield* statOf(target)
+              if (Option.isNone(info)) return yield* notFound(target, 'and download it again')
+              const real = yield* fs.realPath(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))
+
+              return { shown: target.relative, real, info: info.value }
+            }),
+          ),
+          Effect.catchTag('PathOutsideWorkspace', outside =>
+            Effect.gen(function* () {
+              if (!path.isAbsolute(typed)) return yield* outside
+              return yield* fromMachine
+            }),
+          ),
+        )
+        const found = yield* fromHome ? fromMachine : inWorkspace
+        if (found.info.type === 'Directory')
+          return yield* new NotAFile({
+            path: found.shown,
+            hint: `${found.shown} is a folder: ask for an archive of it (zip -r or tar czf), then download that file.`,
+          })
+        if (found.info.type !== 'File') return yield* new FileNotFound({ path: found.shown, hint: `${found.shown} is not a file a browser can download.` })
+        if (envFile.test(path.basename(found.real)) || envFile.test(path.basename(found.shown)))
+          return yield* new FsPathRefused({
+            path: found.shown,
+            reason: 'secret',
+            hint: 'The file tools keep .env files closed, and a link would carry one off the machine. Copy what you need from it on the machine itself.',
+          })
+        const now = yield* Clock.currentTimeMillis
+        for (const [ticket, held] of downloads) if (held.expiresAt <= now) downloads.delete(ticket)
+        const ticket = Hex.encode(yield* Effect.sync(() => SecureRandom.randomBytesUnsafe(32)))
+        const expiresAt = now + downloadLifetimeMillis
+        downloads.set(ticket, { real: found.real, expiresAt })
+        const name = path.basename(found.shown)
+
+        return {
+          name,
+          path: found.real,
+          bytes: Number(found.info.size),
+          url: `/plugins/${fsDownloadRoute.plugin}/${fsDownloadRoute.path}/${encodeURIComponent(urlSafeName(name))}?ticket=${ticket}`,
+          expiresAt,
+        }
+      }).pipe(Effect.withSpan('file download link')),
+  })
+
+  /** The bytes behind a link, streamed in chunks: a ticket that expired, or that this server never handed out, opens nothing. */
+  const downloadBytes = contribute(fsDownloadBytes).impl({
+    name: 'download-bytes',
+    strength: 'default',
+    run: input =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const held = downloads.get(input.ticket)
+          if (held === undefined || held.expiresAt <= now) {
+            downloads.delete(input.ticket)
+            return yield* new FsDownloadExpired({
+              message: 'this download link expired, or the server restarted since it was made',
+              hint: 'Click the file again in NOTREcode for a fresh link.',
+            })
+          }
+          const info = yield* fs.stat(held.real).pipe(Effect.option)
+          if (Option.isNone(info) || info.value.type !== 'File')
+            return yield* new FileNotFound({ path: path.basename(held.real), hint: 'The file was moved or deleted since the link was made.' })
+
+          return fs.stream(held.real).pipe(Stream.mapError(toFsFailure(path.basename(held.real))))
+        }),
+      ).pipe(Stream.withSpan('file download')),
   })
 
   /** Where 'Browse…' starts on the machine: the home folder and every mounted volume. */
@@ -791,6 +909,6 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     grep,
     list,
     watch,
-    ...(options.home === undefined ? [] : [openAnywhere, browseRoots]),
+    ...(options.home === undefined ? [] : [openAnywhere, browseRoots, download, downloadBytes]),
   ]
 })

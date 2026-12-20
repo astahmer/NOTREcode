@@ -12,6 +12,7 @@ import FilesIsland, {
   filesUrl,
   HighlightFile,
   ListFolder,
+  DownloadFile,
   OpenFile,
   parseQuery,
   LoadChanges,
@@ -28,7 +29,15 @@ import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import { FileIcons } from '../src/ui/file-icons.ts'
 import { FilesPackage } from '../src/ui/files-package.ts'
 import { FilesText } from '../src/ui/files-text.ts'
-import { filesGoToFileCommand, filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
+import {
+  downloadPathOpener,
+  filesDownloadCommand,
+  filesGoToFileCommand,
+  filesMentionSource,
+  filesOpenCommand,
+  filesPanel,
+  filesPathOpener,
+} from '../src/ui-metadata.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { pathOpening } from '@notrecode/web-plugin/path-openers'
@@ -107,6 +116,57 @@ describe('the Files panel', () => {
     assert.deepStrictEqual(anchored?.input, { thread: 't2', path: 'src/a.ts', revision: 'c0ffee12' })
   })
 
+  // An archive an answer names is a file to take home, not to read: its link downloads it (VS Code's explorer
+  // Download…), above Files, while a source file still opens in Files.
+  it('downloads an archive a page links, and still opens a source file in Files', () => {
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(downloadPathOpener), downloadPathOpener)
+    assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(filesDownloadCommand), filesDownloadCommand)
+    assert.deepInclude(filesDownloadCommand, { id: 'page.toolscore.files.download', authority: 'human', needsThread: true })
+    assert.deepStrictEqual(filesDownloadCommand.run, {
+      _tag: 'Download',
+      operation: 'fs.download',
+      input: { path: '{input.path}', thread: '{threadId}' },
+      field: 'url',
+    })
+    const openers = [filesPathOpener, downloadPathOpener]
+    assert.deepStrictEqual(pathOpening({ openers, facts: { path: 'dist/site.ZIP', line: undefined, threadId: 't2' } }), {
+      title: 'Download',
+      command: 'page.toolscore.files.download',
+      input: { path: 'dist/site.ZIP' },
+    })
+    assert.strictEqual(pathOpening({ openers, facts: { path: '/tmp/release.tar.gz', line: undefined, threadId: 't2' } })?.command, filesDownloadCommand.id)
+    assert.strictEqual(pathOpening({ openers, facts: { path: 'src/a.ts', line: 3, threadId: 't2' } })?.command, filesOpenCommand.id)
+    assert.deepInclude(filesMentionSource.chip.actions, { label: 'Download', command: 'page.toolscore.files.download', input: { path: '{target}' } })
+  })
+
+  it.effect('downloads the open file from its bar, and a binary file from where it says it has no text', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'dist/site.zip', line: 0, diff: false, view: 'preview', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
+        .resolve(LoadChanges, unchanged)
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'dist', entries: [{ name: 'site.zip', kind: 'file', ignored: true }], truncated: false }))
+        .resolve(OpenFile, FilesMessage.OpenedBinary({ path: 'dist/site.zip' }))
+        .expect(Locator.attr('data-files-binary'))
+        .toHaveText(/Binary file/u)
+        .expect(Locator.attr('data-files-action', 'download'))
+        .toHaveAttribute('aria-label', 'Download site.zip')
+        .click(Locator.attr('data-files-action', 'download-binary'))
+        .expectExact(DownloadFile.make({ thread: 't1', path: 'dist/site.zip' }))
+        .expect(Locator.attr('data-files-state'))
+        .toHaveText(/Preparing the download/u)
+        .resolve(DownloadFile, FilesMessage.Downloaded({ name: 'site.zip' }))
+        .expect(Locator.attr('data-files-state'))
+        .toHaveText(/Downloading site\.zip/u)
+        .click(Locator.attr('data-files-action', 'download'))
+        .expectExact(DownloadFile.make({ thread: 't1', path: 'dist/site.zip' }))
+        .resolve(DownloadFile, FilesMessage.DownloadFailed({ message: 'this download link expired' }))
+        .expect(Locator.attr('data-files-state'))
+        .toHaveText(/expired/u)
+    }),
+  )
+
   it.effect('lists the tree a folder at a time, opens a file with line numbers and selects a line in its URL state', () =>
     Effect.gen(function* () {
       const s = yield* opened()
@@ -174,6 +234,8 @@ describe('the Files panel', () => {
         .expect(Locator.attr('data-files-state'))
         .toHaveText(/read-only/u)
         .expect(Locator.attr('data-files-action', 'edit'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-action', 'download'))
         .toBeAbsent()
         .click(Locator.attr('data-files-action', 'current'))
         .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }), filesUrl.save({ file: 'src/index.ts', line: '' }))

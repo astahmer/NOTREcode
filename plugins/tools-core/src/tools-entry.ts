@@ -7,7 +7,7 @@ import { RuntimeDefaults } from '@notrecode/runtime-contracts/services'
 import { Effect, Layer, Option, type Types } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin } from './approvals.ts'
 import type { ToolsConfig } from './builtin.ts'
-import { anyPathOperations, ApprovalMode, approvalOperations, shellGuardOperations, shellMutations, toolOperations } from './contracts.ts'
+import { anyPathOperations, ApprovalMode, downloadOperations, approvalOperations, shellGuardOperations, shellMutations, toolOperations } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { processEnvironment, toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
 import { ShellJobs } from './shell.ts'
@@ -40,7 +40,7 @@ export const toolsPlugins = (config: ToolsConfig) => {
   const tools = definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations, ...shellGuardOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations],
     setup: Effect.gen(function* () {
       const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
       // No project, nothing to resolve in: the file and shell tools stay off (their operations stay declared and the

@@ -154,6 +154,18 @@ the top of home or of a volume and any `.env*` file stay closed even to the owne
 read-only. Left out: an OS picker (a page cannot open one on the server's machine), indexing the whole machine, writes
 outside the workspace.
 
+## Design: downloading a file
+
+A file an answer names, or the one open in Files, downloads through the browser's own download (VS Code's explorer
+Download…, GitHub's Download raw file): an archive, installer, document or media link in the conversation downloads on
+click (a path opener above Files), the file bar and a binary file's notice carry a Download button, and a path chip lists
+Download. `fs.download` resolves the path by the file tools' read rules, or `fs.open`'s owner-only ones outside the
+workspace, refuses folders (ask for an archive) and `.env*` files, and answers a link that holds 32 random bytes for five
+minutes, kept in memory only. The browser fetches it from `GET /plugins/tools-core/download/<name>?ticket=…`
+(`contributeHttpStream`, `plugin-link`), which streams `fs.downloadBytes` in chunks, so size is no limit and the bytes
+never cross the page's connection; an expired ticket answers 410. Left out: zipping a folder on the fly, a download
+history, links that outlive a restart or another browser.
+
 ## Tests
 
 - `test/fs.test.ts`, `test/apply-patch.test.ts`, `test/approvals.test.ts`: in-process against a real temporary
@@ -161,6 +173,9 @@ outside the workspace.
   absolute, symlink, dangling symlink), receipts across threads, edit uniqueness and recovery hints, whitespace-tolerant
   edits, gitignore (nested, negation), grep include/case, patch add/update/move/delete, atomicity, syntax errors, approval
   modes and mode changes.
+- `test/fs-download.test.ts`: a 200 KB archive streams back byte for byte in several chunks; absolute and `~` paths; a
+  folder, a `.env`, a hidden folder of home and a stranger are refused; an unknown or five-minute-old ticket opens
+  nothing (`TestClock`); the route it declares.
 - `test/shell.system.test.ts`: real shells: exit code and streams, cwd, secret stripping, tail truncation, timeout
   killing a grandchild, background output and kill, spawn failure; terminal notification escapes (OSC 9 on stdout, OSC
   777 on stderr) stripped from the output and recorded through `notifications.terminal` with the command and thread.

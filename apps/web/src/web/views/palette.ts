@@ -53,12 +53,14 @@ export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('RunTool', { operation: Schema.String, input: Schema.Json }),
   /**
    * Calls the operation a plugin's page command runs (`PageCommand.run`), with its placeholders filled; `copy` (a `Copy`
-   * run) is the dotted path of the answer's text that goes onto the clipboard.
+   * run) is the dotted path of the answer's text that goes onto the clipboard; `download` (a `Download` run) the dotted
+   * path of the link the browser saves.
    */
   Schema.TaggedStruct('Operation', {
     operation: Schema.String,
     input: Schema.Record(Schema.String, Schema.Json),
     copy: Schema.optionalKey(Schema.String),
+    download: Schema.optionalKey(Schema.String),
     correlationId: Schema.optionalKey(Schema.String),
   }),
   /** A plugin's page-local command (`PageCommand.run` `PageEvent`): the page tells its islands, the server never hears. */

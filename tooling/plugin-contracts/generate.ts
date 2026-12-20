@@ -55,6 +55,8 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/tools-core', subpath: 'contracts', array: 'approvalOperations' },
   // Opening any file on the machine (owner round 108): `notre ops run fs.open`, reachable from the owner's page too.
   { package: '@notrecode/tools-core', subpath: 'contracts', array: 'anyPathOperations' },
+  // A Download link for the page and the bytes its HTTP route streams (`fs.download`, `fs.downloadBytes`).
+  { package: '@notrecode/tools-core', subpath: 'contracts', array: 'downloadOperations' },
   // The hook a launched Claude Code or Codex session runs before its own shell tool: `notre ops run shell.guard`.
   { package: '@notrecode/tools-core', subpath: 'contracts', array: 'shellGuardOperations' },
   { package: '@notrecode/instructions', subpath: 'contracts' },

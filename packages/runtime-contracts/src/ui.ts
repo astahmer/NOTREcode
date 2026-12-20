@@ -323,7 +323,7 @@ export class PanelBadges {
   static readonly pillOf = pillOf
 }
 
-/** The text a `Copy` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
+/** The text a `Copy` or `Download` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
 const copiedTextOf = (answer: Schema.Json, field: string): string | undefined => {
   const value = field.split('.').reduce<Schema.Json | undefined>(fieldOf, answer)
   return typeof value === 'string' && value !== '' ? value : undefined
@@ -400,7 +400,9 @@ const MentionChip = Schema.Struct({
 
 /**
  * What a page command does: call an operation, open a panel, copy a text an operation answers (`Copy`: the query's
- * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does), or tell the page's own
+ * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does), download the link an
+ * operation answers (`Download`: `field` names a `/plugins/…` stream on the app's origin, which the browser saves as a
+ * file, as VS Code's explorer Download… does), or tell the page's own
  * islands (`PageEvent`: a `CustomEvent` named `event` on `document`, its `detail` the filled `input`; no server call, so
  * page-local state such as inspect mode flips at once even while the host is busy). A string value
  * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
@@ -413,6 +415,11 @@ const PageCommandRun = Schema.Union([
   }),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
   Schema.TaggedStruct('Copy', {
+    operation: Schema.NonEmptyString,
+    input: JsonObject,
+    field: FieldPath,
+  }),
+  Schema.TaggedStruct('Download', {
     operation: Schema.NonEmptyString,
     input: JsonObject,
     field: FieldPath,

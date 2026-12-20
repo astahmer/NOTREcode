@@ -350,6 +350,7 @@
     "fleet.watch",
     "fs.browseRoots",
     "fs.checkImages",
+    "fs.download",
     "fs.list",
     "fs.mentions",
     "fs.open",

@@ -47,6 +47,7 @@
     "./notice": "./src/notice.ts",
     "./hint-actions": "./src/hint-actions.ts",
     "./clipboard": "./src/clipboard.ts",
+    "./download": "./src/download.ts",
     "./command-line": "./src/command-line.ts",
     "./page-address": "./src/page-address.ts",
     "./panel": "./src/panel.ts",

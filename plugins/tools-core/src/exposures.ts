@@ -49,6 +49,10 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'fs.mentions', reason: 'composer completion source; agents use fs.glob' },
 
+  { _tag: 'Internal', operation: 'fs.download', reason: "the web page's Download link for a file; a CLI user already has the file on their machine" },
+
+  { _tag: 'Internal', operation: 'fs.downloadBytes', reason: 'what the download route streams to a browser, gated by the ticket fs.download hands out' },
+
   { _tag: 'Internal', operation: 'fs.list', reason: 'the Files panel tree (one folder a page draws); agents list with fs.glob' },
 
   { _tag: 'Internal', operation: 'fs.readText', reason: 'the Files panel viewer (one whole file a page shows); agents read with fs.read' },

@@ -62,6 +62,7 @@ export const filesMentionSource = {
     actions: [
       { label: 'Show in folder', macLabel: 'Show in Finder', command: 'page.toolscore.reveal', input: { path: '{target}' }, local: true },
       { label: 'Open in Files', command: 'page.toolscore.files.open', input: { path: '{target}' } },
+      { label: 'Download', command: 'page.toolscore.files.download', input: { path: '{target}' } },
     ],
   },
 } satisfies UiContribution
@@ -132,6 +133,47 @@ export const filesPathOpener = {
   command: 'page.toolscore.files.open',
   input: { thread: '{threadId}', path: '{path}', line: '{line}', revision: '{revision}' },
   priority: 1,
+} satisfies UiContribution
+
+/**
+ * Download one file to this browser (VS Code's explorer Download…, GitHub's Download raw file): an archive or a build
+ * output an answer names, or the file the Files panel shows. `fs.download` makes a link that lives a few minutes and the
+ * browser saves it as it saves any download, whatever its size. A person's choice: the file leaves the machine.
+ */
+export const filesDownloadCommand = {
+  _tag: 'PageCommand',
+  plugin: 'tools-core',
+  id: 'page.toolscore.files.download',
+  title: 'Download a file',
+  description:
+    "Download `path` to this browser: a file in the focused thread's workspace, or an absolute or `~/…` path on the server for its owner. The browser saves it as any download, whatever its size. A folder is refused: archive it first. Run only when the user asked.",
+  input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString })),
+  authority: 'human',
+  needsThread: true,
+  run: { _tag: 'Download', operation: 'fs.download', input: { path: '{input.path}', thread: '{threadId}' }, field: 'url' },
+} satisfies UiContribution
+
+/** What a link to an archive, installer or package, document, media or data file means: a file to take home, not to read. */
+const archives = ['zip', 'tar', 'gz', 'tgz', 'bz2', 'tbz2', 'xz', 'txz', 'zst', '7z', 'rar', 'lz4', 'lzma']
+const installers = ['dmg', 'pkg', 'iso', 'img', 'exe', 'msi', 'deb', 'rpm', 'apk', 'aab', 'ipa', 'appimage', 'jar', 'war', 'whl', 'vsix', 'xpi', 'crx']
+const documents = ['pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub']
+const media = ['mp3', 'mp4', 'mov', 'mkv', 'webm', 'wav', 'flac', 'ogg', 'm4a']
+const dataFiles = ['sqlite', 'db', 'parquet', 'bin', 'wasm']
+
+/**
+ * The files Files cannot show and a person wants on their own machine (an archive, an installer or package, an office
+ * document, a recording, a database): a link to one downloads it, above Files (1), which could only say "Binary file".
+ * Anything else still opens in Files, whose bar downloads it too.
+ */
+export const downloadPathOpener = {
+  _tag: 'PathOpener',
+  plugin: 'tools-core',
+  id: 'download',
+  title: 'Download',
+  command: 'page.toolscore.files.download',
+  input: { path: '{path}' },
+  extensions: [...archives, ...installers, ...documents, ...media, ...dataFiles],
+  priority: 2,
 } satisfies UiContribution
 
 /** A file reference's Show in Finder, as a typed page command: a person's choice, since a window opens on the server's screen. */

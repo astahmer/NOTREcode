@@ -4,6 +4,7 @@ import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contract
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { copyText } from '@notrecode/web-plugin/clipboard'
+import { startDownload } from '@notrecode/web-plugin/download'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Match, Option, Record, Schema } from 'effect'
 import { runsApprove, runsReject } from '@notrecode/runs/contracts'
@@ -289,6 +290,15 @@ const copied = (options: { readonly answer: Schema.Json; readonly field: string;
   return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
 }
 
+/** A `Download` page command's answer: the browser saves the link it names, or the reason nothing was saved. */
+const downloaded = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
+  const url = PageCommandRuns.copiedTextOf(options.answer, options.field)
+  if (url === undefined) return Effect.succeed(failed(`${options.operation} answered no ${options.field} to download.`))
+  return Effect.map(startDownload(url), started =>
+    started ? answered('') : failed(`${options.operation} answered ${url}, which is not a download link on this server.`),
+  )
+}
+
 /** A palette approval's `runs.approve` input: bound to the request the card showed (M6), remembered when asked (D49). */
 const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve' }>) => {
   // The same approval answered twice (two presses, a retry) is one intent: the server records it once.
@@ -326,9 +336,15 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     Interrupt: request => Effect.map(client.invoke(agentInterrupt, { runId: request.runId }, correlated(request)), result => answered(result.state)),
     // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
     Operation: request => {
-      const copy = request.copy
+      const { copy, download } = request
       return client.invokeById(request.operation, request.input, correlated(request)).pipe(
-        Effect.flatMap(answer => (copy === undefined ? Effect.succeed(answered('')) : copied({ answer, field: copy, operation: request.operation }))),
+        Effect.flatMap(answer =>
+          download !== undefined
+            ? downloaded({ answer, field: download, operation: request.operation })
+            : copy === undefined
+              ? Effect.succeed(answered(''))
+              : copied({ answer, field: copy, operation: request.operation }),
+        ),
         Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
       )
     },

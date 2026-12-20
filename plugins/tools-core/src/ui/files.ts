@@ -9,6 +9,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { startDownload } from '@notrecode/web-plugin/download'
 import { Highlight, type Tone } from '@notrecode/web-plugin/highlight'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -16,7 +17,20 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { AnyEntry, FsEntry, fsBrowseRoots, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
+import {
+  AnyEntry,
+  FsEntry,
+  fsBrowseRoots,
+  fsDownload,
+  fsList,
+  fsMentions,
+  fsOpen,
+  fsReadImage,
+  fsReadText,
+  FsWatchEvent,
+  fsWatch,
+  fsWrite,
+} from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
 import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
@@ -333,6 +347,11 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedBrowseUp: {},
   /** Back to the thread's workspace tree. */
   ClosedBrowse: {},
+  /** Download pressed: the open file goes to this browser's downloads (`fs.download`). */
+  ClickedDownload: {},
+  /** The browser started saving `name`; or why no link came back. */
+  Downloaded: { name: Schema.String },
+  DownloadFailed: { message: Schema.String },
 })
 type FilesMessage = typeof FilesMessage.Type
 
@@ -575,6 +594,33 @@ export class OpenPath extends Command.Service<OpenPath>()('files-island/OpenPath
                   }),
             onFailure: error => FilesMessage.AnyFailed({ path, message: describeError(error) }),
           }),
+        )
+    }),
+  )
+}
+
+/**
+ * Download the open file to this browser (VS Code's explorer Download…): `fs.download` makes a short-lived link and the
+ * browser saves it as any download, whatever its size, with its own progress.
+ */
+export class DownloadFile extends Command.Service<DownloadFile>()('files-island/DownloadFile', {
+  args: { thread: Schema.String, path: Schema.String },
+  success: FilesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread, path }) =>
+        client.invoke(fsDownload, thread === '' ? { path } : { path, thread }).pipe(
+          Effect.flatMap(link =>
+            Effect.map(startDownload(link.url), started =>
+              started
+                ? FilesMessage.Downloaded({ name: link.name })
+                : FilesMessage.DownloadFailed({ message: 'The server answered a link this page does not open.' }),
+            ),
+          ),
+          Effect.catch(error => Effect.succeed(FilesMessage.DownloadFailed({ message: describeError(error) }))),
         )
     }),
   )
@@ -2207,7 +2253,17 @@ const content = (h: H, model: FilesModel) => {
       return h.div
         .attr('data-files-binary', '')
         .class(styles.preview)
-        .children(icon(h, iconMasks.file), h.p.class(styles.note).children('Binary file: it has no text to show.'))
+        .children(
+          icon(h, iconMasks.file),
+          h.p.class(styles.note).children('Binary file: it has no text to show.'),
+          downloadable(model) &&
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'download-binary')
+              .class(buttonClasses.secondarySm)
+              .on('click', FilesMessage.ClickedDownload())
+              .children(icon(h, iconMasks.download), 'Download'),
+        )
     case 'image':
       return h.div
         .class(styles.preview)
@@ -2907,8 +2963,26 @@ const fileBar = (h: H, model: FilesModel) =>
       h.span.attr('data-files-readonly', '').attr('aria-hidden', 'true').class(styles.narrowMeta).children('Read-only'),
     viewToggle(h, model),
     diffButton(h, model),
+    downloadButton(h, model),
     ...actions(h, model),
   )
+
+/** A file the panel shows as the disk holds it now, not being edited: one the browser can save. */
+const downloadable = (model: FilesModel) =>
+  (model.doc === 'text' || model.doc === 'image' || model.doc === 'binary') && model.revision === '' && !model.editing && model.file !== ''
+
+/** VS Code's explorer Download… and GitHub's Download raw file: the open file, saved by this browser. */
+const downloadButton = (h: H, model: FilesModel) =>
+  downloadable(model)
+    ? h.button
+        .attr('type', 'button')
+        .attr('data-files-action', 'download')
+        .attr('aria-label', `Download ${model.file.split('/').at(-1) ?? model.file}`)
+        .attr('data-tip', 'Download')
+        .class(buttonClasses.iconSm)
+        .on('click', FilesMessage.ClickedDownload())
+        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.download))
+    : null
 
 /** GitHub's Preview and Code switch above a README: a renderable file drawn as a document or as its lines. */
 const viewToggle = (h: H, model: FilesModel) =>
@@ -3451,6 +3525,9 @@ export const FilesNoDeps = FilesDef.make({
     PickedRoot: ($, { path }) => openAnyPath($, path),
     ClickedBrowseFolder: ($, { path }) => browseTo($, path),
     ClickedBrowseFile: ($, { path }) => openAnyPath($, path),
+    ClickedDownload: $ => $.evolve({ notice: 'Preparing the download…' }).run(DownloadFile.make({ thread: $.model.thread, path: $.model.file })),
+    Downloaded: ($, { name }) => $.evolve({ notice: `Downloading ${name}` }),
+    DownloadFailed: ($, { message }) => $.evolve({ notice: message }),
     ClickedBrowseUp: $ => ($.model.browseParent === null ? $ : browseTo($, $.model.browseParent)),
     ClosedBrowse: $ => $.evolve({ browseDir: '', browseParent: null, browse: idleBrowse, rootsOpen: false, pane: 'tree' }),
   },
@@ -3482,6 +3559,7 @@ export const Files = FilesNoDeps.pipe(
       OpenFile.layer,
       OpenPath.layer,
       LoadRoots.layer,
+      DownloadFile.layer,
       SaveFile.layer,
       HighlightFile.layer,
       SearchFiles.layer,

@@ -436,6 +436,56 @@ export const fsBrowseRoots = defineOperation({
   error: FsPathRefused,
 })
 
+/** A download link that no longer opens anything: it expired, or the server restarted since it was handed out. */
+export class FsDownloadExpired extends Schema.TaggedError<FsDownloadExpired>()('FsDownloadExpired', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The path the download route serves under: `GET /plugins/tools-core/download/<name>?ticket=<ticket>`. */
+export const fsDownloadRoute = { plugin: 'tools-core', path: 'download' } as const
+
+/**
+ * A link that downloads one file (an archive an answer names, a build output): the bytes travel over HTTP as a stream,
+ * whatever their size, never through the page's connection as base64.
+ */
+export const fsDownload = defineOperation({
+  id: 'fs.download',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "A short-lived link that downloads one file to the browser: `url` (`GET /plugins/tools-core/download/<name>?ticket=…`) streams the file's bytes, whatever their size, for a few minutes. A path inside the workspace of `thread` (or of the calling thread, or a read root) follows the file tools' read rules; an absolute or `~/…` path elsewhere on the machine is the owner's alone, as fs.open is. The tools' guard keeps .env files and the hidden folders at the top of home or of a volume closed. Read-only.",
+  input: Schema.Struct({
+    path: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4096)).annotate({
+      description: 'A workspace path, or an absolute or `~/…` path on the server (the owner only).',
+    }),
+    thread: Schema.optionalKey(ClientThread),
+  }),
+  output: Schema.Struct({
+    /** The file's own name, which the browser saves it under. */
+    name: Schema.String,
+    /** The absolute path the link reads. */
+    path: Schema.String,
+    bytes: Count,
+    /** The link, relative to the server's origin. */
+    url: Schema.String,
+    /** Epoch milliseconds after which the link opens nothing. */
+    expiresAt: Schema.Number,
+  }),
+  error: Schema.Union([PathOutsideWorkspace, FsPathRefused, FileNotFound, NotAFile, FsFailure]),
+})
+
+/** The bytes of a link `fs.download` handed out: what the download route streams. The ticket is the credential. */
+export const fsDownloadBytes = defineOperation({
+  id: 'fs.downloadBytes',
+  kind: 'stream',
+  description:
+    'The bytes of one file a fs.download link names, in chunks, for the HTTP route that serves the link: the ticket in the input is the credential, so the route runs it without a session. An expired or unknown ticket is refused before any byte. Read-only.',
+  input: Schema.Struct({ ticket: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)) }),
+  output: Schema.Uint8Array,
+  error: Schema.Union([FsDownloadExpired, FileNotFound, FsFailure]),
+})
+
 export const fsMentions = defineOperation({
   id: 'fs.mentions',
   kind: 'query',
@@ -658,3 +708,8 @@ export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const
  * and the CLI, but never in `toolOperations`, so no agent (a guest's included) gets them as tools.
  */
 export const anyPathOperations = [fsOpen, fsBrowseRoots] as const
+/**
+ * Downloading a file to the browser: a link for a page and the bytes its route streams. Not in `toolOperations`: an
+ * agent hands a person a path, and the person's page makes the link.
+ */
+export const downloadOperations = [fsDownload, fsDownloadBytes] as const

@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { contributeHttpStream } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
   approvalModePanel,
@@ -10,6 +11,8 @@ import {
   filesPathOpener,
   openPathFallback,
   revealPageCommand,
+  filesDownloadCommand,
+  downloadPathOpener,
   searchFilesFallback,
 } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
@@ -18,7 +21,16 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, Option, Record } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { anyPathOperations, shellEnvironment, shellGuardOperations, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
+import {
+  anyPathOperations,
+  downloadOperations,
+  fsDownloadRoute,
+  shellEnvironment,
+  shellGuardOperations,
+  toolOperations,
+  workspaceReadRoots,
+  workspaceRoot,
+} from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
@@ -93,7 +105,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
   definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations, ...shellGuardOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations],
     setup: Effect.gen(function* () {
       const workspace = yield* Workspace
       const limits = { ...defaultLimits, ...options.limits }
@@ -163,6 +175,21 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         environment,
         ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),
         ...(changed?.contributions ?? []),
+        // A Download link's bytes over plain HTTP, so a browser saves a file of any size the way it saves any other.
+        contributeHttpStream({
+          plugin: 'tools-core',
+          entries: [
+            {
+              ...fsDownloadRoute,
+              operation: 'fs.downloadBytes',
+              description: 'One file a Download link names, as bytes; the ticket in the URL is the credential and lives a few minutes.',
+              authorization: 'plugin-link',
+              query: ['ticket'],
+              contentType: { default: 'application/octet-stream' },
+              statuses: { FsDownloadExpired: 410, FileNotFound: 404 },
+            },
+          ],
+        }),
         // How the timeline draws these tools' rows: this plugin's own, as any plugin contributes its tools'.
         contributeUi({
           plugin: 'tools-core',
@@ -175,6 +202,8 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
             filesOpenCommand,
             filesGoToFileCommand,
             filesPathOpener,
+            filesDownloadCommand,
+            downloadPathOpener,
             filesMentionSource,
             filesPaletteScope,
             // A query nothing matched: search the files for it, or open it when it spells a path.

@@ -218,6 +218,45 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "download-files",
+      "title": "Download a file the conversation names or Files shows",
+      "summary": "An archive, installer, document or media path an answer names downloads on click through the browser's own download (VS Code's explorer Download…, GitHub's Download raw file); Files has a Download button in the file bar and on a binary file, and a path chip lists Download. The link is valid five minutes and streams the file in chunks, so size is no limit. A folder is refused with a hint to ask for an archive, `.env` files and hidden folders at the top of home stay closed, and outside the workspace only the owner downloads.",
+      "surfaces": ["web", "server"],
+      "operations": ["fs.download", "fs.downloadBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/fs-download.test.ts",
+          "test": "links a workspace archive under its own name and streams its exact bytes, whatever their size"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/fs-download.test.ts",
+          "test": "refuses a folder, a .env file, a hidden folder at the top of home, and a stranger outside the workspace"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/fs-download.test.ts",
+          "test": "closes a link once its few minutes are over"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "downloads an archive a page links, and still opens a source file in Files"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "downloads the open file from its bar, and a binary file from where it says it has no text"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/download.test.ts",
+          "test": "clicks a saving link to a plugin stream once and leaves nothing behind in the page"
+        }
+      ]
     }
   ]
 }
