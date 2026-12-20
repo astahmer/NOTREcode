@@ -16,6 +16,18 @@ if [[ ${NOTRECODE_TEST_REMOTE_TRY_SLOT:-0} = 1 && -r $lander_lock/pid ]]; then
     exit 75
   fi
 fi
+# A lander on another host shards its unit tests here too (shard-unit.ts leaves one file per live remote shard, named
+# by its shell's pid): that gate's 600 s budget wins over an ad-hoc run, so yield while any of them is alive.
+gate_shards=${NOTRECODE_TEST_REMOTE_GATE_SHARDS:-/tmp/land-shard-gates}
+if [[ ${NOTRECODE_TEST_REMOTE_TRY_SLOT:-0} = 1 && -d $gate_shards ]]; then
+  for marker in "$gate_shards"/*; do
+    shard_pid=${marker##*/}
+    if [[ $shard_pid =~ ^[0-9]+$ ]] && ps -p "$shard_pid" >/dev/null 2>&1; then
+      printf '[remote] busy: a landing gate shard runs on this host\n' >&2
+      exit 75
+    fi
+  done
+fi
 slots=${NOTRECODE_TEST_REMOTE_SLOTS:-2}
 held=0
 for slot in $(seq 1 "$slots"); do

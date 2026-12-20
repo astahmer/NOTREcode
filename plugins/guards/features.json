@@ -5,7 +5,7 @@
       "id": "eval",
       "title": "Done-when conditions decided with no model",
       "summary": "guards.create stores query reads and clauses; guards.eval runs the reads and holds the clauses: met, unmet with the offending items, or unknown when a read failed, returned a further page or lacked a field.",
-      "surfaces": ["agent", "server"],
+      "surfaces": ["cli", "agent", "server"],
       "operations": [
         "guards.create",
         "guards.compile",
@@ -17,6 +17,18 @@
         "guards.get",
         "guards.list"
       ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": [
+            "plugins/guards/artifacts/guards-list.txt",
+            "plugins/guards/artifacts/guards-get.txt",
+            "plugins/guards/artifacts/guards-eval.txt",
+            "plugins/guards/artifacts/guards-review.txt"
+          ]
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -52,7 +64,9 @@
           "kind": "unit",
           "file": "plugins/guards/test/shadow.test.ts",
           "test": "remembers the judge per evidence and question, counts disagreements and proposes a revision at three"
-        }
+        },
+        { "kind": "cli", "recording": "plugins/guards/artifacts/guards-eval.txt" },
+        { "kind": "cli", "recording": "plugins/guards/artifacts/guards-review.txt" }
       ]
     }
   ]

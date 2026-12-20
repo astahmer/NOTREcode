@@ -42,6 +42,8 @@ export interface BatchBudget {
   readonly fallbackSeconds: number
   /** Stop adding lines once their predicted total passes this (0: no cap, the count alone decides). */
   readonly capSeconds: number
+  /** The fixed gate cost every line of one batch shares (install, typecheck, lint, test startup); counted once, so each line adds only what it costs past it. */
+  readonly sharedSeconds?: number
 }
 
 export class LaneRules {
@@ -112,10 +114,11 @@ export class LaneRules {
     const until = candidates.findIndex(line => heavy.has(branchOf(line)))
     let lines = until === -1 ? candidates : candidates.slice(0, until)
     if (budget.capSeconds > 0) {
-      let total = 0
+      const shared = budget.sharedSeconds ?? 0
+      let total = shared
       const withinBudget: Array<string> = []
       for (const line of lines) {
-        const predicted = budget.seconds.get(branchOf(line)) ?? budget.fallbackSeconds
+        const predicted = Math.max(0, (budget.seconds.get(branchOf(line)) ?? budget.fallbackSeconds) - shared)
         if (withinBudget.length > 0 && total + predicted > budget.capSeconds) break
         total += predicted
         withinBudget.push(line)
@@ -328,6 +331,7 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       seconds,
       fallbackSeconds: GateFitRules.price(GateFitRules.nothing(), 0),
       capSeconds: settings.batchSeconds,
+      sharedSeconds: fit.samples >= 5 ? Math.max(0, Math.round(fit.intercept)) : 0,
     })
   })
 

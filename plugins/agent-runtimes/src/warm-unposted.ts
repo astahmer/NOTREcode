@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Option, Schema } from 'effect'
 import type { Spooled } from './keeper/client.ts'
+import { SessionLines } from './session-lines.ts'
 
 /**
  * Recovery for incident 2026-12-12-warm-unposted: a warm Claude Code session answered turns of its own (a background task
@@ -111,6 +112,42 @@ const recoveredOf = (spool: Spooled): ReadonlyArray<{ readonly seq: number; read
   return turns
 }
 
+const decodeTaskEnd = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literal('system'),
+      subtype: Schema.Literal('task_notification'),
+      task_id: Schema.String,
+      status: Schema.String,
+      summary: Schema.optionalKey(Schema.String),
+    }),
+  ),
+)
+
+/**
+ * What woke the session past `after`, as a live wake turn reads it: the tasks the session saw end (a subagent's own
+ * command ends inside that subagent and wakes nothing) and the first one's report, the turn's trigger.
+ */
+const wokenOf = (spool: Spooled, after: number) => {
+  const subagentOwned = new Set<string>()
+  const ended: Array<{ readonly taskId: string; readonly text: string }> = []
+  for (const line of spool.lines) {
+    const session = SessionLines.decode(line.text)
+    if (
+      Option.isSome(session) &&
+      session.value.type === 'system' &&
+      session.value.subtype === 'task_started' &&
+      session.value.task_id !== undefined &&
+      session.value.owned_by_subagent === true
+    )
+      subagentOwned.add(session.value.task_id)
+    if (line.seq <= after) continue
+    const end = decodeTaskEnd(line.text)
+    if (Option.isSome(end) && !subagentOwned.has(end.value.task_id)) ended.push({ taskId: end.value.task_id, text: end.value.summary ?? end.value.status })
+  }
+  return { taskIds: ended.map(each => each.taskId), trigger: ended[0]?.text ?? null }
+}
+
 const spoolSuffix = '.spool.jsonl'
 
 /** The keeper a spool file belongs to, from its name (`session-<id>.spool.jsonl`); None for any other file. */
@@ -124,4 +161,4 @@ const wakeRunIdOf = (wake: { readonly keeperId: string; readonly after: number }
 const recoveredKeyOf = (answer: { readonly keeperId: string; readonly seq: number }) => `recover:${answer.keeperId}:${String(answer.seq)}`
 
 /** Reading a warm session's spool for what no run read, and the ids its wake or recovery is keyed by. */
-export const WarmSpool = { unpostedOf, recoveredOf, keeperIdOfSpool, wakeRunIdOf, recoveredKeyOf } as const
+export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, wakeRunIdOf, recoveredKeyOf } as const

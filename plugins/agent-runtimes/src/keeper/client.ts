@@ -398,8 +398,8 @@ const finish = Effect.fn('keeper finish')(function* (options: { readonly home: s
 })
 
 /**
- * Stops a warm session's idle CLI the way it expects: closes its stdin, then waits until the CLI ended (or the keeper
- * went away), bounded. The keeper leaves once its CLI ended and nobody is attached.
+ * Stops a warm session's idle CLI the way it expects: closes its stdin, then waits until the CLI ended and the keeper
+ * left, bounded. The keeper leaves once its CLI ended and nobody is attached.
  */
 const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
@@ -418,6 +418,13 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
       yield* Fiber.join(ended)
     }),
   ).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+  // After the Exit frame the keeper still writes its spool and record until it removes the record and leaves: a caller
+  // finishing the session or deleting the home must not race those writes.
+  yield* find({ home: record.owner.home, runId: record.runId }).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: Option.isNone }),
+    Effect.timeout('5 seconds'),
+    Effect.ignore,
+  )
 })
 
 export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf } as const

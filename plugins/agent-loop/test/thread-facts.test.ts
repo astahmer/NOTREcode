@@ -268,6 +268,81 @@ describe('threads.facts', () => {
     }),
   )
 
+  // Owner 2026-12-20: most rows ran on an external CLI (`agent.external.claude-code`), so they drew no model logo or name.
+  live('a row whose last turn ran on an external CLI names that model', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fixtures = definePlugin({
+        id: 'fixture-external-model',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          runKind({
+            kind: 'agent.external.fixture',
+            description: 'A fixture CLI turn that ends at once.',
+            input: Schema.Struct({ agent: Schema.String, model: Schema.String }),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () => Effect.succeed({ ok: true }),
+          }),
+        ),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [fixtures] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'cli turn' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+          yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.fixture',
+            input: { agent: 'claude-code', model: 'claude-code/claude-opus' },
+            threadId: thread.id,
+            runId: 'fixture-cli-model',
+          })
+          yield* settled('fixture-cli-model')
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
+          assert.strictEqual(facts[0]?.model, 'claude-code/claude-opus')
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-20: 16 subagents whose Vibe turn failed read idle, so the list drew them done and folded them away.
+  live('a row whose last turn failed on an external CLI reads as failed', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fixtures = definePlugin({
+        id: 'fixture-external-failed',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          runKind({
+            kind: 'agent.external.fixture',
+            description: 'A fixture CLI turn that fails at once.',
+            input: Schema.Struct({ agent: Schema.String, model: Schema.String }),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () => Effect.die('the CLI crashed'),
+          }),
+        ),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [], agentLoop: { defaultModel: 'scripted/default' }, plugins: [fixtures] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'cli turn' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+          yield* kernel.invoke(runsStart, {
+            kind: 'agent.external.fixture',
+            input: { agent: 'vibe', model: 'vibe/deepseek' },
+            threadId: thread.id,
+            runId: 'fixture-cli-failed',
+          })
+          yield* settled('fixture-cli-failed')
+          const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
+          const { facts: placed } = yield* kernel.invoke(threadsPlacementFacts, {})
+          assert.deepStrictEqual([facts[0]?.state, placed.find(each => each.thread === thread.id)?.state], ['failed', 'failed'])
+        }),
+      )
+    }),
+  )
+
   // 2026-12-16: the browser read threads.facts for a full page every second; each row then read its runs one by one.
   live('a page of rows reads runs in one bulk pass, never a few per row', () =>
     Effect.gen(function* () {

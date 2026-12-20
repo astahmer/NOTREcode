@@ -28,6 +28,18 @@ const pressedBody = {
   events: IslandEvents,
 }
 
+const OpenMessage = UiSchema.TaggedEnum({ Clicked: {} })
+
+/** A sidebar row that opens a tab of its own on click, as a thread list row does. */
+const openingBody = {
+  component: Html.component({ name: 'OpeningBody', model: Schema.Null, message: OpenMessage, events: IslandEvents }).make({
+    init: () => null,
+    update: { Clicked: $ => $.emit(IslandEvents.OpenPanel({ kind: 'pressable', params: { opened: 'yes' } })) },
+    view: h => h.button.attr('data-opens', '').on('click', OpenMessage.Clicked()).children('open'),
+  }),
+  events: IslandEvents,
+}
+
 describe('group focus', () => {
   it.effect('focuses the group a press lands in when its body handles the press', () =>
     Effect.gen(function* () {
@@ -65,6 +77,52 @@ describe('group focus', () => {
 
       const focused = yield* appeared(element, `[data-wb-group="${group}"][data-active-group="true"]`)
       expect(focused.getAttribute('data-wb-group')).toBe(group)
+    }),
+  )
+
+  it.effect('shows the tab a press opens, though the press landed in another group', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registry.registerKind({ id: 'pressable', title: 'Pressable', body: () => Promise.resolve(pressedBody) })
+      registry.registerKind({ id: 'opening', title: 'Opening', body: () => Promise.resolve(openingBody) })
+      const opened = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'pressable' }), { kind: 'opening' })
+      const [, second] = Object.keys(opened.panels)
+      if (second === undefined) return expect.fail('two panels')
+      const left = opened.active ?? ''
+      const moved = Layouts.movePanel(opened, { panel: second, to: { _tag: 'Edge', group: left, edge: 'right' } })
+      const layout = Layouts.focusGroup(moved, { group: left })
+      const part = makeLayoutPart({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      const view = makeLayoutView(registry)
+      // The press's focus comes in after the open its click made: the model it leaves is the answer.
+      let pressed: (model: LayoutModel) => void = () => undefined
+      const afterPress = new Promise<LayoutModel>(resolve => (pressed = resolve))
+      const Host = Html.component({ name: 'GroupOpenHost', model: LayoutModel, message: LayoutMessage }).make({
+        init: $ => {
+          const started = part.layoutInit()
+          return $.set(started.model).run(...started.commands)
+        },
+        update: ($, message) => {
+          const next = part.layoutUpdate($.model, message)
+          if (message._tag === 'PressedGroup' || message._tag === 'FocusedGroup') pressed(next.model)
+          return $.set(next.model).run(...next.commands)
+        },
+        subscriptions: $ => part.layoutSubscriptions($.model, message => message),
+        view: (h, model) => view(h, model, { wrap: message => message }),
+      })
+      const element = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provide(layoutCommands.pipe(Layer.provide(memoryStore))))
+
+      // A browser hands the press and its click over before the press's focus is read: both land in one task here.
+      const button = yield* appeared(element, `[data-wb-group][data-active-group="false"] [data-opens]`)
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }))
+
+      const model = yield* Effect.promise(() => afterPress)
+      const added = Object.keys(model.layout.panels).find(panel => layout.panels[panel] === undefined) ?? ''
+      expect(model.layout.active).toBe(Layouts.groupOf(model.layout, added)?.id)
     }),
   )
 })

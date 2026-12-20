@@ -1,3 +1,4 @@
+import type { ProjectScope } from '@notrecode/runtime-contracts/ui'
 import { Context, Layer, type Schema } from 'effect'
 
 /**
@@ -16,6 +17,8 @@ export interface OpenableView {
   readonly plugin?: string
   /** The words the view's registry entry declares beyond its title (`PanelKind.keywords`). */
   readonly keywords?: string
+  /** Whether the view follows the page's project scope (`PanelKind.project`); absent is global. */
+  readonly project?: ProjectScope
   /** How many things wait in it (`PanelKind.badge`): the query whose answer holds the count, and where. */
   readonly badge?: {
     readonly operation: string

@@ -103,16 +103,18 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  // Owner 2026-12-13: "claude-code/claude-opus-5-5" read as a path, and the row said nothing of how long it ran.
-  it.effect('names the model without its runtime prefix, and how long each subagent has run', () =>
+  // Owner 2026-12-13: "claude-code/claude-opus-5-5" read as a path, and the row said nothing of how long it ran. Owner
+  // 2026-12-18: the design's compact child row gives its age in minutes, as the thread rows do, not a per-second count.
+  it.effect('names the model without its runtime prefix, and gives each subagent its age as a thread row does', () =>
     Effect.gen(function* () {
       const s = yield* loaded({
         working: true,
-        rows: [child('long', { model: 'claude-code/claude-opus-5-5', startedAt: 0 })],
+        rows: [child('long', { model: 'claude-code/claude-opus-5-5', startedAt: 0 }), child('fresh', { startedAt: 100_000 })],
         now: 125_000,
       })
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('claude-opus-5-5')
-      s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'duration'))).toHaveText('2m 05s')
+      s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'age'))).toHaveText('2m')
+      s.expect(Locator.inside(row('fresh'), Locator.attr('data-part', 'age'))).toHaveText('now')
     }),
   )
 

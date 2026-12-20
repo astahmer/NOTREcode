@@ -130,22 +130,6 @@ const combineProbe = (outcomes: ReadonlyArray<{ readonly status: ProbeStatus; re
   return { status, residual: relevant.map(outcome => outcome.residual).join('\n') }
 }
 
-/** Check statuses a rerun may clear: the run itself broke, not the code it checked. `failed` only when the goal opts in. */
-const transientStatuses: ReadonlyArray<string> = ['timed-out', 'error']
-
-/**
- * Which required checks of a receipt a retry reruns. None when a required check failed for real and failures are not
- * retried: a rerun would only spend the time and say the same.
- */
-const checksToRetry = (input: {
-  readonly results: ReadonlyArray<{ readonly checkId: string; readonly status: string; readonly required: boolean }>
-  readonly retryFailed: boolean
-}): ReadonlyArray<string> => {
-  const red = input.results.filter(result => result.required && result.status !== 'passed')
-  const retryable = (status: string) => transientStatuses.includes(status) || (input.retryFailed && status === 'failed')
-  return red.every(result => retryable(result.status)) ? red.map(result => result.checkId) : []
-}
-
 /** The judge memo's key: the exact question it answered, so a changed criterion, evidence or model asks again. */
 const judgeKey = (input: { readonly criteria: string; readonly evidence: string; readonly model: string | undefined }) =>
   fnv1a([input.criteria, input.evidence, input.model ?? ''].join('\u0000'))
@@ -169,7 +153,6 @@ export class GoalRules {
   static readonly stallAdviceDue = stallAdviceDue
   static readonly reportBlock = reportBlock
   static readonly combineProbe = combineProbe
-  static readonly checksToRetry = checksToRetry
   static readonly judgeKey = judgeKey
   static readonly nextAction = nextAction
 }

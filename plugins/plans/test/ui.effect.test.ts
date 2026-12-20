@@ -58,6 +58,8 @@ const step = (key: string, over: Partial<PlanStepView>): PlanStepView => ({
   rounds: 0,
   receiptId: null,
   rollback: null,
+  decidedBy: null,
+  roundTokens: null,
   ...over,
 })
 

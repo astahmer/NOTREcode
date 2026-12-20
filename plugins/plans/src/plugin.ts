@@ -1,5 +1,6 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { todosGet } from '@notrecode/agent-plan/contracts'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
@@ -135,7 +136,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
         )
 
       const summaryOf = (row: PlanRow, run: RunDetail, definition: PlanDefinition): PlanSummary => {
-        const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state })
+        const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state, runId: run.runId, turnTokens: null })
         const current = steps.find(step => step.state === 'running' || step.state === 'waiting')
         return {
           id: row.id,
@@ -170,7 +171,19 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             )
           const definition = yield* definitionOf(run)
 
-          const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state })
+          // Each round's turn meters its calls under its own run id, so the step's tokens are exact, not a time window. No
+          // usage plugin (or a store that fails to read) leaves the meter null: a step's state never depends on it.
+          const metered = yield* Effect.result(kernel.invoke(usageReport, { groupBy: 'run', thread: row.threadId }))
+          const turnTokens =
+            metered._tag === 'Success'
+              ? new Map(
+                  metered.success.groups.flatMap((group): ReadonlyArray<readonly [string, number]> =>
+                    group.key === null ? [] : [[group.key, group.inputTokens + group.outputTokens]],
+                  ),
+                )
+              : null
+          const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state, runId: run.runId, turnTokens })
+
           return {
             summary: summaryOf(row, run, definition),
             detail: {

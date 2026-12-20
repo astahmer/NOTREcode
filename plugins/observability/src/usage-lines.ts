@@ -25,6 +25,7 @@ const noneOf = {
   account: '(no account)',
   project: '(no project)',
   hour: '(no time)',
+  run: '(no run)',
 } as const satisfies Readonly<Record<UsageGroupBy, string>>
 
 /** An hour key is the hour's start in epoch milliseconds; it reads as the ISO hour it starts (`2026-12-01T10:00Z`). */

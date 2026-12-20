@@ -41,6 +41,8 @@ import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
 import { mailMentionSource, messagesPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { WakeAdvice, type WakeAdviceMode } from './wake-advice.ts'
 
 export interface AgentMailOptions {
   /** Hops a conversation across three or more parties may take (a reply, or a mail from a turn a mail woke, is one deeper). Default 6. */
@@ -53,6 +55,8 @@ export interface AgentMailOptions {
   readonly followMillis?: number
   /** Answers one mail takes before a further one is refused (a peer must not flood a mailbox thread). Default 3. */
   readonly maxAnswers?: number
+  /** Whether a mail whose sender left `wake` unset is put to a judge (`decide.ask`) first: `decide` posts FYI mail without a turn. Default `off`. */
+  readonly wakeAdvice?: WakeAdviceMode
 }
 
 const nativeTurnKind = 'agent.turn'
@@ -148,6 +152,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const maxAnswers = options.maxAnswers ?? 3
       const rateLimit = options.rateLimit ?? { max: 30, perSeconds: 60 }
       const followFor = Duration.millis(options.followMillis ?? 600_000)
+      const wakeAdvice = options.wakeAdvice ?? 'off'
 
       const asMailer = (from: Participant, invocation: Invocation) =>
         withInvocation({ ...invocation, participant: { id: `mail:${from.id}`, kind: 'automation', onBehalfOf: from } })
@@ -890,7 +895,11 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             at,
           }
           const queued = yield* store.insert(Option.isSome(reply) ? { ...record, reply: reply.value } : record)
-          const wake = input.wake ?? true
+          const local = target.kind === 'agent' || target.kind === 'thread' || target.kind === 'run'
+          const wake =
+            local && WakeAdvice.due({ advice: wakeAdvice, wake: input.wake, replyTo: input.replyTo })
+              ? yield* WakeAdvice.wake(kernel, { from: from.id, body: input.body })
+              : (input.wake ?? true)
           const delivered = yield* (
             target.kind === 'remote'
               ? input.via === 'peer'
@@ -963,6 +972,17 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       })
 
       return [
+        DecisionCallers.declare({
+          plugin: 'agent-mail',
+          callers: [
+            {
+              id: 'wake',
+              question: 'Does this mail need its recipient now, or is it FYI for their next turn?',
+              setting: 'plugins.builtin.agent-mail.config.wakeAdvice',
+              active: wakeAdvice === 'decide',
+            },
+          ],
+        }),
         contribute(agentsSend).impl({
           name: 'agent-mail',
           run: input =>

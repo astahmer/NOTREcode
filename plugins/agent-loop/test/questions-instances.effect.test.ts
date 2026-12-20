@@ -100,7 +100,11 @@ const settled = (element: Element, predicate: () => boolean) =>
 
 const rowsOf = (element: Element, panel: string) =>
   [...element.querySelectorAll(`[data-panel="${panel}"] [data-question-row]`)].map(row => ({
-    text: row.querySelector('[data-open]')?.textContent ?? '',
+    // An open row shows the question whole in its body; a folded one, one line before its meta line.
+    text:
+      (
+        row.closest('[data-question-item]')?.querySelector('[data-question-text]') ?? row.querySelector('[data-question-meta]')?.previousElementSibling
+      )?.textContent?.trim() ?? '',
     meta: row.querySelector('[data-question-meta]')?.textContent ?? '',
   }))
 

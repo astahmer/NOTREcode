@@ -74,8 +74,9 @@ export const notificationsLauncher = {
 } satisfies UiContribution
 
 /**
- * The thread list's unread pill (`./ui/row-badge.ts`): a `thread.row.badges` item, so the list knows nothing of the
- * inbox and another plugin can badge a row the same way. Disabling the plugin removes the pill with it.
+ * The thread list's unread notices (`./ui/row-badge.ts`): a `thread.row.badges` item, so the list knows nothing of the
+ * inbox and another plugin can badge a row the same way. It draws no pill, only a count a screen reader reads, and reads a
+ * picked thread's notices. Disabling the plugin removes it.
  */
 export const rowBadge = {
   _tag: 'SlotItem',
@@ -90,7 +91,7 @@ export const rowBadge = {
  * The inbox's two counts as status items (`inbox.counts`): what is unread for the person (For you and Needs action,
  * never the agents' runs), and what waits on a person (warning tone).
  * `notre status` prints them under Activity; a bar (the web's, the TUI's line) offers them hidden, beside the thread
- * list's unread pill and the rail's bell, which count the same rows.
+ * list's unread count and the rail's bell, which count the same rows.
  */
 export const unreadStatus = {
   _tag: 'StatusItem',

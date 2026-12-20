@@ -1,6 +1,6 @@
 import type { IslandParams } from '@notrecode/web-plugin'
 import type { Registry } from '@notrecode/docklayout/ui/body'
-import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@notrecode/docklayout/tree'
+import { documentVersion, type Layout, type LayoutDocument, Layouts, type Panel } from '@notrecode/docklayout/tree'
 import { islands } from '../effect-ui/islands.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
@@ -83,7 +83,9 @@ export const slotBudget = (slot: string) => (slot === shellSlots.threadHeader ||
  */
 const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
-  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId' })
+  // `project: 'opens'` (VP24): a new-thread tab opens on the project the bubbles chose, so its folder chip starts there; a
+  // tab of a thread keeps the thread's own project (its `threadId` is set, see the layout's `onScopedProject`).
+  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId', project: 'opens' })
   registry.registerKind({
     id: shellKinds.settings,
     title: 'Settings',
@@ -124,8 +126,8 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   }
 }
 
-/** A 240 px thread column beside its 60 px rail, no right edge (owner round 12; resizable, kept per device with the layout). */
-const leftDock = { collapsed: false, width: 240 } as const
+/** A 320 px thread column beside its 60 px rail, no right edge: room for the Doop sidebar's rows (resizable, kept per device with the layout). */
+const leftDock = { collapsed: false, width: 320 } as const
 const rightDock = { group: null, collapsed: false, width: 320 } as const
 
 /**
@@ -164,6 +166,8 @@ const upgradeLayout = (layout: Layout): Layout => {
 
 /** The shell's layout: its kinds, the thread a tab shows, the arrangement a new device starts from and its upgrade. */
 export class ShellLayout {
+  /** The panel kinds on screen (the focused tab's, each unfolded side dock's), for the project's apps to mark theirs (VP8). */
+  static readonly shownKinds = Layouts.shownKinds
   static readonly threadOf = threadOf
   static readonly agentOf = agentOf
   static readonly projectOf = projectOf

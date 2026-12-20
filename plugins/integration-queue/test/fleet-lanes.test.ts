@@ -109,6 +109,11 @@ describe('fleet lanes', () => {
       'selected\n1:a\n2:b\n3:c\n4:d\n',
     )
     assert.strictEqual(LaneRules.batch(['9:z', '1:a'], heavy, { seconds: new Map([['z', 4_000]]), fallbackSeconds: 120, capSeconds: 900 }), 'selected\n9:z\n')
+    // Every line of a batch shares one gate's fixed cost: 150 + (300 - 150) × 4 = 750 fits 900 s, so all four go.
+    assert.strictEqual(
+      LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy, { seconds, fallbackSeconds: 120, capSeconds: 900, sharedSeconds: 150 }),
+      'selected\n1:a\n2:b\n3:c\n4:d\n',
+    )
     const records = '{"lines":["a"],"gateSeconds":217}\n{"lines":["a"],"gateSeconds":64}\n{"lines":["b"],"gateSeconds":88}'
     assert.strictEqual(LaneRules.gateSeconds(records, 'a'), 64)
     assert.strictEqual(LaneRules.gateSeconds(records, 'nothing'), 0)

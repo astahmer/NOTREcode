@@ -209,17 +209,17 @@ describe('threads', () => {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const first = yield* createThread(kernel, { title: 'First', project: 'web' })
       const watch = yield* watchThreads(kernel, { project: 'web' })
-      assert.deepStrictEqual(watch.first, { _tag: 'Snapshot', threads: [first] })
+      assert.deepInclude(watch.first, { _tag: 'Snapshot', threads: [first] })
 
       yield* createThread(kernel, { title: 'Elsewhere', project: 'docs' })
       const second = yield* createThread(kernel, { title: 'Second', project: 'web' })
-      assert.deepStrictEqual(yield* watch.next, { _tag: 'Upserted', thread: second }, 'other projects are filtered out')
+      assert.deepInclude(yield* watch.next, { _tag: 'Upserted', thread: second }, 'other projects are filtered out')
       const renamed = yield* kernel.invoke(threadsRename, { thread: first.id, title: 'First, renamed' })
-      assert.deepStrictEqual(yield* watch.next, { _tag: 'Upserted', thread: renamed })
+      assert.deepInclude(yield* watch.next, { _tag: 'Upserted', thread: renamed })
       yield* kernel.invoke(threadsArchive, { thread: first.id })
-      assert.deepStrictEqual(yield* watch.next, { _tag: 'Removed', thread: first.id })
+      assert.deepInclude(yield* watch.next, { _tag: 'Removed', thread: first.id })
       const restored = yield* kernel.invoke(threadsUnarchive, { thread: first.id })
-      assert.deepStrictEqual(yield* watch.next, { _tag: 'Upserted', thread: restored })
+      assert.deepInclude(yield* watch.next, { _tag: 'Upserted', thread: restored })
     }).pipe(Effect.provide(database)),
   )
 

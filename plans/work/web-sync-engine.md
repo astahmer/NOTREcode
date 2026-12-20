@@ -309,6 +309,12 @@ identity. Keyset pages stay as they are.
 - Fails first: a property test that delays a page, archives a row, disconnects past the retained history, reconnects
   and injects duplicate deltas expects exact SQLite membership and order, no resurrected row and one relist (today a
   delayed page can resurrect an archived thread); the S0 row "archive 1 of 200 ≤ 2 kB, 0 `threads.list`".
+- Owner stars to read first: [wzhudev/reverse-linear-sync-engine](https://github.com/wzhudev/reverse-linear-sync-engine)
+  (bootstrap snapshot + `lastSyncId` delta packets, the watermark/`since` shape),
+  [neondatabase/electric](https://github.com/neondatabase/electric) (shape `offset`/`handle` resume and the
+  must-refetch answer, the `Gone` shape), [TimMikeladze/reflectdb](https://github.com/TimMikeladze/reflectdb) (live
+  queries over one WebSocket, membership apart from rows), [tinyplex/tinybase](https://github.com/tinyplex/tinybase)
+  (one normalized table, derived indexes and counts).
 
 ### S5 — Messages and runs by revision; thread open by delta
 
@@ -318,6 +324,13 @@ identity. Keyset pages stay as they are.
 
 - Fails first: reopening a seeded 500-message thread expects ≤ 5 kB and 0 list calls (today the tail again); cold
   open expects ≤ 150 kB p95 with 50 large tool messages; a thread tab held idle 60 s expects 0 `runs.get`.
+- Owner stars to read first: [livestorejs/livestore](https://github.com/livestorejs/livestore) (an event log pulled by
+  sequence number, the `since: seq` reopen),
+  [typeonce-dev/sync-engine-web](https://github.com/typeonce-dev/sync-engine-web) (Effect client sync in a worker),
+  [syncular/syncular](https://github.com/syncular/syncular) (cursor-based SQL pull with a TypeScript core),
+  [electric-sql/pglite](https://github.com/electric-sql/pglite) +
+  [timzolleis/effect-db-collection](https://github.com/timzolleis/effect-db-collection) (TanStack DB collections over
+  Effect, for the kept per-thread page). Starboard has no Replicache or Zero entry.
 
 ### S6 — Server-side readers read tails, not histories
 
@@ -369,16 +382,16 @@ Inventory against `main@origin` `2f6c24d3`, 2026-12-19. Numbers: `.tmp/sync-engi
 
 | Slice | State | Proof, or what is missing |
 | --- | --- | --- |
-| S0 | partial | Landed: caller-kind split and hourly totals `d7aa4bbb`, `until` window `ee50b968` (`plugins/observability/test/analytics.test.ts`); recorder `fad2b6a9`, `acaec7d6`. Missing: split by channel and calling span; `verification/bench/web-traffic` budget judge over the Targets table |
+| S0 | landed (budget judge, CI record); channel split DEFERRED | Landed: caller-kind split and hourly totals `d7aa4bbb`, `until` window `ee50b968` (`plugins/observability/test/analytics.test.ts`); recorder `fad2b6a9`, `acaec7d6`; `verification/bench/web-traffic` budget judge on line `l-sync-s0-traffic-budget` (`verification/test/traffic-budget.test.ts`: at-ceiling green, one call over red, idle total 101/100 red). Ceilings from scratch records on `bfa30728` (`.tmp/web-traffic/2026-12-20/`): cold 88 calls / 4 029 kB, idle 5 min panel closed 97 calls / 284 kB (target ≤ 100), panel open 142 / 6 187 kB; the panel record judged as `idle` exits 1 with 7 red rows. CI: `verification/test/web-traffic-budget.system.test.ts` (line `l-sync-s0-ci-record`, `system` job) starts a scratch instance, records `cold` 30 s and `idle-2min` (2 min panel closed, ceiling 93 calls from two runs at 74) and fails on a red row. Split by channel and calling span: DEFERRED in `plans/31-deferred.md` (caller kind already splits human from agent; the web gate needs no channel) |
 | S1 | landed | `bd8f53b4` keys + `invalidates`, `41f127d2` `maxAge`, `1ad141dc` overlays, `95165984` + `52379915` linger (`kept-streams.ts` deleted), `8171ea82` remembered answer, `a692f03f`, `1de5d04b`, `318c9130` (`packages/transport/test/client-coalesce.test.ts`). `questions.answer` is the first operation to declare `invalidates` (S1b) |
 | S1b | landed | `l-sync-s1b-optimistic-answers`: the Questions panel, the thread's question card and its waiting form answer through the transport `optimistic` overlay and settle at the press, back with the refusal on a failed answer (`plugins/agent-loop/test/answer-overlay.test.ts`, real kernel behind a real socket); `questions.answer` invalidates `questions.*` and `inbox.*` only. The inbox count is not guessed (the page cannot know whether the row was unread): it reads again |
 | S1c | partial | `a3f6498c` writes on every edit and renames a lost `@Image` (`apps/web/test/draft-saved-on-edit.test.ts`), `37d16336`, `9e916109`. Missing: the scratch serve restart + reload check; the server draft as source of truth stays `PREFERRED` |
 | S2 | partial, rest deferred | `1de5d04b`, `3b42b959` one catalog read per kernel generation, `ff51475e` onboarding reads the catalog on show (`packages/transport/test/client-coalesce.test.ts`, `plugins/plugin-manager/test/onboarding.effect.test.ts`). No `ifGeneration` / `NotModified` / Cache Storage |
 | S3 | partial, rest deferred | Pushes instead of polls: `edde95ad` watchtower, `24a9f7c4` + `c17762af` processes, `ac06c7ff` + `aa67d435` installation, `1f3b3058` fleet, `13e182da` budgets, `1ac73ce9` accounts, `f5affa9d` status lines, `24d6461d` 5 min fallback, `8e0ba2d4` counts (`plugins/watchtower/test/watch.test.ts`, `plugins/budgets/test/status-item-watch.test.ts`, `packages/web-plugin/test/query-answers.test.ts`). Left: `host.metrics` (owner P2), `keepAwake.status`, `inbox.counts`; no server-side conflation |
-| S4 | deferred | Nothing landed |
-| S5 | partial, rest deferred | `0f3a73ee` one shared new-messages watch (`plugins/threads/test/latest-messages.effect.test.ts`), `318c9130` pages read once (`apps/web/test/thread-view-messages-once.test.ts`), `ee3f06cf` `runs.watch` per thread (`plugins/runs/test/runs.test.ts`). No `since` reopen, no compact projection |
+| S4 | deferred | Nothing landed. Owner stars to read first are listed under S4 above |
+| S5 | partial, rest deferred | `0f3a73ee` one shared new-messages watch (`plugins/threads/test/latest-messages.effect.test.ts`), `318c9130` pages read once (`apps/web/test/thread-view-messages-once.test.ts`), `ee3f06cf` `runs.watch` per thread (`plugins/runs/test/runs.test.ts`). No `since` reopen, no compact projection. Owner stars to read first are listed under S5 above |
 | S6 | owned by thread `6e9fd9dd` | No server-side tail read landed in the last 600 revisions. Line `l-sync-messages-once` bounds `messages.list` to 4 reads at once, served thread by thread (`plugins/threads/test/messages-list-bound.test.ts`). Scratch serve, 41 concurrent desc pages on one 600 × 20 kB thread, 5 rounds: limit 200 peak RSS 1054/1012 → 909/832 MB, another thread's open p95 423/294 → 329/261 ms, the burst itself 0.7 → 1.0–1.7 s; limit 50, 10 rounds: 775 → 768 MB, p95 165 → 230 ms. A single unkeyed bound measured 786 MB but p95 842 ms. `6e9fd9dd`'s heap-cap trial (512 MB old space, 40-call bursts × 30 rounds of 200 × 20 kB pages) died of OOM 2/2 before; with the bound it survives 3/3, 1200 calls and 0 failures, flood peak 794–817 MB (1034 MB uncapped before). The permit ends when the read answers, so the transport's encoding is not bounded |
 | S7 | deferred | Nothing landed |
 | S8 | deferred | Nothing landed |
 
-Next, small and paying: the S0 budget judge, the S1c restart check, then the next writes onto the overlay (archive, rename, mark read).
+Next, small and paying: the S1c restart check, then the next writes onto the overlay (archive, rename, mark read).

@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { WakeAdvice } from './wake-advice.ts'
 
 const AgentMailConfig = Schema.Struct({
   /** Hops a mail exchange across three or more agents may take before a message is refused as a loop. Default 6. */
@@ -23,6 +24,11 @@ const AgentMailConfig = Schema.Struct({
   /** Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3. */
   maxAnswers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
     description: 'Answers one mail takes before a further one is refused, so a peer cannot flood a mailbox thread. Default 3.',
+  }),
+  /** Whether a mail whose sender left `wake` unset is put to a judge first, so FYI mail is posted without a turn. Default `off`. */
+  wakeAdvice: Schema.optionalKey(Schema.Literals(WakeAdvice.modes)).annotate({
+    description:
+      'Ask a judge (`decide.ask`) whether a mail needs its recipient now: `decide` posts FYI mail without starting a turn (read at the next one, never dropped), `off` always wakes. A sender’s explicit `wake` and replies are never judged. Default `off`, because it spends model tokens per mail.',
   }),
 })
 type AgentMailConfig = typeof AgentMailConfig.Type

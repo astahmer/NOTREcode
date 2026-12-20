@@ -3,8 +3,8 @@ import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef } from '@notrecode/kernel/operation'
-import { runsGet, runsSignal, runsStart } from '@notrecode/runs'
-import { activity, awaitEvent, StepRecords } from '@notrecode/runs/authoring'
+import { runsCancel, runsGet, runsSignal, runsStart } from '@notrecode/runs'
+import { activity, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { messagesList, messagesSend } from '@notrecode/threads/contracts'
 import type { TriggerAction } from '@notrecode/triggers/contracts'
 import { Template } from '@notrecode/triggers'
@@ -59,10 +59,10 @@ export interface PlanSettings {
  * step, derives another. Flattened because both end up in a CLI argument and a URL, and neither may carry the `/` and `:`
  * the journal key is written with.
  */
-const roundIdentityOf = (idempotencyKey: string) => {
-  const flat = idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')
-  return { correlationId: `${flat}-instruction`, runId: `${flat}-turn` }
-}
+const roundIdentityOf = (idempotencyKey: string) => ({
+  correlationId: `${idempotencyKey.replaceAll('/', '-').replaceAll(':', '-')}-instruction`,
+  runId: PlanKeys.turnRunIdOf(idempotencyKey),
+})
 
 /**
  * The instruction, posted once per round. Its correlation is the round's own durable key, so a retry after a crash between
@@ -156,6 +156,21 @@ const turnOnce = Effect.fn('plan round turn')(function* (input: { readonly plan:
       } satisfies TurnOutcome)
 })
 
+/**
+ * The round's turn, cancelled with the plan: a cancel waits for the plan's next activity boundary, and a round's activity
+ * waits on its turn, so without this a cancelled plan runs on until the turn ends by itself.
+ */
+const turnStoppedWithPlan = Effect.fn('plan round turn stopped with plan')(function* (input: { readonly plan: PlanRunInput; readonly runId: string }) {
+  const kernel = yield* Kernel
+  const scope = yield* RunScope
+  const stop = scope.stopRequested.pipe(
+    Effect.andThen(kernel.invoke(runsCancel, { runId: input.runId, reason: `plan ${input.plan.planId} was cancelled` })),
+    Effect.ignore,
+  )
+
+  return yield* Effect.scoped(Effect.andThen(Effect.forkScoped(stop), turnOnce(input)))
+})
+
 /** The refusals of a turn with nothing it can run on (none named, or the remembered one lost): the step waits for a person to pick a model. */
 const unroutedTags = ['TurnRouteMissing', 'TurnRouteLost', 'AgentModelMissing']
 
@@ -199,7 +214,7 @@ const roundOf = (input: { readonly plan: PlanRunInput; readonly step: Step; read
           correlationId: identity.correlationId,
         })
         if (posted.error !== null) return { via: 'do', actions: declared.ran, turnRunId: null, turnState: null, error: posted.error } satisfies RoundOutput
-        const turn = yield* turnOnce({ plan: input.plan, runId: identity.runId })
+        const turn = yield* turnStoppedWithPlan({ plan: input.plan, runId: identity.runId })
 
         return {
           via: 'do',
@@ -269,6 +284,8 @@ const proved = Effect.fn('plan step proved')(function* (input: {
   readonly round: number
   readonly outcome: Extract<ConditionOutcome, { _tag: 'Passed' }>
 }) {
+  // Journaled first, so the plan reads the step done from here on, even from its own `after` and `onComplete` work.
+  yield* activity(PlanKeys.passedActivityOf(input.step.key), Effect.succeed(null), { output: Schema.Null })
   if (input.outcome.receiptId !== null) yield* journalReceipt({ step: input.step, round: input.round, receiptId: input.outcome.receiptId })
   if (input.step.after !== undefined)
     yield* activity(PlanKeys.afterActivityOf(input.step.key), () => runActions({ plan: input.plan, actions: input.step.after ?? [] }), {
@@ -348,6 +365,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           Effect.succeed({ via: 'probe', actions: 0, turnRunId: null, turnState: null, error: null } satisfies RoundOutput),
           { output: RoundOutput },
         )
+        yield* activity(PlanKeys.heldActivityOf(input.step.key, round), Effect.succeed(null), { output: Schema.Null })
         return yield* proved({ plan: input.plan, step: input.step, round, outcome: probe })
       }
     }
@@ -366,6 +384,21 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           reason: `round ${round} of step ${input.step.key} could not start a turn: ${refusal}`,
           hint: `Pick a model for thread ${input.plan.threadId} (its composer's model picker), then continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…").`,
         }))
+      continue
+    }
+    // A person cancelled the round's turn: another round would only redo what they stopped, so the step asks them first.
+    if (roundOutput.turnState === 'cancelled') {
+      park += 1
+      allowed =
+        Math.max(allowed, round) +
+        (yield* parked({
+          plan: input.plan,
+          step: input.step,
+          park,
+          reason: `the turn of round ${round} of step ${input.step.key} was cancelled`,
+          hint: `Continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"), or cancel the plan.`,
+        }))
+      repair = false
       continue
     }
     attempt += 1

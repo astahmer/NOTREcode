@@ -1,5 +1,6 @@
 import { Command, Component } from '@effect/ui'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ReasoningEffort, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
@@ -396,6 +397,18 @@ const DispatchPageEvent = Command.make('DispatchPageEvent', { args: { event: Sch
   }),
 )
 
+/**
+ * The More sheet back at its top, ready to change project (VP23): the sheet is one scrolling page that stays drawn while
+ * closed, so its last scroll would come back with it. The position is the element's own `scrollTop`.
+ */
+const ScrollSheetToTop = Command.make('ScrollSheetToTop', { args: {} }, () =>
+  Effect.sync(() => {
+    const sheet = document.querySelector('#sidebar')
+    if (sheet instanceof HTMLElement) sheet.scrollTop = 0
+    return ShellMessage.MovedFocus()
+  }),
+)
+
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
   Effect.sync(() => {
     const element = document.querySelector(selector)
@@ -552,6 +565,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     defaultDocument: ShellLayout.defaultDocument,
     upgrade: ShellLayout.upgrade,
     recoverLoad: BuildSkew.recoverLoad,
+    // The project the bubbles chose (views-and-projects VP21), read at each open: a view that opens on it takes it.
+    scopedProject: () => (typeof document === 'undefined' ? undefined : (document.documentElement.getAttribute(scopedProjectAttribute) ?? undefined)),
   })
 
   /** Pins or unpins every thread panel `pins` names, without moving the focus (a list press keeps the caret in the list). */
@@ -577,7 +592,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * Matches the live thread panels to the layout's thread tabs: a new tab gets a panel, a closed one loses it, and a
    * tab retargeted to another thread shows that thread. The focused thread tab becomes the one the chrome acts on.
    */
-  const syncThreads = (model: ShellModel): ShellStep => {
+  const syncThreads = (model: ShellModel, asked?: string): ShellStep => {
     const panels = ShellRead.threadPanelsOf(model.panels.layout)
     const open = new Set(panels.map(panel => panel.id))
     const threads = Record.filter(model.threads, (_, key) => open.has(key))
@@ -600,6 +615,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         threads[panel.id] = showThread(opened.model, thread)
         commands.push(...lifted(opened.commands, toThreads(panel.id)))
       } else if (model.threadSync[panel.id] !== threadId && item.threadView.threadId !== threadId) threads[panel.id] = showThread(item, thread)
+      // New thread pressed on the new-thread page already open, with a project chosen (VP24): the tab keeps its draft and
+      // starts on that project's folder; with none chosen it stays as it is.
+      else if (panel.id === asked && threadId === '' && thread.project !== '' && item.threadView.threadId === '' && item.threadView.project !== thread.project)
+        threads[panel.id] = showThread(item, thread)
     }
     const focused = ShellRead.focusedPanel(model.panels.layout)
     const currentPanel =
@@ -991,6 +1010,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       ToggledSidebar: (): ShellStep =>
         step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
           MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
+          // Opened from the logo's chip or the bar's More, the sheet starts on its bubbles, not where it was left (VP23).
+          ...(model.sidebarOpen ? [] : [ScrollSheetToTop.make({})]),
         ]),
       ClosedSidebar: (): ShellStep =>
         model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
@@ -1611,7 +1632,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const opened = update(result.model, ShellMessage.RequestedThreadPanel({ request }))
     const rest = opened.commands.filter(command => command.name !== 'OpenThreadPanel')
     const moved = update(opened.model, toPanels(LayoutMessage.OpenedPanel(openingOf(request))))
-    const synced = syncThreads(moved.model)
+    const synced = syncThreads(moved.model, request.threadId === '' ? ShellRead.focusedPanel(moved.model.panels.layout)?.id : undefined)
     return step(synced.model, [...result.commands, ...rest, ...moved.commands, ...synced.commands])
   }
 

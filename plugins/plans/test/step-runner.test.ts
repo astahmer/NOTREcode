@@ -3,13 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
-import { runsSignal } from '@notrecode/runs'
+import { runsCancel, runsGet, runsList, runsSignal } from '@notrecode/runs'
 import { checksRuns } from '@notrecode/project-checks/contracts'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Queue, Ref, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type PlanDefinition, plansCancel, plansGet, plansStart } from '../src/index.ts'
-import { alice, session, turnCounter, untilState } from './harness.ts'
+import { planRunKind } from '../src/contracts.ts'
+import { alice, holdingTurns, session, type TurnCounter, turnCounter, untilParked, untilState } from './harness.ts'
 
 /**
  * The step engine on its own: a round is one attempt, a condition decides it, and a step that cannot go on parks on
@@ -34,20 +35,22 @@ const scratch = Effect.gen(function* () {
  */
 const scenario = (
   title: string,
-  body: (kernel: KernelShape) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>,
+  body: (kernel: KernelShape, agent: TurnCounter | undefined) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>,
   checks?: ReadonlyArray<CheckDefinition>,
-  options: { readonly realLoop?: boolean } = {},
+  options: { readonly realLoop?: boolean; readonly holding?: boolean } = {},
 ) =>
-  it.effect(
+  // A held turn is waited on with real time: the test clock never ends a wait that bounds a hang.
+  (options.holding === true ? it.live : it.effect)(
     title,
     () =>
       Effect.gen(function* () {
         const { root, home } = yield* scratch
+        const counter = options.realLoop === true ? undefined : yield* options.holding === true ? holdingTurns : turnCounter
         const use = Effect.gen(function* () {
           const kernel = yield* Kernel
-          yield* body(kernel)
+          yield* body(kernel, counter)
         })
-        const agent = options.realLoop === true ? {} : { agent: yield* turnCounter }
+        const agent = counter === undefined ? {} : { agent: counter }
         const asked = checks === undefined ? { home, use, ...agent } : { home, use, ...agent, checks: { root, definitions: checks } }
         yield* session(asked)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -55,6 +58,13 @@ const scenario = (
   )
 
 const threadOf = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
+
+/** The run behind a thread's plan, for a plan whose `plans.start` is still driving it (the plan row is written after). */
+const planRunOf = (kernel: KernelShape, threadId: string) =>
+  kernel.invoke(runsList, { threadId, kind: planRunKind }).pipe(
+    withInvocation(alice),
+    Effect.flatMap(runs => (runs[0] === undefined ? Effect.die(`thread ${threadId} runs no plan`) : Effect.succeed({ runId: runs[0].runId }))),
+  )
 
 describe('the step engine', () => {
   scenario('a condition this installation cannot run parks the plan with what to load, instead of failing it', kernel =>
@@ -207,5 +217,54 @@ describe('the step engine', () => {
       )
       assert.include(text, 'the announcement was taken back', 'the step that declared a rollback undid itself')
     }),
+  )
+
+  scenario(
+    'cancelling a plan cancels the turn its round waits on, and the plan stops',
+    (kernel, agent) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a plan to stop')
+        const plan: PlanDefinition = {
+          title: 'Work until stopped',
+          steps: [{ key: 'work', title: 'Do the work', do: 'Do the work.', condition: { _tag: 'Checks', checks: ['red'] } }],
+        }
+        // plans.start drives the plan until it settles or parks, and this round's turn holds: start it beside the test.
+        yield* Effect.forkScoped(kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice)))
+        const turn = yield* Queue.take(agent?.holding ?? (yield* Queue.unbounded<string>()))
+        const started = yield* planRunOf(kernel, thread.id)
+
+        yield* kernel.invoke(runsCancel, { runId: started.runId, reason: 'not now' }).pipe(withInvocation(alice))
+        const stopped = yield* untilState(started.runId, 'cancelled').pipe(Effect.timeoutOption('5 seconds'))
+        assert.isTrue(Option.isSome(stopped), 'the plan reached cancelled instead of waiting on its round turn')
+        const turnRun = yield* kernel.invoke(runsGet, { runId: turn }).pipe(withInvocation(alice))
+        assert.strictEqual(turnRun.state, 'cancelled', 'the round turn was cancelled with the plan')
+      }),
+    [{ id: 'red', command: 'false' }],
+    { holding: true },
+  )
+
+  scenario(
+    'a round whose turn was cancelled parks the step instead of starting another round',
+    (kernel, agent) =>
+      Effect.gen(function* () {
+        const holding = agent?.holding ?? (yield* Queue.unbounded<string>())
+        const thread = yield* threadOf(kernel, 'a turn to stop')
+        const plan: PlanDefinition = {
+          title: 'Work until a person stops the turn',
+          steps: [{ key: 'work', title: 'Do the work', do: 'Do the work.', condition: { _tag: 'Checks', checks: ['red'] } }],
+        }
+        yield* Effect.forkScoped(kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice)))
+        const turn = yield* Queue.take(holding)
+        const started = yield* planRunOf(kernel, thread.id)
+
+        yield* kernel.invoke(runsCancel, { runId: turn, reason: 'wrong direction' }).pipe(withInvocation(alice))
+        const next = yield* Effect.raceFirst(Effect.as(untilParked(started.runId), 'parked'), Effect.as(Queue.take(holding), 'another round')).pipe(
+          Effect.timeoutOption('5 seconds'),
+        )
+        assert.deepStrictEqual(next, Option.some('parked'), 'the step parked on plan.extend after its turn was cancelled')
+        assert.strictEqual(yield* Ref.get(agent?.calls ?? (yield* Ref.make(0))), 1, 'one turn, no second round')
+      }),
+    [{ id: 'red', command: 'false' }],
+    { holding: true },
   )
 })

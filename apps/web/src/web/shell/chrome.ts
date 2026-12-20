@@ -276,18 +276,29 @@ export const shellStyles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
-  // Discord's server column under the rail's + (Martin Ledoux, 2026-12-07): a hairline, then the projects' tiles.
+  // Discord's server column at the rail's top (VP8, B8): the projects' tiles, then a hairline over the launchers. Many
+  // projects scroll inside it, as Discord's servers do, and it never takes more than half the rail: the launchers and the
+  // foot (Settings, plugins, the connection) stay in view (QA 2026-12-18: 17 projects pushed the foot off the window).
+  // The inline padding and the top one keep the lit bubble's pill and a focus ring inside the scroller.
   railProjects: css.class({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     gap: 0.75,
-    marginTop: 0.75,
+    flex: '0 1 auto',
+    minHeight: 0,
+    maxHeight: '50%',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+    marginBottom: 0.75,
+    marginTop: -1,
     paddingTop: 1,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-    marginInline: 0.5,
+    paddingBottom: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    paddingInline: 0.5,
   }),
   // The same projects as rows of the phone's menu, under its threads.
   menuProjects: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),

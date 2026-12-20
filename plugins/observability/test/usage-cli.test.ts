@@ -50,9 +50,9 @@ describe('notre usage', () => {
         const turn = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
-          args: ['-p', 'reply with the word ok', '--yes'],
-          // `-p` answers into $NOTRE_THREAD_ID, which is how a one-shot prompt runs on an existing thread.
-          env: { NOTRECODE_SCRIPTED_MODEL: file, NOTRE_THREAD_ID: thread },
+          // A thread made by `threads new` has no route until a turn names one (4939968ff), so the turn names it.
+          args: ['chat', thread, 'reply with the word ok', '--yes', '--model', 'scripted/default'],
+          env: { NOTRECODE_SCRIPTED_MODEL: file },
         })
         assert.isTrue(turn.success, turn.output)
 

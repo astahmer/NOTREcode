@@ -52,6 +52,12 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['compact'],
     what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
   },
+  {
+    name: 'shell.rail-project-apps',
+    params: ['compact'],
+    what: 'Beside the left rail (a second 60 px column): the apps of the scoped project. Desktop only: a phone draws no second column. Nothing is drawn while no item fills it.',
+  },
+  { name: 'shell.phone-lead', params: [], what: "A strip over the phone's shown panel (the scoped project's chip); nothing is drawn while no item fills it." },
   { name: 'shell.phone-nav', params: [], what: "The phone's bottom bar: Threads, Inbox, New, Search, More." },
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
@@ -405,7 +411,10 @@ const MentionChip = Schema.Struct({
  * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
  */
 const PageCommandRun = Schema.Union([
-  Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
+  Schema.TaggedStruct('Operation', {
+    operation: Schema.NonEmptyString,
+    input: JsonObject,
+  }),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
   Schema.TaggedStruct('Copy', {
     operation: Schema.NonEmptyString,
@@ -842,6 +851,18 @@ export const ToolApproval = Schema.Struct({
 })
 export type ToolApproval = typeof ToolApproval.Type
 
+/**
+ * Whether a panel kind or a rail item follows the page's project (views-and-projects VP7, VP21): `follows` reads the
+ * project the shell's project scope chooses and hides its own project dropdown while scope is on; `opens` keeps its own
+ * project picker and opens on the chosen project (a panel opened naming no `project` takes it in `params.project`, so it
+ * must declare `project` in `params`); `global` ignores it. Undeclared means global.
+ */
+export const ProjectScope = Schema.Literals(['follows', 'opens', 'global']).annotate({
+  description:
+    "`follows`: the view shows the project the page's project scope chooses (its own project dropdown hides while scope is on); `opens`: a panel opened while one project is chosen opens filtered on it (`params.project`) and keeps its own picker; `global`: it ignores the project. Undeclared means global.",
+})
+export type ProjectScope = typeof ProjectScope.Type
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
@@ -870,6 +891,8 @@ export const UiContribution = Schema.Union([
      * it like any tab. Default false.
      */
     rail: Schema.optionalKey(Schema.Boolean),
+    /** Whether the view follows the page's project scope, or opens on it (`ProjectScope`). Default global. */
+    project: Schema.optionalKey(ProjectScope),
     /**
      * `true`: a view of one thread offered as an icon at the end of every thread's header (VS Code's editor title
      * actions), opening it on that thread (`params.threadId`). Default false.
@@ -933,6 +956,11 @@ export const UiContribution = Schema.Union([
       const missing = (kind.needs ?? []).filter(param => !(kind.params ?? []).includes(param))
       return missing.length === 0 ? undefined : `needs ${missing.join(', ')} is not one of the panel's params; declare it in params`
     }),
+    Schema.makeFilter(kind =>
+      kind.project !== 'opens' || (kind.params ?? []).includes('project')
+        ? undefined
+        : "project: 'opens' reads the chosen project from params.project; declare project in params",
+    ),
   ),
   Schema.TaggedStruct('SlotItem', {
     plugin: Schema.NonEmptyString,
@@ -984,6 +1012,8 @@ export const UiContribution = Schema.Union([
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */
     hiddenByDefault: Schema.optionalKey(Schema.Boolean),
+    /** Whether the item follows the page's project scope (`ProjectScope`), as a rail item does in the project column. Default global. */
+    project: Schema.optionalKey(ProjectScope),
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**

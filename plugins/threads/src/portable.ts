@@ -19,6 +19,7 @@ import { InvalidInput } from '@notrecode/kernel/errors'
 import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { replayApprovals } from './replay-approvals.ts'
+import { type ThreadChange, ThreadChanges } from './thread-changes.ts'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -123,6 +124,9 @@ const folderOperations = new Set([
 /** `messages.list` reads running at once across every thread; the rest queue, served thread by thread in turn. */
 const concurrentPageReads = 4
 
+/** Thread changes kept for a `threads.watch` that resumes: a client away for more of them relists once. */
+const defaultWatchHistory = 1024
+
 export interface ThreadsOptions {
   /**
    * The installation's own participant (`participant` in config): its calls are local for `projects.*` whatever door
@@ -136,8 +140,15 @@ export interface ThreadsOptions {
    * otherwise; `like` always takes the fallback, which tests use to prove both paths return the same result.
    */
   readonly search?: 'auto' | 'like'
+  /**
+   * Show a project folder's own logo or favicon in its bubble while no picture is set (read-only, read once per server
+   * start). Default on; `false` shows initials until a person sets one.
+   */
+  readonly detectProjectImages?: boolean
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
+  /** How many thread changes `threads.watch` keeps for a client that resumes with `since`; older ones answer `Gone`. */
+  readonly watchHistory?: number
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
 }
@@ -254,6 +265,11 @@ export const makePortableThreadsPlugin = (
           ),
         )
       }
+      const changes = yield* ThreadChanges.make({ retained: options.watchHistory ?? defaultWatchHistory })
+      // Revisions follow the bus, so a change another process on the same database made gets one too. A dropped
+      // delivery is a hole in the history: every cursor handed out before it answers `Gone`.
+      const followed = yield* live.bus.subscribe(threadsTopic)
+      yield* Effect.forkScoped(followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value)))))
       const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, thread), thread)
       /** Every message of a thread as the caller reads it, oldest first: `messages.list` with its guards and views. */
       const readableMessages = (thread: string) =>
@@ -276,6 +292,8 @@ export const makePortableThreadsPlugin = (
         localFolders: options.localFolders === true,
         installation: options.installation ?? localParticipant,
         serverProject: options.serverProject,
+        detectImages: options.detectProjectImages !== false,
+        detected: new Map<string, string | null>(),
       }
       return [
         ...projectContributions(projects),
@@ -472,6 +490,7 @@ export const makePortableThreadsPlugin = (
                   return {
                     ...emptyFacts(thread),
                     parent: yield* store.parentOf(thread),
+                    subagents: yield* store.childCountOf(thread),
                     empty: newest === undefined,
                     unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
                     pinned: marks.pinned,
@@ -617,8 +636,11 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
+              // Read before the rows: a change revised after this mark may be newer than the page's copy of its thread.
+              const since = changes.cursorOf(yield* changes.head)
               const page = yield* store.listThreadsPage({
                 project: input.project,
+                projects: input.projects,
                 includeArchived: input.includeArchived,
                 parent: input.parent,
                 roots: input.roots,
@@ -629,7 +651,7 @@ export const makePortableThreadsPlugin = (
               // group it apart on the first draw instead of moving the row once its facts arrive.
               const counts = yield* store.messageCounts(page.threads.map(thread => thread.id))
 
-              return { ...page, empty: page.threads.flatMap(thread => (counts.has(thread.id) ? [] : [thread.id])) }
+              return { ...page, empty: page.threads.flatMap(thread => (counts.has(thread.id) ? [] : [thread.id])), since }
             }),
         }),
         contribute(threadsSearch).impl({
@@ -666,25 +688,66 @@ export const makePortableThreadsPlugin = (
         contribute(threadsWatch).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input =>
+          run: ({ since, ...input }) =>
             Stream.unwrap(
               Effect.gen(function* () {
-                // Subscribe before reading the snapshot so no change falls between the two; upserts are idempotent.
-                const changes = yield* live.bus.subscribe(threadsTopic)
-                const snapshot = yield* store.listThreads(input)
+                const watched = (thread: Thread) => input.project === undefined || thread.project === input.project
+                const eventOf = (change: ThreadChange): ThreadsEvent => {
+                  const cursor = changes.cursorOf(change.revision)
+                  return change.thread.archivedAt !== null && input.includeArchived !== true
+                    ? { _tag: 'Removed', thread: change.thread.id, cursor }
+                    : { _tag: 'Upserted', thread: change.thread, cursor }
+                }
+                // The revision this watcher delivered up to, and the last one it told the client about.
+                let delivered = 0
+                let told = 0
+                // The mark is read before the rows, so a change between the two is sent again after it: upserts are idempotent.
+                const snapshot = Effect.gen(function* () {
+                  const head = yield* changes.head
+                  const threads = yield* store.listThreads(input)
+                  delivered = head
+                  told = head
 
-                // A lagged watcher missed changes: a fresh snapshot replaces its list, as after a restart.
-                const deltas = changes.pipe(
-                  Stream.filter(delivery => delivery._tag === 'Lagged' || input.project === undefined || delivery.value.project === input.project),
-                  Stream.mapEffect((delivery): Effect.Effect<ThreadsEvent, ThreadsStorageFailure> => {
-                    if (delivery._tag === 'Lagged') return Effect.map(store.listThreads(input), threads => ({ _tag: 'Snapshot', threads }))
-                    const thread = delivery.value
-                    return Effect.succeed(
-                      thread.archivedAt !== null && input.includeArchived !== true ? { _tag: 'Removed', thread: thread.id } : { _tag: 'Upserted', thread },
-                    )
-                  }),
+                  return { _tag: 'Snapshot' as const, threads, cursor: changes.cursorOf(head) }
+                })
+                const relist = Effect.map(snapshot, (fresh): ReadonlyArray<ThreadsEvent> => [{ _tag: 'Gone' }, fresh])
+                const catchUp = Effect.gen(function* () {
+                  const kept = yield* changes.after(delivered)
+                  if (kept === undefined) return yield* relist
+                  const events: Array<ThreadsEvent> = []
+                  for (const change of kept) {
+                    delivered = change.revision
+                    if (!watched(change.thread)) continue
+                    events.push(eventOf(change))
+                    told = change.revision
+                  }
+                  // Changes elsewhere moved the history on: a bookmark keeps this watcher's cursor inside what is kept.
+                  if (delivered - told > changes.retained / 2) {
+                    told = delivered
+                    events.push({ _tag: 'Bookmark', cursor: changes.cursorOf(delivered) })
+                  }
+
+                  return events
+                })
+
+                const resumed = since === undefined ? undefined : yield* changes.resumePoint(since)
+                const opening: Effect.Effect<ReadonlyArray<ThreadsEvent>, ThreadsStorageFailure> = resumed === undefined
+                  ? Effect.map(snapshot, fresh => [fresh])
+                  : resumed._tag === 'Gone'
+                    ? relist
+                    : Effect.sync(() => {
+                        delivered = resumed.revision
+                        told = resumed.revision
+                        return []
+                      })
+
+                return Stream.concat(
+                  Stream.fromIterableEffect(opening),
+                  changes.heads.pipe(
+                    Stream.mapEffect(() => catchUp),
+                    Stream.flatMap(events => Stream.fromIterable(events)),
+                  ),
                 )
-                return Stream.concat(Stream.succeed<ThreadsEvent>({ _tag: 'Snapshot', threads: snapshot }), deltas)
               }),
             ),
         }),
@@ -805,6 +868,8 @@ export const makePortableThreadsPlugin = (
               const seq = input.seq ?? null
               yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
               yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
+              // Both rows moved without a write of their own: the live lists read where the child now sits and its parent's count.
+              yield* Effect.forEach([input.threadId, input.parentId], id => Effect.flatMap(store.getThread(id), publishThread), { discard: true })
 
               return { threadId: input.parentId, kind: input.kind, seq }
             }),

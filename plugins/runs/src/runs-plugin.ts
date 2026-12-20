@@ -713,6 +713,19 @@ const makeEngine = (options: {
             yield* journal.recordWait({ runId, key, kind: spec.kind, until: spec.until, event: spec.event })
             yield* transition({ type: 'waitRequested', key, kind: spec.kind, until: spec.until, event: spec.event, reason: spec.reason ?? null })
             if (spec.until !== null) yield* PubSub.publish(options.timers, undefined)
+            if (spec.kind === 'event' && spec.event !== null) {
+              const latched = yield* journal.takeLatchedEvent({ runId, event: spec.event })
+              if (Option.isSome(latched))
+                yield* journal.recordSignal({
+                  runId,
+                  signalId: `wake:${key}`,
+                  kind: 'wake',
+                  payload:
+                    latched.value.data === null
+                      ? { key, by: latched.value.by, reason: 'event' }
+                      : { key, by: latched.value.by, reason: 'event', data: latched.value.data },
+                })
+            }
             // An event delivered before the wait was persisted is applied here instead of being lost.
             yield* drain
             const decided = yield* outcomeOf(key)
@@ -1992,9 +2005,34 @@ const makeEngine = (options: {
       const delivered = yield* Effect.forEach(waits, wait =>
         wakeWait({ runId: wait.run_id, key: wait.key }, input.data === undefined ? { by, reason: 'event' } : { by, reason: 'event', data: input.data }),
       )
+      if (delivered.length > 0 || input.runId === undefined) return { delivered }
 
-      return { delivered }
+      return { delivered: yield* latch({ runId: input.runId, event: input.event, by, data: input.data }) }
     }).pipe(Effect.withSpan('runs signal', { attributes: { event: input.event } }))
+
+  /**
+   * An event named for one open run that is not parked on it yet (a plan still on an earlier step) is latched, so its
+   * next wait for the event takes it instead of the event being lost. The wait may have parked since the first look: the
+   * latch is taken back and delivered here then, and whichever side deletes it delivers it once.
+   */
+  const latch = (input: { readonly runId: string; readonly event: string; readonly by: string; readonly data: typeof Schema.Json.Type | undefined }) =>
+    Effect.gen(function* () {
+      const row = yield* journal.loadRun(input.runId)
+      if (Option.isNone(row) || RunStates.isTerminal(row.value.state)) return []
+      const recorded = yield* journal.latchEvent(input)
+      const parked = yield* journal.waitingFor({ event: input.event, runId: input.runId })
+      const taken = parked.length > 0 ? yield* journal.takeLatchedEvent(input) : Option.none()
+      if (Option.isSome(taken))
+        return yield* Effect.forEach(parked, wait =>
+          wakeWait(
+            { runId: wait.run_id, key: wait.key },
+            taken.value.data === null ? { by: taken.value.by, reason: 'event' } : { by: taken.value.by, reason: 'event', data: taken.value.data },
+          ),
+        )
+      const delivery: SignalDelivery = { runId: input.runId, key: `latched:${input.event}`, recorded, state: row.value.state }
+
+      return [delivery]
+    })
 
   /**
    * The stall watchdog: claims a running run nothing heard of past its lease (its drive is hung, not gone), ends an

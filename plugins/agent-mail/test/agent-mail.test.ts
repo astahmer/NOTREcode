@@ -5,6 +5,7 @@ import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
@@ -13,7 +14,7 @@ import { builtin, local } from '@notrecode/runtime'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
 import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
 
@@ -85,6 +86,38 @@ const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
     ]),
   })
 
+/** A rules judge standing in for `decide.ask`: one deterministic verdict, and every question it read. */
+const RulesAsk = defineOperation({
+  id: 'decide.ask',
+  kind: 'mutation',
+  description: 'A rules judge: answers what the test told it to, and records the questions it read.',
+  input: Schema.Struct({ question: Schema.String, criteria: Schema.String, evidence: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({
+    verdict: Schema.String,
+    reason: Schema.String,
+    decidedBy: Schema.String,
+    model: Schema.NullOr(Schema.String),
+    costMicros: Schema.Int,
+  }),
+})
+
+const rulesJudge = (options: { readonly asked: Ref.Ref<ReadonlyArray<string>>; readonly verdict: string }) =>
+  definePlugin({
+    id: 'agent-mail-test-rules-judge',
+    version: '0.0.0',
+    operations: [RulesAsk],
+    setup: Effect.succeed([
+      contribute(RulesAsk).impl({
+        name: 'rules',
+        strength: 'default',
+        run: input =>
+          Ref.update(options.asked, previous => [...previous, input.evidence ?? '']).pipe(
+            Effect.as({ verdict: options.verdict, reason: 'rules', decidedBy: 'agent-mail-test/rules-judge', model: null, costMicros: 0 }),
+          ),
+      }),
+    ]),
+  })
+
 const session = <A, E>(
   options: {
     readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
@@ -92,6 +125,7 @@ const session = <A, E>(
     readonly budgets?: BudgetsOptions
     readonly calls?: { count: number }
     readonly notice?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly refuse: boolean }
+    readonly judge?: { readonly asked: Ref.Ref<ReadonlyArray<string>>; readonly verdict: string }
   },
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
 ) =>
@@ -140,11 +174,19 @@ const session = <A, E>(
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => withConfigBuiltin([...distribution.filter(entry => entry.id !== 'agent-mail' && entry.id !== 'config'), ...extra]),
+      builtins: distribution =>
+        withConfigBuiltin([
+          ...distribution.filter(
+            // The rules judge stands in for the decide built-in's `decide.ask`: one implementation per operation.
+            entry => entry.id !== 'agent-mail' && entry.id !== 'config' && (options.judge === undefined || entry.id !== 'decide'),
+          ),
+          ...extra,
+        ]),
       plugins: [
         agentMailPlugin(options.mail),
         ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),
         ...(options.notice === undefined ? [] : [noticeGate(options.notice)]),
+        ...(options.judge === undefined ? [] : [rulesJudge(options.judge)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -694,4 +736,74 @@ describe('agent mail', () => {
     // Boots the local runtime (SQLite, every built-in).
     15_000,
   )
+  describe('wake advice', () => {
+    /** One mail to beta with `wake` left to the plugin: whether a turn started, and what the judge read. */
+    const mailBeta = (input: { readonly verdict: string; readonly mail: AgentMailOptions; readonly wake?: boolean }) =>
+      Effect.gen(function* () {
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const sent = yield* session(
+          { pingPong: false, mail: input.mail, judge: { asked, verdict: input.verdict } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+
+            return yield* kernel.invoke(agentsSend, {
+              to: 'agent:beta',
+              body: 'FYI: the nightly build is green again.',
+              ...(input.wake === undefined ? {} : { wake: input.wake }),
+            })
+          }),
+        )
+
+        return { sent, asked: yield* Ref.get(asked) }
+      })
+
+    it.live(
+      'off (the default) wakes the recipient and asks no judge',
+      () =>
+        Effect.gen(function* () {
+          const { sent, asked } = yield* mailBeta({ verdict: 'fail', mail: {} })
+          assert.isNotNull(sent.runId, 'a mail wakes its recipient by default')
+          assert.lengthOf(asked, 0)
+        }),
+      15_000,
+    )
+
+    it.live(
+      'a judge that reads FYI posts the mail without starting a turn',
+      () =>
+        Effect.gen(function* () {
+          const { sent, asked } = yield* mailBeta({ verdict: 'fail', mail: { wakeAdvice: 'decide' } })
+          assert.strictEqual(sent.state, 'delivered', 'FYI mail is still delivered, never dropped')
+          assert.isNull(sent.runId, 'no turn started for FYI mail')
+          assert.lengthOf(asked, 1)
+          assert.include(asked[0] ?? '', 'the nightly build is green again', 'the judge reads the body')
+        }),
+      15_000,
+    )
+
+    it.live(
+      'a judge that reads an ask wakes the recipient',
+      () =>
+        Effect.gen(function* () {
+          const { sent, asked } = yield* mailBeta({ verdict: 'pass', mail: { wakeAdvice: 'decide' } })
+          assert.isNotNull(sent.runId)
+          assert.lengthOf(asked, 1)
+        }),
+      15_000,
+    )
+
+    it.live(
+      'a sender that says wake keeps it, and an abstaining judge wakes too',
+      () =>
+        Effect.gen(function* () {
+          const explicit = yield* mailBeta({ verdict: 'fail', mail: { wakeAdvice: 'decide' }, wake: true })
+          assert.isNotNull(explicit.sent.runId, 'an explicit wake is the sender’s call')
+          assert.lengthOf(explicit.asked, 0, 'and is never put to a judge')
+          const abstained = yield* mailBeta({ verdict: 'not sure', mail: { wakeAdvice: 'decide' } })
+          assert.isNotNull(abstained.sent.runId, 'an unreadable answer keeps the default wake')
+          assert.lengthOf(abstained.asked, 1)
+        }),
+      30_000,
+    )
+  })
 })

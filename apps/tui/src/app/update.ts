@@ -80,6 +80,9 @@ const applyThreads = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): Read
     Snapshot: event => event.threads,
     Upserted: event => [event.thread, ...threads.filter(thread => thread.id !== event.thread.id)].sort((left, right) => right.updatedAt - left.updatedAt),
     Removed: event => threads.filter(thread => thread.id !== event.thread),
+    // The snapshot that follows replaces the list; a bookmark only moves the resume cursor.
+    Gone: () => threads,
+    Bookmark: () => threads,
   })
 }
 

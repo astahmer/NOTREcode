@@ -9,6 +9,7 @@ import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { ContextCard, ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { questionBoardOf } from '../src/question-board.ts'
 import type { QuestionBoard, QuestionRow } from '../src/question-contracts.ts'
 import { questionsCard, questionsPanel } from '../src/ui-metadata.ts'
@@ -542,12 +543,13 @@ describe('Questions panel', () => {
         { title: 'Today', id: 'q:today001' },
         { title: 'Yesterday', id: 'q:yday0001' },
         { title: 'Previous 7 days', id: 'q:week0001' },
-        { title: 'Dec 8', id: 'q:old00001' },
+        // The date reads in the machine's own locale (`Dec 8`, `8 déc.`), so the head is the one the product writes for it.
+        { title: TextKit.dayGroup({ at: new Date(2026, 11, 8, 9, 0).getTime(), now }), id: 'q:old00001' },
       ]
       s.expect(Locator.attr('data-questions-group-head')).toHaveCount(heads.length)
       for (const { title, id } of heads)
         s.expect(Locator.attr('data-questions-group-head', `answered:${title}`))
-          .toHaveText(new RegExp(`^${title}1$`, 'u'))
+          .toHaveText(new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}1$`, 'u'))
           .expect(Locator.inside(Locator.attr('data-questions-group', `answered:${title}`), Locator.attr('data-question-row', id)))
           .toExist()
     }),

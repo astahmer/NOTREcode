@@ -59,7 +59,11 @@ describe('a warm session pinned by a background task', () => {
                   frame._tag === 'Some' && frame.value._tag === 'EndInput'
                     ? Effect.andThen(
                         Ref.update(reaped, ids => [...ids, input.id]),
-                        conn.write(encodeKeeperFrame({ _tag: 'Exit', lines: 0, exitCode: 0, signal: null, stderr: [] })),
+                        // A keeper whose CLI ended removes its record as it leaves.
+                        Effect.andThen(
+                          fs.remove(path.join(directory, `${input.id}.json`)),
+                          conn.write(encodeKeeperFrame({ _tag: 'Exit', lines: 0, exitCode: 0, signal: null, stderr: [] })),
+                        ),
                       )
                     : Effect.void,
                 ),

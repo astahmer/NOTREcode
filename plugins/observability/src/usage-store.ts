@@ -115,6 +115,8 @@ const keyOf = (entry: UsageEntry, groupBy: UsageQuery['groupBy']): string | null
       return entry.project
     case 'thread':
       return entry.thread ?? null
+    case 'run':
+      return entry.run ?? null
     // The hour has no column of its own: the key is the hour's start, derived here and in SQL the same way.
     case 'hour':
       return String(Math.floor(entry.at / 3_600_000) * 3_600_000)

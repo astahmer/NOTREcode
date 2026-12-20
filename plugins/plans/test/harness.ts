@@ -1,16 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentRun } from '@notrecode/agent-loop/contracts'
+import { agentRun, turnRunKind } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local } from '@notrecode/runtime'
-import { runsWatch } from '@notrecode/runs'
+import { runKind, runsStart, runsWatch } from '@notrecode/runs'
+import { RunScope } from '@notrecode/runs/authoring'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Ref, Result, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Queue, Ref, Result, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { plansPlugin } from '../src/index.ts'
 
@@ -62,11 +64,55 @@ export interface ChecksFixture {
  */
 export interface TurnCounter {
   readonly calls: Ref.Ref<number>
+  /** Set by `holdingTurns`: each turn is a real `agent.turn` run that holds until it is cancelled, announced here once it runs. */
+  readonly holding?: Queue.Queue<string>
 }
+
+/** What one counted turn meters: a step that ran one round reads exactly this many tokens. */
+export const turnTokens = { inputTokens: 10, outputTokens: 4 }
 
 export const turnCounter = Effect.map(Ref.make(0), calls => ({ calls }))
 
-const countingAgent = (counter: TurnCounter) =>
+/** A turn counter whose turns hold like a long model call: each one runs until something cancels it. */
+export const holdingTurns = Effect.map(Effect.all([Ref.make(0), Queue.unbounded<string>()]), ([calls, holding]) => ({ calls, holding }))
+
+const holdingAgent = (counter: TurnCounter, holding: Queue.Queue<string>) =>
+  definePlugin({
+    id: 'plans-test-agent',
+    version: '0.0.0',
+    operations: [agentRun],
+    setup: Effect.succeed([
+      ...runKind({
+        kind: turnRunKind,
+        description: 'A turn that holds until it is cancelled.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({}),
+        startOperation: null,
+        run: () =>
+          Effect.gen(function* () {
+            const scope = yield* RunScope
+            yield* Queue.offer(holding, scope.runId)
+            yield* scope.stopRequested
+
+            return {}
+          }),
+      }),
+      contribute(agentRun).impl({
+        name: 'holding',
+        run: Effect.fn('holding turn')(function* (input) {
+          yield* Ref.update(counter.calls, calls => calls + 1)
+          const kernel = yield* Kernel
+          const turn = yield* kernel
+            .invoke(runsStart, { kind: turnRunKind, threadId: input.threadId, runId: input.runId ?? 'holding-turn', input: {} })
+            .pipe(Effect.orDie)
+
+          return { runId: turn.runId, started: true, state: turn.state }
+        }),
+      }),
+    ]),
+  })
+
+const turnsCounted = (counter: TurnCounter) =>
   definePlugin({
     id: 'plans-test-agent',
     version: '0.0.0',
@@ -74,11 +120,33 @@ const countingAgent = (counter: TurnCounter) =>
     setup: Effect.succeed([
       contribute(agentRun).impl({
         name: 'counting',
-        run: input =>
-          Ref.update(counter.calls, calls => calls + 1).pipe(Effect.as({ runId: input.runId ?? 'counting-turn', started: true, state: 'completed' })),
+        run: Effect.fn('counting turn')(function* (input) {
+          yield* Ref.update(counter.calls, calls => calls + 1)
+          const runId = input.runId ?? 'counting-turn'
+          // A turn meters its model calls under its own run id, as the agent loop does: what plans reads per round.
+          const kernel = yield* Kernel
+          yield* kernel
+            .invoke(usageRecord, {
+              provider: 'scripted',
+              model: 'counting',
+              thread: input.threadId,
+              ...turnTokens,
+              cachedTokens: 0,
+              costMicros: 0,
+              measured: true,
+            })
+            .pipe(
+              withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: input.threadId }, correlationId: runId }),
+              Effect.orDie,
+            )
+
+          return { runId, started: true, state: 'completed' }
+        }),
       }),
     ]),
   })
+
+const countingAgent = (counter: TurnCounter) => (counter.holding === undefined ? turnsCounted(counter) : holdingAgent(counter, counter.holding))
 
 export const session = <A, E>(input: {
   readonly home: string

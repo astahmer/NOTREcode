@@ -149,5 +149,6 @@ export class ThreadSections {
   static readonly activeSubagents = activeSubagents
   static readonly rowStateOfRun = rowStateOfRun
   static readonly runRowState = runRowState
+  static readonly isTurnKind = isTurnKind
   static readonly settledNow = settledNow
 }

@@ -136,6 +136,9 @@ const threadChange = (thread: string, started: boolean, event: ThreadsEvent): Re
     Snapshot: (): ReadonlyArray<SharedChange> => [started ? { _tag: 'Resync', reason: 'lag' } : { _tag: 'Snapshot' }],
     Upserted: (upserted): ReadonlyArray<SharedChange> => (upserted.thread.id === thread ? [{ _tag: 'Changed' }] : []),
     Removed: (removed): ReadonlyArray<SharedChange> => (removed.thread === thread ? [{ _tag: 'Changed' }] : []),
+    // The snapshot that follows a Gone is the resync; a bookmark changes no row.
+    Gone: (): ReadonlyArray<SharedChange> => [],
+    Bookmark: (): ReadonlyArray<SharedChange> => [],
   })
 
 /**

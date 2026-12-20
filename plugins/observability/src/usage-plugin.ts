@@ -262,7 +262,8 @@ export const usagePlugin = definePlugin({
               reason: input.reason ?? null,
               at: yield* Clock.currentTimeMillis,
             }
-            const recorded: UsageEntry = thread === undefined ? entry : { ...entry, thread }
+            const recorded: UsageEntry =
+              thread === undefined ? { ...entry, run: invocation.correlationId } : { ...entry, thread, run: invocation.correlationId }
             yield* store.append(recorded)
 
             return recorded

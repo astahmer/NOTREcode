@@ -1,10 +1,8 @@
-import { decideAsk } from '@notrecode/decide/contracts'
-import { guardsEval } from '@notrecode/guards/contracts'
-import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
-import { checksDone, checksRun } from '@notrecode/project-checks/contracts'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { type RunControl, awaitEvent, RunScope } from '@notrecode/runs/authoring'
 import { Template } from '@notrecode/triggers'
-import { Duration, Effect, Option, Schema } from 'effect'
+import { Duration, Effect, Schema } from 'effect'
+import { ConditionProbes } from './condition-probes.ts'
 import { type Condition, PlanKeys, type PlanRunInput, type Step } from './contracts.ts'
 
 /**
@@ -27,36 +25,22 @@ export const ConditionOutcome = Schema.Union([
 ])
 export type ConditionOutcome = typeof ConditionOutcome.Type
 
-/** The operations a condition needs, present only when the plugin that serves them is loaded. */
-const available = (kernel: KernelShape, id: string) => Effect.map(Effect.option(kernel.operation(id)), Option.isSome)
-
 const failed = (reason: string, receiptId: string | null): ConditionOutcome => ({ _tag: 'Failed', reason, receiptId })
 
 /** `done means checks passed`: run the declared checks, then read whether the receipt still holds on this revision. */
 const checksOutcome = (input: { readonly plan: PlanRunInput; readonly condition: Extract<Condition, { _tag: 'Checks' }> }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (!(yield* available(kernel, checksRun.id)))
+  Effect.map(
+    ConditionProbes.checks({ threadId: input.plan.threadId, checks: input.condition.checks, retries: 0, retryFailed: false }),
+    (probe): ConditionOutcome => {
+      if (probe._tag === 'Passed') return { _tag: 'Passed', reason: probe.reason, receiptId: probe.receiptId }
+      if (probe._tag === 'Failed') return failed(probe.reason, probe.receiptId)
+
       return {
         _tag: 'Unavailable',
-        reason: 'this installation declares no project checks, so a Checks step has nothing to run',
-        hint: 'Load the project-checks built-in and declare the checks (notre checks list), then continue the plan with plans.extend.',
-      } satisfies ConditionOutcome
-    const ran = yield* kernel.invoke(
-      checksRun,
-      input.condition.checks === undefined ? { threadId: input.plan.threadId } : { threadId: input.plan.threadId, checks: [...input.condition.checks] },
-    )
-    const receiptId = ran.id
-    if (ran.status !== 'passed') return failed(ran.summary, receiptId)
-    const done = yield* kernel.invoke(checksDone, { threadId: input.plan.threadId })
-
-    // The receipt proves the checks passed; `checks.done` adds the one thing a receipt cannot: nothing moved since.
-    return done.done ? ({ _tag: 'Passed', reason: ran.summary, receiptId } satisfies ConditionOutcome) : failed(`${ran.summary}, but ${done.reason}`, receiptId)
-  }).pipe(
-    Effect.catch(error => {
-      const hint = 'hint' in error && typeof error.hint === 'string' ? error.hint : 'Read what the checks need with notre checks list, then continue the plan.'
-      return Effect.succeed<ConditionOutcome>({ _tag: 'Unavailable', reason: `the checks could not run: ${describe(error)}`, hint })
-    }),
+        reason: probe.reason,
+        hint: probe.hint ?? 'Load the project-checks built-in and declare the checks (notre checks list), then continue the plan with plans.extend.',
+      }
+    },
   )
 
 /**
@@ -64,29 +48,17 @@ const checksOutcome = (input: { readonly plan: PlanRunInput; readonly condition:
  * guard is asked again, never passed on a guess. A guard that is gone or a guards plugin that is not loaded parks the step.
  */
 const guardOutcome = (condition: Extract<Condition, { _tag: 'Guard' }>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (!(yield* available(kernel, guardsEval.id)))
+  Effect.map(ConditionProbes.guard(condition.guardId), (probe): ConditionOutcome => {
+    if (probe._tag === 'Unavailable')
       return {
         _tag: 'Unavailable',
-        reason: 'the guards plugin is not loaded, so a Guard step cannot be decided',
-        hint: 'Load the guards built-in (notre plugins enable guards), then continue the plan with plans.extend.',
-      } satisfies ConditionOutcome
-    const verdict = yield* kernel.invoke(guardsEval, { id: condition.guardId })
-    const named = `guard ${verdict.guardId} r${verdict.revision}`
-    if (verdict.status === 'met') return { _tag: 'Passed', reason: `${named} is met`, receiptId: null } satisfies ConditionOutcome
-    const lines = verdict.status === 'unmet' ? verdict.residual : verdict.unresolved
+        reason: probe.reason,
+        hint: 'Load the guards built-in (notre plugins enable guards), or read the guard with notre guards get and fix it, then continue the plan with plans.extend.',
+      }
+    if (probe.status === 'met') return { _tag: 'Passed', reason: `${probe.named} is met`, receiptId: null }
 
-    return failed(`${named} is ${verdict.status}: ${lines.slice(0, 5).join('; ')}`, null)
-  }).pipe(
-    Effect.catch(error =>
-      Effect.succeed<ConditionOutcome>({
-        _tag: 'Unavailable',
-        reason: `the guard could not be evaluated: ${describe(error)}`,
-        hint: 'Read the guard with notre guards get, fix or recreate it, then continue the plan with plans.extend.',
-      }),
-    ),
-  )
+    return failed(`${probe.named} is ${probe.status}: ${probe.lines.slice(0, 5).join('; ')}`, null)
+  })
 
 /** A judge that answers anything but `pass` is not a pass: it is a fail with its reason, never a silent skip. */
 const judgeOutcome = (input: {
@@ -95,30 +67,24 @@ const judgeOutcome = (input: {
   readonly condition: Extract<Condition, { _tag: 'Judge' }>
   readonly evidence: string
 }) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (!(yield* available(kernel, decideAsk.id)))
-      return {
-        _tag: 'Unavailable',
-        reason: 'no decision seam is loaded, so a Judge step cannot be judged',
-        hint: 'Load the decide built-in (notre plugins enable decide), then continue the plan with plans.extend.',
-      } satisfies ConditionOutcome
-    const question = {
+  Effect.map(
+    ConditionProbes.judge({
       question: `Is step "${input.step.key}" of the plan "${input.plan.definition.title}" done?`,
       criteria: input.condition.criteria,
       evidence: input.evidence,
-    }
-    const verdict = yield* kernel.invoke(decideAsk, input.condition.model === undefined ? question : { ...question, model: input.condition.model })
+      model: input.condition.model,
+      timeout: null,
+    }),
+    (probe): ConditionOutcome => {
+      if (probe._tag === 'Unavailable')
+        return {
+          _tag: 'Unavailable',
+          reason: probe.reason,
+          hint: 'A Judge step needs the decide built-in and a model (notre models use or agent-loop.modelRoute), then continue the plan with plans.extend.',
+        }
 
-    return verdict.verdict === 'pass' ? ({ _tag: 'Passed', reason: verdict.reason, receiptId: null } satisfies ConditionOutcome) : failed(verdict.reason, null)
-  }).pipe(
-    Effect.catch(error =>
-      Effect.succeed<ConditionOutcome>({
-        _tag: 'Unavailable',
-        reason: `the judge could not answer: ${describe(error)}`,
-        hint: 'A Judge step needs a model: set one with notre models use or agent-loop.modelRoute, then continue the plan with plans.extend.',
-      }),
-    ),
+      return probe.verdict === 'pass' ? { _tag: 'Passed', reason: probe.reason, receiptId: null } : failed(probe.reason, null)
+    },
   )
 
 /**
@@ -187,18 +153,6 @@ const timeoutOf = (input: { readonly step: Step; readonly condition: Condition }
   return Duration.millis(bounded)
 }
 
-/** What a refusal or a defect carries that is worth a reader's line: its tag and its own message, when it has them. */
-const FailureFields = Schema.Struct({ _tag: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
-const decodeFailure = Schema.decodeUnknownOption(FailureFields)
-
-/** A refusal or a defect as one line a person can read: the tag, then whatever it says. */
-const describe = (error: unknown): string => {
-  const fields = decodeFailure(error)
-  if (Option.isNone(fields)) return String(error)
-  const tag = fields.value._tag ?? 'Error'
-  return fields.value.message === undefined ? tag : `${tag}: ${fields.value.message}`
-}
-
 /**
  * What one round's condition said about the step. `attempt` keys the approval wait of a gate that is asked again, and
  * `evidence` is what a judge reads: it never sees the working thread, only what the step points at.
@@ -221,5 +175,5 @@ export const evaluateCondition = (input: {
 export class PlanConditions {
   static readonly evaluate = evaluateCondition
   static readonly timeoutOf = timeoutOf
-  static readonly describe = describe
+  static readonly describe = ConditionProbes.describe
 }

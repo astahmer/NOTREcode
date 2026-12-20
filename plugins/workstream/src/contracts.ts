@@ -116,9 +116,15 @@ export type ThreadWork = typeof ThreadWork.Type
 
 export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('WorkstreamFailure', { message: Schema.String, hint: Schema.String }) {}
 
+/** The window's older tip: a name, or the ISO date the window starts at (the first commit at or after it). */
+const OlderTip = Revision.annotate({
+  description:
+    'The older tip: a tag, a revision or a revset naming one commit on the line of `to`, or an ISO date (`2026-12-19`, `2026-12-20T00:50:00Z`) for the first commit at or after it.',
+})
+
 const RecapInput = Schema.Struct({
   root: Root,
-  from: Revision.annotate({ description: 'The older tip: a tag, a revision or a revset naming one commit on the line of `to`.' }),
+  from: OlderTip,
   to: Schema.optionalKey(Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line.' })),
 })
 
@@ -288,7 +294,7 @@ export const workstreamSync = defineOperation({
     'Sync the work files onto the registered tracker backends: each backend gets one pass that reads the tracker, reconciles it against the work files with per-field ownership, and names the writes it would make (create a milestone for a phase and an issue for a plan, update the fields that moved, tombstone a node the files no longer hold). Previews by default: `dryRun` defaults to true, reads only and writes nothing; pass `dryRun: false` to run the pass for real, which runs it as a durable run fenced on its claim. The work files stay the source of truth: a tracker edit to a repository-owned field becomes a proposed work-file change rather than an overwrite, and the sync runs from the main line, never from an agent. Runs only when the user asked.',
   input: Schema.Struct({
     root: Root,
-    from: Revision.annotate({ description: 'The older tip: a tag, a revision or a revset naming one commit on the line of `to`.' }),
+    from: OlderTip,
     to: Schema.optionalKey(Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line.' })),
     backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),
     dryRun: Schema.optionalKey(

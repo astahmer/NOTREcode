@@ -177,12 +177,15 @@ const Row = Schema.Struct({
 })
 type Row = typeof Row.Type
 
+/** How many workspaces of one isolated batch are checked out at once. */
+const workspaceCreatesAtOnce = 4
+
 /** What one agent.delegate call made so far, so a call that fails part-way can undo all of it. */
 interface DelegateBatch {
   readonly threads: Array<string>
   readonly workspaces: Array<string>
   readonly started: Array<Child>
-  trigger: string | undefined
+  trigger: { readonly id: string; readonly parentId: string; readonly each: boolean } | undefined
 }
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
@@ -410,7 +413,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const startedThreads = new Set(made.started.map(child => child.threadId))
           const threads = keepStarted ? made.threads.filter(thread => !startedThreads.has(thread)) : made.threads
           const workspaces = keepStarted ? made.workspaces.filter(thread => !startedThreads.has(thread)) : made.workspaces
-          if (!keepStarted && made.trigger !== undefined) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: made.trigger }))
+          const trigger = made.trigger
+          if (trigger !== undefined && keepStarted && made.started.length > 0)
+            yield* Effect.ignore(
+              kernel.invoke(triggersUpdate, {
+                id: trigger.id,
+                ...reportTrigger({ parentId: trigger.parentId, watched: made.started.map(child => child.runId), each: trigger.each }),
+              }),
+            )
+          if (trigger !== undefined && (!keepStarted || made.started.length === 0)) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))
           if (threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
           yield* Effect.forEach(
             keepStarted ? [] : made.started,
@@ -477,34 +488,60 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 hint: `Leave out agent (the model picks ${named}), or name agent: "${named}", then delegate again.`,
               })
           }
+          if (input.workspace === 'isolated' && parent.project === null)
+            return yield* new DelegationRefused({
+              message: 'isolated workspaces need a project on the coordinator thread',
+              hint: 'Use workspace: "shared".',
+            })
+          const project = parent.project
           const at = yield* Clock.currentTimeMillis
           const children = made.started
           const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
-          // One child after the other: a failure stops before more threads and turns are created, and titles keep task order.
+          const created: Array<{ readonly task: (typeof input.tasks)[number]; readonly child: { readonly id: string }; readonly title: string }> = []
+          // Threads in task order, so titles keep it; a failure stops before more are created.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
           for (const task of input.tasks) {
             const title = task.title ?? ThreadTitles.fromMessage(task.task)
             // Delegation reports its children itself (`delegation.report`), so the generic creator notice opts out here.
-            const create = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
+            // The parent is named at the create, whoever delegates: a list draws the child under it from its first row, not
+            // as a root until the `threads.link` below (which records the kind, delegation).
+            const create = {
+              title,
+              notifyCreator: false,
+              parent: parent.id,
+              ...(project === null ? {} : { project }),
+            }
             const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
             made.threads.push(child.id)
-            if (input.workspace === 'isolated') {
-              if (parent.project === null)
-                return yield* new DelegationRefused({
-                  message: 'isolated workspaces need a project on the coordinator thread',
-                  hint: 'Use workspace: "shared".',
-                })
-              yield* kernel.invokeEncoded('workspaces.create', { thread: child.id, project: parent.project }).pipe(
-                Effect.mapError(
-                  error =>
-                    new DelegationFailure({
-                      message: `workspaces.create failed: ${error._tag}`,
-                      hint: 'Enable the workspace plugin, or use workspace: "shared".',
-                    }),
-                ),
-              )
-              made.workspaces.push(child.id)
-            }
+            created.push({ task, child, title })
+          }
+          // A checkout is mostly filesystem latency, not throughput: the batch's workspaces are created side by side, a few
+          // at a time so a large batch on a loaded host does not run every checkout at once. Each is recorded before it is
+          // asked for, so a sibling's failure that interrupts it mid-checkout still removes it.
+          if (input.workspace === 'isolated' && project !== null)
+            yield* Effect.forEach(
+              created,
+              entry =>
+                Effect.suspend(() => {
+                  made.workspaces.push(entry.child.id)
+                  return kernel
+                    .invokeEncoded('workspaces.create', { thread: entry.child.id, project })
+                    .pipe(
+                      Effect.mapError(error =>
+                        describeFailure(
+                          'workspaces.create',
+                          error,
+                          error._tag === 'ResolutionError'
+                            ? 'Enable the workspace plugin, or use workspace: "shared".'
+                            : 'Use workspace: "shared", or delegate again.',
+                        ),
+                      ),
+                    )
+                }),
+              { concurrency: workspaceCreatesAtOnce, discard: true },
+            )
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast posts
+          for (const { task, child, title } of created) {
             const agent = task.agent ?? runtimeOf(task.model) ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
             // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
             // agent (the default one, typically) would leave the child with nothing to run. That task is posted by the
@@ -542,7 +579,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // The trigger exists (and its rows name it) before any child starts: a child that finishes at once still wakes
           // the coordinator, and its report can disable the trigger once every sibling reported.
           const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
-          made.trigger = trigger.id
+          made.trigger = { id: trigger.id, parentId, each }
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
           const starts = Effect.gen(function* () {
             // The child whose first model response the batch is waiting for before it starts the next one.
@@ -1280,10 +1317,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const endedAt = (state: (typeof states)[number]) =>
             state.known?.finishedAt ?? Option.match(state.run, { onNone: () => 0, onSome: detail => detail.updatedAt })
           const activeRows = states.filter(({ run }) => isActive(run))
-          const settledRows = states
-            .filter(({ run }) => !isActive(run))
-            .toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at)
-            .slice(0, recentSettled)
+          const allSettledRows = states.filter(({ run }) => !isActive(run))
+          const settledRows = allSettledRows.toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at).slice(0, recentSettled)
           const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
             concurrency: 6,
           })
@@ -1327,12 +1362,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           for (const child of [...delegatedActive, ...delegatedSettled, ...cli]) if (!byId.has(child.id)) byId.set(child.id, child)
           const all = [...byId.values()]
           const active = all.filter(child => child.state === 'running').toSorted((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
-          const settled = all
+          const settledAll = all
             .filter(child => child.state !== 'running')
             .toSorted((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt) || a.id.localeCompare(b.id))
-            .slice(0, recentSettled)
+          // Every settled child is counted, though only the recent ones are listed (owner 2026-12-20: 51 read "25 finished").
+          const listed = new Set(delegatedSettled.map(child => child.id))
+          const settledCount = allSettledRows.length + settledAll.filter(child => !listed.has(child.id)).length
 
-          return { active, settled }
+          return { active, settled: settledAll.slice(0, recentSettled), settledCount }
         })
       /**
        * Concurrent reads of one thread for one viewer share a single read (the card, its expanded list and
@@ -1522,7 +1559,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           run: input =>
             threadSubagents(input.threadId).pipe(
               Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
-              Effect.map(({ active, settled }) => {
+              Effect.map(({ active, settled, settledCount }) => {
                 const listed = (child: TurnChild) => ({
                   ...child,
                   openKind: 'thread' as const,
@@ -1533,7 +1570,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 })
                 const rows = [...active, ...settled].map(listed)
                 const runningCount = active.length
-                const finished = settled.length
+                const finished = Math.max(settled.length, settledCount)
                 return {
                   rows,
                   count: rows.length,

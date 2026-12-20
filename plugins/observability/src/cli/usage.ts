@@ -4,7 +4,7 @@ import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '@no
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** The groups `notre usage --by` takes, in the order the contract lists them. */
-const groupBys = ['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour'] as const
+const groupBys = ['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour', 'run'] as const
 
 const durationPattern = /^(?<amount>\d+)(?<unit>[smhdw])$/u
 

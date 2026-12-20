@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { guardsCreate } from '@notrecode/guards/contracts'
+import { guardsCreate, guardsReview } from '@notrecode/guards/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -9,7 +9,7 @@ import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Ref, Schema } from 'effect'
-import { type DoneCondition, type Goal, goalsCreate } from '../src/index.ts'
+import { type DoneCondition, type Goal, goalsCreate, goalsGet } from '../src/index.ts'
 import { goalWhere, roundOf, session, supervise } from './harness.ts'
 
 /**
@@ -39,6 +39,8 @@ interface Scenario {
   /** What the state becomes once the agent worked this round. */
   readonly after?: { readonly round: number; readonly state: string }
   readonly judge?: boolean
+  /** Opt the goal into the judge's second opinion when the guard fails (plan 32 §7.5). */
+  readonly selfHeal?: boolean
   readonly maxRounds: number
 }
 
@@ -83,13 +85,21 @@ const run = (scenario: Scenario) =>
           { _tag: 'Guard', guardId: guard.id },
           ...(scenario.judge === true ? [{ _tag: 'Judge' as const, criteria: 'The fixture is green and the work is reviewed.' }] : []),
         ]
-        yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Turn the fixture green.', doneWhen: [...doneWhen], maxRounds: scenario.maxRounds })
+        yield* kernel.invoke(goalsCreate, {
+          threadId: thread.id,
+          objective: 'Turn the fixture green.',
+          doneWhen: [...doneWhen],
+          maxRounds: scenario.maxRounds,
+          ...(scenario.selfHeal === true ? { selfHeal: {} } : {}),
+        })
         const goal = yield* goalWhere(kernel, thread.id, (each: Goal) => each.phase !== 'active')
+        const { events } = yield* kernel.invoke(goalsGet, { id: goal.id })
+        const review = yield* kernel.invoke(guardsReview, { id: guard.id })
         const prompts = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 200 })).messages.flatMap(message =>
           message.parts.flatMap(part => (part._tag === 'Text' && part.text.includes('<goal_round>') ? [part.text] : [])),
         )
 
-        return { goal, prompts, modelCalls: yield* Ref.get(modelCalls), judgeCalls: yield* Ref.get(judgeCalls) }
+        return { goal, prompts, events, review, guardId: guard.id, modelCalls: yield* Ref.get(modelCalls), judgeCalls: yield* Ref.get(judgeCalls) }
       }),
     })
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -123,6 +133,27 @@ describe('a goal’s Guard condition', () => {
       Effect.gen(function* () {
         const result = yield* run({ state: 'red', after: { round: 1, state: 'green' }, judge: true, maxRounds: 4 })
         assert.deepStrictEqual([result.goal.phase, result.goal.rounds, result.modelCalls, result.judgeCalls], ['complete', 1, 1, 1])
+      }),
+    30_000,
+  )
+
+  it.live(
+    'with selfHeal, a judge that calls the work done beside an unmet guard is journaled and named for review, and never completes the goal',
+    () =>
+      Effect.gen(function* () {
+        const result = yield* run({ state: 'red', judge: true, selfHeal: true, maxRounds: 2 })
+        assert.deepStrictEqual(
+          [result.goal.phase, result.goal.reason?.code, result.goal.verdict?.status],
+          ['paused', 'disputed', 'unmet'],
+          'the guard decides, the judge only flags it, and two disputes in a row pause the goal for review',
+        )
+        const opinions = result.events.filter(event => event.kind === 'second-opinion')
+        assert.isAtLeast(opinions.length, 1)
+        assert.include(opinions[0]?.detail ?? '', `guard ${result.guardId}`)
+        assert.include(opinions[0]?.detail ?? '', 'fixture.state is red, not green')
+        assert.include(opinions[0]?.detail ?? '', `notre guards review ${result.guardId}`)
+        assert.strictEqual(result.judgeCalls, opinions.length, 'one judge call per journaled opinion')
+        assert.isAtLeast(result.review.shadow.disagree, 1, 'the guard journal counts the disagreement')
       }),
     30_000,
   )

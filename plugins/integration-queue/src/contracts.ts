@@ -2,6 +2,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
+import { RefusalAdvice } from './refusal-advice.ts'
 
 /**
  * An opt-in queue that lands thread workspaces one at a time per target: each entry is a durable run that rebases the
@@ -370,6 +371,15 @@ export const IntegrationQueueOptions = Schema.Struct({
   flakeAdvice: Schema.optionalKey(Schema.Literals(FlakeAdvice.modes)).annotate({
     description:
       'Ask a judge (`decide.ask`) whether a flake the gate accepted was really a flake: `decide` records the verdict on the settled entry, `off` never asks. The gate’s verdict stands either way. Default `off`, because it spends model tokens per accepted flake.',
+  }),
+  /**
+   * Ask a judge (`decide.ask`) whether a refused entry's failing check was caused by its change or is unrelated (a known
+   * baseline, a flake): `decide` records the verdict on the refused entry, `off` never asks. The refusal stands either
+   * way: the advice never requeues or lands. Default `off`, because it spends model tokens per refusal.
+   */
+  refusalAdvice: Schema.optionalKey(Schema.Literals(RefusalAdvice.modes)).annotate({
+    description:
+      'Ask a judge (`decide.ask`) whether a refused entry’s failure was caused by its change or is unrelated (a known baseline or a flake): `decide` records the verdict on the refused entry, `off` never asks. The refusal stands either way. Default `off`, because it spends model tokens per refusal.',
   }),
   /**
    * An absolute path on this host's local filesystem that serializes every landing on the machine, across targets and

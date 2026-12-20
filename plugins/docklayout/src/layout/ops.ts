@@ -156,6 +156,24 @@ const activePanel = (layout: Layout): Panel | undefined => {
 }
 
 /**
+ * The panel kinds on screen: the focused tab's, then each side dock's shown view unless the dock is folded (what a rail
+ * marks selected), each once.
+ */
+const shownKinds = (layout: Layout): ReadonlyArray<string> => {
+  const docked = dockSides.flatMap(side =>
+    docksOf(layout)[side].collapsed
+      ? []
+      : dockGroups(layout, side).flatMap(id => {
+          const group = layout.groups[id]
+          const panel = group === undefined ? undefined : layout.panels[group.active]
+          return panel === undefined ? [] : [panel.kind]
+        }),
+  )
+  const focused = activePanel(layout)
+  return [...new Set([...(focused === undefined ? [] : [focused.kind]), ...docked])]
+}
+
+/**
  * Restores the tree invariants after an edit: drops emptied children, collapses a branch left with one child, merges
  * a branch into a parent of the same orientation (scaling its sizes) and rescales sizes to sum to 1.
  */
@@ -778,6 +796,7 @@ export const Layouts = {
   groupOf,
   isFloating,
   activePanel,
+  shownKinds,
   openPanel,
   closePanel,
   closeGroup,

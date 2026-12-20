@@ -21,6 +21,7 @@
     "@notrecode/backup",
     "@notrecode/best-of",
     "@notrecode/branch-map",
+    "@notrecode/bubblify",
     "@notrecode/budgets",
     "@notrecode/cache",
     "@notrecode/carrier-iroh",
@@ -300,6 +301,10 @@
             "source": "notrecode:standard"
           },
           "vision": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "bubblify": {
             "source": "notrecode:standard",
             "enabled": false
           },

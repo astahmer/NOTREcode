@@ -79,7 +79,7 @@ describe('the URL restores what it names', () => {
                 )
               yield* Effect.promise(async () => {
                 await page.goBack()
-                await filters('all')
+                await filters('')
                 await page.goForward()
                 await filters('unread')
                 await page.reload()

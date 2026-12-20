@@ -41,7 +41,8 @@ describe('the phone landing', () => {
           // The dock's own list keeps both controls: the compact landing is the only list without them. The list is the
           // threads plugin's panel, drawn once the page has its plugins' UI.
           yield* Effect.promise(() => wide.locator('#thread-list-island[data-threads-panel] #thread-filters').waitFor())
-          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-filters').count()), 1, 'the wide sidebar keeps its filters')
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-filters').count()), 1, 'the wide sidebar keeps its View menu')
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('#add-project-trigger').count()), 1, 'the wide sidebar keeps Add project')
           yield* paths.shoot(wide, 'phone-landing-00-desktop.png')
           yield* Effect.promise(() => wide.close())
 
@@ -55,7 +56,8 @@ describe('the phone landing', () => {
           yield* Effect.promise(() => page.locator('#message-draft').waitFor({ state: 'visible' }))
           // The compact list keeps the search and the rows, and leaves the sidebar's sort and filter to the sidebar.
           assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-search').count()), 1, 'the landing keeps its search')
-          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-filters').count()), 0, 'the landing draws no filters control')
+          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-filters').count()), 0, 'the landing draws no View menu')
+          assert.strictEqual(yield* Effect.promise(() => landing.locator('#add-project-trigger').count()), 0, 'the landing draws no Add project')
           const target = yield* Effect.promise(() => row.boundingBox())
           assert.isAtLeast(Math.round(target?.height ?? 0), 44, 'a thread row is a 44 px target')
           const sideways = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))

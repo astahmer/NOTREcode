@@ -52,6 +52,13 @@ const waitsPlugin = definePlugin({
       run: input =>
         awaitEvent(input.event, input.timeoutMinutes === undefined ? { key: 'signal' } : { key: 'signal', timeout: `${input.timeoutMinutes} minutes` }),
     }),
+    ...runKind({
+      kind: 'fixture.timerThenEvent',
+      description: 'Waits for a timer, then for an event, so an event can arrive while the run is not parked on it yet.',
+      input: Schema.Struct({ event: Schema.String, minutes: Schema.Number }),
+      output: WaitOutcome,
+      run: input => awaitTimer({ duration: `${input.minutes} minutes` }).pipe(Effect.andThen(awaitEvent(input.event, { key: 'signal' }))),
+    }),
   ]),
 })
 
@@ -151,6 +158,42 @@ describe('durable waits (awaitTimer, awaitEvent, runs.signal)', () => {
       assert.deepStrictEqual(delivered.first.delivered, [{ runId: 'event-1', key: 'wait:signal', recorded: true, state: 'completed' }])
       assert.deepStrictEqual(delivered.again.delivered, [], 'the settled wait no longer listens')
       assert.deepInclude(delivered.run.output, { _tag: 'Received', by: 'local', data: { url: 'https://example.test' } })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('an event signalled to a run before it parks on it is latched: the wait takes it on park, once', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const run = yield* restart({
+        db,
+        runs: { timerPollInterval: '1 hour' },
+        plugins,
+        use: session =>
+          Effect.gen(function* () {
+            const parked = yield* session.kernel.invoke(runsStart, {
+              kind: 'fixture.timerThenEvent',
+              input: { event: 'release.signed', minutes: 5 },
+              runId: 'early-1',
+            })
+            assert.deepInclude(parked, { state: 'waiting', pendingWait: { key: 'wait:1', kind: 'timer', until: 5 * 60_000, event: null } })
+            const early = yield* session.kernel.invoke(runsSignal, { event: 'release.signed', runId: 'early-1', data: 'v1' })
+            const again = yield* session.kernel.invoke(runsSignal, { event: 'release.signed', runId: 'early-1', data: 'v2' })
+            const broadcast = yield* session.kernel.invoke(runsSignal, { event: 'release.signed', data: 'v3' })
+            yield* TestClock.adjust('5 minutes')
+            const done = yield* settled(session.kernel, 'early-1')
+
+            return { early, again, broadcast, done }
+          }),
+      })
+      assert.deepStrictEqual(run.early.delivered, [{ runId: 'early-1', key: 'latched:release.signed', recorded: true, state: 'waiting' }])
+      assert.deepStrictEqual(
+        run.again.delivered,
+        [{ runId: 'early-1', key: 'latched:release.signed', recorded: false, state: 'waiting' }],
+        'one latch per event',
+      )
+      assert.deepStrictEqual(run.broadcast.delivered, [], 'only a signal naming its run is latched')
+      assert.strictEqual(run.done.state, 'completed')
+      assert.deepInclude(run.done.output, { _tag: 'Received', by: 'local', data: 'v1' })
     }).pipe(Effect.provide(platform)),
   )
 

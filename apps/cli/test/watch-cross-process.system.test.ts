@@ -70,13 +70,14 @@ describe('threads.watch and inbox.watch across notre processes', () => {
 
         const threads = yield* Queue.unbounded<string>()
         yield* Effect.forkScoped(
-          client
-            .stream(threadsWatch, {})
-            .pipe(
-              Stream.runForEach(event =>
-                Queue.offer(threads, event._tag === 'Snapshot' ? 'snapshot' : event._tag === 'Upserted' ? event.thread.id : `removed:${event.thread}`),
-              ),
-            ),
+          client.stream(threadsWatch, {}).pipe(
+            Stream.runForEach(event => {
+              if (event._tag === 'Snapshot') return Queue.offer(threads, 'snapshot')
+              if (event._tag === 'Upserted') return Queue.offer(threads, event.thread.id)
+              if (event._tag === 'Removed') return Queue.offer(threads, `removed:${event.thread}`)
+              return Effect.void
+            }),
+          ),
         )
         assert.strictEqual(yield* next(threads, 'the threads.watch snapshot'), 'snapshot')
 

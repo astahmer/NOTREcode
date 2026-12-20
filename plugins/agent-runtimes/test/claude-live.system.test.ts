@@ -150,6 +150,28 @@ describe('warm Claude Code sessions', () => {
     }),
   )
 
+  // The keeper appended the CLI's end and removed its files after the Exit frame reap waited on, so a teardown deleting
+  // the home right after raced those writes (ENOTEMPTY on keepers/).
+  live('a reaped warm session leaves no keeper writing into its home', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const claude = yield* shim(dirs, 'warm', {})
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'reaped' })
+          assert.strictEqual((yield* turn(thread.id, 'first message')).state, 'completed')
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.home)
+      yield* KeeperClient.reap(record)
+      // The keeper writes into keepers/ until it removes its record: after that it only deletes and exits.
+      assert.isTrue(Option.isNone(yield* KeeperClient.find({ home: dirs.home, runId: record.runId })), 'the keeper left before reap returned')
+    }),
+  )
+
   // QA 2026-12-11 row 11: with the MCP gateway on, every turn started a new keeper: the gateway's per-turn run id made
   // `--mcp-config` differ, and the keeper id hashes the launch arguments.
   live('with the MCP gateway, two turns on one thread still share one claude and one keeper', () =>
@@ -1651,15 +1673,20 @@ describe('a wake run across a server stop', () => {
         const thread = yield* kernel.invoke(threadsCreate, { title: 'wake across a stop' })
         assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
         yield* options.fs.writeFileString(options.tasks, '')
-        yield* Effect.repeat(
+        const wake = yield* Effect.repeat(
           Effect.gen(function* () {
             const runs = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 20 })
 
             return runs.find(run => run.runId.startsWith('wake-'))
           }),
-          { schedule: Schedule.spaced('50 millis'), until: wake => wake !== undefined },
+          { schedule: Schedule.spaced('50 millis'), until: found => found !== undefined },
         ).pipe(Effect.timeout('15 seconds'))
-        KeeperTurns.handOver()
+        // The run lists before its drive holds the keeper turn: a hand-over in between marks nothing and the stop kills
+        // the CLI, taking the keeper with it.
+        yield* Effect.sync(() => KeeperTurns.handOver()).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: runIds => runIds.includes(wake?.runId ?? '') }),
+          Effect.timeout('10 seconds'),
+        )
 
         return thread.id
       }),
@@ -1756,6 +1783,72 @@ describe('a wake run across a server stop', () => {
       assert.strictEqual(settled.detail?.state, 'completed', settled.detail?.reason ?? '')
       assert.strictEqual(settled.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
       assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
+    }),
+  )
+
+  // Owner 2026-12-20: keepers die (restarts, reaps, OOM). A task that ended while no server watched, its keeper gone
+  // before the next server re-armed the wake, left its answer in the spool and no wake run ever posted it.
+  live('a wake re-armed after its keeper died posts the task end the spool holds, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const threadId = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake after its keeper died' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          const keepers = (yield* Path.Path).join(dirs.home, 'agent-runtimes', 'keepers')
+          yield* fs
+            .readDirectory(keepers)
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.some(name => name.endsWith('.wake.json')) }),
+              Effect.timeout('10 seconds'),
+            )
+          KeeperTurns.handOver()
+
+          return thread.id
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.home)
+      // The task ends while no server runs; then keeper and CLI die before the next server boots.
+      yield* fs.writeFileString(files.tasks, '')
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('noted the background result')))),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: done => done }),
+        Effect.timeout('15 seconds'),
+      )
+      yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+      const outcome = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const text = yield* messagesOf(threadId).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          const wake = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId, limit: 20 }).pipe(
+            Effect.map(runs => runs.find(run => run.runId.startsWith('wake-') && run.state !== 'running')),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => run !== undefined }),
+            Effect.timeout('20 seconds'),
+          )
+          const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
+
+          return { text, posted: JSON.stringify(yield* messagesOf(threadId)), wakeEntry: record.entries.find(entry => entry.name === 'external-wake') }
+        }),
+      )
+      assert.strictEqual(outcome.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
+      // Owner 2026-12-20: the timeline shows what woke it, as a live wake turn does.
+      assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"background done"}')
+      assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['task-1'] })
     }),
   )
 })

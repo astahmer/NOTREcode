@@ -91,6 +91,26 @@ describe('projects', () => {
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
+  // `projects.icons` read these app icon folders apart from `projects.list`'s image; the list now looks in them itself.
+  it.live("list: a project's image is also its app's icon, such as Next.js's `app/icon.svg`", () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const harness = path.join(home, 'dev', 'harness')
+      const notes = path.join(home, 'dev', 'notes')
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+      yield* fs.makeDirectory(path.join(harness, 'app'), { recursive: true })
+      yield* fs.writeFileString(path.join(harness, 'app', 'icon.svg'), svg)
+      yield* kernel.invoke(projectsAdd, { path: harness })
+      yield* kernel.invoke(projectsAdd, { path: notes })
+
+      const listed = new Map((yield* kernel.invoke(projectsList, {})).projects.map(project => [project.path, [project.image, project.imageSource]]))
+      assert.deepStrictEqual(listed.get(harness), [`data:image/svg+xml;base64,${btoa(svg)}`, 'detected'])
+      assert.deepStrictEqual(listed.get(notes), [null, null])
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
   it.live('add, list and remove: a thread folder is known too, newest use first, and a removed one stays removed', () =>
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome

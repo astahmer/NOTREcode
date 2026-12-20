@@ -405,12 +405,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
   const filter = (input: {
     readonly project?: string | undefined
+    readonly projects?: ReadonlyArray<string> | undefined
     readonly includeArchived?: boolean | undefined
     readonly parent?: string | undefined
     readonly roots?: boolean | undefined
   }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
+      ...(input.projects === undefined ? [] : [sql`threads.project IN ${sql.in(input.projects)}`]),
       ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
       // A child of an archived or missing parent stays a root: no opened row would ever read it.
       ...(input.roots === true
@@ -499,6 +501,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     parentOf: (thread: string) =>
       sql<{ readonly parent_thread: string }>`SELECT parent_thread FROM thread_links WHERE thread_id = ${thread}`.pipe(
         Effect.map(rows => rows[0]?.parent_thread ?? null),
+        Effect.mapError(storageFailure),
+      ),
+
+    /** How many unarchived threads were made from `thread` (`threads.link`): the row's chevron count when no plugin knows more. */
+    childCountOf: (thread: string) =>
+      sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM thread_links l JOIN threads t ON t.id = l.thread_id
+        WHERE l.parent_thread = ${thread} AND t.archived_at IS NULL`.pipe(
+        Effect.map(rows => rows[0]?.count ?? 0),
         Effect.mapError(storageFailure),
       ),
 
@@ -655,6 +665,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     /** One keyset page: `next` is the cursor of the following page, null on the last one. */
     listThreadsPage: (input: {
       readonly project?: string | undefined
+      readonly projects?: ReadonlyArray<string> | undefined
       readonly includeArchived?: boolean | undefined
       readonly parent?: string | undefined
       readonly roots?: boolean | undefined

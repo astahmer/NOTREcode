@@ -20,6 +20,7 @@ const seeIsland = (page: Page) =>
   Effect.gen(function* () {
     yield* seeVisible(page, '#threads')
     yield* seeVisible(page, '#thread-search')
+    assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-search').getAttribute('placeholder')), 'Search threads')
     // A phone's New thread is the round button over its bottom bar; a wide page has it in the sidebar head (owner round 7).
     yield* seeVisible(page, (page.viewportSize()?.width ?? 0) <= 390 ? '#phone-nav-new' : '#sidebar-new-thread')
   })
@@ -211,7 +212,7 @@ describe('the thread list controls on a phone', () => {
 
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the sort, the filter and the pick control as 44 px targets at 390 px',
+      'draws the head’s View and Project buttons and the pick control as 44 px targets at 390 px, and leaves New to the bar',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
@@ -226,8 +227,11 @@ describe('the thread list controls on a phone', () => {
           yield* openThreads(page, phone)
           yield* seeVisible(page, '#threads')
 
-          // The two scope controls in the list's head: drawn by the app, not the browser, and a finger picks them.
-          for (const control of ['#thread-project', '#thread-filters']) {
+          // The list's head (View, Display): drawn by the app, not the browser, and a finger picks them. New is the
+          // bar's floating button on a phone, so the head draws no second one; Add project sits in the View menu.
+          yield* seeVisible(page, '#phone-nav-new')
+          assert.isFalse(yield* Effect.promise(() => page.locator('#new-thread').isVisible()), 'the head hides its New on a phone')
+          for (const control of ['#thread-filters', '#thread-display']) {
             yield* seeVisible(page, control)
             const drawn = yield* Effect.promise(() => page.locator(control).getAttribute('class'))
             assert.isAbove((drawn ?? '').length, 0, `${control} is drawn by the app, not left a native control`)

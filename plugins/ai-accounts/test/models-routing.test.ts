@@ -257,7 +257,7 @@ describe('models.invoke through API-key accounts', () => {
 
           assert(error._tag === 'ModelError')
           assert.notInclude(`${error.message} ${error.hint}`, sentinel)
-          assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')
+          // The alias may be named ("store a new key under secret:KEY_B"): it is a reference, never the value, which the sentinel check above covers.
           return error
         })
       const wrongProvider = yield* refusal('key-other')

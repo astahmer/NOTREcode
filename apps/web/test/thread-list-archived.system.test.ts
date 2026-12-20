@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport, openRowMenu } from '@notrecode/web-testing'
 
@@ -33,6 +33,13 @@ const thread = (page: Page, title: string, answer: string) =>
 /** The list's own filter control, the one a person uses: a `change` on the select. */
 const filterTo = (page: Page, value: 'all' | 'unread' | 'archived') => listOption(page, `filter:${value}`)
 
+/** A row's ⋯, pressed as a mouse does: over the row first, which shows its actions over its logo and age. */
+const pressActions = (row: Locator) =>
+  Effect.promise(async () => {
+    await row.hover()
+    await row.locator('[data-row-actions]').click()
+  })
+
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
 
 /**
@@ -56,7 +63,7 @@ describe('the thread list archived view', () => {
 
           // Archive the second row from its own menu, as a person does: the row leaves, one toast offers Undo.
           const archivedRow = rowOf(page, 'Archived thread')
-          yield* Effect.promise(() => archivedRow.locator('[data-row-actions]').click())
+          yield* pressActions(archivedRow)
           yield* Effect.promise(() =>
             menuItem(page, 'More')
               .click()
@@ -66,14 +73,17 @@ describe('the thread list archived view', () => {
           yield* Effect.promise(() => archivedRow.waitFor({ state: 'detached', timeout: 0 }))
           yield* seeText(page, '#threads [data-thread]', 'Kept thread')
 
-          // The Archived view draws it: that page now asks `threads.list` for archived threads.
-          yield* filterTo(page, 'archived')
+          // The foot counts it, and one press on it opens the Archived view: that page asks `threads.list` for archived threads.
+          yield* seeText(page, '#thread-archived', 'Archived · 1')
+          yield* Effect.promise(() => page.locator('#thread-archived').click())
+          yield* Effect.promise(() => page.locator('#thread-filters[data-filter="archived"]').waitFor({ timeout: 5_000 }))
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-archived').getAttribute('aria-pressed')), 'true', 'the foot says the view is on')
           yield* seeText(page, '#threads [data-thread]', 'Archived thread')
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 1, 'only archived rows are drawn')
           assert.strictEqual(yield* count(page, '#thread-select'), 0, 'no selection mode over archived rows')
           // An archived row offers Restore, the one action it can take, and no Archive it would refuse.
           const actions = rowOf(page, 'Archived thread').locator('[data-row-actions]')
-          yield* Effect.promise(() => actions.click())
+          yield* pressActions(rowOf(page, 'Archived thread'))
           yield* Effect.promise(() => menuItem(page, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
           assert.strictEqual(
             yield* count(page, '#thread-row-menu [role="menuitem"]:visible'),
@@ -101,7 +111,7 @@ describe('the thread list archived view', () => {
           yield* seeText(page, '#threads [data-thread]', 'Archived thread')
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 1, 'the reloaded view draws the archived row, not All')
           yield* paths.shoot(page, 'thread-list-archived-desktop-02b-reloaded.png')
-          yield* Effect.promise(() => actions.click())
+          yield* pressActions(rowOf(page, 'Archived thread'))
           yield* Effect.promise(() => menuItem(page, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
 
           // The menu answers the keyboard: Escape closes it and hands focus back to the control that opened it.
@@ -129,7 +139,7 @@ describe('the thread list archived view', () => {
           yield* paths.shoot(page, 'thread-list-archived-desktop-03-restored.png')
 
           // One row archived again, so the phone sees the view with a row in it rather than an empty list.
-          yield* Effect.promise(() => rowOf(page, 'Kept thread').locator('[data-row-actions]').click())
+          yield* pressActions(rowOf(page, 'Kept thread'))
           yield* Effect.promise(() =>
             menuItem(page, 'More')
               .click()

@@ -256,6 +256,9 @@ const processReaders = [
   // The disk walk runs over real roots in its own process, outside any Effect runtime: it takes its roots and file ceiling
   // from the environment and sets the exit code for a failed measurement.
   'verification/bench/disk-walk/measure.ts',
+  // The web-traffic judge takes its scenario and summary path from `argv` and exits 1 on a red row; the judge it runs is
+  // `TrafficBudget` through Effect services.
+  'verification/bench/web-traffic/judge.ts',
 ]
 
 /**

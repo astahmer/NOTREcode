@@ -134,6 +134,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'agent-loop.view.ask-user-question',
         'questions.card',
         'questions.card.ask-user-question',
+        // Its dock: the open questions of the focused thread, over the composer.
+        'questions.dock',
         // The live work line and the running tool's row.
         'agent-loop.live-work',
         'agent-loop.running-tool',

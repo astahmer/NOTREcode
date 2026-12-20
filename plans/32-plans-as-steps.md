@@ -118,8 +118,8 @@ checks. Slice 1 closes exactly that, and nothing more.
 | S2  | `decide`: a rule layer before jev and the judge (exit code, stale receipt abstains), so a deterministic guard needs no HTTP and no model; LLM fallback off by default (`decide.rules.modelFallback`) | `◐` this change (exit code, stale abstain, undecided refusal; receipt currency + file exists left) |
 | S3  | `plans`: graph edges — `Step.needs`, `DagLayers` validation, layers at `PlanDefinition.concurrency`                                                                                                  | `✓` this change                                                                                    |
 | S4  | `workstream`: a plan row shows its phase and current step from `plans.get` (read-only, no new state)                                                                                                 | `OPEN`                                                                                             |
-| S5  | a token meter for plans: per-step `roundTokens`/`decidedBy` from `usage.requests`, so a saving is read, not claimed                                                                                  | `OPEN`                                                                                             |
-| S6  | the PoC below, run before S2–S3 claim numbers                                                                                                                                                        | `OPEN`                                                                                             |
+| S5  | a token meter for plans: per-step `roundTokens`/`decidedBy` from `usage.report` grouped by `run` (each round's turn run id), so a saving is read, not claimed                                        | `DONE` (§7.4 P5): `plans.get` steps carry both; a probe-held step journals `held-<n>`              |
+| S6  | the PoC below, run before S2–S3 claim numbers                                                                                                                                                        | `DONE` 2026-12-20, §5.4: C passes, B misses the token bar                                          |
 
 ### 5.1 Slice 1 as built
 
@@ -169,8 +169,41 @@ from). A plan-level probe saves _rounds_; it must never be read as "we are at Ha
 
 ### 5.4 PoC numbers
 
-Not run yet (`OPEN`, S6). The three arms above are the script; when it runs, add a table here with calls, tokens and cost
-per arm and the verdict against the pass bar.
+Run 2026-12-20 on a scratch home (`.tmp/guards/2026-12-19/p1-home`, its own port 7461, stopped after), cheapest model,
+the fixture `.tmp/guards/2026-12-19/p1-fixture` (one-line bug in `src/cart.js`, `typecheck` + `tests` declared). Driver
+`p1/arm.sh`, raw rows `p1/<arm><n>.usage.json` (thread `usage` totals). Every run ended green with the same one-line
+diff; order alternated A/B/C.
+
+| Run | Turns | Tokens  | Cached in | Cache write | Output | Cost (µ$) |
+| --- | ----- | ------- | --------- | ----------- | ------ | --------- |
+| A1  | 1     | 122,629 | 89,514    | 31,403      | 1,704  | 8,029     |
+| A2  | 1     | 122,706 | 118,992   | 1,930       | 1,776  | 2,465     |
+| A3  | 1     | 185,375 | 181,166   | 2,397       | 1,800  | 3,192     |
+| B1  | 1     | 121,873 | 119,097   | 1,557       | 1,211  | 2,109     |
+| B2  | 1     | 151,072 | 148,441   | 1,362       | 1,259  | 2,387     |
+| B3  | 1     | 151,748 | 148,903   | 1,456       | 1,379  | 2,471     |
+| C1  | 0     | 0       | 0         | 0           | 0      | 0         |
+| C2  | 0     | 0       | 0         | 0           | 0      | 0         |
+| C3  | 0     | 0       | 0         | 0           | 0      | 0         |
+
+Verdict against the bar:
+
+1. **C passes**: 0 model calls and 0 tokens in 3/3. A guard that is already true costs nothing.
+2. **B misses the 50 % token bar**: mean 141,564 tokens against A's 143,570 (98.6 %). Cost is 2,322 µ$ against 4,562
+   (51 %), but A1 paid a cold cache; against the warm A2–A3 (2,829) B is 82 %. Output is ~27 % smaller in B.
+3. Why B saves so little here: the task is one turn in both arms. Probe-first saves _rounds_, and A never needed a second
+   round on a one-line bug, so the only saving left is the shorter prompt. The bar needs a task where A loops (a red that
+   takes two or more fixes); that is the next PoC, not a tuning of slice 1.
+
+Found while running it:
+
+1. The first C1 (before `l-guards-scoped-checks`) spent 3 rounds on a tree that was already green: a probe that ran the
+   wrong scope read red. Fixed and queued; the C runs above are after the fix.
+2. Cancelling a plan step's turn (`runs cancel <plan>-step-<id>-round-1-turn`) started round 2 instead of stopping, and
+   `runs cancel <plan>` printed "cancelled running" while the plan kept running. Cancel the plan first, then the turn.
+   Not fixed yet.
+3. A project's `approvals.mode: full-access` cannot loosen the installation default `ask` (the strictest layer wins), so
+   an unattended plan step waits on an approval nobody answers. The scratch home sets it at installation scope.
 
 ## 6. Compiled guards: a deterministic check for a prose objective
 
@@ -250,7 +283,7 @@ comes before that guard compiles; the guard is then `reads: [{ as: 'prs', op: 'g
 | C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `DONE`: `plugins/guards`                                                                                               |
 | C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `DONE`: `guards.review`, compile hygiene, `guards.compile` with fixture trust (P3)                                     |
 | C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `DONE`: goal `Guard` done condition; plan step `Guard` with probe, `guard` trigger source, `decide.ask` `guardId` (P4) |
-| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `PARTIAL` (§7.4 P5): shadow, memo, proposals; S5 open                                                                  |
+| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `DONE` (§7.4 P5): shadow, memo, proposals and the S5 meter                                                             |
 
 ### 6.6 Riskiest assumption and its falsifier
 
@@ -453,7 +486,7 @@ counting model and judge calls per scenario:
 | 1. `doneWhen` / `node` / verdict on the goal, probe-first, refusal, suite (§7.2)                                           | landed (`Work-Item: fa36qjta`)  |
 | 2. §6 compiled guards C1, C2, C4 under G2 (a): shared clause contract, guards plugin, a `Guard` done condition             | landed (`Work-Item: fa36qjta`)  |
 | 3. Judge agreement report on labelled fixtures (non-gating) and the §5.3 PoC numbers                                       | `CANDIDATE` (§7.4 P1)           |
-| 4. Durable steps, `Approval` and `Event` conditions through the plan run; one decide function shared with the plans engine | `CANDIDATE` (§7.4 P2)           |
+| 4. Durable steps, `Approval` and `Event` conditions through the plan run; one decide function shared with the plans engine | landed (`Work-Item: fa36qjta`)  |
 | Tamper guard (an agent editing the checks it is judged by)                                                                 | DEFERRED ([31](31-deferred.md)) |
 
 Resume here: slice 3, the judge agreement report on labelled fixtures and the §5.3 PoC numbers (owner to approve first). Nothing
@@ -463,12 +496,76 @@ below is built; §7.4 lists each remaining piece as a proposal.
 
 Each row is `CANDIDATE`: an assistant proposal, not a decision, until the owner approves it.
 
-| #   | Proposal                                                                                                                                                           | From       | Status                                            |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------------- |
-| P1  | Slice 3: a judge agreement report on labelled fixtures (non-gating), and the §5.3 PoC numbers for the land-and-fix loop's 3 arms                                   | §5.3, §7.3 | `CANDIDATE`                                       |
-| P2  | Slice 4: durable steps, `Approval` and `Event` conditions through the plan run, one decide function shared with the plans engine                                   | §7.3       | `CANDIDATE`                                       |
-| P3  | C3: `guards.compile`, a sentence to a guard, with fixtures and the deterministic review rendering (G6, G7)                                                         | §6.5       | `DONE`                                            |
-| P4  | C4 rest: a plan step's `Guard` condition with probe, a guard as a trigger source, a guard as a `decide` rule (G5)                                                  | §6.5       | `DONE`                                            |
-| P5  | C5: shadow evaluation, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                                                      | §6.5       | `PARTIAL`: shadow, memo, proposals; S5 meter open |
-| P6  | The §6.8 read additions guards do not have yet: E2 fetch reads (gh/jj/git in R4; HTTP GET not built), dependent reads, `maxAge` on a read, a count for `satisfies` | §6.8       | `DONE` but the HTTP GET fetch read                |
-| P7  | Recorded CLI evidence for the `notre guards …` verbs; the features surfaces cap (130) is full, so this needs a surface freed or the cap reviewed                   | §6.5       | `CANDIDATE`                                       |
+| #   | Proposal                                                                                                                                                           | From       | Status                                                                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------ |
+| P1  | Slice 3: a judge agreement report on labelled fixtures (non-gating), and the §5.3 PoC numbers for the land-and-fix loop's 3 arms                                   | §5.3, §7.3 | `CANDIDATE`                                                                                                  |
+| P2  | Slice 4: durable steps, `Approval` and `Event` conditions through the plan run, one decide function shared with the plans engine                                   | §7.3       | `DONE`: waits start a plan (`goal.planId`), no round while only waits are left; `ConditionProbes` shared     |
+| P3  | C3: `guards.compile`, a sentence to a guard, with fixtures and the deterministic review rendering (G6, G7)                                                         | §6.5       | `DONE`                                                                                                       |
+| P4  | C4 rest: a plan step's `Guard` condition with probe, a guard as a trigger source, a guard as a `decide` rule (G5)                                                  | §6.5       | `DONE`                                                                                                       |
+| P5  | C5: shadow evaluation, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                                                      | §6.5       | `DONE`: shadow, memo, proposals, S5 meter (usage rows carry their run id)                                    |
+| P6  | The §6.8 read additions guards do not have yet: E2 fetch reads (gh/jj/git in R4; HTTP GET not built), dependent reads, `maxAge` on a read, a count for `satisfies` | §6.8       | `DONE` but the HTTP GET fetch read                                                                           |
+| P7  | Recorded CLI evidence for the `notre guards …` verbs; the features surfaces cap (130) is full, so this needs a surface freed or the cap reviewed                   | §6.5       | `DONE`: `guards-{list,get,eval,review}.txt` recorded; recordings cover the cli surface, so the cap stays 130 |
+
+### 7.5 Self-heal: a judge's second opinion when a condition fails (2026-12-20)
+
+Owner idea, 2026-12-20: a cheap judge is asked only when a programmatic condition fails or is in doubt. It checks
+whether the work was actually fine and the condition was wrong, then repairs: it proposes a corrected condition or marks
+the condition suspect for review. The programmatic conditions stay the primary path. The judge only helps the goal heal
+itself.
+
+1. Opt-in per goal: `goals.create { selfHeal: { model? } }`. Without it, nothing changes and no judge is asked.
+2. When: after a probe whose verdict is not `met` and that is not only waiting. Each `Guard` condition the guard does not
+   find `met` (`unmet` or `unknown`) gets one question to the judge. The evidence is the objective, the guard's residual
+   or unresolved reads, and the agent's latest message.
+3. Memo: the question goes through `guards.consult`, so the same question at the same evidence is answered from the
+   guard's journal at no cost. Every new answer is journaled with `guards.observe`.
+4. Repair: `guards.observe` counts the judge's disagreements with the guard. At three, `guards.review` proposes a
+   revision (G9), and a person makes it. That is the "corrected condition" path, already built in P5.
+5. Never a silent flip: the verdict stays the guard's. A judge that says done while the guard says unmet journals a
+   goal event `second-opinion` that names the guard, its residual, the judge's reason and `notre guards review <id>`.
+   The owner hears of it when S3 pauses the goal for review: the stop notice is the one goals already send. An agreeing judge journals a `second-opinion` event too, so every judge call has a line.
+6. Cost: at most one judge call per failing guard per distinct evidence. A round that changes the agent's message
+   changes the evidence, so it can cost one call per round per failing guard. A red `Checks` keeps its last answer on
+   the goal (`opinion_memo`), so the same red beside the same message is asked once.
+7. Disputes: a probe where the judge calls the work done beside a failing condition counts one; a stored answer that
+   still stands counts too, and any other probe resets it. At `selfHeal.reviewAfter` in a row (default 2) the goal
+   pauses with reason `disputed`, names each condition's review command and notifies its owner; resuming resets it.
+
+| Slice                                                                                                                               | Status                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20            |
+| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20            |
+| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `DONE` 2026-12-20            |
+| S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |
+
+### 7.6 Where else a cheap judge pays: decision callbacks, ranked (2026-12-20)
+
+The primitive already exists: `decide.ask`, reached by id through `DecisionAdvice` (no caller depends on the judge
+plugin), each caller listed by `DecisionCallers.declare` in Settings › Decide, with `jev` as the cheap classifier that adds
+a verdict cache and an audit ledger. Guards add the memo per question and evidence, plus the disagreement count
+(`guards.consult` and `guards.observe`). Ten callers are declared today. Most are off by default: backlog `readiness`,
+delegation `handback`, integration-queue `flake`, memory `supersede`, self-improve `signal`, watchtower
+`weak-detection`, goals `stall` and `selfHeal`, notification-routing `urgency`, tools `risk`, and plans `judge-step`.
+
+Rule for every new caller: the judge only advises. It may demote, label or suggest, and it never takes an irreversible
+step on a pass. A caller whose wrong pass destroys something may only use the judge as a veto.
+
+| #   | Place                                               | Decision                                                       | Evidence                                                          | Cost                      | Wrong call costs                                                                  | Status                                  |
+| --- | --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
+| 1   | integration-queue: a refused fleet land             | Did the change cause the red, or is it unrelated?              | The refusal note, the failed gate's log tail, the change's files  | 1 call per refusal        | "unrelated" on a real red: one wasted requeue; the gate still blocks it           | `DONE`: `refusalAdvice`, advisory note  |
+| 2   | agent-mail: mail received by an agent               | Does this mail need an answer or an action, or is it FYI?      | The mail body, its sender, whether it is a reply                  | 1 call per mail           | An ask read as FYI waits until the next turn; it is posted unread, never dropped  | `DONE`: `wakeAdvice`, FYI posts unwoken |
+| 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), off by default      |
+| 4   | delegation/runs: a child run that failed            | Is the failure transient (rate limit, network, host lost)?     | The run's reason and last error, the host's state                 | 1 call per failed child   | A permanent failure restarted once (cap 1); a transient one waits for a person    | candidate                               |
+| 5   | questions: an open question whose answer went stale | Was the question answered, or made moot, by what followed?     | The question, the thread's messages since                         | 1 call per stale question | A live question closed: the asker asks again                                      | another child builds it on `decide.ask` |
+| 6   | notification-routing: route a notice                | Is it urgent for this person now?                              | The notice, the person's rules                                    | 1 call per notice         | A late notice, or an extra one                                                    | built (`urgency`), off by default       |
+| 7   | leftovers: removing a branch or workspace           | Is the branch superseded (its work on main or in a successor)? | The branch's diff against main, its successors, its last activity | 1 call per candidate      | Lost work if it could approve, so the judge is a veto only: a fail keeps the item | candidate, veto only                    |
+
+Gaps in the primitive, as slices:
+
+1. A memo outside guards: the judge turn caches nothing unless `jev` is on, so callers 1, 2 and 4 hash their question
+   (as goals and the decide guard rule do) and skip a repeat at the same evidence.
+2. Agreement over time: only guards count disagreements. A caller whose verdicts are later confirmed or refuted, such as
+   a requeued land that goes green or red, should feed that back, so a judge that is often wrong for one caller shows in
+   `decide.callers`.
+3. P1 measures judge agreement on labelled fixtures. Its report is the bar a caller must clear before its default turns
+   to `decide`.

@@ -401,6 +401,7 @@
     "portals.ticket",
     "profiles.get",
     "profiles.list",
+    "projects.setImage",
     "push.list",
     "push.publicKey",
     "push.subscribe",

@@ -193,7 +193,10 @@ const program = Effect.gen(function* () {
   const hasTimeout = yield* Runner.detectTimeout
   const recordFlag = record ? '--experimental.recordDependencies' : ''
   const remoteDir = `${remoteRoot}/shard-${tag}`
+  // Marks this remote shell as a live gate shard so an ad-hoc test:remote run on the host yields (test-remote/worker.sh).
+  const gateMarker = "mkdir -p /tmp/land-shard-gates && : >/tmp/land-shard-gates/$$ && trap 'rm -f /tmp/land-shard-gates/$$' EXIT; "
   const rpath =
+    gateMarker +
     `${remotePath !== '' ? `export PATH="${remotePath}":$PATH; ` : ''}${remoteTmp !== '' ? `mkdir -p "${remoteTmp}" && export TMPDIR=$(cd "${remoteTmp}" && pwd); ` : ''}true` +
     (promote ? promotion : '')
 

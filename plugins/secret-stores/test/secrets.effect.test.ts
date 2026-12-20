@@ -16,6 +16,7 @@ import Island, {
   LoadHosts,
   LoadProjects,
   LoadProviders,
+  ReadOpening,
   ReadSecrets,
   RevealSecret,
   SecretsMessage,
@@ -63,7 +64,8 @@ const opened = (entries: ReadonlyArray<SecretEntry> = rows) =>
     s
       .resolve(ReadSecrets, SecretsMessage.Loaded({ entries, problems: [], now }))
       .resolve(LoadHosts, SecretsMessage.HostsLoaded({ hosts: ['build-box'] }))
-      .resolve(LoadProjects, SecretsMessage.ProjectsLoaded({ projects: [], current: '' })),
+      .resolve(LoadProjects, SecretsMessage.ProjectsLoaded({ projects: [], current: '' }))
+      .resolve(ReadOpening, SecretsMessage.OpenedOnProject({ project: '' })),
   )
 
 const playOn = (id: string) =>
@@ -90,6 +92,34 @@ describe('Settings › Secrets', () => {
     assert.strictEqual(packageJson.exports['./ui/secret-picker'], './src/ui/secret-picker.ts')
     assert.strictEqual(Island.events, IslandEvents)
   })
+
+  // Views-and-projects VP21: opened while the bubbles chose a project, the layout hands it over in `params.project`, so the
+  // panel reads that project's config layer; its own folder picker still changes it, and it keeps the pick in its params.
+  it('opens on the project the page chose: declared as data, and the contract asks for the param it reads (VP21)', () => {
+    assert.strictEqual(secretsPanel.project, 'opens')
+    assert.include(secretsPanel.params, 'project')
+  })
+
+  it.effect('opened on a project reads its config layer, and the folder picker changes this panel only (VP21)', () =>
+    Effect.gen(function* () {
+      const folders = [
+        { path: '/home/me/app', name: 'app' },
+        { path: '/home/me/lib', name: 'lib' },
+      ]
+      const s = yield* HtmlScene.make(SecretsSettingsNoDeps, {})
+      s.resolve(ReadSecrets, SecretsMessage.Loaded({ entries: rows, problems: [], now }))
+        .resolve(LoadHosts, SecretsMessage.HostsLoaded({ hosts: [] }))
+        .resolve(LoadProjects, SecretsMessage.ProjectsLoaded({ projects: folders, current: '' }))
+        .resolve(ReadOpening, SecretsMessage.OpenedOnProject({ project: '/home/me/app' }))
+        .expectHas(ReadSecrets.make({ host: '', project: '/home/me/app' }))
+        .resolve(ReadSecrets, SecretsMessage.Loaded({ entries: [anthropic], problems: [], now }))
+      // The picker moves this panel to another folder and writes it into the panel's params.
+      s.childEmit(SelectField, 'secrets-project', SelectFieldEvents.Changed({ value: '/home/me/lib' }))
+        .emitted(IslandEvents.ParamsChanged({ params: { project: '/home/me/lib' } }))
+        .expectHas(ReadSecrets.make({ host: '', project: '/home/me/lib' }))
+        .resolve(ReadSecrets, SecretsMessage.Loaded({ entries: rows, problems: [], now }))
+    }),
+  )
 
   it.effect('two sections keep their own filter, scope and sort', () =>
     Effect.gen(function* () {

@@ -733,6 +733,17 @@ describe('coordinator and subagents', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
+        const creates = yield* Ref.make<ReadonlyArray<readonly [string, string | null]>>([])
+        const seeCreates = definePlugin({
+          id: 'fixture.see-creates',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(threadsCreate).admit({
+              name: 'fixture-see-creates',
+              guard: input => Ref.update(creates, seen => [...seen, [input.title, input.parent ?? null] as const]).pipe(Effect.as(Verdict.defer)),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -744,6 +755,8 @@ describe('coordinator and subagents', () => {
             })
             const child = delegated.children[0]
             if (child === undefined) return yield* Effect.die('one child')
+            // A person's delegation names the parent at the create, so a list never draws the child as a root first.
+            assert.deepStrictEqual((yield* Ref.get(creates)).slice(1), [['Tab + button and tab menu', thread.id]])
             // The child's call is out: its message with the call is in its thread, and its run has not settled.
             yield* kernel.stream(messagesWatch, { thread: child.threadId }).pipe(
               Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
@@ -774,7 +787,7 @@ describe('coordinator and subagents', () => {
             assert.deepStrictEqual(yield* kernel.invoke(delegationActivity, { threadId: thread.id }), [], 'a settled child leaves the stack')
             assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 1, 'agent.children still lists it')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released)],
+          [holdFixture(released), seeCreates],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held subagent turn.
@@ -1857,5 +1870,44 @@ describe('the model a delegation hands its child', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its children.
     20_000,
+  )
+})
+
+describe('the Subagents card counts', () => {
+  it.live(
+    'every finished child, not only the recent ones it lists (owner 2026-12-20: 51 finished read "25 finished")',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-total-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'many children' })
+            const child = (index: number) => ({ task: 'Task: count apples', title: `child ${String(index)}`, agent: 'worker' })
+            const delegated = yield* kernel.invoke(agentDelegate, {
+              threadId: thread.id,
+              tasks: [child(0), ...Array.from({ length: 27 }, (_, index) => child(index + 1))],
+            })
+            yield* Effect.forEach(
+              delegated.children,
+              child =>
+                kernel.stream(runsWatch, { runId: child.runId }).pipe(
+                  Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+                  Stream.runHead,
+                ),
+              { concurrency: 'unbounded' },
+            )
+            const read = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.lengthOf(read.rows, 25, 'the card still lists only the recent ones')
+            assert.deepInclude(read, { running: 0, finished: 28, finishedText: '28 finished' })
+          }),
+          [],
+          { maxChildren: 28, maxTasksPerCall: 28 },
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs 28 scripted turns.
+    30_000,
   )
 })

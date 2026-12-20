@@ -101,16 +101,21 @@ export const UsageEntry = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   /** Epoch milliseconds, from the Effect `Clock`. */
   at: Count,
+  /**
+   * The correlation the call was made under. An agent turn invokes under its run id, so a turn's calls share it and a
+   * plan reads a round's tokens by its turn run; a call outside a run carries its caller's correlation.
+   */
+  run: Schema.optionalKey(Schema.String),
 })
 export type UsageEntry = typeof UsageEntry.Type
 
-export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour'])
+export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour', 'run'])
 export type UsageGroupBy = typeof UsageGroupBy.Type
 
 export const UsageQuery = Schema.Struct({
   groupBy: UsageGroupBy.annotate({
     description:
-      "What one row totals: participant, thread, model, provider, account, project, or hour (the key is the hour's start in epoch milliseconds, UTC).",
+      "What one row totals: participant, thread, model, provider, account, project, hour (the key is the hour's start in epoch milliseconds, UTC), or run (the turn run a call was made in).",
   }),
   /** Inclusive lower bound, epoch milliseconds. */
   from: Schema.optionalKey(Count),
@@ -171,7 +176,7 @@ export const usageReport = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range and with optional filters.',
+    'Tokens and cost consumed, grouped by participant, thread, run, model, provider, account, project or hour, over an optional time range and with optional filters.',
   input: UsageQuery,
   output: UsageReport,
   error: UsageStoreError,

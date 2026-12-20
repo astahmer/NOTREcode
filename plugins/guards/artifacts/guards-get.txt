@@ -1,0 +1,5 @@
+$ notre guards get <guard>
+guard <guard> · revision 1 · created <time>
+Every thread has a title.
+read page: threads.list
+1 clause(s), satisfies all
