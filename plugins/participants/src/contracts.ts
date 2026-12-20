@@ -214,6 +214,17 @@ export const participantsAnnounce = defineOperation({
   error: ParticipantsError,
 })
 
+export const participantsWatch = defineOperation({
+  id: 'participants.watch',
+  kind: 'subscription',
+  exposure: ['default', 'guest'],
+  description:
+    'Once on subscribing with no ids, then each time the profile of a participant the caller named changes here (its name, color or avatar set, set for it by the owner, announced by its installation, or nicknamed by the caller), with the ids that changed: what a live view follows to read `participants.resolve` again. At most 200 ids; a change written by another process shows at the view’s next read. Read-only.',
+  input: Schema.Struct({ ids: Schema.Array(ParticipantId) }),
+  output: Schema.Struct({ changed: Schema.Array(Schema.String) }),
+  error: ParticipantsError,
+})
+
 export const operations = [
   participantsGet,
   participantsResolve,
@@ -223,4 +234,5 @@ export const operations = [
   participantsList,
   participantsAvatar,
   participantsAnnounce,
+  participantsWatch,
 ]

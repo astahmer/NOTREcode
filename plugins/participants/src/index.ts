@@ -8,6 +8,7 @@ export {
   participantsResolve,
   participantsSet,
   participantsSetFor,
+  participantsWatch,
 } from './contracts.ts'
 export { ParticipantsOptions } from './settings.ts'
 export { makeParticipantsPlugin } from './plugin.ts'

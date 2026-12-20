@@ -18,11 +18,12 @@ import {
   participantsResolve,
   participantsSet,
   participantsSetFor,
+  participantsWatch,
 } from '@notrecode/participants'
 import { settingsOf } from '@notrecode/participants/settings'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 
@@ -320,6 +321,40 @@ describe('participant profiles', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('watch tells a viewer each time a named participant’s profile changes, and a nickname only its own viewer (D108)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeParticipantsPlugin()])
+      const seen = yield* Queue.unbounded<ReadonlyArray<string>>()
+      yield* kernel.stream(participantsWatch, { ids: ['alice', 'mine', 'local'] }).pipe(
+        Stream.runForEach(event => Queue.offer(seen, event.changed)),
+        withInvocation(bob),
+        Effect.forkScoped,
+      )
+      assert.deepStrictEqual(yield* Queue.take(seen), [], 'the first event answers the subscription itself')
+
+      yield* kernel.invoke(participantsSet, { name: 'Alice B' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(seen), ['alice'])
+
+      // Carol is not named, and Carol's nickname of Alice is Carol's view: neither reaches Bob.
+      yield* kernel.invoke(participantsSet, { name: 'Carol' }).pipe(withInvocation(as('carol')))
+      yield* kernel.invoke(participantsNickname, { participant: 'alice', name: 'Ali' }).pipe(withInvocation(as('carol')))
+      yield* kernel.invoke(participantsNickname, { participant: 'alice', name: 'Al' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(yield* Queue.take(seen), ['alice'], 'Bob’s own nickname changes Bob’s view')
+
+      yield* kernel.invoke(participantsAnnounce, { resource: 'thread:t1', name: 'Mine From Afar' }).pipe(withInvocation(peerCaller))
+      assert.deepStrictEqual(yield* Queue.take(seen), ['mine'], 'a peer’s announced profile is a change too')
+
+      yield* kernel.invoke(participantsSetFor, { participant: 'local', name: 'Ada Lovelace' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* Queue.take(seen), ['local'])
+      assert.strictEqual(yield* Queue.size(seen), 0)
+
+      const refused = yield* Effect.flip(
+        kernel.stream(participantsWatch, { ids: Array.from({ length: 201 }, (_, index) => `p${index}`) }).pipe(Stream.runDrain, withInvocation(bob)),
+      )
+      assert.strictEqual(refused._tag, 'ParticipantsInputInvalid')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.effect('a storage failure is reported as ParticipantsStorageFailure, never as a successful write', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeParticipantsPlugin()])
@@ -414,7 +449,7 @@ describe('invitation guest names', () => {
 })
 
 describe('participant exposures and settings', () => {
-  it.effect('every operation ships one exposure entry: seven tools with a CLI and the peer-only announce internal', () =>
+  it.effect('every operation ships one exposure entry: seven tools with a CLI, the peer-only announce and the watch internal', () =>
     Effect.gen(function* () {
       const exposureBase = definePlugin({
         id: 'exposure-base',
@@ -437,6 +472,7 @@ describe('participant exposures and settings', () => {
         assert.isDefined(tool.render, `${tool.operation} renders text`)
       }
       assert.strictEqual(own.find(entry => entry.operation === 'participants.announce')?._tag, 'Internal')
+      assert.strictEqual(own.find(entry => entry.operation === 'participants.watch')?._tag, 'Internal')
     }).pipe(Effect.provide(database)),
   )
 

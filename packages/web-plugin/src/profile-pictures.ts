@@ -1,6 +1,7 @@
 import { Subscription } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { encodedOperation } from '@notrecode/transport/client'
 import { Deferred, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './client.ts'
 import { pageShown } from './visibility.ts'
@@ -19,10 +20,11 @@ import { pageShown } from './visibility.ts'
  * the picture of a peer's `lee`, and an agent keeps its own look.
  *
  * `watch` (M37) reads again whenever a picture may have changed, so an open card or panel follows a new picture without
- * being reopened: the participants plugin has no stream of profile changes, so the one signal is cheap and local, a
- * picture saved on this page (`changed`, which the profile settings run) and the person coming back to the page (its
- * window focused, its tab shown), where another person's new picture shows. A re-read is one `participants.resolve`;
- * an unchanged picture is not fetched again (its hash is the same).
+ * being reopened: each time the server says one of its people changed their profile (`participants.watch`, M41/D108),
+ * a picture saved on this page (`changed`, which the profile settings run) and the person coming back to the page (its
+ * window focused, its tab shown). The last two are the whole signal on a server that does not serve the stream (an
+ * older one) and catch a change written by another process. A re-read is one `participants.resolve`; an unchanged
+ * picture is not fetched again (its hash is the same).
  */
 
 type Client = KernelClient['Service']
@@ -133,6 +135,22 @@ const settle = Duration.millis(100)
 /** When a watch reads again: a picture saved here, or the person back on the page, settled into one signal per burst. */
 const again: Stream.Stream<void> = Stream.merge(saved, pageShown).pipe(Stream.debounce(settle))
 
+/**
+ * Each time the server says one of `people` changed their profile (D108). The subscription's own first event is not a
+ * change (the watch has read already), and a server that cannot serve it (an older one, the participants plugin off)
+ * leaves the page signals alone: this stream then ends without a word.
+ */
+const changedThere = (client: Client, people: ReadonlyArray<Person>): Stream.Stream<void> => {
+  const ids = [...new Set(people.map(person => person.id))].slice(0, maxIds)
+  return ids.length === 0
+    ? Stream.empty
+    : client.stream(encodedOperation('participants.watch', 'subscription'), { ids }).pipe(
+        Stream.drop(1),
+        Stream.as(undefined),
+        Stream.catchCause(() => Stream.empty),
+      )
+}
+
 /** `read`, with profiles that cannot be read answering no picture, so every face stays the one drawn before. */
 const faces = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Record<string, string>> =>
   read(client, people).pipe(Effect.orElseSucceed(() => ({})))
@@ -181,8 +199,9 @@ export class ProfilePictures {
 
   /**
    * `faces` as an island's Subscription: it reads while the island shows those people's faces, keyed by who they are, so
-   * a new person reads again. It reads once at the start and again whenever a picture may have changed (`changed`, the
-   * person back on the page), so an open card follows a new picture without being reopened. The pictures arrive as
+   * a new person reads again. It reads once at the start and again whenever a picture may have changed (the server says
+   * one of them changed, `changed`, the person back on the page), so an open card follows a new picture without being
+   * reopened. The pictures arrive as
    * `toMessage`, the whole answer for these people: an island replaces what it had, so a picture its person removed
    * goes on the next read rather than staying until the page reloads. A refused read answers nothing, so the faces an
    * island already drew stay.
@@ -201,7 +220,7 @@ export class ProfilePictures {
               const installation = deps[index + 1]
               if (typeof id === 'string') pairs.push({ id, installation: typeof installation === 'string' ? installation : null })
             }
-            return Stream.concat(Stream.make(undefined), again).pipe(
+            return Stream.concat(Stream.make(undefined), Stream.merge(again, changedThere(client, pairs))).pipe(
               Stream.mapEffect(() => Effect.option(read(client, pairs))),
               Stream.filter(Option.isSome),
               Stream.map(answer => answer.value),
