@@ -29,6 +29,7 @@ import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { teamBuiltin } from './team-builtin.ts'
 import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
+import type { SharingState } from './sharing.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
@@ -75,6 +76,11 @@ export interface BuiltinPlugin {
   readonly enabledByDefault: boolean
   /** When `enabled` is unset, the entry also loads if its config asks for it (budgets: once a budget is defined). */
   readonly enabledWhen?: (config: Schema.Json) => boolean
+  /**
+   * A feature for a second person (members, invitations, comments, shared drafts): off by default while the installation
+   * is solo (`sharing`), and a sign that it shares when a person switches one on (solo-and-team M1, multiplayer M34).
+   */
+  readonly people?: true
   readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError | BuiltinNotInstalled>
   /** The config Schema `resolve` decodes, as data: the settings registry (`@notrecode/config`) reads its fields, defaults and descriptions. */
   readonly configSchema?: Schema.Codec<unknown, unknown>
@@ -136,6 +142,8 @@ declare module '@notrecode/runtime-contracts/services' {
      * runs before the kernel service exists reads the declared exposure audiences from.
      */
     readonly operations: Effect.Effect<ReadonlyArray<AnyOperation>>
+    /** Whether the running generation shares, and why (`sharing.ts`): what the first Share reads before it writes. */
+    readonly sharing: Effect.Effect<SharingState>
   }
 }
 

@@ -63,7 +63,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     area: 'plugins',
     core: true,
     name: 'Plugin manager',
-    capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.*', 'presets.*'], permissions: ['fs', 'net', 'process'] },
+    capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.*', 'presets.*', 'sharing.*'], permissions: ['fs', 'net', 'process'] },
   },
   load: async config => [
     (await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {}, catalog: config.catalog ?? {}, recommended: config.recommended }),

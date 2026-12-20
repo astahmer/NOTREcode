@@ -11,6 +11,8 @@ export const commentsBuiltin = {
   id: 'comments',
   description: 'Comment on a thread’s messages for the people sharing it: discussions, replies, Resolve and @mentions.',
   enabledByDefault: true,
+  // Comments are for the people sharing a thread: a solo installation leaves them off until the first Share (M34).
+  people: true as const,
   config: CommentsOptions,
   manifest: {
     tags: ['ui', 'collaboration'] as const,

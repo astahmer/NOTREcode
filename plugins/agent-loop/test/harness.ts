@@ -30,7 +30,7 @@ const withSetupServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plug
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
-/** A fresh installation home and workspace directory. */
+/** A fresh installation home that shares, and a workspace directory. */
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -38,6 +38,10 @@ export const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+  // The home shares (multiplayer M34: a fresh one is solo): these tests share threads with guests and move queued
+  // messages into a thread's shared composer draft. A test that writes its own config.json replaces it.
+  yield* fs.makeDirectory(home, { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
 
   return {
     home,

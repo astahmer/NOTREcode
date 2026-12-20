@@ -1,0 +1,15 @@
+$ notre sharing status (one session on a fresh home: solo, turn sharing on, ask again)
+$ notre sharing status
+Solo: only you use this installation · solo
+  + Drafts (drafts)
+  + Members (members)
+  + Invites (invites)
+  + Comments (comments)
+`notre sharing start` turns them on
+
+$ notre sharing start
+wrote <home>/config.json: sharing = true
+Sharing is on · setting
+
+$ notre sharing status
+Sharing is on · setting

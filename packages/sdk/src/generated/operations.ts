@@ -414,6 +414,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "servers.add",
   "servers.check",
   "servers.suggest",
+  "sharing.start",
+  "sharing.status",
   "skills.add",
   "skills.get",
   "skills.import",
@@ -831,6 +833,8 @@ export type RunsResumeInput = { readonly runId: string; readonly rePin?: boolean
 export type Participant2 = { readonly id: string; readonly kind: "human" | "agent" | "bot" | "service" | "webhook" | "mcp" | "automation" | "worker" }
 export type Participant3 = { readonly id: string; readonly kind: string; readonly installation: string | null }
 export type Client = { readonly kind: "cli" | "web" | "tui" | "mcp" | "worker" | "sdk" | "other"; readonly name?: string; readonly version?: string; readonly host?: string; readonly user?: string; readonly platform?: string }
+export type AddsItem = { readonly id: string; readonly name: string; readonly description: string }
+export type Status2 = { readonly on: boolean; readonly reason: "setting" | "plugin" | "tokens" | "data" | "solo"; readonly detail?: string; readonly adds: ReadonlyArray<AddsItem> }
 export type SkillsAddOutput = { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null }
 export type GrantsItem = { readonly participant: string; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly grantedBy: string; readonly at: number; readonly until?: number | null; readonly via?: "project-rule" }
 export type EntriesItem = { readonly subject: string; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly source: "owner" | "grant" | "invitation" | "organization" | "project-rule"; readonly org?: string; readonly name?: string }
@@ -1344,6 +1348,8 @@ export interface ExposedOperations {
   readonly "servers.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly url: string; readonly code?: string; readonly replace?: boolean }; readonly output: { readonly name: string; readonly url: string; readonly reference: string } }
   readonly "servers.check": { readonly kind: "query"; readonly input: { readonly url: string }; readonly output: { readonly url: string; readonly code: boolean; readonly name: string } }
   readonly "servers.suggest": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly machines: ReadonlyArray<{ readonly name: string; readonly url: string; readonly source: string; readonly online: boolean; readonly os: string | null }>; readonly notes: ReadonlyArray<{ readonly source: string; readonly message: string }> } }
+  readonly "sharing.start": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null; readonly status: Status2 } }
+  readonly "sharing.status": { readonly kind: "query"; readonly input: unknown; readonly output: Status2 }
   readonly "skills.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly files: { readonly [key: string]: string }; readonly pack?: string; readonly replace?: boolean }; readonly output: SkillsAddOutput }
   readonly "skills.get": { readonly kind: "query"; readonly input: { readonly name: string; readonly files?: boolean }; readonly output: { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null; readonly instructions: string; readonly contents: { readonly [key: string]: string } | null } }
   readonly "skills.import": { readonly kind: "mutation"; readonly input: { readonly source: "claude" | "codex" | "opencode" | "pi" | "agents"; readonly names: ReadonlyArray<string>; readonly mode: "copy" | "link"; readonly replace?: boolean }; readonly output: ReadonlyArray<SkillsAddOutput> }

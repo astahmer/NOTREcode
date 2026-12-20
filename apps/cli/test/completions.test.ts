@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, sharingScratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -36,7 +36,7 @@ describe.concurrent('completions', () => {
     '__complete walks the same command tree the parser uses, and stays out of --help',
     () =>
       Effect.gen(function* () {
-        const dirs = yield* scratch
+        const dirs = yield* sharingScratch
         const top = yield* complete(dirs, [''])
         for (const name of ['threads', 'ops', 'runs', 'guide', 'completions', 'status']) assert.include(top, name)
         assert.notInclude(top, '__complete')

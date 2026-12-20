@@ -62,6 +62,7 @@ import {
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { resolveSharing, sharingFromConfig } from './sharing.ts'
 import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import {
@@ -332,7 +333,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         },
         plugins: { ...file.plugins, load, sources: load === 'off' ? [] : sources },
       })
-      const config = withOverrides(loaded, activeSources)
+      const merged = withOverrides(loaded, activeSources)
       const lifetime = {
         submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false,
         recoverRuns: options.recoverRuns !== false && profile !== 'worker',
@@ -340,6 +341,17 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
       const catalog = lastEntryPerId(options.builtins === undefined ? distribution : options.builtins(distribution))
+      // Whether the people built-ins load (`sharing.ts`): decided before resolution, from the files and, when they say
+      // nothing, a read-only look at the database. Opened apart from the runtime's connection, which opens later.
+      const storageDrivers = [sqliteDriver, ...(options.storageDrivers ?? [])]
+      const sharingOf = (each: NotrecodeConfig) =>
+        resolveSharing({
+          catalog,
+          config: each,
+          database: Layer.unwrap(openStorage({ drivers: storageDrivers, filename: each.sqlite, settings: each.storage, readonly: true })),
+        })
+      const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
+      const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.
@@ -457,7 +469,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           project: paths.project === null ? null : store.location({ scope: 'project', project: paths.project }),
         },
         projectTrusted,
-        read: Effect.map(readDocuments(), each => ({ ...each.fresh.config, project: paths.project })),
+        // A configuration that does not decide sharing reads as this generation resolved it, so `plugins.list` reports a
+        // people built-in off on a solo home instead of enabled and missing.
+        read: Effect.flatMap(readDocuments(), each =>
+          Effect.map(Ref.get(sharingRef), running => ({
+            ...each.fresh.config,
+            project: paths.project,
+            sharing: (sharingFromConfig({ catalog, config: each.fresh.config }) ?? running).on,
+          })),
+        ),
+        sharing: Ref.get(sharingRef),
         active: Effect.gen(function* () {
           const active = yield* Ref.get(activeRef)
           const probation = yield* Ref.get(probationRef)
@@ -475,10 +496,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
 
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
-      const storage = BootTrace.layer(
-        'DB open/migrate',
-        yield* openStorage({ drivers: [sqliteDriver, ...(options.storageDrivers ?? [])], filename: config.sqlite, settings: config.storage }),
-      )
+      const storage = BootTrace.layer('DB open/migrate', yield* openStorage({ drivers: storageDrivers, filename: config.sqlite, settings: config.storage }))
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
       const connections =
@@ -677,7 +695,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               installation: read.freshInstallationOnly,
               projectSources: report === null ? [] : projectSourcesOf(report),
             })
-            const next = withOverrides(held.config, nextCandidates)
+            const unshared = withOverrides(held.config, nextCandidates)
+            const nextSharing = yield* sharingOf(unshared).pipe(Effect.provideContext(platform))
+            const next: NotrecodeConfig = { ...unshared, sharing: nextSharing.on }
             const changed = [
               ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
@@ -704,6 +724,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               base: ownIds(),
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
+            const previousSharing = yield* Ref.getAndSet(sharingRef, nextSharing)
             yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
             yield* Ref.set(profileRef, read.fresh.profile)
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
@@ -725,6 +746,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                   Effect.all([
                     Ref.set(activeRef, previousActive),
                     Ref.set(installedSettings, previousSettings),
+                    Ref.set(sharingRef, previousSharing),
                     Ref.set(live, previous),
                     Ref.set(info, previousInfo),
                     Ref.set(federationMount, previousMount),

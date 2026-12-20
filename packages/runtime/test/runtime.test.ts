@@ -96,6 +96,7 @@ describe('local profile', () => {
             approvals: 'ask',
             server: null,
           })
+          // A fresh home is solo (multiplayer M34): members, invitations, comments and drafts wait for the first Share.
           assert.deepStrictEqual(info.plugins, {
             load: 'off',
             sources: [],
@@ -131,8 +132,6 @@ describe('local profile', () => {
               'skills',
               'launcher',
               'web-tools',
-              'drafts',
-              'members',
               'backup',
               'doctor',
               'secrets',
@@ -146,7 +145,6 @@ describe('local profile', () => {
               'web',
               'web-app',
               'web-auth',
-              'invites',
               'compositions',
               'agent-plan',
               'self-improve',
@@ -158,7 +156,6 @@ describe('local profile', () => {
               'fork-sync',
               'annotations',
               'cli-repl',
-              'comments',
               'keep-awake',
               'side-chat',
               'leftovers',

@@ -661,6 +661,8 @@
     "sessions.importRecent",
     "sessions.search",
     "sessions.show",
+    "sharing.start",
+    "sharing.status",
     "skills.import",
     "skills.importable",
     "skills.remove",

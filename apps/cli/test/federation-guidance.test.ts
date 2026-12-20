@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn, runMainIn, type Scratch, scratch, sharingScratch } from './harness.ts'
 
 /**
  * Turning federation on, and sharing a thread once it is: the refusals must name this installation's own home (not a
@@ -58,7 +58,7 @@ describe('the federation refusal guides instead of naming a JSON edit', () => {
     'notre threads share with no organization gives the next step',
     () =>
       Effect.gen(function* () {
-        const dirs = yield* scratch
+        const dirs = yield* sharingScratch
         const created = yield* run(dirs, ['threads', 'new', 'Share me'])
         assert.isTrue(created.success, created.output)
         const thread = created.stdout.trim().split('\n')[0] ?? ''

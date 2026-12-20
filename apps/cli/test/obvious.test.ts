@@ -6,7 +6,7 @@ import { cliTree } from '../src/cli.ts'
 import { commandGroups } from '../src/command-table.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn, type Scratch, scratch, sharingScratch } from './harness.ts'
 
 /**
  * The obvious-or-guided rule (AGENTS.md 11) for the `notre` command line: every command group answers when run bare, a
@@ -120,7 +120,8 @@ describe('a bare command group answers', () => {
 
   live('a bare command whose required argument is missing prints its help and exits 2', () =>
     Effect.gen(function* () {
-      const dirs = yield* scratch
+      // `notre members` is one of them: a home that shares serves it.
+      const dirs = yield* sharingScratch
       for (const command of needAnArgument) {
         const bare = yield* run(dirs, [command])
         assert.strictEqual(bare.exitCode, 2, `notre ${command} bare exits 2: ${bare.text}`)

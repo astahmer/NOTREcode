@@ -78,7 +78,9 @@ describe('narrowed one-shot query boot', () => {
       yield* writeManifest
       const only = yield* bootSetOf('threads.list')
       assert.isDefined(only, 'the manifest records the entries of threads.list')
-      assert.includeMembers([...(only ?? [])], ['threads', 'members', 'runs', 'plugin-manager'])
+      assert.includeMembers([...(only ?? [])], ['threads', 'runs', 'plugin-manager'])
+      // A fresh home is solo (multiplayer M34): no member can open a thread, so the list never boots members.
+      assert.notInclude(only ?? [], 'members')
       // `notre threads list` boots no capability (its exposure says `capabilities: []`).
       const observe = ({ kernel }: { readonly kernel: KernelShape }) =>
         Effect.all({ ids: builtinIds(kernel), plan: Effect.flatMap(kernel.operation(threadsList.id), operation => kernel.explain(operation)) })

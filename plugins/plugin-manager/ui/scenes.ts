@@ -14,6 +14,9 @@ import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } fr
  * Settings › Plugins (`src/ui/manager.ts`): no plugin loaded yet, the first read in flight, a list the page cannot read,
  * and a list across three Settings headings with one plugin off, one failing and one installed, on a desktop and on a
  * phone. A scene answers `plugins.list` and `profiles.list`. The packs panel has no scene yet.
+ *
+ * Share on a solo home (`src/ui/share-entry.ts`, multiplayer M34): pressed open, listing what sharing turns on, on a desktop
+ * and on a phone. A scene answers `sharing.status`.
  */
 
 const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'>): PluginSummary => ({
@@ -156,6 +159,18 @@ const catalog = {
   sources: [],
 }
 
+/** What `sharing.status` answers on a fresh home: solo, and the four people built-ins one press turns on. */
+const solo = {
+  on: false,
+  reason: 'solo',
+  adds: [
+    { id: 'members', name: 'Members', description: 'Organizations, projects, members, roles and who may open each thread.' },
+    { id: 'invites', name: 'Invites', description: 'Invitations into a thread: a browser link for one person or anyone.' },
+    { id: 'comments', name: 'Comments', description: 'Comment on a thread’s messages for the people sharing it.' },
+    { id: 'drafts', name: 'Drafts', description: 'Shared drafts several people and agents co-edit.' },
+  ],
+}
+
 const noSteps = { operation: 'onboarding.status', reply: answered({ complete: true, steps: [] }) }
 
 export default defineScenes({
@@ -280,6 +295,20 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'plugins.catalog', reply: answered(catalog) }, noSteps],
+    },
+    {
+      id: 'plugin-manager-share-populated',
+      label: 'Share on a solo home, listing what sharing turns on',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-share-phone',
+      label: 'Share on a solo home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
     },
   ],
 })

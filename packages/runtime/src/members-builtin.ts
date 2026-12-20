@@ -17,6 +17,8 @@ export const membersBuiltin = (): BuiltinPlugin =>
     id: 'members',
     description: 'Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads.',
     enabledByDefault: true,
+    // Only a second person makes an organization: a solo installation leaves it off until the first Share (M34).
+    people: true,
     config: MembersOptions,
     manifest: {
       tags: ['collaboration', 'security'],

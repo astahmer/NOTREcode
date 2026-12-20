@@ -9,6 +9,7 @@ type BuiltinOptions<A> = {
   readonly description: string
   readonly enabledByDefault: boolean
   readonly enabledWhen?: (config: Schema.Json) => boolean
+  readonly people?: true
   readonly config: Schema.Codec<A, unknown>
   readonly manifest?: BuiltinManifest
   readonly threadSettings?: ReadonlyArray<string>
@@ -94,6 +95,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
   }
   if (options.manifest !== undefined) entry.manifest = options.manifest
   if (options.enabledWhen !== undefined) entry.enabledWhen = options.enabledWhen
+  if (options.people === true) entry.people = true
   if (options.threadSettings !== undefined) entry.threadSettings = options.threadSettings
   if (options.threadOnlySettings !== undefined) entry.threadOnlySettings = options.threadOnlySettings
   if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings

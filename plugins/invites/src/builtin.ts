@@ -12,6 +12,8 @@ export const invitesBuiltin = {
   description:
     'Invitations into a thread: a browser link for one person or anyone, a viewer or member role, who joined, and a revocation that removes access first.',
   enabledByDefault: true,
+  // Inviting is the first Share: a solo installation leaves it off until then (solo-and-team M1, multiplayer M34).
+  people: true as const,
   config: InvitesOptions,
   manifest: {
     tags: ['collaboration', 'security'] as const,

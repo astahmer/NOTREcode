@@ -409,7 +409,23 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       hint: missing.map(each => each.fix).join('; '),
     })
 
-  const enabledSet = (collected: Collected) => new Set(collected.known.filter(each => each.configured).map(each => each.id))
+  /**
+   * What a requirement may count on: the plugins configured on, and the people built-ins that are off only because the
+   * home is solo (multiplayer M34). The boot loads those with whatever requires them (`withRequirements`), so turning on
+   * drop or spaces in a solo home is not refused for members or drafts; one switched off by hand still counts as missing.
+   */
+  const enabledSet = (collected: Collected) =>
+    new Set(
+      collected.known
+        .filter(
+          each =>
+            each.configured ||
+            (each.builtin?.people === true &&
+              collected.config.plugins.builtin[each.id]?.enabled === undefined &&
+              isBuiltinEnabled(each.builtin, { ...collected.config, sharing: true })),
+        )
+        .map(each => each.id),
+    )
 
   const stepsOf = (known: Known): ReadonlyArray<OnboardingStep> => known.manifest.onboarding ?? []
 
@@ -988,6 +1004,36 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }
     })
 
+  /**
+   * Whether the installation shares and the built-ins the first Share would load: those a solo home leaves off and its
+   * own switches do not, so the preview never promises a plugin a person turned off by hand (multiplayer M34). One that
+   * already serves as another plugin's requirement (members under drop) is not news.
+   */
+  const sharingStatus = Effect.gen(function* () {
+    const state = yield* control.sharing
+    const config = yield* control.read
+    const active = yield* control.active
+    const adds = state.on
+      ? []
+      : control.catalog
+          .filter(entry => entry.people === true && !isBuiltinEnabled(entry, config) && isBuiltinEnabled(entry, { ...config, sharing: true }))
+          .filter(entry => (active.members[entry.id] ?? []).length === 0)
+          .map(entry => ({ id: entry.id, name: entry.manifest?.name ?? entry.id, description: entry.description }))
+    return { ...state, adds }
+  })
+
+  /**
+   * The first Share: `sharing: true` in the installation file, applied as one generation. An installation that already
+   * shares is left alone, so a second click (or another tab) writes nothing and reloads nothing.
+   */
+  const sharingStart = Effect.gen(function* () {
+    if ((yield* control.sharing).on) return { files: [], generation: null, status: yield* sharingStatus }
+    const result = yield* transact({
+      edits: [{ file: control.files.installation, change: 'sharing = true', update: config => ({ ...config, sharing: true }) }],
+    })
+    return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus }
+  })
+
   /** Fetches a source, copies its content to its content-addressed directory and returns the lock entry and shim. */
   const parse = (request: {
     readonly source: string
@@ -1540,6 +1586,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     disable: (input: { readonly id: string; readonly scope?: SwitchScope | undefined; readonly withDependents?: boolean | undefined }) =>
       setEnabled({ ...input, enabled: false }),
     configure,
+    sharingStatus,
+    sharingStart,
     ...packs,
     presetsList: presets.list,
     presetsPreview: presets.preview,

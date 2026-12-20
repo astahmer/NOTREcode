@@ -453,6 +453,8 @@ export const servedSession = Effect.fn('served session open')(function* (
     `${JSON.stringify(
       setupLeft({
         participant: { id: 'owner', kind: 'human' },
+        // A multiplayer proof: the people plugins load even with the owner alone, whom a guest joins by an invitation.
+        sharing: true,
         server: {
           host: '127.0.0.1',
           port,

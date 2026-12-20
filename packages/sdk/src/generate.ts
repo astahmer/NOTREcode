@@ -34,3 +34,10 @@ export const generateFromClient = async (client: NotrecodeClient, options: Gener
 
 /** The composition the SDK's own registry is generated from: a fresh home, no project, first-party built-ins only. */
 export const firstPartyOptions = (home: string): LocalOptions => ({ home, project: null })
+
+/**
+ * The installation file of that fresh home: sharing on. A fresh home is solo (multiplayer M34) and leaves members,
+ * invitations, comments and shared drafts off, but a script may talk to an installation that shares, so the SDK types
+ * their operations too.
+ */
+export const firstPartyInstallation = { sharing: true } as const

@@ -47,7 +47,8 @@ const filtering = (seen: Seen) => screen(seen)?.filtering === true
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// The drafts screen lists shared drafts, which load on a home that shares (multiplayer M34: a fresh one is solo).
+const config = { sharing: true, plugins: { builtin: { inbox: { enabled: false } } } }
 
 /** The one draft the query below reaches: its title is the mirrored column `drafts.list` searches. */
 const token = 'lanternfish'

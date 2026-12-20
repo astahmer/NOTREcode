@@ -25,6 +25,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { QrCode, qrView as kitQr } from '@notrecode/web-plugin/qr'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { ShareIntent } from '@notrecode/web-plugin/share-intent'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
@@ -196,6 +197,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     waiting: Schema.optionalKey(Schema.Array(JoinRequest)),
     /** The caller's organizations, suggested under Invite by name; absent when the members plugin offers none. */
     orgs: Schema.optionalKey(Schema.Array(OrgChoice)),
+    /** The first Share on a solo home asked for this sheet (`ShareIntent`, multiplayer M34): it opens without a second press. */
+    open: Schema.optionalKey(Schema.Boolean),
   },
   /** The waiting browsers, read again every three seconds while the sheet is open. */
   WaitingLoaded: { waiting: Schema.Array(JoinRequest) },
@@ -400,6 +403,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 reach: reached,
                 waiting: [...waitingNow],
                 orgs,
+                ...((yield* ShareIntent.take(thread)) ? { open: true } : {}),
               })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
     }),
@@ -1438,8 +1442,9 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       code: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, pictures, links, now, reach, waiting, orgs }) =>
+    Loaded: ($, { threadId, access, invites, names, pictures, links, now, reach, waiting, orgs, open }) =>
       $.evolve({
+        ...(open === true ? { open: true } : {}),
         threadId,
         access,
         invites: [...invites],

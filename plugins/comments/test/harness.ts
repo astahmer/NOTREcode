@@ -17,13 +17,17 @@ const withServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
-/** A fresh installation home. */
+/** A fresh installation home that shares. */
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-comments-' })
+  const home = path.join(root, 'home')
+  // Comments load only on a home that shares (multiplayer M34): a fresh one is solo.
+  yield* fs.makeDirectory(home, { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
 
-  return { home: path.join(root, 'home') }
+  return { home }
 })
 
 /**
