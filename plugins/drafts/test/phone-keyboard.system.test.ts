@@ -87,7 +87,7 @@ describe('web: a phone keyboard co-edits the composer with a desktop', () => {
               // Off in the shipped profile; the shared draft binds only once presence lists both pages, and a one-second
               // heartbeat lets each page hear the other arrive within the waits.
               presence: { enabled: true, config: { heartbeatMillis: 1_000 } },
-              drafts: { enabled: true },
+              drafts: { enabled: true, config: {} },
             },
           })
           const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
