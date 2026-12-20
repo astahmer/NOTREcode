@@ -1837,9 +1837,10 @@ const styles = {
   /**
    * With names on: the name, cut past 88px, then the logo at the column's edge beside the age, so logos line up down the
    * list and a short name takes only its own room (owner 2026-12-20). Its own class rather than an override of
-   * `modelSlot`'s width: two atomic widths on one element resolve by sheet order.
+   * `modelSlot`'s width: two atomic widths on one element resolve by sheet order. Its left margin keeps a subagent count
+   * from reading as part of the name.
    */
-  modelNamed: css.class({ ...modelSlotBase, maxWidth: '88px', minWidth: 0 }),
+  modelNamed: css.class({ ...modelSlotBase, maxWidth: '88px', minWidth: 0, marginLeft: 1.5 }),
   modelName: css.class({ minWidth: 0, color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   /** Regular density's second line, under the title: what the run does, or what it asks in the attention colour. */
   detail: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, paddingBottom: 0.75, $raw: { marginTop: '-4px' } }),
