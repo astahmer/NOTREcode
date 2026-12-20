@@ -4,7 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Match, skillbenchLeaderboard, skillbenchMatches } from '../src/contracts.ts'
-import { ArenaMessage, ArenaNoDeps, LoadArena, OpenMatch } from '../src/ui/arena.ts'
+import type { EvalRoutes } from '@notrecode/evals/contracts'
+import { ArenaMessage, ArenaNoDeps, EstimateMatch, LoadArena, OpenMatch, PlayMatch, ReadRoutes } from '../src/ui/arena.ts'
 
 /**
  * The Skill arena: the open match as a fight card (two corners, the verdict, the tale of the tape as mirrored bars, the
@@ -79,6 +80,18 @@ const standings: typeof skillbenchLeaderboard.output.Type = [
   { player: 'release-notes@aaaaaaaa', skill: 'release-notes', rating: 1029.13, wins: 1, losses: 0, ties: 1, matches: 1 },
   { player: 'none', skill: null, rating: 970.87, wins: 0, losses: 1, ties: 1, matches: 1 },
 ]
+
+const routes: EvalRoutes = {
+  accounts: [
+    { id: 'claude-main', kind: 'claude', agent: 'claude-code', judges: true, models: ['claude-sonnet-5-5', 'claude-opus-5-5'] },
+    { id: 'go-plan', kind: 'opencode', agent: 'opencode', judges: false, models: ['opencode-go/deepseek-v4.1-flash'] },
+  ],
+  models: [
+    { id: 'openrouter/flash', provider: 'openrouter', available: true, price: { inputPerMillion: 300_000, outputPerMillion: 2_500_000 } },
+    { id: 'openai/unset', provider: 'openai', available: false, price: { inputPerMillion: 1, outputPerMillion: 1 } },
+  ],
+}
+const quote = { tasks: ['notes'], runs: 6, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] }
 
 describe('Skill arena on Effect UI', () => {
   it.effect('scene: the latest match reads as a fight card: corners, verdict, tale of the tape, gauges and rounds, then the leaderboard', () =>
@@ -212,7 +225,94 @@ describe('Skill arena on Effect UI', () => {
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: [], match: null, standings: [] }))
         .expect(Locator.attr('data-arena-empty'))
-        .toHaveText(/No match yet\..*notre skill-bench estimate and notre skill-bench run/)
+        .toHaveText(/No match yet\..*Press New match.*notre skill-bench run/)
+    }),
+  )
+  it.effect('scene: New match plays on a subscription: accounts read, the agent and judge picked, quota accepted, the card opens', () =>
+    Effect.gen(function* () {
+      const plan = {
+        a: { skill: 'release-notes' },
+        b: 'none' as const,
+        repeats: 3,
+        mode: 'inline' as const,
+        budgetMicros: 1_000_000,
+        account: 'claude-main',
+        model: 'claude-opus-5-5',
+        judge: { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
+      }
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .click(Locator.attr('data-arena-new', ''))
+        .expectExact(ReadRoutes.make())
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
+        .expect(Locator.attr('data-arena-route', 'judge'))
+        .toHaveText(/claude-main.*claude-sonnet-5-5/)
+        .expect(Locator.attr('data-arena-route', 'judge'))
+        .toHaveText(/^(?!.*go-plan)/)
+        .expect(Locator.attr('data-arena-estimate', ''))
+        .toBeDisabled()
+        .type(Locator.attr('data-arena-side-input', 'A'), 'release-notes')
+        .click(Locator.attr('data-arena-pick', 'agent:claude-opus-5-5'))
+        .click(Locator.attr('data-arena-estimate', ''))
+        .expectExact(EstimateMatch.make({ plan }))
+        .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: quote }))
+        .expect(Locator.attr('data-arena-quote', 'ready'))
+        .toHaveText(
+          /^6 runs on 1 task · no dollars, subscription quota only.*I accept 6 agent turns on claude-main and about 6 judge turns on claude-main of subscription quota/,
+        )
+        .expect(Locator.attr('data-arena-route', 'judge'))
+        .toHaveText(/^(?!.*inlined)/)
+        .expect(Locator.attr('data-arena-play', ''))
+        .toBeDisabled()
+        .click(Locator.attr('data-arena-accept', ''))
+        .click(Locator.attr('data-arena-play', ''))
+        .expectExact(PlayMatch.make({ plan: { ...plan, acceptTotalMicros: 0 } }))
+        .resolve(PlayMatch, ArenaMessage.Played({ match: { ...won, id: 'match-new', account: 'claude-main' } }))
+        .expect(Locator.attr('data-arena-form'))
+        .toBeAbsent()
+        .expectExact(LoadArena.make())
+        .resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: { ...won, id: 'match-new' }, standings }))
+        .expect(Locator.attr('data-arena-match', 'match-new'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: New match on the API lists only priced models with a key, and an edit after the estimate asks for a new one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .click(Locator.attr('data-arena-new', ''))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
+        .click(Locator.attr('data-arena-via-agent', 'api'))
+        .expect(Locator.attr('data-arena-route', 'agent'))
+        .toHaveText(/openrouter\/flash.*\$0\.30 \/ \$2\.50 per M tokens/)
+        .expect(Locator.attr('data-arena-pick', 'agent:openai/unset'))
+        .toBeAbsent()
+        .type(Locator.attr('data-arena-side-input', 'A'), '/home/me/skills/notes')
+        .click(Locator.attr('data-arena-estimate', ''))
+        .expectExact(
+          EstimateMatch.make({
+            plan: {
+              a: { dir: '/home/me/skills/notes' },
+              b: 'none',
+              repeats: 3,
+              mode: 'installed',
+              budgetMicros: 500_000,
+              model: 'openrouter/flash',
+              judge: { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
+            },
+          }),
+        )
+        .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: { ...quote, evalMicros: 90_000, totalMicros: 90_000 } }))
+        .expect(Locator.attr('data-arena-quote', 'ready'))
+        .toHaveText(/6 runs on 1 task · runs \$0\.09 · up to \$0\.09 in all/)
+        .expect(Locator.attr('data-arena-play', ''))
+        .toHaveText('Play, spend up to $0.09')
+        .click(Locator.attr('data-arena-repeats', '1'))
+        .expect(Locator.attr('data-arena-quote'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-estimate', ''))
+        .toExist()
     }),
   )
 })

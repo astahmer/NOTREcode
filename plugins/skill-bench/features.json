@@ -4,7 +4,7 @@
     {
       "id": "match",
       "title": "Play a skill against no skill or against another skill, and say whether the difference is real",
-      "summary": "skillbench.estimate shows a match's tasks, runs, eval cost and pairwise judge cost before anything starts; skillbench.run plays both sides through evals.run (each run isolated and budgeted, both sides installed under one seat name so routing reads only the description and the judge stays blind), judges each pair of runs twice with the order swapped (a judge that picks by position makes the pair a tie), and stores the match: per-side score, passes, cost, tokens, time and loads, trigger recall and specificity, the paired score difference with a seeded bootstrap interval, A's win rate with a Wilson interval, and a verdict a, b or unclear. skillbench.matches, skillbench.match and skillbench.leaderboard (Elo per skill version) read them back; the Skill arena panel draws them.",
+      "summary": "skillbench.estimate shows a match's tasks, runs, eval cost and pairwise judge cost before anything starts; skillbench.run plays both sides through evals.run (each run isolated and budgeted, both sides installed under one seat name so routing reads only the description and the judge stays blind), judges each pair of runs twice with the order swapped (a judge that picks by position makes the pair a tie), and stores the match: per-side score, passes, cost, tokens, time and loads, trigger recall and specificity, the paired score difference with a seeded bootstrap interval, A's win rate with a Wilson interval, and a verdict a, b or unclear. skillbench.matches, skillbench.match and skillbench.leaderboard (Elo per skill version) read them back; the Skill arena panel draws them, and its New match form starts one: the agent and the judge each on a subscription account (then a model its CLI takes) or a priced API model, with the estimate accepted before Play.",
       "surfaces": ["cli", "agent", "mcp", "web"],
       "evidence": {
         "web": {
@@ -36,6 +36,11 @@
           "kind": "unit",
           "file": "plugins/skill-bench/test/arena-ui.effect.test.ts",
           "test": "scene: the latest match reads as a fight card: corners, verdict, tale of the tape, gauges and rounds, then the leaderboard"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skill-bench/test/arena-ui.effect.test.ts",
+          "test": "scene: New match plays on a subscription: accounts read, the agent and judge picked, quota accepted, the card opens"
         },
         {
           "kind": "screenshot",

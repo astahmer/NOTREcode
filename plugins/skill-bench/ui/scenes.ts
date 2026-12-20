@@ -114,10 +114,32 @@ const leaderboard = {
   ],
 }
 
+/** What New match reads: two subscription accounts (one can judge) and the API models, priced, one without a key. */
+const routes = {
+  ok: true as const,
+  output: {
+    accounts: [
+      { id: 'claude-main', kind: 'claude', agent: 'claude-code', judges: true, models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'] },
+      { id: 'go-plan', kind: 'opencode', agent: 'opencode', judges: false, models: ['opencode-go/deepseek-v4.1-flash', 'opencode-go/glm-5.1'] },
+    ],
+    models: [
+      { id: 'openrouter/deepseek-v4.1-flash', provider: 'openrouter', available: true, price: { inputPerMillion: 270_000, outputPerMillion: 1_100_000 } },
+      { id: 'openrouter/glm-5.1', provider: 'openrouter', available: true, price: { inputPerMillion: 600_000, outputPerMillion: 2_200_000 } },
+      { id: 'openai/gpt-6.3', provider: 'openai', available: false, price: { inputPerMillion: 1_250_000, outputPerMillion: 10_000_000 } },
+    ],
+  },
+}
+const estimate = {
+  ok: true as const,
+  output: { tasks: ['notes-minor', 'notes-breaking', 'notes-security'], runs: 18, evalMicros: 0, pairwiseMicros: 0, totalMicros: 0, refusals: [] },
+}
+
 const populated = [
   { operation: 'skillbench.matches', reply: matches },
   { operation: 'skillbench.match', reply: match },
   { operation: 'skillbench.leaderboard', reply: leaderboard },
+  { operation: 'evals.routes', reply: routes },
+  { operation: 'skillbench.estimate', reply: estimate },
 ]
 
 export default defineScenes({

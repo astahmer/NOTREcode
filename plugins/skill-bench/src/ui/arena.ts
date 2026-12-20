@@ -4,10 +4,13 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { EvalRoutes, evalsRoutes } from '@notrecode/evals/contracts'
 import { Effect, Schema } from 'effect'
-import { Match, skillbenchLeaderboard, skillbenchMatch, skillbenchMatches } from '../contracts.ts'
+import { Match, MatchEstimate, skillbenchEstimate, skillbenchLeaderboard, skillbenchMatch, skillbenchMatches, skillbenchRun } from '../contracts.ts'
+import { MatchForm, type MatchRoute, NewMatch } from './new-match.ts'
 
 /**
  * The Skill arena: the newest match as a versus card (the two players, the verdict, the score difference with its
@@ -25,6 +28,21 @@ export const ArenaMessage = UiSchema.TaggedEnum({
   ClickedMatch: { id: Schema.String },
   ToggledPairs: {},
   Opened: { match: Schema.NullOr(Match) },
+  ToggledForm: {},
+  RoutesRead: { routes: EvalRoutes },
+  TypedSide: { side: Schema.Literals(['a', 'b']), value: Schema.String },
+  ChoseVia: { role: Schema.Literals(['agent', 'judge']), via: Schema.Literals(['subscription', 'api']) },
+  ChoseAccount: { role: Schema.Literals(['agent', 'judge']), account: Schema.String },
+  ChoseModel: { role: Schema.Literals(['agent', 'judge']), model: Schema.String },
+  ToggledJudge: {},
+  ChoseRepeats: { repeats: Schema.Int },
+  TypedCap: { value: Schema.String },
+  AskedEstimate: {},
+  Estimated: { estimate: MatchEstimate },
+  ToggledAccept: {},
+  AskedPlay: {},
+  Played: { match: Match },
+  FormFailed: { message: Schema.String },
 })
 
 export class LoadArena extends Command.Service<LoadArena>()('skill-bench-island/LoadArena', {
@@ -64,6 +82,63 @@ export class OpenMatch extends Command.Service<OpenMatch>()('skill-bench-island/
           Effect.match({
             onSuccess: match => ArenaMessage.Opened({ match }),
             onFailure: error => ArenaMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+export class ReadRoutes extends Command.Service<ReadRoutes>()('skill-bench-island/ReadRoutes', { args: {}, success: ArenaMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(evalsRoutes, {}).pipe(
+          Effect.match({
+            onSuccess: routes => ArenaMessage.RoutesRead({ routes }),
+            onFailure: error => ArenaMessage.FormFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+export class EstimateMatch extends Command.Service<EstimateMatch>()('skill-bench-island/EstimateMatch', {
+  args: { plan: skillbenchEstimate.input },
+  success: ArenaMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ plan }) =>
+        client.invoke(skillbenchEstimate, plan).pipe(
+          Effect.match({
+            onSuccess: estimate => ArenaMessage.Estimated({ estimate }),
+            onFailure: error => ArenaMessage.FormFailed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Plays the accepted plan: minutes of turns, after which the new match opens on the card. */
+export class PlayMatch extends Command.Service<PlayMatch>()('skill-bench-island/PlayMatch', {
+  args: { plan: skillbenchRun.input },
+  success: ArenaMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ plan }) =>
+        client.invoke(skillbenchRun, plan).pipe(
+          Effect.match({
+            onSuccess: match => ArenaMessage.Played({ match }),
+            onFailure: error => ArenaMessage.FormFailed({ message: describeError(error) }),
           }),
         )
     }),
@@ -281,6 +356,33 @@ const styles = {
     '&:hover': { backgroundColor: 'bg-hover' },
     '&[aria-current="true"]': { backgroundColor: 'bg-active', borderColor: 'accent' },
   }),
+  formCard: css.class({ gap: 2 }),
+  formSides: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: 2,
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
+  }),
+  formGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  formHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }),
+  formTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  formNote: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' }),
+  formRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 3 }),
+  formField: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  capInput: css.class({ width: '7rem' }),
+  formAction: css.class({ alignSelf: 'flex-start', phone: { alignSelf: 'stretch' } }),
+  picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75 }),
+  pick: css.class({ maxWidth: '100%', overflowWrap: 'anywhere' }),
+  quote: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: 1.5,
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+  }),
+  quoteLine: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
+  refusals: css.class({ margin: 0, paddingInlineStart: '1.25rem', color: 'danger-ink', fontSize: 'sm' }),
   matchPlayers: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 0.75, minWidth: 0 }),
 }
 
@@ -292,6 +394,12 @@ const ArenaModel = Schema.Struct({
   /** Every task pair shown, not only the first few. */
   allPairs: Schema.Boolean,
   error: Schema.String,
+  form: MatchForm,
+  /** Where turns can run, read when the form first opens. */
+  routes: Schema.NullOr(EvalRoutes),
+  /** The estimate of the form as it stands; any edit clears it, and with it the acceptance. */
+  estimate: Schema.NullOr(MatchEstimate),
+  accepted: Schema.Boolean,
 })
 type ArenaModel = typeof ArenaModel.Type
 
@@ -754,6 +862,291 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
     )
 })
 
+/** Dollars per million tokens, in and out: how an API model is priced in the picker. */
+const perMillion = (price: { readonly inputPerMillion: number; readonly outputPerMillion: number }) =>
+  `$${(price.inputPerMillion / 1_000_000).toFixed(2)} / $${(price.outputPerMillion / 1_000_000).toFixed(2)} per M tokens`
+
+/** Picks shown before `More`: a subscription CLI offers a dozen models, an installation lists fifty API ones. */
+const picksShown = 8
+
+/** One role's route: Subscription or API, then the account and its CLI's model, or the priced API model. */
+const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'judge') => {
+  const route: MatchRoute = model.form[role]
+  const routes = model.routes
+  const accounts = (routes?.accounts ?? []).filter(account => role === 'agent' || account.judges)
+  const account = accounts.find(each => each.id === route.account)
+  const apiModels = (routes?.models ?? []).filter(each => each.available && each.price !== null)
+  const pick = (input: {
+    readonly value: string
+    readonly label: string
+    readonly hint: string
+    readonly pressed: boolean
+    readonly on: typeof ArenaMessage.Type
+  }) =>
+    h.button
+      .key(input.value === '' ? '(default)' : input.value)
+      .attr('type', 'button')
+      .attr('aria-pressed', input.pressed ? 'true' : 'false')
+      .attr('data-arena-pick', `${role}:${input.value === '' ? '(default)' : input.value}`)
+      .class(`${buttonClasses.choice} ${styles.pick}`)
+      .on('click', input.on)
+      .children(h.span.children(input.label), h.span.class(buttonClasses.choiceHint).children(input.hint))
+  const shownModels = <A extends { readonly id: string }>(list: ReadonlyArray<A>) => {
+    const chosen = list.filter(each => each.id === route.model)
+    const first = list.slice(0, picksShown)
+    return first.some(each => each.id === route.model) ? first : [...first.slice(0, picksShown - 1), ...chosen]
+  }
+  // The choices under the switch: still loading, none to offer, the accounts and their models, or the priced API models.
+  const choices = () => {
+    if (routes === null) return PanelParts.loading(h, { label: 'Reading accounts and models', rows: 2 })
+    if (route.via === 'api')
+      return apiModels.length === 0
+        ? h.p.class(styles.formNote).children('No priced API model has a key configured: add one in Accounts, or use a subscription.')
+        : h.div
+            .attr('role', 'group')
+            .attr('aria-label', `${role} API model`)
+            .class(styles.picks)
+            .children(
+              ...shownModels(apiModels).map(each =>
+                pick({
+                  value: each.id,
+                  label: each.id,
+                  hint: each.price === null ? each.provider : perMillion(each.price),
+                  pressed: each.id === route.model,
+                  on: ArenaMessage.ChoseModel({ role, model: each.id }),
+                }),
+              ),
+            )
+    if (accounts.length === 0)
+      return h.p
+        .class(styles.formNote)
+        .children(
+          role === 'agent'
+            ? 'No subscription account in evals.accounts: add one (notre config search evals.accounts), or use the API.'
+            : 'No claude or codex account in evals.accounts can judge: add one, or use the API.',
+        )
+    const models =
+      account === undefined
+        ? []
+        : [
+            ...(role === 'agent'
+              ? [
+                  pick({
+                    value: '',
+                    label: 'CLI default',
+                    hint: 'what the CLI picks',
+                    pressed: route.model === '',
+                    on: ArenaMessage.ChoseModel({ role, model: '' }),
+                  }),
+                ]
+              : []),
+            ...shownModels(account.models.map(id => ({ id }))).map(each =>
+              pick({
+                value: each.id,
+                label: each.id,
+                hint: account.kind,
+                pressed: each.id === route.model,
+                on: ArenaMessage.ChoseModel({ role, model: each.id }),
+              }),
+            ),
+          ]
+    return h.div.class(styles.formGroup).children(
+      h.div
+        .attr('role', 'group')
+        .attr('aria-label', `${role} account`)
+        .class(styles.picks)
+        .children(
+          ...accounts.map(each =>
+            pick({
+              value: each.id,
+              label: each.id,
+              hint: `${each.kind} · ${each.agent}`,
+              pressed: each.id === route.account,
+              on: ArenaMessage.ChoseAccount({ role, account: each.id }),
+            }),
+          ),
+        ),
+      models.length === 0
+        ? []
+        : h.div
+            .attr('role', 'group')
+            .attr('aria-label', `${role} model`)
+            .class(styles.picks)
+            .children(...models),
+    )
+  }
+  return h.div
+    .attr('data-arena-route', role)
+    .class(styles.formGroup)
+    .children(
+      h.div.class(styles.formHead).children(
+        h.h3.class(styles.formTitle).children(role === 'agent' ? 'Agent: plays both sides' : 'Judge: compares each pair blind'),
+        PanelParts.segmented(h, {
+          label: role === 'agent' ? 'Agent runs on' : 'Judge runs on',
+          value: route.via,
+          choice: true,
+          marker: `data-arena-via-${role}`,
+          options: [
+            { value: 'subscription', label: 'Subscription' },
+            { value: 'api', label: 'API' },
+          ],
+          onPick: via => ArenaMessage.ChoseVia({ role, via: via === 'api' ? 'api' : 'subscription' }),
+        }),
+      ),
+      route.via === 'subscription'
+        ? h.p
+            .class(styles.formNote)
+            .children(
+              role === 'agent'
+                ? 'Spends the account’s quota through its own CLI, no per-token charge. The skill is inlined: a CLI reads its own skills folder.'
+                : 'Spends the account’s quota, no per-token charge.',
+            )
+        : h.p.class(styles.formNote).children('Priced per token from the model’s rate; the estimate below holds a hard cap.'),
+      choices(),
+    )
+})
+
+/** The estimate in one line: only the dollar parts that are not zero, so an all-subscription match reads as quota, not $0.0000. */
+const quoteText = (estimate: typeof MatchEstimate.Type) => {
+  const priced = [
+    ...(estimate.evalMicros > 0 ? [`runs ${dollars(estimate.evalMicros)}`] : []),
+    ...(estimate.pairwiseMicros > 0 ? [`judging ${dollars(estimate.pairwiseMicros)}`] : []),
+    ...(estimate.totalMicros > 0 ? [`up to ${dollars(estimate.totalMicros)} in all`] : ['no dollars, subscription quota only']),
+  ]
+  return [`${TextKit.plural({ count: estimate.runs, one: 'run' })} on ${TextKit.plural({ count: estimate.tasks.length, one: 'task' })}`, ...priced].join(' · ')
+}
+
+/** What the estimate asks the person to accept: dollars on the API, quota on a subscription, never one silently for the other. */
+const acceptText = (model: ArenaModel, estimate: typeof MatchEstimate.Type) => {
+  const judgeRuns = model.form.judged ? estimate.runs : 0
+  const quota = [
+    ...(model.form.agent.via === 'subscription' ? [`${TextKit.plural({ count: estimate.runs, one: 'agent turn' })} on ${model.form.agent.account}`] : []),
+    ...(model.form.judged && model.form.judge.via === 'subscription'
+      ? [`about ${TextKit.plural({ count: judgeRuns, one: 'judge turn' })} on ${model.form.judge.account}`]
+      : []),
+  ]
+  return [estimate.totalMicros > 0 ? `up to ${dollars(estimate.totalMicros)}` : '', quota.length === 0 ? '' : `${quota.join(' and ')} of subscription quota`]
+    .filter(part => part !== '')
+    .join(', plus ')
+}
+
+const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
+  const form = model.form
+  const plan = NewMatch.plan(form)
+  const estimate = model.estimate
+  const blocked = estimate !== null && estimate.refusals.length > 0
+  return h.section
+    .attr('data-arena-form', form.phase)
+    .attr('aria-label', 'New match')
+    .class(`${styles.card} ${styles.formCard}`)
+    .children(
+      h.h2.class(styles.ribbon).children('New match'),
+      h.div.class(styles.formSides).children(
+        ...(['a', 'b'] as const).map(side =>
+          h.label
+            .key(side)
+            .class(panelClasses.field)
+            .children(
+              h.span.class(styles.label).style({ color: corners[side].ink }).children(`${corners[side].name} · ${side.toUpperCase()}`),
+              h.input
+                .attr('type', 'text')
+                .attr('data-arena-side-input', side.toUpperCase())
+                .attr('placeholder', side === 'a' ? 'skill name or /path/to/skill' : 'none, a skill, or a /path')
+                .attr('autocomplete', 'off')
+                .attr('spellcheck', 'false')
+                .class(panelClasses.input)
+                .value(form[side])
+                .on('input', ({ value }) => ArenaMessage.TypedSide({ side, value })),
+            ),
+        ),
+      ),
+      routePicker(h, model, 'agent'),
+      h.label.class(panelClasses.check).children(
+        h.input
+          .attr('type', 'checkbox')
+          .attr('data-arena-judged', '')
+          .checked(form.judged)
+          .on('change', () => ArenaMessage.ToggledJudge()),
+        'Judge each pair blind, in both orders',
+      ),
+      form.judged
+        ? routePicker(h, model, 'judge')
+        : h.p.class(styles.formNote).children('Without a judge the match compares scores only: no win rate, no belt.'),
+      h.div.class(styles.formRow).children(
+        h.div.class(styles.formField).children(
+          h.span.class(styles.label).children('Repeats per task'),
+          PanelParts.segmented(h, {
+            label: 'Repeats per task',
+            value: String(form.repeats),
+            choice: true,
+            marker: 'data-arena-repeats',
+            options: [1, 2, 3, 4, 5].map(count => ({ value: String(count), label: String(count) })),
+            onPick: value => ArenaMessage.ChoseRepeats({ repeats: Number(value) }),
+          }),
+        ),
+        form.agent.via === 'api'
+          ? h.label.class(styles.formField).children(
+              h.span.class(styles.label).children('Cap per run, $'),
+              h.input
+                .attr('type', 'text')
+                .attr('inputmode', 'decimal')
+                .attr('data-arena-cap', '')
+                .class(`${panelClasses.input} ${styles.capInput}`)
+                .value(form.capDollars)
+                .on('input', ({ value }) => ArenaMessage.TypedCap({ value })),
+            )
+          : [],
+      ),
+      typeof plan === 'string' && form.a.trim() !== '' ? h.p.attr('data-arena-missing', '').class(styles.formNote).children(plan) : [],
+      estimate === null
+        ? h.button
+            .attr('type', 'button')
+            .attr('data-arena-estimate', '')
+            .attr('disabled', typeof plan === 'string' || form.phase !== 'idle' ? '' : undefined)
+            .class(`${buttonClasses.secondary} ${styles.formAction}`)
+            .on('click', ArenaMessage.AskedEstimate())
+            .children(form.phase === 'estimating' ? 'Estimating…' : 'Estimate the match')
+        : h.div
+            .attr('data-arena-quote', blocked ? 'refused' : 'ready')
+            .class(styles.quote)
+            .children(
+              h.span.class(styles.quoteLine).children(quoteText(estimate)),
+              blocked
+                ? h.ul.class(styles.refusals).children(...estimate.refusals.map(refusal => h.li.key(refusal).children(refusal)))
+                : [
+                    h.label.class(panelClasses.check).children(
+                      h.input
+                        .attr('type', 'checkbox')
+                        .attr('data-arena-accept', '')
+                        .checked(model.accepted)
+                        .on('change', () => ArenaMessage.ToggledAccept()),
+                      `I accept ${acceptText(model, estimate)}`,
+                    ),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-arena-play', '')
+                      .attr('disabled', !model.accepted || form.phase !== 'idle' ? '' : undefined)
+                      .class(`${buttonClasses.primary} ${styles.formAction}`)
+                      .on('click', ArenaMessage.AskedPlay())
+                      .children(
+                        form.phase === 'running'
+                          ? 'Playing…'
+                          : estimate.totalMicros > 0
+                            ? `Play, spend up to ${dollars(estimate.totalMicros)}`
+                            : 'Play the match',
+                      ),
+                  ],
+              form.phase === 'running'
+                ? h.p
+                    .attr('role', 'status')
+                    .class(styles.formNote)
+                    .children(`Playing ${TextKit.plural({ count: estimate.runs, one: 'run' })}: this takes minutes. The card opens here when the bell rings.`)
+                : [],
+            ),
+      form.error === '' ? [] : PanelParts.error(h, { message: form.error, id: 'arena-form-error' }),
+    )
+})
+
 /** Under 3 matches a rating can still move a lot; said once when every row is that young, else per row. */
 const provisionalUnder = 3
 
@@ -837,14 +1230,72 @@ const matchList = ArenaDef.fragment((h, model: ArenaModel) =>
   ),
 )
 
+/** Any edit makes the estimate stale: it and the acceptance go, so Play always spends what was last shown and accepted. */
+const edited = (form: ArenaModel['form']) => ({ form: { ...form, error: '' }, estimate: null, accepted: false })
+
 export const ArenaNoDeps = ArenaDef.make({
-  init: $ => $.set({ matches: [], match: null, standings: [], loaded: false, error: '', allPairs: false }).run(LoadArena.make()),
+  init: $ =>
+    $.set({
+      matches: [],
+      match: null,
+      standings: [],
+      loaded: false,
+      error: '',
+      allPairs: false,
+      form: NewMatch.closed,
+      routes: null,
+      estimate: null,
+      accepted: false,
+    }).run(LoadArena.make()),
   update: {
     Loaded: ($, { matches, match, standings }) => $.evolve({ matches, match, standings, loaded: true, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
     ClickedMatch: ($, { id }) => $.run(OpenMatch.make({ id })),
     Opened: ($, { match }) => $.evolve({ match, allPairs: false }),
     ToggledPairs: $ => $.evolve({ allPairs: !$.model.allPairs }),
+    ToggledForm: $ => {
+      const opened = $.evolve({ form: { ...$.model.form, open: !$.model.form.open } })
+      return !$.model.form.open && $.model.routes === null ? opened.run(ReadRoutes.make()) : opened
+    },
+    RoutesRead: ($, { routes }) => $.evolve({ routes, form: NewMatch.withRoutes($.model.form, routes) }),
+    TypedSide: ($, { side, value }) => $.evolve(edited({ ...$.model.form, [side]: value })),
+    ChoseVia: ($, { role, via }) => {
+      const accounts = ($.model.routes?.accounts ?? []).filter(account => role === 'agent' || account.judges)
+      const first = accounts[0]
+      const api = ($.model.routes?.models ?? []).find(model => model.available && model.price !== null)?.id ?? ''
+      const route: MatchRoute =
+        via === 'api' ? { via, account: '', model: api } : { via, account: first?.id ?? '', model: role === 'judge' ? (first?.models[0] ?? '') : '' }
+      return $.evolve(edited({ ...$.model.form, [role]: route }))
+    },
+    ChoseAccount: ($, { role, account }) => {
+      const chosen = $.model.routes?.accounts.find(each => each.id === account)
+      return $.evolve(edited({ ...$.model.form, [role]: { via: 'subscription', account, model: role === 'judge' ? (chosen?.models[0] ?? '') : '' } }))
+    },
+    ChoseModel: ($, { role, model }) => $.evolve(edited({ ...$.model.form, [role]: { ...$.model.form[role], model } })),
+    ToggledJudge: $ => $.evolve(edited({ ...$.model.form, judged: !$.model.form.judged })),
+    ChoseRepeats: ($, { repeats }) => $.evolve(edited({ ...$.model.form, repeats })),
+    TypedCap: ($, { value }) => $.evolve(edited({ ...$.model.form, capDollars: value })),
+    AskedEstimate: $ => {
+      const plan = NewMatch.plan($.model.form)
+      if (typeof plan === 'string') return $.evolve({ form: { ...$.model.form, error: plan } })
+
+      return $.evolve({ form: { ...$.model.form, phase: 'estimating', error: '' } }).run(EstimateMatch.make({ plan }))
+    },
+    Estimated: ($, { estimate }) => $.evolve({ estimate, accepted: false, form: { ...$.model.form, phase: 'idle' } }),
+    ToggledAccept: $ => $.evolve({ accepted: !$.model.accepted }),
+    AskedPlay: $ => {
+      const plan = NewMatch.plan($.model.form)
+      const estimate = $.model.estimate
+      // Only the estimate the person accepted, for the form exactly as it was estimated: any edit since cleared both.
+      if (typeof plan === 'string' || estimate === null || !$.model.accepted || estimate.refusals.length > 0) return $.evolve({})
+
+      return $.evolve({ form: { ...$.model.form, phase: 'running', error: '' } }).run(
+        PlayMatch.make({ plan: { ...plan, acceptTotalMicros: estimate.totalMicros } }),
+      )
+    },
+    Played: ($, { match }) =>
+      $.evolve({ match, allPairs: false, estimate: null, accepted: false, form: { ...$.model.form, open: false, phase: 'idle' } }).run(LoadArena.make()),
+    FormFailed: ($, { message }) => $.evolve({ form: { ...$.model.form, phase: 'idle', error: message } }),
   },
   view: (h, model) =>
     h.section
@@ -856,7 +1307,17 @@ export const ArenaNoDeps = ArenaDef.make({
           title: 'Skill arena',
           count: model.loaded && model.error === '' ? model.matches.length : undefined,
           subtitle: 'Skills played against each other or against no skill, judged blind in both orders.',
+          actions: [
+            h.button
+              .attr('type', 'button')
+              .attr('data-arena-new', '')
+              .attr('aria-expanded', model.form.open ? 'true' : 'false')
+              .class(model.form.open ? buttonClasses.secondarySm : buttonClasses.primarySm)
+              .on('click', ArenaMessage.ToggledForm())
+              .children(model.form.open ? 'Close' : 'New match'),
+          ],
         }),
+        model.form.open ? newMatch(h, model) : [],
         model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'arena-error' }),
         !model.loaded
           ? PanelParts.loading(h, { label: 'Loading matches', rows: 3 })
@@ -865,7 +1326,7 @@ export const ArenaNoDeps = ArenaDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.check,
                   title: 'No match yet.',
-                  text: 'Lint a skill with notre skill-bench lint, then play it with notre skill-bench estimate and notre skill-bench run.',
+                  text: 'Press New match to play a skill against no skill or another one. From a shell: notre skill-bench estimate, then notre skill-bench run.',
                 }),
               )
             : h.div
@@ -875,6 +1336,6 @@ export const ArenaNoDeps = ArenaDef.make({
 })
 
 /** Skill arena on Effect UI: its reads go through the page's connection. */
-export const Arena = ArenaNoDeps.pipe(Component.provide([LoadArena.layer, OpenMatch.layer]))
+export const Arena = ArenaNoDeps.pipe(Component.provide([LoadArena.layer, OpenMatch.layer, ReadRoutes.layer, EstimateMatch.layer, PlayMatch.layer]))
 
 export default { component: Arena, events: IslandEvents } satisfies IslandModule
