@@ -130,6 +130,9 @@ export const ProblemsMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 })
 
+/** The newest page of tool calls: asked for once, until the thread's own message events drop it (`InvalidateMessages`). */
+const messagesOnce = { keep: true } as const
+
 /**
  * The files to check. `follow: false` reads the panel's own thread, else the page's focused one; `follow: true` reads
  * `threadId` as given (the focused thread it was told about, or the one it already shows).
@@ -152,7 +155,7 @@ export class ListFiles extends Command.Service<ListFiles>()('problems-island/Lis
           const thread = pinned ? owned : follow ? threadId : focused.current()
           if (thread === '') return ProblemsMessage.Listed({ threadId: '', pinned, files: [] })
           const page = yield* client
-            .invokeById('messages.list', { thread, order: 'desc', limit: messagesLimit })
+            .invokeById('messages.list', { thread, order: 'desc', limit: messagesLimit }, messagesOnce)
             .pipe(Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadToolCalls)(value)))
 
           return ProblemsMessage.Listed({ threadId: thread, pinned, files: [...filesOf(page.messages)] })

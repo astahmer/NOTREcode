@@ -204,7 +204,7 @@
     {
       "id": "trigger-chips",
       "title": "A trigger id in a message is a chip",
-      "summary": "A trigger id a message names (`trg_ae18f58e`, bare or as inline code) is drawn as a chip that keeps the id and shows whether it is on; its hover card names the trigger, its source, how often it fired and when it last did; a click opens the Triggers panel on its history. An id no trigger answers stays text.",
+      "summary": "A trigger id a message names (`trg_ae18f58e`, bare or as inline code) is drawn as a chip that shows the trigger name and whether it is on; its hover card keeps the id and names its source, how often it fired and when it last did; a click opens the Triggers panel on its history. An id no trigger answers stays text.",
       "surfaces": ["web"],
       "evidence": {
         "web": {
@@ -219,7 +219,7 @@
         {
           "kind": "unit",
           "file": "plugins/triggers/test/trigger-chip.effect.test.ts",
-          "test": "keeps the id, names the trigger in its hover card and opens it in the Triggers panel"
+          "test": "shows the trigger name, keeps the id in its hover card and opens it in the Triggers panel"
         },
         {
           "kind": "unit",

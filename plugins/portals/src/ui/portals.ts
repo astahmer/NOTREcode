@@ -16,6 +16,7 @@ import {
 import { Process, processesList } from '@notrecode/processes/contracts'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
@@ -29,6 +30,7 @@ import { PluginNeeds } from '@notrecode/web-plugin/plugin-needs'
 import { PluginNeed } from '@notrecode/runtime-contracts/plugin-needs'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { openTab, timeLeft } from './portal-rows.ts'
 
 /**
@@ -391,21 +393,6 @@ export class EnableNeed extends Command.Service<EnableNeed>()('portals-island/En
 }
 
 const styles = {
-  tabs: css.class({ display: 'flex', gap: 0.5, paddingBottom: 0.5, borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
-  tab: css.class({
-    minHeight: '32px',
-    paddingInline: 1.5,
-    borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { minHeight: '44px', fontSize: 'base' },
-  }),
   portNumber: css.class({ flex: 'none', minWidth: '52px', fontFamily: 'mono', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
   addRow: css.class({ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', gap: 1, phone: { alignItems: 'stretch', flexDirection: 'column' } }),
   addField: css.class({ flex: '0 1 160px', phone: { flex: '1 1 auto' } }),
@@ -528,7 +515,7 @@ const tabBarView = PortalsDef.fragment((h, model: PortalsModel) =>
   h.div
     .attr('role', 'tablist')
     .attr('aria-label', 'Portals and the audit trail')
-    .class(styles.tabs)
+    .class(tabStrip.list)
     .children(
       ...tabs.map(tab =>
         h.button
@@ -537,7 +524,7 @@ const tabBarView = PortalsDef.fragment((h, model: PortalsModel) =>
           .attr('role', 'tab')
           .attr('aria-selected', String(model.tab === tab.value))
           .attr('data-portal-tab', tab.value)
-          .class(styles.tab)
+          .class(tabStrip.tab)
           .on('click', () => PortalsMessage.SelectedTab({ tab: tab.value }))
           .children(tab.label),
       ),
@@ -739,15 +726,17 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
       // A preset past the maximum is not a refusal the panel can make for the plugin: it names the setting instead.
       ...presetsOf(model.maxTtlSeconds)
         .filter(preset => pastMaximum(model.maxTtlSeconds, preset.seconds))
-        .map(preset =>
-          h.p
-            .key(`limit-${String(preset.seconds)}`)
-            .attr('data-portal-limit', String(preset.seconds))
-            .class(panelClasses.note)
-            .children(
-              `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`notre config set ${maxTtlKey} <seconds>\` to extend that far.`,
-            ),
-        ),
+        .flatMap(preset => {
+          const limit = `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`notre config set ${maxTtlKey} ${String(preset.seconds)}\` to extend that far.`
+          return [
+            h.p
+              .key(`limit-${String(preset.seconds)}`)
+              .attr('data-portal-limit', String(preset.seconds))
+              .class(panelClasses.note)
+              .children(limit),
+            HintActions.buttons(h, limit),
+          ]
+        }),
     ),
 )
 

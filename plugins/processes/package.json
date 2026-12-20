@@ -43,7 +43,9 @@
     "@effect/vitest": "catalog:",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/runs": "workspace:*"
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "processes",

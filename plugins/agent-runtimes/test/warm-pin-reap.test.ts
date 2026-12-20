@@ -34,7 +34,7 @@ describe('a warm session pinned by a background task', () => {
     assert.deepStrictEqual(tasks.summary(), { tasks: 0, polls: 0 })
   })
 
-  it.effect('makes room by stopping the poll-pinned session first and keeps the working one', () =>
+  it.effect('makes room by stopping the poll-pinned session first and keeps the working and the answering ones', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -46,6 +46,7 @@ describe('a warm session pinned by a background task', () => {
         readonly id: string
         readonly usedAt: number
         readonly background?: { readonly tasks: number; readonly polls: number }
+        readonly answering?: boolean
       }) {
         const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
         yield* Effect.forkScoped(
@@ -78,10 +79,14 @@ describe('a warm session pinned by a background task', () => {
             owner: { home, pid: process.pid },
             account: null,
             ...(input.background === undefined ? {} : { background: input.background }),
+            ...(input.answering === undefined ? {} : { answering: input.answering }),
           }),
         )
         ClaudeSessions.end(input.id, input.usedAt)
       })
+      // A turn another server drives, or this one re-attached after a restart: never begun here, so it looked oldest
+      // (2026-12-19 15:20Z and 16:24Z, seven turns cut off with no result line).
+      yield* keeper({ id: 'session-answering', usedAt: 0, answering: true })
       yield* keeper({ id: 'session-working', usedAt: 1, background: { tasks: 1, polls: 0 } })
       yield* keeper({ id: 'session-idle', usedAt: 2 })
       yield* keeper({ id: 'session-polling', usedAt: 3, background: { tasks: 1, polls: 1 } })

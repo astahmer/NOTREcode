@@ -3,7 +3,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
-import { HttpClient, HttpClientRequest } from 'effect/http'
+import { HttpClient, HttpClientRequest, HttpServerRequest } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'
 import { LocalSignIn } from '../src/local-sign-in.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -305,5 +305,23 @@ describe('who the page’s own credential is handed to', () => {
     assert.strictEqual(mode('127.0.0.1', { 'web-auth': { config: { localSignIn: true } } }), 'sign-in')
     assert.strictEqual(mode('127.0.0.1', { 'web-app': { enabled: false } }), 'sign-in', 'no page, no page credential')
     assert.strictEqual(mode('127.0.0.1', { 'web-auth': { enabled: false } }), 'no-sign-in')
+  })
+
+  it('a LAN bind the owner turned on keeps this machine’s page signed in; a wildcard bind without it does not', () => {
+    const lan = (host: string, enabled: boolean) => LocalSignIn.mode({ server: { host, lan: { enabled, host: '0.0.0.0' } }, plugins: { builtin: {} } })
+    assert.strictEqual(lan('0.0.0.0', true), 'local-page')
+    assert.strictEqual(lan('0.0.0.0', false), 'sign-in')
+    assert.strictEqual(lan('192.168.1.44', true), 'sign-in', 'only the LAN host the owner named')
+  })
+
+  it('this machine is the connected socket, not the Host header a LAN visitor sends', () => {
+    const request = (peer: string, host = '127.0.0.1:7340') =>
+      HttpServerRequest.fromWeb(new Request(`http://${host}/`, { headers: { host } })).modify({
+        remoteAddress: Option.some(peer),
+        peerAddress: Option.some(peer),
+      })
+    assert.isTrue(LocalSignIn.fromThisMachine(request('127.0.0.1')))
+    assert.isTrue(LocalSignIn.fromThisMachine(request('::ffff:127.0.0.1')))
+    assert.isFalse(LocalSignIn.fromThisMachine(request('192.168.1.60')), 'a LAN visitor forging Host: 127.0.0.1')
   })
 })

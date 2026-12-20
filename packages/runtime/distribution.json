@@ -59,6 +59,7 @@
     "@notrecode/fleet",
     "@notrecode/fork-sync",
     "@notrecode/goals",
+    "@notrecode/guards",
     "@notrecode/handoff",
     "@notrecode/host-monitor",
     "@notrecode/host-open",
@@ -243,6 +244,9 @@
             "source": "notrecode:standard"
           },
           "branch-map": {
+            "source": "notrecode:standard"
+          },
+          "guards": {
             "source": "notrecode:standard"
           },
           "advisor": {

@@ -152,6 +152,8 @@ export class InstallationDirectories {
       agents: inHome(at, '.agents'),
       copilot: variableOf(input.env, ['COPILOT_HOME']) ?? inHome(at, '.copilot'),
       vibe: variableOf(input.env, ['VIBE_HOME']) ?? inHome(at, '.vibe'),
+      // Antigravity CLI keeps its sign-in under the person's home; no variable moves it but `HOME` itself.
+      antigravity: inHome(at, '.gemini', 'antigravity-cli'),
       commandcode: variableOf(input.env, ['COMMAND_CODE_HOME']) ?? inHome(at, '.commandcode'),
       // A source checkout of dshfiles, not an installed harness: `DSHFILES_HOME` names another one, and the default is
       // where `add-reference-repository` puts a reference repository.

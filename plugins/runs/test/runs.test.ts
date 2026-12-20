@@ -583,6 +583,39 @@ describe.concurrent('runs operations', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  // 2026-12-19: the thread list's facts listed hundreds of runs a few times a second on a busy serve, and every row decoded
+  // its snapshot and input through sync decoders, one fiber each (megabytes a second of garbage). A list decodes its rows
+  // in one pass, so the fibers one list starts do not grow with its rows.
+  it.live('a list decodes its rows in one pass, not one fiber per row', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            yield* Effect.forEach(
+              Array.from({ length: 40 }, (_, index) => index),
+              index =>
+                session.kernel.invoke(runsStart, {
+                  kind: 'fixture.lines',
+                  input: { path: file, lines: [], agent: 'codex', model: 'gpt-6.2-sol', execution: { workerId: 'm1' } },
+                  runId: `run-${index}`,
+                }),
+            )
+            const nextFiberId = () => Effect.runSync(Effect.fiberId)
+            yield* session.kernel.invoke(runsList, { limit: 1 })
+            const before = nextFiberId()
+            const listed = yield* session.kernel.invoke(runsList, { limit: 100 })
+            const fibers = nextFiberId() - before - 1
+
+            assert.strictEqual(listed.length, 40)
+            assert.deepInclude(listed[0], { state: 'completed', agent: { id: 'codex', model: 'gpt-6.2-sol' }, host: 'm1' })
+            assert.isBelow(fibers, 20, `listing 40 runs started ${fibers} fibers`)
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('start validates the kind; list and get read the journal; the encoded boundary speaks JSON', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch
@@ -645,6 +678,12 @@ describe.concurrent('runs operations', () => {
               (yield* session.kernel.invoke(runsList, { latestPerThread: true, threadId: 'thread-1', states: ['failed'] })).map(run => run.runId),
               [],
             )
+            assert.deepStrictEqual(
+              (yield* session.kernel.invoke(runsList, { runIds: ['run-1', 'bad-2', 'missing'] })).map(run => run.runId).sort(),
+              ['bad-2', 'run-1'],
+              'a batch of known runs reads in one call; an unknown id is left out',
+            )
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsList, { runIds: [] }), [])
             const missing = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'missing' }))
             assert.strictEqual(missing._tag, 'RunNotFound')
           }),

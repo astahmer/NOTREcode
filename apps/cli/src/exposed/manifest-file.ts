@@ -1,5 +1,4 @@
-import { CliNaming } from '@notrecode/runtime-contracts/cli-naming'
-import { RenderSpec } from '@notrecode/runtime-contracts/render'
+import { CliNaming, RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { buildKey } from '../shared-server/build-id.ts'
 import { configNamesPlugins, locate } from './plugin-state.ts'

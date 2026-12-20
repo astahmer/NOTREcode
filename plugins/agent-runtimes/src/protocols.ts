@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Schema } from 'effect'
 import type { ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import {
+  antigravityAgentId,
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
@@ -17,8 +18,10 @@ import type {
   ExternalProtocolArgs,
   McpGatewayServer,
 } from '@notrecode/agent-runtime-contracts/protocol'
+import { antigravityProtocol } from './protocol-antigravity.ts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
+import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { piProtocol } from './protocol-pi.ts'
@@ -27,7 +30,7 @@ import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 import { cliActivity, codexToolViews } from './tool-views.ts'
 
-export { copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
+export { antigravityProtocol, copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
 
 const claudeTextBlock = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
 const claudeThinkingBlock = Schema.Struct({ type: Schema.Literal('thinking'), thinking: Schema.String })
@@ -135,6 +138,8 @@ const ClaudeLine = Schema.Union([
     parent_tool_use_id: parentToolUseId,
     // Each block is decoded on its own (`decodeClaudeBlock`), so one the protocol does not know leaves the others.
     message: Schema.Struct({
+      /** `<synthetic>` on the CLI's own error notice (a spend limit, an API error), which the failed `result` repeats. */
+      model: Schema.optionalKey(Schema.String),
       content: Schema.Array(Schema.Json),
       /** The request this message answers: its prompt is the CLI's context at that call. */
       usage: Schema.optionalKey(
@@ -165,6 +170,8 @@ const ClaudeLine = Schema.Union([
     modelUsage: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
     /** The same ledger since the previous result of this process (claude 2.1.332): a warm CLI answers many turns. */
     model_usage_since_last_result: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
+    /** The model requests the turn made (claude 2.1.332): a cold process answers one turn, so this is that turn's. */
+    num_turns: Schema.optionalKey(Schema.Number),
     usage: Schema.optionalKey(
       Schema.Struct({
         input_tokens: Schema.Number,
@@ -312,6 +319,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     if (value.model !== undefined) events.push({ _tag: 'Model', model: value.model })
     return Option.some(events)
   }
+  // Posting the notice as an answer would make the turn look like it spoke, and a refused account would never be retried.
+  if (value.type === 'assistant' && value.message.model === '<synthetic>') return Option.some([])
   if (value.type === 'assistant') {
     // A subagent's work is not the agent's answer (what it found comes back on its `Agent` call): it is kept apart, under
     // that call, as its own transcript. Its thinking is left out, as the CLI prints it redacted.
@@ -377,6 +386,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   const costMicros = Number.isFinite(cost) ? Math.max(0, Math.round(cost * 1_000_000)) : 0
   const sinceLast = Object.values(value.model_usage_since_last_result ?? {})
   const ledger = Object.values(value.modelUsage ?? {})
+  // Only a process that answered this one turn: a warm CLI's count may span every turn it answered.
+  const modelCalls = value.num_turns !== undefined && Number.isInteger(value.num_turns) && value.num_turns > 1 ? { modelCalls: value.num_turns } : {}
   // A result's `usage` is its own segment only, and a turn with a background subagent prints two of them, while
   // `modelUsage` and `total_cost_usd` are the process's running totals, the subagent's work included (t3code reads the
   // same ledger): the turn records that total once.
@@ -409,6 +420,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       ...(cacheWrite === 0 ? {} : { cacheWriteTokens: cacheWrite }),
       costMicros,
       ledger: 'process',
+      ...modelCalls,
     })
   } else if (value.usage !== undefined) {
     const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
@@ -426,6 +438,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       cachedTokens: cached,
       ...(cacheWrite === 0 ? {} : { cacheWriteTokens: cacheWrite }),
       costMicros,
+      ...modelCalls,
     })
   }
   // A turn interrupted on request (a `now` steer, an interrupt control request) ends `aborted_tools` / `aborted_streaming`
@@ -555,7 +568,7 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
 }
 
 /** The built-ins whose CLI takes one of its provider's own model ids, never a `provider/model` pair (OpenCode's does). */
-const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codexAgentId, copilotAgentId, vibeAgentId])
+const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codexAgentId, copilotAgentId, vibeAgentId, antigravityAgentId])
 
 /**
  * The model id a runtime's CLI takes, from the id `agent.run` was asked for: a picker names a model by its runtime
@@ -579,10 +592,30 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
     ? []
     : [
         '--mcp-config',
-        JSON.stringify({ mcpServers: { [gateway.name]: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } } }),
+        JSON.stringify({
+          mcpServers: {
+            [gateway.name]:
+              gateway.http === undefined
+                ? { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env }
+                : { type: 'http', url: gateway.http.url, headersHelper: gateway.http.headersHelper },
+          },
+        }),
         '--allowedTools',
         `mcp__${gateway.name}`,
+        ...(gateway.shellHook === undefined ? [] : ['--settings', JSON.stringify(claudeShellHookSettings(gateway.shellHook))]),
       ]
+
+/**
+ * Claude Code's hooks around its Bash tool, for this run only (`--settings` merges them over the account's own settings,
+ * which stay untouched): the claim before the command, the release after it ends or fails. `onFailure: block` refuses
+ * the command when the hook itself cannot run, so a broken guard never lets a command past silently.
+ */
+const claudeShellHookSettings = (command: string) => {
+  const release = [{ matcher: 'Bash', hooks: [{ type: 'command', command }] }]
+  return {
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, onFailure: 'block' }] }], PostToolUse: release, PostToolUseFailure: release },
+  }
+}
 
 /**
  * Claude Code's own permission mode: `bypassPermissions` on a full-access thread; when the person answers its asks
@@ -628,15 +661,27 @@ const claudeArgs = (input: ExternalProtocolArgs) => [
 ]
 
 /**
- * The stream-json user message: the prompt, then each picture as an image block (base64), as the Messages API takes it.
+ * The most pictures a stream-json message carries inline. The CLI adds a text block beside each image, and the API looks
+ * back at most 20 content blocks from a cache breakpoint: 22 inline images (45 blocks) missed the cached prefix and
+ * rewrote ~105k tokens (prompt-cache study 2026-12-18). Past this, the message names the files for the Read tool.
+ */
+const claudeInlineImageLimit = 9
+
+/**
+ * The stream-json user message: the prompt, then each picture as an image block (base64), as the Messages API takes it,
+ * or the pictures' paths when there are more than `claudeInlineImageLimit`.
  * `uuid` names it, so a warm CLI's result says which message it answered (`user_message_uuids`).
  */
 const claudeStdin = (prompt: string, images: ReadonlyArray<ExternalImage> = [], uuid?: string) => {
+  const inline = images.length <= claudeInlineImageLimit
+  const named = inline
+    ? prompt
+    : [`${prompt}\n\nThe ${images.length} attached images are files here; read each with the Read tool:`, ...images.map(image => `- ${image.path}`)].join('\n')
   const message = {
     role: 'user',
     content: [
-      { type: 'text', text: prompt },
-      ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })),
+      { type: 'text', text: named },
+      ...(inline ? images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.base64 } })) : []),
     ],
   }
   const line = uuid === undefined ? { type: 'user', message } : { type: 'user', message, uuid, session_id: '', parent_tool_use_id: null }
@@ -911,6 +956,7 @@ export const codexProtocol: ExternalProtocol = {
   toolViews: codexToolViews,
   // An ask-mode turn of this runtime runs on the app-server, which asks its questions on the thread.
   asksQuestions: true,
+  prepareLaunch: ensureCodexHookTrust,
 }
 
 /** The protocol adapters this package ships; a distribution registers its own beside them. */
@@ -922,6 +968,7 @@ export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [
   copilotProtocol,
   vibeProtocol,
   piProtocol,
+  antigravityProtocol,
 ]
 
 /**

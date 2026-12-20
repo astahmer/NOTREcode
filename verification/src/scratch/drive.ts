@@ -180,7 +180,7 @@ export type ShotStep =
 /** The last open dialog in DOM order, the one drawn on top; nothing when none is open. */
 const topmostDialog = async (page: Page): Promise<Locator | undefined> => {
   let top: Locator | undefined
-  for (const dialog of await page.getByRole('dialog').all()) if (await dialog.isVisible()) top = dialog
+  for (const dialog of await page.getByRole('dialog').or(page.getByRole('alertdialog')).all()) if (await dialog.isVisible()) top = dialog
   return top
 }
 
@@ -312,12 +312,18 @@ const roleOf = (role: string): Role => {
  */
 const clickAndAwaitDialog = async (page: Page, control: Locator): Promise<void> => {
   if ((await control.getAttribute('aria-haspopup')) !== 'dialog') return control.click()
-  const before = await page.evaluateHandle(() => [...document.querySelectorAll('[role="dialog"]')].filter(dialog => dialog.checkVisibility()))
+  const before = await page.evaluateHandle(() =>
+    [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(dialog => dialog.checkVisibility()),
+  )
   await control.click()
   await page
-    .waitForFunction(shown => [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.checkVisibility() && !shown.includes(dialog)), before, {
-      timeout: 30_000,
-    })
+    .waitForFunction(
+      shown => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(dialog => dialog.checkVisibility() && !shown.includes(dialog)),
+      before,
+      {
+        timeout: 30_000,
+      },
+    )
     .catch(() => undefined)
   await before.dispose()
 }

@@ -196,6 +196,26 @@ const lastEvents = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, Flee
   return byBookmark
 }
 
+const movedPattern = /^moved order=(-?\d+(?:\.\d+)?)/u
+
+/**
+ * Where each sequence stands in the queue: the order its last `moved order=<x>` event set (`landing.reorder`), else its
+ * own sequence number. A later event of the line (a lane's wait note, a requeue after a push race) keeps the move.
+ */
+const places = (events: ReadonlyArray<{ readonly n: number | null; readonly detail: string }>): ReadonlyMap<number, number> => {
+  const bySeq = new Map<number, number>()
+  for (const event of events) {
+    if (event.n === null) continue
+    const moved = movedPattern.exec(event.detail)?.[1]
+    if (moved !== undefined) bySeq.set(event.n, Number(moved))
+    else if (!bySeq.has(event.n)) bySeq.set(event.n, event.n)
+  }
+  return bySeq
+}
+
+/** The ledger detail `landing.reorder` writes to put a line at `place`. */
+const movedDetail = (place: number, by: string) => `moved order=${String(place)} by ${by}`
+
 /** The last `by=` each bookmark was queued with: the agent thread or person that owns the line. */
 const owners = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, string> => {
   const byBookmark = new Map<string, string>()
@@ -208,7 +228,7 @@ const owners = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, string> 
 
 /**
  * `landing.queue`: the file's order, each line answered with its last event, then every line the ledger alone holds
- * open (queued, held or running), oldest first. The consumer drains the ledger (`landq.sh enqueue` writes no file line),
+ * open (queued, held or running), oldest first unless `landing.reorder` moved one. The consumer drains the ledger (`landq.sh enqueue` writes no file line),
  * so a queue read from the file only missed what was landing now and what was next.
  */
 const queueEntries = (input: { readonly queue: string; readonly ledger: string }): ReadonlyArray<LandingQueueEntry> => {
@@ -217,9 +237,11 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
   const by = owners(events)
   const filed = parseQueue(input.queue)
   const inFile = new Set(filed.map(line => line.bookmark))
+  const place = places(events)
+  const placeOf = (event: FleetEvent) => place.get(event.n ?? 0) ?? event.n ?? 0
   const ledgerOnly = [...last.values()]
     .filter(event => open.has(event.state) && !inFile.has(event.bookmark))
-    .toSorted((left, right) => (left.n ?? 0) - (right.n ?? 0))
+    .toSorted((left, right) => placeOf(left) - placeOf(right))
     .map(event => ({ id: '', bookmark: event.bookmark }))
   return [...filed, ...ledgerOnly].map((line, index) => {
     const event = last.get(line.bookmark)
@@ -319,4 +341,4 @@ const serializeQueue = (lines: ReadonlyArray<FleetLine>): string =>
   lines.length === 0 ? '' : `${lines.map(line => `${line.id} ${line.bookmark}`).join('\n')}\n`
 
 /** The fleet queue's files as one boundary: the shell scripts own their shape, and this is the only reader of it. */
-export const LandingQueueFiles = { parseQueue, parseLedger, queueEntries, historyRows, entryOf, serializeQueue }
+export const LandingQueueFiles = { parseQueue, parseLedger, queueEntries, historyRows, entryOf, serializeQueue, places, movedDetail }

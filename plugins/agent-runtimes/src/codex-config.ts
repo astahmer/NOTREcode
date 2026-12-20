@@ -19,6 +19,17 @@ const codexGatewayArgs = (gateway: McpGatewayServer | null | undefined) => {
 }
 
 /**
+ * Codex's hooks around its shell tool, as `-c hooks.*` session flags (never written to a config.toml): the claim before
+ * a command and the release after it. Codex runs a session-flag hook only once its hash is trusted in `$CODEX_HOME`
+ * (`ensureCodexHookTrust`), and lets a command run when the hook itself fails, so the hook denies on its own errors.
+ */
+export const codexShellHookArgs = (gateway: McpGatewayServer | null | undefined) => {
+  if (gateway?.shellHook === undefined) return []
+  const handler = `[{ matcher = "Bash", hooks = [{ type = "command", command = ${JSON.stringify(gateway.shellHook)} }] }]`
+  return ['-c', `hooks.PreToolUse=${handler}`, '-c', `hooks.PostToolUse=${handler}`]
+}
+
+/**
  * The `-c` overrides a Codex turn runs with, the same for `codex exec` and `codex app-server` (both read root-level
  * overrides): notrecode's MCP server for this run and the turn's reasoning effort.
  */
@@ -29,6 +40,7 @@ export const codexConfigArgs = (input: {
   readonly instructions?: string | null | undefined
 }) => [
   ...codexGatewayArgs(input.gateway),
+  ...codexShellHookArgs(input.gateway),
   ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(input.effort)}`]),
   ...(input.instructions == null || input.instructions === '' ? [] : ['-c', `developer_instructions=${JSON.stringify(input.instructions)}`]),
 ]

@@ -12,8 +12,9 @@ import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
 import { runsGet, runsStart } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, PubSub, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import type { Digest, SecureRandom } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -25,13 +26,16 @@ import {
   fleetDrain,
   fleetEnroll,
   fleetExec,
+  fleetHandover,
   type FleetExecEvent,
   type FleetHost,
   fleetCandidates,
   fleetHostForget,
   fleetHosts,
   fleetHostSet,
+  fleetWatch,
   type FleetExecInput,
+  fleetReadHost,
   FleetFailure,
   fleetRun,
   type FleetRunInput,
@@ -435,7 +439,18 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     destructive: true,
     render: { _tag: 'Text', lines: ['drained {workerId}: {outstanding} still running when it closed'] },
   },
+  { _tag: 'Internal', operation: fleetHandover.id, reason: 'the draining `notre serve` hands its coordinator port and workers to its successor' },
   { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
+  {
+    _tag: 'Internal',
+    operation: fleetWatch.id,
+    reason: 'subscription: the Fleet panel and status bar re-read fleet.hosts when it fires; fleet.hosts is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: fleetReadHost.id,
+    reason: 'the Host panel reads one connected worker through it; host.metrics and host.processes are the exposed reads',
+  },
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
 
@@ -455,6 +470,8 @@ export const fleetOperations = [
   fleetEnroll,
   fleetWorkers,
   fleetHosts,
+  fleetWatch,
+  fleetReadHost,
   fleetHostSet,
   fleetHostForget,
   fleetCandidates,
@@ -463,6 +480,7 @@ export const fleetOperations = [
   fleetRun,
   fleetAwaitWorker,
   fleetDrain,
+  fleetHandover,
   fleetAcquire,
   fleetExec,
 ] as const
@@ -472,6 +490,7 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetEnroll,
   fleetWorkers,
   fleetHosts,
+  fleetWatch,
   fleetHostSet,
   fleetHostForget,
   fleetCandidates,
@@ -480,6 +499,9 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetRun,
   fleetDrain,
 ].map(operation => operation.id)
+
+/** How soon a timed pause that ended on its own reaches `fleet.watch`. */
+const pauseExpiryCheck = Duration.seconds(30)
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -1014,6 +1036,25 @@ export const fleetPlugin = (options: FleetOptions) =>
           .sort((left, right) => Number(right.connected) - Number(left.connected) || right.lastSeenAt - left.lastSeenAt || left.id.localeCompare(right.id))
       })
 
+      const rosterWritten = yield* PubSub.unbounded<void>()
+      const announced = <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.tap(write, () => PubSub.publish(rosterWritten, undefined))
+      /**
+       * A change to what `fleet.hosts` answers: workers come and go and take work through the coordinator's events, people
+       * edit the roster, and a timed pause ends on its own (the 30 s tick). Only a moved host is said.
+       */
+      const hostChanges = Stream.mergeAll(
+        [Stream.fromPubSub(coordinator.events).pipe(Stream.as(undefined)), Stream.fromPubSub(rosterWritten), Stream.tick(pauseExpiryCheck)],
+        {
+          concurrency: 'unbounded',
+        },
+      ).pipe(
+        Stream.mapEffect(() => hostList),
+        Stream.map(hosts => hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note].join(' ')).join('\n')),
+        Stream.changes,
+        Stream.drop(1),
+        Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
+      )
+
       return [
         whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
         contribute(fleetEnroll).impl({
@@ -1032,6 +1073,20 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
         contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        contribute(fleetWatch).impl({ name: 'coordinator', strength: 'default', run: () => hostChanges }),
+        contribute(fleetReadHost).impl({
+          name: 'coordinator',
+          run: input =>
+            coordinator.readHost({ workerId: input.worker, ask: input.ask }).pipe(
+              Effect.mapError(
+                error =>
+                  new FleetFailure({
+                    message: `${input.worker} did not answer: ${error._tag === 'LeaseExpired' ? `silent for ${error.silentForMs} ms` : error.message}`,
+                    hint: error.hint,
+                  }),
+              ),
+            ),
+        }),
         // Secret sharing's machine picker, selected by id so the fleet never depends on it. A worker joins without its
         // installation key (plans/31), so the picker names it and asks for the key.
         contributeEach({
@@ -1063,10 +1118,12 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: input =>
             Effect.gen(function* () {
               const now = WallClock.currentTimeMillis()
-              const record = yield* coordinator.hosts.set(
-                input.host,
-                { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
-                now,
+              const record = yield* announced(
+                coordinator.hosts.set(
+                  input.host,
+                  { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
+                  now,
+                ),
               )
               const live = yield* coordinator.liveWorkers
 
@@ -1109,7 +1166,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                   tokens,
                   summary: `would forget ${what}; it could rejoin only with a fresh \`notre fleet enroll\` token`,
                 }
-              yield* coordinator.forget(host.id)
+              yield* announced(coordinator.forget(host.id))
 
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }
             }),
@@ -1137,6 +1194,11 @@ export const fleetPlugin = (options: FleetOptions) =>
           strength: 'default',
           run: input =>
             Effect.map(coordinator.drain(input.workerId, input.timeoutMs ?? defaultDrainTimeoutMs), outstanding => ({ workerId: input.workerId, outstanding })),
+        }),
+        contribute(fleetHandover).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input => Effect.map(coordinator.handOver(input.timeoutMs), workers => ({ workers })),
         }),
         contribute(fleetAcquire).impl({
           name: 'none',
@@ -1194,6 +1256,8 @@ interface HostedShape {
   readonly minFreeDiskBytes: number | undefined
   /** Where the rejoin tokens are kept between processes; `undefined` keeps them in memory. */
   readonly stateDirectory: string | undefined
+  /** `server.port`, where a browser opening the coordinator's address is sent; not part of the listener's identity. */
+  readonly webPort: number | undefined
 }
 
 /** A listening coordinator and the generations of one kernel holding it. */
@@ -1232,6 +1296,7 @@ const hostedShape = (options: HostedFleetOptions): HostedShape => ({
   blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
   minFreeDiskBytes: options.minFreeDiskMb === undefined ? undefined : Math.round(options.minFreeDiskMb * 1024 * 1024),
   stateDirectory: options.stateDirectory,
+  webPort: undefined,
 })
 
 /**
@@ -1264,6 +1329,7 @@ const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
         ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
         blobBatchBytes: shape.blobBatchBytes,
         ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
+        webPort: shape.webPort,
         rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
       }),
@@ -1314,7 +1380,14 @@ export const hostedFleetPlugin = (options: HostedFleetOptions) => {
     operations: fleetOperations,
     setup: Effect.gen(function* () {
       const handle = yield* KernelHandle
-      const entry = yield* hostedLock.withPermit(holdHosted(handle.current, shape))
+      const server = yield* Effect.serviceOption(RuntimeServerAddress)
+      const webPort = Option.getOrUndefined(
+        Option.filter(
+          Option.map(server, address => address.port),
+          port => port !== 0,
+        ),
+      )
+      const entry = yield* hostedLock.withPermit(holdHosted(handle.current, { ...shape, webPort }))
       return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator: entry.held.coordinator }).setup, entry.held.crypto)
     }),
   })

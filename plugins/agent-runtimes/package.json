@@ -11,12 +11,16 @@
     "./warm-unposted": "./src/warm-unposted.ts",
     "./keeper/client": "./src/keeper/client.ts",
     "./keeper/keeper-main": "./src/keeper/keeper-main.ts",
-    "./history": "./src/history.ts"
+    "./history": "./src/history.ts",
+    "./cli/shell-hook": "./src/cli/shell-hook.ts",
+    "./shell-hook": "./src/shell-hook.ts",
+    "./http-mount": "./src/http-mount.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/agent-runtime-contracts": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/inbox": "workspace:*",
@@ -26,12 +30,43 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
     "id": "agent-runtimes",
+    "mounts": [
+      {
+        "prefix": "/agent-runtimes/shell-hook",
+        "module": "./http-mount"
+      }
+    ],
     "entries": {
       "keeper": "./keeper/keeper-main"
-    }
+    },
+    "cli": [
+      {
+        "path": [
+          "agent-runtimes",
+          "shell-hook"
+        ],
+        "summary": "The Bash hook of a Claude Code or Codex session notrecode launched: reads the hook's JSON on stdin and refuses a command shell.run's guards refuse.",
+        "module": "./cli/shell-hook",
+        "export": "shellHookCommand",
+        "operations": [
+          "shell.guard"
+        ],
+        "json": "not applicable: it prints the CLI hook's deny JSON, or nothing",
+        "repl": false
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "agent-runtimes"
+        ],
+        "summary": "Hooks the Claude Code and Codex sessions notrecode launches call back into."
+      }
+    ]
   }
 }

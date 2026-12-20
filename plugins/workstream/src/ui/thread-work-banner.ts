@@ -1,4 +1,5 @@
 import { Command, Component, UiSchema } from '@effect/ui'
+import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -190,7 +191,10 @@ export const ThreadWorkBannerNoDeps = Def.make({
             .attr('data-thread-work-row', row.key)
             .on('click', ThreadWorkBannerMessage.Opened({ key: row.key }))
             .children(
-              h.span.class(classes(styles.title, stackText)).attrs(stackReadable(row.title)).children(row.title),
+              h.span
+                .class(classes(styles.title, stackText))
+                .attrs(stackReadable(row.title))
+                .children(...InlineMarkdown(h, row.title)),
               h.span.class(styles.stage).children(row.stageText),
             ),
           row.proposed &&

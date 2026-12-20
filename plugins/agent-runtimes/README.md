@@ -1,13 +1,13 @@
 # @notrecode/agent-runtimes
 
 Drive an external agent CLI as a notrecode runtime: the same thread, the same isolated workspace, the same durable run
-and the same interrupt. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe and pi are built in; the spawn/parse core is
+and the same interrupt. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe, pi and Google Antigravity are built in; the spawn/parse core is
 generic over a CLI protocol ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes",
 [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
 
 The contract lives in [`@notrecode/agent-runtime-contracts`](../../packages/agent-runtime-contracts/README.md): the operations, the
-option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the six protocol adapters (Claude
-Code, Codex, OpenCode, Copilot, Vibe, pi) and the runtime that drives them, so a team with its own CLI imports the contract and
+option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the protocol adapters (Claude
+Code, Codex, OpenCode, Copilot, Vibe, pi, Antigravity) and the runtime that drives them, so a team with its own CLI imports the contract and
 registers a protocol instead of forking this package: its protocol joins the `Protocols` layer, its runtime names the id,
 and the turns then run like any other — `test/third-party.protocol.test.ts` proves it with a CLI this repository does not
 ship.
@@ -18,18 +18,19 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ## What it provides
 
-| Export (`@notrecode/agent-runtimes`)                                                                                                              | What                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodeRuntime(options?)`                                                                                                                     | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
-| `codexRuntime(options?)`                                                                                                                          | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
-| `commandcodeRuntime(options?)`                                                                                                                    | Plugin: `agent.run` for agent id `commandcode` through `cmd -p --output-format json` (+ `--resume`), plus the `api/commandcode` key lease it needs (see [Command Code](#command-code-cmd-keyed)).    |
-| `piRuntime(options?)`                                                                                                                             | Plugin: `agent.run` for agent id `pi` through `pi --mode json` (+ `--session`); a thread that is not full-access gets only pi's read-only tools (`--tools read,grep,find,ls`).                       |
-| `externalAgentPlugin(definition, { protocols? })`                                                                                                 | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone. |
-| `protocolsLayer`, `withProtocols(extra)`                                                                                                          | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the six; a boot that provides none still resolves the six.                                                     |
-| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                           | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                |
-| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `piProtocol`, `vibeProtocol`, `builtinProtocols`                    | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
-| `commandcodeAgentId`                                                                                                                              | Command Code's agent id (its default model and key variables stay inside `src/protocol-commandcode.ts`).                                                                                             |
-| `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.   |
+| Export (`@notrecode/agent-runtimes`)                                                                                                                  | What                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodeRuntime(options?)`                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                                                                                |
+| `codexRuntime(options?)`                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                                                                           |
+| `commandcodeRuntime(options?)`                                                                                                                        | Plugin: `agent.run` for agent id `commandcode` through `cmd -p --output-format json` (+ `--resume`), plus the `api/commandcode` key lease it needs (see [Command Code](#command-code-cmd-keyed)).                                                           |
+| `piRuntime(options?)`                                                                                                                                 | Plugin: `agent.run` for agent id `pi` through `pi --mode json` (+ `--session`); a thread that is not full-access gets only pi's read-only tools (`--tools read,grep,find,ls`).                                                                              |
+| `antigravityRuntime(options?)`                                                                                                                        | Plugin: `agent.run` for agent id `antigravity` through `agy --print <prompt> --output-format stream-json` (+ `--conversation`); only a full-access thread passes `--dangerously-skip-permissions`, otherwise headless agy denies a tool it would ask about. |
+| `externalAgentPlugin(definition, { protocols? })`                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone.                                                        |
+| `protocolsLayer`, `withProtocols(extra)`                                                                                                              | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the built-ins; a boot that provides none still resolves the built-ins.                                                                                                |
+| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                                                                       |
+| `antigravityProtocol`, `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `piProtocol`, `vibeProtocol`, `builtinProtocols` | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                                                                                    |
+| `commandcodeAgentId`                                                                                                                                  | Command Code's agent id (its default model and key variables stay inside `src/protocol-commandcode.ts`).                                                                                                                                                    |
+| `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput`     | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.                                                          |
 
 ### Operations it defines or extends
 
@@ -74,6 +75,7 @@ const { runId } = yield * kernel.invoke(agentRun, { threadId, agent: 'claude-cod
 kernel.stream(runsWatch, { runId }) // follow the durable run
 kernel.invoke(agentInterrupt, { runId }) // kills the CLI process group, run ends cancelled
 kernel.invoke(agentRun, { threadId, agent: 'claude-code', freshSession: true }) // the stored CLI session is gone: start a new one
+kernel.invoke(agentRun, { threadId, agent: 'claude-code', retry: true }) // the turn stopped (spend limit): resume the session, send the last input again
 ```
 
 Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (extra args before the protocol's own),
@@ -285,6 +287,27 @@ the account plugin is gone. The profile environment it never journaled is read f
 the CLI reports live is recorded as always (`agent.external.accountFailed`), but a strict turn keeps its pin: it starts no
 second CLI on another account inside the attempt it already began.
 
+## Resume after a quota refusal (opt-in)
+
+`plugins.builtin.agent-runtimes.config.quotaResume: true` (off by default, per installation) covers the turn the strict
+mode cannot: an ordinary turn whose every account refused it for quota before any output. That turn still fails — its CLI
+was launched, so the dispatch fence forbids starting it again — and its receipt keeps `refusal: 'quota'`. Once the drive
+that settled it sees the run `failed`, the runtime starts one follow-up `agent.run` on the same thread and agent, claimed
+in strict quota mode whatever `NOTRECODE_EXTERNAL_QUOTA_HOLDS` says. The follow-up reads the same unanswered input,
+parks on `quota-reset:<n>` until the earliest reset the account plugin names (an exhausted account's `exhaustedUntil`,
+else its cooldown), then runs on the account it proved. Without a known reset the strict admission refuses, so nothing
+spins.
+
+`agent-runtimes.quotaResume` is thread-scoped too (`notre config set agent-runtimes.quotaResume true --thread <id>`): the
+composer's auto-retry chip writes that thread layer, and the turn reads it with `config.resolve` before the follow-up
+starts, so one thread waits for a reset while another fails as before. With no layer set the value the plugin's generation
+was built with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
+
+The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
+after three in a row. A turn a person starts begins a new chain. A person's message sent through `agent.run` while a
+follow-up is still `waiting` cancels it and runs a turn of its own, which reads both messages. A run settled by
+`runs.recover` after a restart starts no follow-up.
+
 ## Command Code (`cmd`, keyed)
 
 Command Code's official CLI is `cmd` (npm `command-code`, pinned here at **1.93.6**; Windows: `cmdc`, and `command-code`
@@ -436,6 +459,30 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 10. **A model that narrates a context limit is routed away, not patched.** `gpt-6.1-terra` stops long multi-phase
     delegation briefs at a few percent of its 500k window and says its context is used up; the same model through Codex
     CLI reads past 600k without the claim. Keep it for bounded single-purpose turns.
+11. **A launched CLI's own shell meets notrecode's shell guards** (`shellHook`, on by default, with `mcpGateway`).
+    Claude Code gets a per-launch `--settings` and Codex `-c hooks.PreToolUse` / `hooks.PostToolUse`, both running
+    a short `/bin/sh` script that asks `shell.guard`: a command that moves local `main` or runs past its spawn limit
+    is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one). The script
+    reads the home's `servers/served.json` and the owner token (`secrets/SERVER_OWNER`, file backend) and POSTs the
+    event with `curl` to the serve's `/agent-runtimes/shell-hook` mount, so every call claims from that serve's one
+    lease map (about 38 ms a Pre event, `verification/bench/shell-hook`). A Pre that took a slot (answer 201) leaves a
+    marker under `servers/shell-hook/`; a Post with no marker exits without a request (about 16 ms). With no serve
+    answering, or another secrets backend, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
+    of its own (about 0.5–2 s).
+    The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
+    trusts the hook's hash, so before a turn in a Codex home notrecode made a short `codex app-server` lists the hooks
+    and records that trust through Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust
+    cannot be recorded fails with the way out. A home notrecode did not make (an adopted `~/.codex`, an imported one)
+    is never written on its own (owner, 2026-12-19): its turns run with the guard off until a person trusts it with
+    `notre accounts guard-hook trust <account>` or Shell guard in the account's Settings, which call this plugin's
+    `agent.codex.guardHook` seam; revoke removes only notrecode's own entries. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
+    runs, and Codex runs a command when the hook process itself dies.
+12. **A Claude Code session can reach the gateway without a process of its own** (`mcpGatewayTransport: http`, off
+    by default). Each session otherwise keeps a `notre mcp serve` forwarder alive (about 60 MB; 40 sessions held 2.4 GB
+    on 2026-12-20). With `http`, `--mcp-config` names the serve's `/mcp` from `servers/served.json`, and a `/bin/sh`
+    `headersHelper` sends the owner token and the forwarder's claim (scope, include, exclude, core) when Claude Code
+    connects. A session kept its tools across a full serve stop and start (throwaway home, 2026-12-20). With no serve
+    record the turn stays on stdio. Codex and OpenCode stay on stdio.
 
 ## Tests
 

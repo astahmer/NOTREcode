@@ -5,14 +5,16 @@ import { KernelClient } from './client.ts'
 
 /**
  * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
- * every event of its `watch` subscription, or every 30 s while the page is visible when it names none. A failed read
- * (the plugin turned off, the query refused) answers `null`, so a stale value never stays; a watch that ends or fails
- * falls back to the 30 s read.
+ * every event of its `watch` subscription, and nothing else: a watched query has no timer. A query that names no watch
+ * is read again every 5 min while the page is visible, a safety net rather than a refresh: an idle page re-reading every
+ * status item every 30 s was most of its WebSocket traffic, so a value that should move sooner declares its plugin's
+ * watch. A failed read (the plugin turned off, the query refused) answers `null`, so a stale value never stays; a watch
+ * that ends or fails falls back to the 5 min read.
  */
 
 /** How long a burst of events (a watch's first snapshot, one row per item) settles before the query is read again. */
 const settle = Duration.millis(150)
-const pollEvery = Duration.seconds(30)
+const pollEvery = Duration.minutes(5)
 
 const visible = () => globalThis.document?.visibilityState !== 'hidden'
 

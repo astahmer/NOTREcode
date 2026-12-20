@@ -193,7 +193,7 @@ export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
       const client = yield* KernelClient
 
       return (rows: { readonly name: string; readonly operation: string; readonly input: Record.ReadonlyRecord<string, Schema.Json> }) =>
-        client.invokeById(rows.operation, rows.input).pipe(
+        client.invokeById(rows.operation, rows.input, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
           Effect.map(answer => PaletteMessage.RowsRead({ name: rows.name, answer })),
           Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
@@ -256,6 +256,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks',
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.readPicks(client, source)),
           Effect.map(options => PaletteMessage.PicksRead({ field, options })),
+          Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )

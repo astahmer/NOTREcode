@@ -146,6 +146,13 @@
       "title": "Who pays for a call, and what a failure says",
       "summary": "models.account answers which account pays for a provider's call: the pinned one, else the first configured for that provider, with ai-accounts replacing it with a strategy that skips exhausted keys. An account's key is a secret:ALIAS reference, never a literal, so a missing secret fails before any request with the way to set it; a model failure names the reason and the next step.",
       "surfaces": ["cli", "agent", "server"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/models/artifacts/models-bad-key.txt"]
+        }
+      },
       "operations": ["models.account"],
       "settings": ["models.accounts"],
       "proof": [

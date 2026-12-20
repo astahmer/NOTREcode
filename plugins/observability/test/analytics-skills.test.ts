@@ -7,13 +7,15 @@ import type { FinishedSpan } from '../src/tracer-exporter.ts'
 import { makeTraceStore, makeTracingPlugin } from '../src/tracing-entry.ts'
 
 /**
- * `analytics.skills` answers from the spans the local trace store kept, so the proof is what it reads back: three loads
- * of one skill and two of another must total exactly, one failed load must count as a failure, a load by a person must
- * not count as one by an agent, and a `skills.get` span that names no skill (written before the plugin named one) must
- * not be attributed to anything. The spans arrive through the store's own exporter, the same path a traced process uses.
+ * `analytics.skills` answers from the hourly totals the trace store keeps, so the proof is what it reads back: three
+ * loads of one skill and two of another must total exactly, one failed load must count as a failure, a load by a person
+ * must not count as one by an agent, and a `skills.loaded` span that names no skill must not be attributed to anything.
+ * The spans arrive through the store's own exporter, the same path a traced process uses.
  */
 
 const services = () => Layer.mergeAll(SqliteClient.layer({ filename: ':memory:' }))
+
+const hour = 3_600_000
 
 let sequence = 0
 
@@ -48,7 +50,7 @@ const seeded = (spans: ReadonlyArray<FinishedSpan>) =>
     }),
   )
 
-/** A skill load as `skills.get` ran it: the skill's name and who asked for it, never its instructions. */
+/** A skill load as `skills.loaded` records it: the skill's name and who loaded it, never its instructions. */
 const loaded = (options: {
   readonly skill: string
   readonly startedAt: number
@@ -56,13 +58,13 @@ const loaded = (options: {
   readonly failed?: boolean | undefined
 }): FinishedSpan =>
   spanOf({
-    operation: 'skills.get',
+    operation: 'skills.loaded',
     startedAt: options.startedAt,
     durationMs: 2,
     failed: options.failed,
     attributes: new Map([
-      ['skill.name', options.skill],
-      ['participant.kind', options.by],
+      ['usage.subject', options.skill],
+      ['usage.caller', options.by],
     ]),
   })
 
@@ -80,28 +82,30 @@ describe('analytics.skills', () => {
         // Two loads of another, both by a person.
         loaded({ skill: 'unslop', startedAt: now - 10_000, by: 'human' }),
         loaded({ skill: 'unslop', startedAt: now - 9_000, by: 'human' }),
-        // A `skills.get` span that names no skill, and an operation that is not a load: neither is a row.
-        spanOf({ operation: 'skills.get', startedAt: now - 2_000, durationMs: 1 }),
-        spanOf({ operation: 'skills.list', startedAt: now - 1_000, durationMs: 1, attributes: new Map([['skill.name', 'ignored']]) }),
+        // A load that names no skill, and an operation that is not a load: neither is a row.
+        spanOf({ operation: 'skills.loaded', startedAt: now - 2_000, durationMs: 1 }),
+        spanOf({ operation: 'skills.get', startedAt: now - 1_000, durationMs: 1, attributes: new Map([['usage.subject', 'ignored']]) }),
       ])
       const kernel = yield* reader()
-      const { skills } = yield* kernel.invoke(analyticsSkills, {})
+      const { skills, countedSince } = yield* kernel.invoke(analyticsSkills, {})
       assert.deepStrictEqual(skills, [
         { skill: 'verify-notrecode', loads: 3, byAgents: 1, failures: 1, lastLoadedAt: now - 3_000 },
         { skill: 'unslop', loads: 2, byAgents: 0, failures: 0, lastLoadedAt: now - 9_000 },
       ])
       // A span's attributes are identities and counts: no instructions, no path, nothing else about the skill.
       assert.notInclude(JSON.stringify(skills), 'scripts/tag.sh')
+      assert.strictEqual(countedSince, Math.floor((now - 10_000) / hour) * hour)
     }).pipe(Effect.provide(services())),
   )
 
-  it.effect('keeps the most loaded first up to the limit and windows by since', () =>
+  it.effect('keeps the most loaded first up to the limit and windows by since and until', () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       yield* seeded([
         loaded({ skill: 'verify-notrecode', startedAt: now - 5_000, by: 'agent' }),
-        loaded({ skill: 'unslop', startedAt: now - 10_000, by: 'human' }),
-        loaded({ skill: 'unslop', startedAt: now - 9_000, by: 'human' }),
+        // The totals are hourly: the unslop loads sit three hours back, before the cutoff below.
+        loaded({ skill: 'unslop', startedAt: now - 3 * hour, by: 'human' }),
+        loaded({ skill: 'unslop', startedAt: now - 3 * hour + 1_000, by: 'human' }),
       ])
       const kernel = yield* reader()
       const limited = yield* kernel.invoke(analyticsSkills, { limit: 1 })
@@ -110,10 +114,16 @@ describe('analytics.skills', () => {
         [['unslop', 2]],
       )
       // Only the loads that started after the two unslop ones.
-      const windowed = yield* kernel.invoke(analyticsSkills, { since: now - 6_000 })
+      const windowed = yield* kernel.invoke(analyticsSkills, { since: now - 2 * hour })
       assert.deepStrictEqual(
         windowed.skills.map(row => [row.skill, row.loads]),
         [['verify-notrecode', 1]],
+      )
+      // A past range ends at until: only the unslop loads, none of the later ones.
+      const past = yield* kernel.invoke(analyticsSkills, { since: now - 4 * hour, until: now - 2 * hour })
+      assert.deepStrictEqual(
+        past.skills.map(row => [row.skill, row.loads]),
+        [['unslop', 2]],
       )
     }).pipe(Effect.provide(services())),
   )

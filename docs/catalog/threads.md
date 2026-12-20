@@ -9,7 +9,7 @@ Every conversation is a thread: people and agents post messages to it, fork it t
 ## Key settings
 
 1. `threads.autoArchive`: archive a thread after its idle threshold (default on; turn it off per installation with `notre config set threads.autoArchive false`, or per thread).
-2. `threads.settleAfterHours`: hours without a write before a thread counts as settled, which `threads.housekeeping` reports (default 24).
+2. `threads.settleAfterHours`: hours without a write before a thread counts as settled, which `threads.housekeeping` reports (default 6).
 3. `threads.archiveAfterDays`: days without a write, total idle, before the auto-archive sweep archives the thread (default 7).
 4. `threads.sweepEveryMinutes`: how often the sweep looks for idle threads (default 60); the first one runs a minute after boot.
 

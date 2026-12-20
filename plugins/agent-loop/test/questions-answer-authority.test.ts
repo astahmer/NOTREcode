@@ -55,6 +55,16 @@ const body = Effect.gen(function* () {
   yield* kernel.invokeEncoded('orgs.create', { id: 'acme', name: 'Acme' }).pipe(as(person))
   const thread = yield* kernel.invoke(threadsCreate, { title: 'Pick a database' }).pipe(as(person))
 
+  // A workspace folder name is not a thread id: stored, the question waited in a thread nobody could read (2026-12-18).
+  const misnamed = yield* Effect.flip(
+    kernel
+      .invoke(questionsAsk, { questions: [{ question: 'Which database?' }], threadId: `thread-${thread.id}`, wait: false })
+      .pipe(as(askingAgent, { thread: thread.id })),
+  )
+  assert.strictEqual(misnamed._tag, 'QuestionRefused')
+  assert.include(misnamed._tag === 'QuestionRefused' ? misnamed.hint : '', `Pass threadId ${thread.id}`)
+  assert.deepStrictEqual(yield* kernel.invoke(questionsList, {}).pipe(as(person)), [], 'the misnamed question is not stored')
+
   const asking = yield* kernel
     .invoke(questionsAsk, {
       questions: [{ question: 'Which database should the tests use?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }],

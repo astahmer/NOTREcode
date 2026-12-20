@@ -46,8 +46,8 @@ export const checkpointsRewindCommand = defineCliCommand({
     checkpoint: Schema.String.annotate({ description: 'Checkpoint id from `notre checkpoints list`.' }),
   }),
   flags: Schema.Struct({
-    files: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Restore the files only (default: files and conversation).' })),
-    conversation: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fork the thread at the checkpoint only (default: files and conversation).' })),
+    files: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Restore the files only (default: files and messages).' })),
+    conversation: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fork the thread at the checkpoint only (default: files and messages).' })),
     yes: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Rewind without asking; required without a terminal.' })),
   }),
   run: ({ args, flags }) =>

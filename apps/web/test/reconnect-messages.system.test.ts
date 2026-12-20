@@ -48,7 +48,7 @@ const sendFrom = (page: Page, text: string) =>
     await page.locator('#message-draft').press('Enter')
   })
 
-const conversation = (page: Page) => page.getByRole('log', { name: 'Conversation' })
+const conversation = (page: Page) => page.getByRole('log', { name: 'Messages' })
 /** The drawn bubble, not a collapsed turn rail's copy of the same words. */
 const said = (page: Page, text: string) => conversation(page).getByText(text, { exact: true }).filter({ visible: true })
 const seeText = (page: Page, text: string, timeout = 30_000) => Effect.promise(() => said(page, text).first().waitFor({ timeout }))

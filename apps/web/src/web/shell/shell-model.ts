@@ -2,7 +2,8 @@ import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
-import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
@@ -95,8 +96,10 @@ export const ShellModel = Schema.Struct({
   reconnected: Schema.Boolean,
   /** A newer build is served whose shell this page cannot swap in place (`build-skew.ts`): the bar offers the reload. */
   updateReady: Schema.Boolean,
-  /** `web.reloadOnUpdate`: the page reloads by itself onto a newer build instead of offering the reload (off by default). */
+  /** `web.reloadOnUpdate`: the page reloads by itself onto a newer build instead of offering the reload (on by default). */
   reloadOnUpdate: Schema.Boolean,
+  /** A newer build waits for a quiet moment to reload onto (`reload-moment.ts`): no dialog, no typing under way. */
+  reloadWaiting: Schema.Boolean,
   /** The connection dropped and came back since this page booted: a build offered after that came from a restarted server. */
   restarted: Schema.Boolean,
   /**
@@ -272,6 +275,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedUpdate: {},
   /** `web.reloadOnUpdate`, followed live. */
   ReceivedReloadOnUpdate: { on: Schema.Boolean },
+  /** The waiting reload would lose something the person has, or never found a quiet moment: the card offers it instead. */
+  ReloadNeedsPerson: {},
+  /** The waiting reload found a moment that loses nothing. */
+  QuietMomentCame: {},
   /** The "Back online" moment ended: the card goes away. */
   SettledReconnect: {},
   /** The drop outlasted its grace: the card shows it. */
@@ -311,6 +318,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   WebMcpShown: {},
   WebMcpMenuToggled: {},
   WebMcpPairEnded: { error: Schema.String },
+  /** A warning's step button was pressed (`data-hint-action`): the page runs `page.hint.run` with it. */
+  HintPressed: { action: HintActions.HintAction },
+  /** `page.hint.run` takes a step through its operation; the page says what changed, or why it did not. */
+  RanHint: { action: HintActions.HintAction },
   ToggledSidebar: {},
   ClosedSidebar: {},
   OpenedSettings: {},
@@ -325,7 +336,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** `page.context.toggle`: the context column is shown or folded on this device. */
   ToggledContextColumn: { open: Schema.Boolean },
   /** `page.context.fold`: one card of the context column folds to its one line, or opens. */
-  FoldedContextCard: { card: Schema.String, folded: Schema.Boolean },
+  FoldedContextCard: { card: Schema.String, folded: Schema.Boolean, attention: Schema.NullOr(Schema.String) },
+  /** `page.context.arrange`: the person's order of the context cards and the ones taken off (`web.regions`). */
+  ArrangedContextCards: { order: Schema.Array(Schema.String), hidden: Schema.Array(Schema.String) },
   /** `page.context.width`: the context column's edge was dragged (`null`: back to its default width). */
   ResizedContextColumn: { width: Schema.NullOr(Schema.Number) },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */

@@ -65,9 +65,9 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            The remote web page is used as is when it serves the app; otherwise the repo's
                                            web app is served locally against that transport. The token is read from
                                            $NOTRECODE_SECRET_<ALIAS> and never printed
-  record --dir <dir> [--minutes <n>] [--thread-tabs <n>] [--switch-every <seconds>] [--out <dir>]
+  record --dir <dir> [--minutes <n>] [--thread-tabs <n>] [--switch-every <seconds>] [--no-host-panel] [--out <dir>]
                                            record the open session for N minutes (default 1) with its thread list,
-                                           Host panel and N thread tabs (default 3): Playwright's redacted HAR and
+                                           Host panel (closed with --no-host-panel) and N thread tabs (default 3): Playwright's redacted HAR and
                                            DevTools WebSocket frames become <out>/traffic.json, network.har,
                                            summary.md and summary.json (default verification/results/traffic/<time>)
   record --url <web-url> …                 the same recording against a page another \`notre serve\` serves
@@ -122,7 +122,7 @@ const valued = new Set([
   '--switch-every',
   '--out',
 ])
-const switched = new Set(['--json', '--dry-run', '--check', '--fix', '--update', '--help', '--no-cache'])
+const switched = new Set(['--json', '--dry-run', '--check', '--fix', '--update', '--help', '--no-cache', '--no-host-panel'])
 
 /** Commands that own a local scratch instance and have no remote equivalent. */
 const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'notre', 'map', 'processes', 'gc', 'renew'])

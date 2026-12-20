@@ -190,6 +190,8 @@ export const fsRead = defineOperation({
 /** The image types `fs.readImage` serves, by extension. */
 export const ImageMediaType = Schema.Literals(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
+const ImageReadError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, NotAnImage, FileTooLarge, FsFailure])
+
 export const fsReadImage = defineOperation({
   id: 'fs.readImage',
   kind: 'query',
@@ -201,7 +203,21 @@ export const fsReadImage = defineOperation({
     thread: Schema.optionalKey(ClientThread),
   }),
   output: Schema.Struct({ path: Schema.String, mediaType: ImageMediaType, bytes: Count, base64: Schema.String }),
-  error: Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, NotAnImage, FileTooLarge, FsFailure]),
+  error: ImageReadError,
+})
+
+export const fsCheckImages = defineOperation({
+  id: 'fs.checkImages',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Checks many image paths of the workspace at once, under the same rules as fs.readImage but without reading their bytes: each path answers the refusal fs.readImage would give, or null when it would draw. The web timeline marks the image links a thread names that cannot be read when the thread opens. Read-only.',
+  input: Schema.Struct({
+    paths: Schema.Array(RelativePath).check(Schema.isMaxLength(500)),
+    thread: Schema.optionalKey(ClientThread),
+  }),
+  output: Schema.Struct({ images: Schema.Array(Schema.Struct({ path: Schema.String, problem: Schema.NullOr(ImageReadError) })) }),
+  error: FsFailure,
 })
 
 export const Diagnostic = Schema.Struct({
@@ -536,6 +552,33 @@ export const shellKill = defineOperation({
   error: JobError,
 })
 
+export const ShellGuardInput = Schema.Union([
+  Schema.TaggedStruct('Claim', {
+    command: Schema.String,
+    key: Schema.String,
+    /** The absolute directory the session runs the command in, when its hook says; a guard that needs it and lacks it refuses. */
+    cwd: Schema.optionalKey(Schema.String),
+  }),
+  Schema.TaggedStruct('Release', { key: Schema.String }),
+])
+export type ShellGuardInput = typeof ShellGuardInput.Type
+
+export const ShellGuardResult = Schema.Union([
+  /** `held`: this answer took a spawn slot the caller gives back with `Release`; without one there is nothing to release. */
+  Schema.TaggedStruct('Allowed', { held: Schema.Boolean }),
+  Schema.TaggedStruct('Refused', { message: Schema.String, hint: Schema.String }),
+])
+export type ShellGuardResult = typeof ShellGuardResult.Type
+
+export const shellGuard = defineOperation({
+  id: 'shell.guard',
+  kind: 'mutation',
+  description:
+    "Checks a command another agent's own shell tool is about to run (a launched Claude Code or Codex session) against the guards `shell.run` applies, without running it. `Claim` takes the command's spawn slot under `key` (the tool call id) or answers Refused with the reason and a recovery hint; `Release` gives the slot back once the command ended. A claim nobody releases expires after the longest shell timeout. Called only by the launched session's shell hook; runs only when the user asked that session to run the command.",
+  input: ShellGuardInput,
+  output: ShellGuardResult,
+})
+
 /** `full-access` asks for nothing anywhere; `full-auto` is its older name and means the same. */
 const approvalModes = ['ask', 'auto-edit', 'full-auto', 'full-access'] as const
 export const ApprovalMode = Schema.Literals(approvalModes)
@@ -591,6 +634,7 @@ export const toolOperations = [
   workspaceReadRoots,
   fsRead,
   fsReadImage,
+  fsCheckImages,
   fsWrite,
   fsEdit,
   fsApplyPatch,
@@ -606,6 +650,8 @@ export const toolOperations = [
   shellOutput,
   shellKill,
 ] as const
+/** Seams for agents NOTREcode launches but whose own tools it does not run: their hooks call these, no agent gets them as tools. */
+export const shellGuardOperations = [shellGuard] as const
 export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const
 /**
  * Opening any path on the machine, for the owner alone: registered by the plugin and reachable from the owner's page

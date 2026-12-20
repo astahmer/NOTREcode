@@ -154,7 +154,7 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
   const frozen =
     input.frozen === undefined
       ? undefined
-      : yield* input.frozen.system({ threadId: input.threadId, agentId: input.agent.id, role: input.role, mode, current: live })
+      : yield* input.frozen.system({ threadId: input.threadId, agentId: input.agent.id, preset: input.agent.preset?.id, mode, current: live })
   const frozenMemory = frozen?.memory ?? undefined
   const promptMemory = frozen === undefined ? liveMemory : frozenMemory
   const systemParts: SystemParts = {

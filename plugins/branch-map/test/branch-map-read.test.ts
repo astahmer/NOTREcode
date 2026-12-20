@@ -243,7 +243,21 @@ describe('branchMap.read', () => {
       yield* TestClock.setTime(now)
       const kernel = yield* makeKernel([ownersPlugin({ vcs: 'jj', owners: ['runs', 'questions', 'landing'], reads }), branchMapPlugin()])
       const first = yield* kernel.invoke(branchMapCounts, {})
-      assert.deepStrictEqual(first, { root: '/repo', question: 1, conflict: 0, landing: 1, working: 1, live: 3, parked: 0, readAt: now })
+      assert.deepStrictEqual(first, {
+        root: '/repo',
+        question: 1,
+        conflict: 0,
+        landing: 1,
+        working: 1,
+        live: 3,
+        parked: 0,
+        states: [
+          { label: 'Waiting on you', mark: 'waiting', branches: 1 },
+          { label: 'Landing', mark: 'running', branches: 1 },
+          { label: 'Working', mark: 'running', branches: 1 },
+        ],
+        readAt: now,
+      })
       yield* TestClock.adjust(29_000)
       assert.deepStrictEqual(yield* kernel.invoke(branchMapCounts, {}), first)
       assert.strictEqual(reads.count, 1)

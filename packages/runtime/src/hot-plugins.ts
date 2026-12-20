@@ -1,9 +1,10 @@
 import { Host } from '@notrecode/host'
 import { importClosure, makeModuleGraph, watchTree, type ModuleGraph } from '@notrecode/plugin-host'
 import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Record, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
+import type { HotGate } from './hot-gate.ts'
 import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
@@ -46,6 +47,11 @@ export interface HotBuiltinsOptions {
   readonly onCoreEdit?: ((file: string) => Effect.Effect<string, { readonly message: string }>) | undefined
   /** Emits when a successor `onCoreEdit` started died and this server serves on: it watches core saves again. */
   readonly servingAgain?: Stream.Stream<void> | undefined
+  /**
+   * Held while an update rewrites this checkout (`PluginControl.hotSources`): saves made meanwhile are kept, not served,
+   * and on release the built-in ones reload when the update says so; a core save is left to the update's own restart.
+   */
+  readonly gate?: HotGate | undefined
   /** Runs after each save whose reload served, once per save: the runtime counts it in `runtime.info.uptime`. */
   readonly onReload?: Effect.Effect<void> | undefined
   /**
@@ -363,11 +369,13 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const swap = (ready: ReadonlyArray<Prepared>) =>
       Effect.gen(function* () {
         const restores = ready.map(each => each.install())
-        const applied = yield* Effect.result(options.apply)
-        if (applied._tag === 'Success') return true
+        // A file the entry imports lazily evaluates only here, and its throw is a defect (B8): it is this save's failure too.
+        const applied = yield* Effect.exit(options.apply)
+        if (Exit.isSuccess(applied)) return true
         // The generation that serves still runs the modules it was built from; the next apply (a config edit) must too.
         for (const restore of restores) restore()
-        return yield* Effect.fail(applied.failure.message)
+        const failure = Cause.squash(applied.cause)
+        return yield* Effect.fail(failure instanceof Error ? failure.message : String(failure))
       })
 
     /**
@@ -456,6 +464,15 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       return saved.flat()
     })
 
+    const gateHeld = options.gate?.held ?? Effect.succeed(false)
+    /** The built-in saves heard while an update held the watcher, served or dropped when it lets go. */
+    const heldSaves = yield* Ref.make<ReadonlyArray<{ readonly hot: HotPackage; readonly file: string }>>([])
+    if (options.gate !== undefined)
+      yield* options.gate.onRelease(input =>
+        Effect.flatMap(Ref.getAndSet(heldSaves, []), held =>
+          input.reload && held.length > 0 ? Effect.provideService(serveSaves(held), Path.Path, path) : Effect.void,
+        ),
+      )
     const cores = yield* coreSources(packages)
     // Every watcher is installed before this returns, so a save made once the server answers is never missed.
     const ready = yield* Deferred.make<void>()
@@ -551,7 +568,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       { concurrency: 'unbounded' },
     ).pipe(
       Stream.groupedWithin(1_000, '300 millis'),
-      Stream.runForEach(batch => handOver(path.relative(cores.root, batch[0] ?? cores.root))),
+      Stream.runForEach(batch => Effect.flatMap(gateHeld, held => (held ? Effect.void : handOver(path.relative(cores.root, batch[0] ?? cores.root))))),
       Effect.forkScoped,
     )
     yield* Stream.mergeAll(
@@ -572,7 +589,12 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     ).pipe(
       // One editor save fires several events, and a formatter rewrites several files: one reload for all of them.
       Stream.groupedWithin(1_000, '100 millis'),
-      Stream.runForEach(serveSaves),
+      Stream.runForEach(batch =>
+        Effect.flatMap(gateHeld, held => (held ? Ref.update(heldSaves, saves => [...saves, ...batch]) : serveSaves(batch))).pipe(
+          // One save that breaks in an unforeseen way must not end the watch of every built-in (B8): say it, keep watching.
+          Effect.catchCause(cause => options.report(`hot: a save could not be served, and later saves still are: ${Cause.pretty(cause)}`)),
+        ),
+      ),
       Effect.forkScoped,
     )
     yield* Deferred.await(ready).pipe(Effect.timeoutOption('30 seconds'))

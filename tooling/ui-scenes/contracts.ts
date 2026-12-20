@@ -30,6 +30,8 @@ export type SceneReply = typeof SceneReply.Type
 /** One answer to one operation, keyed by the operation id the UI calls. */
 export interface SceneFixtureEntry {
   readonly operation: string
+  /** Answers only the call whose input equals this one; without it, every call to `operation`. The first match wins. */
+  readonly input?: Schema.Json | undefined
   readonly reply: SceneReply
 }
 
@@ -61,6 +63,7 @@ export interface PluginScenes {
 
 const SceneFixtureEntry = Schema.Struct({
   operation: Schema.NonEmptyString.check(Schema.isPattern(/^[a-z][\w-]*(?:\.[\w-]+)+$/u)),
+  input: Schema.optional(Schema.Json),
   reply: SceneReply,
 })
 
@@ -118,15 +121,16 @@ export const defineScenes = (input: SceneDeclarationInput): PluginScenes => {
         reason: `does not start with its plugin id ${decoded.plugin}`,
         hint: `Rename it ${decoded.plugin}-${scene.state}, so a scene names the plugin that owns it and a feature elsewhere can link it.`,
       })
-    const operations = new Set<string>()
+    const calls = new Set<string>()
     for (const fixture of scene.fixtures) {
-      if (operations.has(fixture.operation))
+      const call = fixture.input === undefined ? fixture.operation : `${fixture.operation} ${JSON.stringify(fixture.input)}`
+      if (calls.has(call))
         throw new SceneDeclarationError({
           scene: scene.id,
-          reason: `${fixture.operation} is answered twice`,
-          hint: 'One scene is one set of answers, one per operation: drop the copy, or split the scene in two.',
+          reason: `${call} is answered twice`,
+          hint: 'One scene is one set of answers, one per operation and input: drop the copy, or split the scene in two.',
         })
-      operations.add(fixture.operation)
+      calls.add(call)
     }
   }
   const missing = entryStates.filter(state => !decoded.scenes.some(scene => scene.state === state))

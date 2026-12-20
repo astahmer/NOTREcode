@@ -174,7 +174,9 @@ describe('the web command catalog', () => {
       // The connection card's Later puts the reload off; Retry now dials again or reloads. Neither sends anything.
       'connection.later',
       'connection.retry',
-      // The thread's context column (owner round 39): shown or folded, and one card folded, on this device.
+      // The thread's context column (owner round 39): shown or folded, and one card folded, on this device; its cards'
+      // order and the ones taken off, for the person (`web.regions`).
+      'context.arrange',
       'context.fold',
       'context.toggle',
       'context.width',

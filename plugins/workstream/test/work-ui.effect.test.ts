@@ -15,6 +15,7 @@ import workIsland, {
   CopyValue,
   LoadBoard,
   LoadHistory,
+  MoveItem,
   ReadOpening,
   ResolveAsk,
   WatchDays,
@@ -224,8 +225,8 @@ describe('Workstreams panel', () => {
       )
       assert.deepStrictEqual(
         WorkRows.kindOptions.map(option => option.label),
-        ['Items and questions', 'Items', 'Questions'],
-        'an ask is a row of the Questions panel (You asked), so the kind filter says Questions as that panel does',
+        ['All', 'Items', 'Asks'],
+        'an ask is a request the owner made, not a question: the kind filter says Asks as the Asks source does',
       )
       assert.deepStrictEqual(
         WorkRows.visible(rows, { ...base, kind: 'ask', project: '/dev/other' }).map(each => each.id),
@@ -440,6 +441,86 @@ describe('Workstreams panel', () => {
     }),
   )
 
+  // Owner 2026-12-19 (ask mq6g47q2): drag a queued item to reorder its plan, with the context column's grip and the AI
+  // accounts' drop edge.
+  it.effect('scene: a queued row drags by its grip within its plan, reorders at once, and puts the order back when the write fails', () =>
+    Effect.gen(function* () {
+      const plan = { id: 'pn000007', title: 'Queue' } as const
+      const queued: ReadonlyArray<BoardRow> = [
+        row({ id: 'qa000001', text: 'First', stage: 'queued', plan, path: 'plans/work/queue.md', line: 6 }),
+        row({ id: 'qa000002', text: 'Second', stage: 'queued', plan, path: 'plans/work/queue.md', line: 8 }),
+        row({ id: 'qa000003', text: 'Third', stage: 'queued', plan, path: 'plans/work/queue.md', line: 9 }),
+      ]
+      const dragOf = (id: string) => Locator.attr('data-work-drag', id)
+      const placeOf = (id: string) => Locator.inside(Locator.attr('data-work-row', id), Locator.attr('data-work-place'))
+      const s = yield* workScene()
+      s.resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
+        .expect(Locator.inside(dragOf('qa000001'), Locator.attr('data-work-grip')))
+        .toExist()
+        .fire(dragOf('qa000003'), 'dragstart')
+        .expect(dragOf('qa000003'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(dragOf('qa000001'), 'dragover', { x: 10, y: 40, width: 400, height: 48 })
+        .expect(dragOf('qa000001'))
+        .toHaveAttribute('data-drop-edge', 'after')
+        .fire(dragOf('qa000001'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(dragOf('qa000001'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .fire(dragOf('qa000003'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(dragOf('qa000003'))
+        .toHaveAttribute('data-drop-edge', false)
+        .drop(dragOf('qa000001'), { data: { 'application/x-notrecode-work-item': '/dev/notrecode:qa000003' }, y: 4, height: 48 })
+        .expectExact(MoveItem.make({ root: '/dev/notrecode', id: 'qa000003', target: 'qa000001', edge: 'before' }))
+        .expect(placeOf('qa000003'))
+        .toHaveText('#1')
+        .expect(placeOf('qa000001'))
+        .toHaveText('#2')
+        .expect(dragOf('qa000001'))
+        .toHaveAttribute('data-drop-edge', false)
+        .keepPending(MoveItem)
+        .fire(dragOf('qa000003'), 'dragend', { dropped: true })
+        .expect(dragOf('qa000003'))
+        .toHaveAttribute('data-dragging', false)
+        .resolve(MoveItem, WorkMessage.MoveFailed({ message: 'the asks file could not be read or written' }))
+        .expect(placeOf('qa000003'))
+        .toHaveText('#3')
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText(/could not be read or written/u)
+        // A row of another stage is no drop target: only a queued row reorders.
+        .expect(dragOf('tm000002'))
+        .toBeAbsent()
+
+      const other = yield* workScene()
+      other
+        .resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(
+          LoadBoard,
+          WorkMessage.Loaded({
+            board: { ...board, rows: [...queued, row({ id: 'qb000001', text: 'Elsewhere', stage: 'queued', path: 'plans/work/files.md', line: 3 })] },
+            now,
+          }),
+        )
+        .fire(dragOf('qa000002'), 'dragstart')
+        .fire(dragOf('qb000001'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(dragOf('qb000001'))
+        .toHaveAttribute('data-drop-edge', false)
+        .drop(dragOf('qb000001'), { data: { 'application/x-notrecode-work-item': '/dev/notrecode:qa000002' }, y: 4, height: 48 })
+      assert.isFalse(
+        other.pending.some(entry => entry.command.name === 'work-island/MoveItem'),
+        'another plan’s row never takes the drop',
+      )
+      // A written move reads the board again: the file's lines, not the guess, number the rows.
+      s.drop(dragOf('qa000002'), { data: { 'application/x-notrecode-work-item': '/dev/notrecode:qa000001' }, y: 40, height: 48 })
+        .expectExact(MoveItem.make({ root: '/dev/notrecode', id: 'qa000001', target: 'qa000002', edge: 'after' }))
+        .resolve(MoveItem, WorkMessage.Moved())
+        .expectExact(LoadBoard.make({ window: '7d' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
+    }),
+  )
+
   it.effect('a plan’s declared short label names its rows, else its first word unless that word reads as a status', () =>
     Effect.sync(() => {
       assert.strictEqual(
@@ -531,12 +612,12 @@ describe('Workstreams panel', () => {
         .expect(Locator.attr('data-work-details'))
         .toBeAbsent()
         .click(Locator.attr('data-work-section-toggle', 'details'))
-        // The note drops the title the sheet already shows above it; raw ledger shorthand is a quiet Ledger property in
+        // The note drops the title the sheet already shows above it; raw ledger shorthand is a quiet Note property in
         // the strip, never a body section (council round 18).
         .expect(Locator.inside(Locator.attr('data-work-fact', 'ledger'), Locator.attr('data-work-fact-text')))
         .toHaveText('queue C; in agent-web-ux')
-        .expect(Locator.text('Note'))
-        .toBeAbsent()
+        .expect(Locator.text('queue C; in agent-web-ux'))
+        .toHaveCount(1)
         // The sheet heads with the kind's glyph and the title; the id is a copyable property, not the header.
         .expect(Locator.attr('data-work-detail-kind', 'item'))
         .toExist()
@@ -1003,9 +1084,11 @@ describe('Workstreams panel', () => {
         .toHaveText('waiting 2d')
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000003'), Locator.attr('data-work-row-chips')), Locator.attr('data-work-age')))
         .toBeAbsent()
-        // Inside its own group a queued row draws no stage glyph: the header says it.
+        // Inside its own group a queued row draws no stage glyph, the header says it: its cell holds the drag grip alone.
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-status')), Locator.attr('aria-hidden')))
-        .toBeAbsent()
+        .toHaveCount(1)
+        .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-status')), Locator.attr('data-work-grip')))
+        .toExist()
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000002'), Locator.attr('data-work-status')), Locator.attr('aria-hidden')))
         .toExist()
         // A queued row with no date ends on its bare rank in the age slot (council round 16), never among the chips.
@@ -1232,6 +1315,9 @@ describe('Workstreams panel', () => {
         .expect(Locator.inside(Locator.attr('data-work-filters-sheet', 'true'), Locator.attr('data-work-needs-filter')))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-work-filters-sheet', 'true'), Locator.attr('data-work-sheet-handle')))
+        .toExist()
+        // A swipe starts from the handle, never from the controls, where it would swallow a press on a select's option.
+        .expect(Locator.inside(Locator.attr('data-swipe-ignore'), Locator.attr('data-work-needs-filter')))
         .toExist()
         // The sheet holds filters only (council round 12): the view switch stays in the toolbar, no refresh in it.
         .expect(Locator.inside(Locator.attr('data-work-filters-sheet', 'true'), Locator.attr('data-work-view')))

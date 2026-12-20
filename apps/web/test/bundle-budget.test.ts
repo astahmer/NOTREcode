@@ -13,12 +13,12 @@ const lazyComponents = [
   'timeline-component',
   'composer-component',
   'run-control-component',
-  'thread-context-component',
+  'thread-context',
   'turn-rail-component',
   'setup-notice-component',
   'page-dialog-view',
   'column-handle-component',
-  'queue-component',
+  'message-queue',
   'image-gallery-component',
 ]
 

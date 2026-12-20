@@ -104,6 +104,7 @@ export interface UsageDashboardRead {
   readonly to: number
   readonly offset: number
   readonly purpose: UsagePurpose | undefined
+  readonly account: string | undefined
   readonly bars: ReadonlyArray<{ readonly start: number; readonly from: number; readonly to: number }>
 }
 
@@ -131,6 +132,7 @@ const planDashboard = (query: UsageDashboardQuery): DashboardPlan => {
     previousFrom: Math.max(0, from - (to - from)),
     offset,
     purpose: query.purpose,
+    account: query.account,
     grain,
     group: query.group ?? 'model',
     starts,
@@ -147,7 +149,11 @@ const rankOf = (count: number, percent: 50 | 90) => Math.floor((count * percent 
  */
 const dashboardRowsOf = (read: UsageDashboardRead, entries: ReadonlyArray<UsageEntry>): UsageDashboardRows => {
   const inWindows = entries.filter(
-    entry => entry.at >= read.previousFrom && entry.at < read.to && (read.purpose === undefined || (entry.purpose ?? 'other') === read.purpose),
+    entry =>
+      entry.at >= read.previousFrom &&
+      entry.at < read.to &&
+      (read.purpose === undefined || (entry.purpose ?? 'other') === read.purpose) &&
+      (read.account === undefined || entry.account === read.account),
   )
   const slots = inWindows.map((entry): UsageSlot => ({
     slot: slotOf(entry.at, read.offset),

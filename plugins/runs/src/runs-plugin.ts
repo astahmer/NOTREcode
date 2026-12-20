@@ -59,6 +59,7 @@ import {
   runsElsewhere,
   runsElsewhereLines,
   runsStatusLines,
+  runsWatchLifecycle,
   type ElsewhereProbes,
   type RunForked,
   type RunTreeEntry,
@@ -79,7 +80,7 @@ import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
 import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type RunSummaryRow, type SignalRow } from './journal.ts'
-import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
+import { type LifecycleView, type MachineEvent, RunLifecycle, viewOf } from './run-machine.ts'
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
@@ -144,8 +145,8 @@ const decodeTurnAgent = Schema.decodeUnknownOption(
 /** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
 const decodeRunHost = Schema.decodeUnknownOption(Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) }))
 
-const summary = (row: RunSummaryRow): RunSummary => {
-  const view = RunLifecycle.read(row.snapshot)
+/** A run's list summary from its row and lifecycle; a list row brings its input's agent and worker already read. */
+const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): RunSummary => {
   const base: SummaryFields = {
     runId: row.run_id,
     kind: row.kind,
@@ -161,11 +162,32 @@ const summary = (row: RunSummaryRow): RunSummary => {
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
   if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
   if (view.stoppedBy !== null) base.stoppedBy = view.stoppedBy
-  const turn = decodeTurnAgent(row.input)
-  if (Option.isSome(turn)) base.agent = { id: turn.value.agent, model: turn.value.model ?? turn.value.selectedModel ?? null }
-  const bound = decodeRunHost(row.input)
-  if (Option.isSome(bound) && bound.value.execution !== undefined) base.host = bound.value.execution.workerId
+  if (row.agent_id !== null) base.agent = { id: row.agent_id, model: row.agent_model }
+  if (row.host !== null) base.host = row.host
   return base
+}
+
+/** One full row's summary: its input decoded here, the way a list reads it in SQL (`RunSummaryRow`). */
+const summary = (row: RunRow): RunSummary => {
+  const turn = decodeTurnAgent(row.input)
+  const bound = decodeRunHost(row.input)
+  return summaryOf(
+    {
+      run_id: row.run_id,
+      kind: row.kind,
+      thread_id: row.thread_id,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      parent_run_id: row.parent_run_id,
+      compensation: row.compensation,
+      compensation_error: row.compensation_error,
+      timeout_millis: row.timeout_millis,
+      agent_id: Option.isSome(turn) ? turn.value.agent : null,
+      agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
+      host: Option.isSome(bound) ? (bound.value.execution?.workerId ?? null) : null,
+    },
+    RunLifecycle.read(row.snapshot),
+  )
 }
 
 /** The event a parent's child wait listens for. */
@@ -200,13 +222,15 @@ const timeoutReason = (millis: number | null) =>
   `timed out: the run exceeded its ${millis === null ? '?' : `${millis} ms`} timeout; start it again with a larger timeoutMillis (runs.start) or raise its kind's timeout`
 
 /** The participant a cancel or pause came from, and the surface it came in through: what a stop signal carries. */
-type StoppedByRecord = { readonly by: string; readonly as: StoppedBy['as']; readonly via?: NonNullable<StoppedBy['via']> }
+type StoppedByRecord = { readonly by: string; readonly as: StoppedBy['as']; readonly via?: NonNullable<StoppedBy['via']>; readonly thread?: string }
 
 /** Who a cancel or pause signal says stopped the run, and from where; a signal journaled before `as` or `via` existed reads as a service. */
-const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as']; readonly via?: StoppedBy['via'] }): StoppedBy => {
-  const stopper: StoppedBy = { id: payload.by, as: payload.as ?? 'service' }
-  return payload.via === undefined ? stopper : { ...stopper, via: payload.via }
-}
+const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as']; readonly via?: StoppedBy['via']; readonly thread?: string }): StoppedBy => ({
+  id: payload.by,
+  as: payload.as ?? 'service',
+  ...(payload.via === undefined ? {} : { via: payload.via }),
+  ...(payload.thread === undefined ? {} : { thread: payload.thread }),
+})
 
 /** Redrives one run gets after a restart unless the installation configures more. */
 const defaultMaxRedrives = 3
@@ -1385,7 +1409,10 @@ const makeEngine = (options: {
       by: invocation.participant.id,
       as: invocation.participant.kind === 'human' ? ('person' as const) : invocation.participant.kind === 'agent' ? ('agent' as const) : ('service' as const),
     }
-    return invocation.channel === undefined ? record : { ...record, via: invocation.channel }
+    const via = invocation.channel === undefined ? record : { by: record.by, as: record.as, via: invocation.channel }
+    return invocation.scope.thread === undefined
+      ? via
+      : { by: via.by, as: via.as, ...(via.via === undefined ? {} : { via: via.via }), thread: invocation.scope.thread }
   })
 
   /**
@@ -1471,7 +1498,7 @@ const makeEngine = (options: {
       })
     })
 
-  const watch = (input: { readonly runId?: string; readonly threadId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
+  const watch = (input: typeof runsWatch.input.Type) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before the first read, so an event committed in between still wakes the watcher.
@@ -2360,6 +2387,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsSimulate,
       runsElsewhere,
       runsStatusLines,
+      runsWatchLifecycle,
       runsElsewhereLines,
       runsDrive,
       runsBody,
@@ -2684,10 +2712,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 kind: input.kind,
                 threadId,
                 project: input.project,
+                runIds: input.runIds,
                 latestPerThread: input.latestPerThread,
               })
 
-              return rows.map(summary)
+              return rows.map(row => summaryOf(row, viewOf(row.snapshot)))
             }),
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),

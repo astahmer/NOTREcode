@@ -67,6 +67,16 @@ describe('TextKit', () => {
     assert.strictEqual(TextKit.day({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9, 2025')
   })
 
+  it('groups a list by day: Today, Yesterday, Previous 7 days for the five days before, then the date', () => {
+    const today = new Date(2026, 11, 12, 18, 0).getTime()
+    const group = (day: number, hour = 8) => TextKit.dayGroup({ at: new Date(2026, 11, day, hour, 0).getTime(), now: today })
+    assert.deepStrictEqual(
+      [group(12, 0), group(11, 23), group(10), group(6, 0), group(5, 23)],
+      ['Today', 'Yesterday', 'Previous 7 days', 'Previous 7 days', 'Dec 5'],
+    )
+    assert.strictEqual(TextKit.dayGroup({ at: new Date(2025, 11, 9, 8, 0).getTime(), now: today }), 'Dec 9, 2025')
+  })
+
   it('counts a noun', () => {
     assert.strictEqual(TextKit.plural({ count: 1, one: 'file' }), '1 file')
     assert.strictEqual(TextKit.plural({ count: 0, one: 'file' }), '0 files')
@@ -107,6 +117,15 @@ describe('TextKit', () => {
     assert.strictEqual(TextKit.clip({ text: 'hello world', max: 6 }), 'hello…')
     assert.strictEqual(TextKit.clip({ text: 'hello', max: 1 }), '…')
     assert.strictEqual(TextKit.clip({ text: 'hello', max: 0 }), '')
+  })
+
+  it('reads initials from the first two words, else the first two characters', () => {
+    assert.strictEqual(TextKit.initials('Ada Lovelace'), 'AL')
+    assert.strictEqual(TextKit.initials('petit-port'), 'PP')
+    assert.strictEqual(TextKit.initials('wrap lines (draft)'), 'WL')
+    assert.strictEqual(TextKit.initials('librarian'), 'LI')
+    assert.strictEqual(TextKit.initials('A'), 'A')
+    assert.strictEqual(TextKit.initials(' -- '), '')
   })
 
   it("reads a row's clock and its full date in the reader's locale, without building a locale formatter per row", () => {

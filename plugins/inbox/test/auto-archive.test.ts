@@ -1,0 +1,65 @@
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { runsPlugin } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
+import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
+import { inboxGet, inboxMarkRead } from '../src/contracts.ts'
+import { makeInboxPlugin } from '../src/index.ts'
+import { alice, aliceRef, createThread, database, fixtureKinds, listInbox, notify, startRun, takeUntil, upsertedByKind, watchInbox } from './harness.ts'
+
+const boot = (autoArchive?: { readonly readHours?: number; readonly unreadDays?: number; readonly failedReadDays?: number }) =>
+  makeKernelWithBus([threadsPlugin, runsPlugin(), fixtureKinds(), makeInboxPlugin(autoArchive === undefined ? {} : { autoArchive })])
+
+describe('inbox auto-archive', () => {
+  it.effect(
+    'archives a read notification after a day and an unread one after a week; an unread failure stays until read and a week old',
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* boot()
+        const thread = yield* createThread(kernel)
+        const inbox = yield* watchInbox(kernel)
+        yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'read soon' })
+        yield* notify(kernel, { participant: aliceRef, title: 'Deploy done', body: 'never read' })
+        yield* startRun(kernel, { kind: 'fixture.fail', input: {}, threadId: thread.id })
+        yield* takeUntil(inbox.next, upsertedByKind('failed'))
+        const items = (yield* listInbox(kernel, { status: 'all' })).items
+        const byBody = (body: string) => items.find(item => item.body === body)?.id ?? ''
+        const read = byBody('read soon')
+        const unread = byBody('never read')
+        const failed = items.find(item => item.kind === 'failed')?.id ?? ''
+        const archivedAt = (id: string) => Effect.map(kernel.invoke(inboxGet, { id }).pipe(withInvocation(alice)), item => item.archivedAt)
+        yield* kernel.invoke(inboxMarkRead, { ids: [read] }).pipe(withInvocation(alice))
+
+        yield* TestClock.adjust('23 hours')
+        assert.isNull(yield* archivedAt(read))
+        yield* TestClock.adjust('2 hours')
+        assert.isNotNull(yield* archivedAt(read))
+        assert.isNull(yield* archivedAt(unread))
+
+        yield* TestClock.adjust('7 days')
+        assert.isNotNull(yield* archivedAt(unread))
+        assert.isNull(yield* archivedAt(failed))
+
+        yield* kernel.invoke(inboxMarkRead, { ids: [failed] }).pipe(withInvocation(alice))
+        yield* TestClock.adjust('6 days')
+        assert.isNull(yield* archivedAt(failed))
+        yield* TestClock.adjust('2 days')
+        assert.isNotNull(yield* archivedAt(failed))
+      }).pipe(Effect.provide(database)),
+    // Sixteen simulated days step every hourly timer the kernel holds: about 6 s here.
+    30_000,
+  )
+
+  it.effect('archives nothing when every age is 0', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot({ readHours: 0, unreadDays: 0, failedReadDays: 0 })
+      yield* notify(kernel, { participant: aliceRef, title: 'Build done', body: 'kept' })
+      const id = (yield* listInbox(kernel)).items[0]?.id ?? ''
+      yield* kernel.invoke(inboxMarkRead, { ids: [id] }).pipe(withInvocation(alice))
+      yield* TestClock.adjust('2 days')
+      assert.isNull((yield* kernel.invoke(inboxGet, { id }).pipe(withInvocation(alice))).archivedAt)
+    }).pipe(Effect.provide(database)),
+  )
+})

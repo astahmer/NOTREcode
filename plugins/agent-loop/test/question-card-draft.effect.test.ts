@@ -2,6 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
+import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
@@ -30,9 +31,15 @@ const question = (over: Partial<Question> = {}): Question => ({
   ...over,
 })
 
+/** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
+const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion>) => S }>(s: S, values: ReadonlyArray<Question>): S =>
+  values.slice(0, 1).some(value => value.status === 'open' && value.allowCustom && value.heldBy === undefined)
+    ? s.expectMount(PluginComposer.Completion({}))
+    : s
+
 const loaded = (value: Question) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })),
+    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })), [value]),
   )
 
 describe('the question card draft', () => {
@@ -42,7 +49,7 @@ describe('the question card draft', () => {
       const first = yield* loaded(question())
       first
         .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Yes' }))
-        .type(Locator.attr('aria-label', 'Your answer'), 'next week')
+        .fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'next week' })
         .expect(Locator.attr('data-question-choice', 'Yes'))
         .toHaveAttribute('aria-checked', 'true')
 

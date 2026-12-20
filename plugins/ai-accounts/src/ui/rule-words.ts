@@ -106,8 +106,8 @@ const readAccountRules = Effect.fn('ai-accounts rules read')(
     const client = yield* KernelClient
     const [entries, statuses, now] = yield* Effect.all(
       [
-        client.invokeById('budgets.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(BudgetEntries))),
-        client.invokeById('budgets.status', {}).pipe(
+        client.invokeById('budgets.list', {}, { readOnly: true }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(BudgetEntries))),
+        client.invokeById('budgets.status', {}, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(RuleStatuses)),
           Effect.orElseSucceed(() => []),
         ),

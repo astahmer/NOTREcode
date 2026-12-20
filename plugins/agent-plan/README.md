@@ -1,6 +1,6 @@
 # @notrecode/agent-plan
 
-An agent's step-by-step plan per thread, readable at a glance: "Step 2 of 3 · Fix the rounding bug · 12s" pinned in the thread header, opening every step with a done / active / pending glyph and how long it took. Ported from [`@dshfiles/agent-plan`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/agent-plan) 0.1.0 (MIT) with the [migrate-dsh-plugin](../../.agents/skills/migrate-dsh-plugin/SKILL.md) skill ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #3).
+An agent's step-by-step plan per thread, readable at a glance: "Step 2 of 3 · Fix the rounding bug · 12s" pinned in the thread header, opening every step with a done / active / pending glyph and how long it took. Ported from [`@dshfiles/agent-plan`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/agent-plan) 0.1.0 (MIT) ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #3).
 
 DSH drew its native `todo_write` tool as a plan card. notrecode had no plan tool, so the write itself is an operation here.
 

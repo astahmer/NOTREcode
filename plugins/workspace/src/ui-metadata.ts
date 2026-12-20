@@ -228,7 +228,7 @@ export const changesCard = {
     },
   ],
   actions: [
-    { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspace.land', input: {}, when: { field: 'ahead' }, primary: true },
+    { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspace.land', input: {}, when: { field: 'ahead' }, primary: true, head: true },
     {
       id: 'review',
       title: 'Review',
@@ -236,7 +236,15 @@ export const changesCard = {
       command: 'page.panel.open',
       input: { kind: 'review', params: { threadId: '{threadId}' } },
       when: { field: 'files' },
+      head: true,
     },
-    { id: 'graph', title: 'VCS graph', icon: 'branch', command: 'page.panel.open', input: { kind: 'vcs-history', params: { threadId: '{threadId}' } } },
+    {
+      id: 'graph',
+      title: 'VCS graph',
+      icon: 'branch',
+      command: 'page.panel.open',
+      input: { kind: 'vcs-history', params: { threadId: '{threadId}' } },
+      head: true,
+    },
   ],
 } satisfies UiContribution

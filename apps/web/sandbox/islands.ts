@@ -232,7 +232,7 @@ const drawn = {
           onEvent: () => {},
         })
         // The Feed layout, opened with the layout's own button.
-        if (feed) yield* pressUntilShown(box, { press: '#backlog-layout-feed', shows: '#backlog-capture' })
+        if (feed) yield* pressUntilShown(box, { press: '[data-backlog-layout="feed"]', shows: '#backlog-capture' })
       }),
   },
   workstream: {
@@ -308,13 +308,6 @@ const drawn = {
         })
         // The tray's own row, opened as a person would: the commits and files it holds, read on demand.
         if (scene === 'leftovers-panel') yield* pressWhenDrawn(element, '[data-leftover="jj-workspace:/dev/notrecode|agent-x"] [data-row-action="expand"]')
-      }),
-  },
-  activity: {
-    draw: ({ element, client }: SceneDraw) =>
-      Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/activity/ui/activity'))
-        yield* mountIsland({ component: module.Activity, events: module.ActivityEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   threads: {
@@ -402,6 +395,36 @@ const drawn = {
           props: {},
           element,
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
+  // The Host panel (`plugins/host-monitor/ui/scenes.ts`).
+  'host-monitor': {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const panel = yield* loading(() => import('@notrecode/host-monitor/ui/host'))
+        yield* mountIsland({
+          component: panel.default.component,
+          events: panel.default.events,
+          props: {},
+          element: panelBox(element, scene === 'host-monitor-phone' ? '100dvh' : '900px'),
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
+  // The Fleet panel (`plugins/fleet/ui/scenes.ts`).
+  fleet: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const panel = yield* loading(() => import('@notrecode/fleet/ui/hosts-panel'))
+        yield* mountIsland({
+          component: panel.default.component,
+          events: panel.default.events,
+          props: {},
+          element: panelBox(element, scene === 'fleet-hosts-phone' ? '100dvh' : '900px'),
+          layer: kernelLayer(client),
           onEvent: () => {},
         })
       }),
@@ -683,21 +706,6 @@ const drawn = {
           element,
           // The all-threads scene opens the panel on no thread, as the palette's All media does; the others on one thread.
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: scene === 'artifacts-populated-all' ? '' : sceneThread })),
-          onEvent: () => {},
-        })
-      }),
-  },
-  'thread-notify': {
-    draw: ({ element, client }: SceneDraw) =>
-      Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/thread-notify/ui/subscriptions'))
-        yield* mountIsland({
-          component: module.Subscriptions,
-          events: module.SubscriptionsEvents,
-          props: {},
-          element,
-          // Opened on no thread: the panel reads the newest one, as the rail opens it.
-          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
           onEvent: () => {},
         })
       }),

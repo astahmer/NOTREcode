@@ -6,9 +6,12 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Redacted, Schema } from 'effect'
 import {
@@ -47,7 +50,7 @@ type Provider = typeof Provider.Type
 const ScopeFilter = Schema.Literals(['all', 'global', 'project', 'local'])
 type ScopeFilter = typeof ScopeFilter.Type
 
-const MenuId = Schema.Literals(['', 'host', 'project', 'add', 'provider'])
+const MenuId = Schema.Literals(['', 'add', 'provider'])
 type MenuId = typeof MenuId.Type
 
 const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(Schema.Struct({ name: Schema.String })) }))
@@ -346,46 +349,7 @@ const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, color: 'fg' }),
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }),
   menuWrap: css.class({ position: 'relative', display: 'flex', flex: '1 1 160px', minWidth: 0 }),
-  menuTrigger: css.class({ width: '100%', justifyContent: 'flex-start', textAlign: 'start' }),
   menuLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  menuPanel: css.class({
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    left: 0,
-    zIndex: '20',
-    minWidth: '100%',
-    maxWidth: 'min(420px, 90vw)',
-    maxHeight: '280px',
-    overflowY: 'auto',
-    margin: 0,
-    padding: 0.5,
-    listStyle: 'none',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
-  upPanel: css.class({ top: 'auto', bottom: 'calc(100% + 4px)', minWidth: 'min(320px, 90vw)' }),
-  option: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    width: '100%',
-    minHeight: '32px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    border: 'none',
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg',
-    fontSize: 'sm',
-    textAlign: 'start',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
-  }),
   segmented: css.class({
     display: 'inline-flex',
     flexShrink: 0,
@@ -468,10 +432,18 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
     // Vercel's and 1Password's narrow lists: name and actions on the first line, where it is used and the value under it.
-    paneTable: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name actions" "used value"', rowGap: 0.25 },
+    paneTable: {
+      display: 'grid',
+      gridTemplateColumns: 'minmax(0, 1fr) auto',
+      gridTemplateAreas: '"name actions" "used value"',
+      rowGap: 0.25,
+      // On a phone the three actions would take half the name's line: the name gets the line, the actions sit over the
+      // value. Nested, because the sheet writes the 28rem rules before the 52rem ones.
+      paneNarrow: { gridTemplateAreas: '"name name" "used actions" "used value"' },
+    },
   }),
   nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneTable: { gridArea: 'name' } }),
-  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' } }),
+  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' }, paneNarrow: { alignSelf: 'start' } }),
   valueColumn: css.class({ flex: '0 0 136px', minWidth: 0, paneTable: { gridArea: 'value', justifySelf: 'end' } }),
   actionsColumn: css.class({
     display: 'flex',
@@ -546,78 +518,44 @@ const iconAction = SecretsDef.fragment(
       .children(secretIcon(h, options.icon)),
 )
 
-/** A toolbar menu (dshfiles' machine select and folder picker): a trigger, and the choices under it while open. */
+/** A toolbar select (dshfiles' machine select and folder picker): the page's select field, as wide as its slot. */
 const toolbarMenu = SecretsDef.fragment(
   (
     h,
-    model: SecretsModel,
     options: {
       readonly id: 'host' | 'project'
       readonly icon: 'monitor' | 'folder'
       readonly label: string
-      readonly title: string
       readonly current: string
-      readonly text: string
       readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string; readonly title?: string }>
       readonly pick: (value: string) => SecretsMessage
     },
   ) =>
     h.div.class(styles.menuWrap).children(
-      h.button
-        .attr('type', 'button')
-        .attr(`data-secrets-${options.id}`, options.current)
-        .attr('aria-haspopup', 'listbox')
-        .attr('aria-expanded', String(model.menu === options.id))
-        .attr('aria-label', options.label)
-        .attr('data-tip', options.title)
-        .class(classes(buttonClasses.secondarySm, styles.menuTrigger))
-        .on('click', SecretsMessage.MenuToggled({ menu: options.id }))
-        .children(secretIcon(h, options.icon), h.span.class(styles.menuLabel).children(options.text), secretIcon(h, 'chevronDown')),
-      model.menu !== options.id
-        ? []
-        : h.ul
-            .attr('role', 'listbox')
-            .attr('aria-label', options.label)
-            .class(styles.menuPanel)
-            .children(
-              ...options.choices.map(choice =>
-                h.li.key(choice.value).children(
-                  h.button
-                    .attr('type', 'button')
-                    .attr('role', 'option')
-                    .attr('aria-selected', String(choice.value === options.current))
-                    .attr(`data-secrets-${options.id}-option`, choice.value)
-                    .attr('data-tip', choice.title ?? choice.label)
-                    .class(styles.option)
-                    .on('click', options.pick(choice.value))
-                    .children(h.span.class(styles.menuLabel).children(choice.label)),
-                ),
-              ),
-            ),
+      SelectField(h, {
+        key: `secrets-${options.id}`,
+        props: { id: `secrets-${options.id}`, label: options.label, icon: options.icon, value: options.current, options: options.choices, wide: true },
+        onEmit: ({ value }) => options.pick(value),
+      }),
     ),
 )
 
 const toolbar = SecretsDef.fragment((h, model: SecretsModel) => {
-  const folder = model.projects.find(each => each.path === model.project)
   const serverOwn = model.current === '' ? '' : `${baseName(model.current)} (server’s)`
   return h.div.class(classes(styles.toolbar, phoneTargets)).children(
-    toolbarMenu(h, model, {
+    toolbarMenu(h, {
       id: 'host',
       icon: 'monitor',
       label: 'Machine',
-      title: 'The machine whose secrets are listed: this one, or a paired server',
       current: model.host,
-      text: model.host === '' ? 'This machine' : model.host,
       choices: [{ value: '', label: 'This machine' }, ...model.hosts.map(host => ({ value: host, label: host }))],
       pick: host => SecretsMessage.HostPicked({ host }),
     }),
-    toolbarMenu(h, model, {
+    toolbarMenu(h, {
       id: 'project',
       icon: 'folder',
       label: 'Project folder',
-      title: folder?.path ?? 'The project whose config layer is read',
       current: model.project,
-      text: folder?.name ?? (model.project !== '' ? model.project : serverOwn === '' ? 'Choose a project folder…' : serverOwn),
       choices: [
         {
           value: '',
@@ -830,70 +768,82 @@ const emptyView = SecretsDef.fragment((h, model: SecretsModel, entries: Readonly
     )
 })
 
+/** The Add menu's first row: it swaps the list for the providers instead of closing. */
+const providerStep = 'provider'
+
 /** GitHub's split "Add secret ▾": the button adds a blank secret, the chevron offers Add for a provider… */
-const addMenu = SecretsDef.fragment((h, model: SecretsModel) =>
-  h.div.class(classes(styles.split, phoneTargets)).children(
+const addMenu = SecretsDef.fragment((h, model: SecretsModel) => {
+  const providers = (model.providers ?? []).toSorted((left, right) => left.label.localeCompare(right.label))
+  const items =
+    model.menu === 'provider'
+      ? providers.map(provider => ({ value: provider.keyVariable, label: provider.label }))
+      : [{ value: providerStep, label: 'Add for a provider…' }]
+  return h.div.class(classes(styles.split, phoneTargets)).children(
     h.button
       .attr('type', 'button')
       .attr('data-secrets-add', '')
       .class(classes(buttonClasses.secondarySm, styles.splitMain))
       .on('click', SecretsMessage.Opened({ alias: '', replace: false }))
       .children(secretIcon(h, 'plus'), 'Add secret'),
-    h.button
-      .attr('type', 'button')
-      .attr('data-secrets-add-menu', '')
-      .attr('aria-haspopup', 'menu')
-      .attr('aria-expanded', String(model.menu === 'add' || model.menu === 'provider'))
-      .attr('aria-label', 'More ways to add a secret')
-      .attr('data-tip', 'More ways to add a secret')
-      .class(classes(buttonClasses.secondarySm, styles.splitMore))
-      .on('click', SecretsMessage.MenuToggled({ menu: model.menu === 'provider' ? 'provider' : 'add' }))
-      .children(secretIcon(h, 'chevronDown')),
-    model.menu === 'add'
-      ? h.ul
-          .attr('role', 'menu')
-          .attr('aria-label', 'Add secret')
-          .class(classes(styles.menuPanel, styles.upPanel))
-          .children(
-            h.li.children(
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'menuitem')
-                .attr('data-secrets-add-provider', '')
-                .class(styles.option)
-                .on('click', SecretsMessage.MenuToggled({ menu: 'provider' }))
-                .children(h.span.class(styles.menuLabel).children('Add for a provider…')),
-            ),
-          )
-      : model.menu === 'provider'
-        ? h.ul
-            .attr('role', 'menu')
-            .attr('aria-label', 'Add for a provider')
-            .class(classes(styles.menuPanel, styles.upPanel))
-            .children(
-              ...(model.providers ?? [])
-                .toSorted((left, right) => left.label.localeCompare(right.label))
-                .map(provider =>
-                  h.li.key(provider.id).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('role', 'menuitem')
-                      .attr('data-secrets-provider-option', provider.id)
-                      .attr('data-tip', `New secret ${provider.keyVariable}`)
-                      .class(styles.option)
-                      .on('click', SecretsMessage.AddingFor({ alias: provider.keyVariable }))
-                      .children(h.span.class(styles.menuLabel).children(provider.label), h.span.class(styles.providerVariable).children(provider.keyVariable)),
+    Menu(h, {
+      key: 'secrets-add',
+      props: { open: model.menu === 'add' || model.menu === 'provider', id: 'secrets-add', items, side: 'top', align: 'end' },
+      onEmit: {
+        Picked: ({ value }) => (value === providerStep ? SecretsMessage.MenuToggled({ menu: 'provider' }) : SecretsMessage.AddingFor({ alias: value })),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => SecretsMessage.MenuToggled({ menu: 'add' }),
+        RequestedClose: () => SecretsMessage.MenuToggled({ menu: '' }),
+      },
+      view: (menu: MenuParts) =>
+        h.span.children(
+          menu
+            .trigger({ element: h.button })
+            .attr('type', 'button')
+            .attr('data-secrets-add-menu', '')
+            .attr('aria-label', 'More ways to add a secret')
+            .attr('data-tip', 'More ways to add a secret')
+            .class(classes(buttonClasses.secondarySm, styles.splitMore))
+            .children(secretIcon(h, 'chevronDown')),
+          menu.positioner(h.div.class(headerChip.positioner)).children(
+            model.menu === 'provider'
+              ? menu
+                  .popup(h.div.class(headerChip.popup))
+                  .attr('aria-label', 'Add for a provider')
+                  .children(
+                    ...providers.map(provider =>
+                      menu
+                        .item({ element: h.div.key(provider.id), value: provider.keyVariable })
+                        .attr('data-secrets-provider-option', provider.id)
+                        .attr('data-tip', `New secret ${provider.keyVariable}`)
+                        .class(headerChip.entry)
+                        .children(
+                          h.span.class(styles.menuLabel).children(provider.label),
+                          h.span.class(styles.providerVariable).children(provider.keyVariable),
+                        ),
+                    ),
+                    model.providers === null
+                      ? h.div.attr('role', 'status').class(styles.muted).children('Loading providers…')
+                      : providers.length === 0
+                        ? h.div.class(styles.muted).children('No provider reads a key here.')
+                        : [],
+                  )
+              : menu
+                  .popup(h.div.class(headerChip.popup))
+                  .attr('aria-label', 'Add secret')
+                  .children(
+                    menu
+                      .item({ element: h.div, value: providerStep, closeOnClick: false })
+                      .attr('data-secrets-add-provider', '')
+                      .class(headerChip.entry)
+                      .children(h.span.class(styles.menuLabel).children('Add for a provider…')),
                   ),
-                ),
-              model.providers === null
-                ? h.li.attr('role', 'status').class(styles.muted).children('Loading providers…')
-                : model.providers.length === 0
-                  ? h.li.class(styles.muted).children('No provider reads a key here.')
-                  : [],
-            )
-        : [],
-  ),
-)
+          ),
+        ),
+    }),
+  )
+})
 
 const initial: SecretsModel = {
   entries: null,
@@ -1026,13 +976,13 @@ export const SecretsSettingsNoDeps = SecretsDef.make({
             .value(model.query)
             .on('input', ({ value }) => SecretsMessage.Filtered({ query: value })),
         ),
-        model.error === null ? [] : h.p.attr('role', 'alert').class(entryStyles.alert).children(model.error),
+        model.error === null ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
         ...model.problems.map(problem =>
           h.p
             .key(problem.source)
             .attr('role', 'alert')
             .attr('data-secret-problem', problem.source)
-            .class(entryStyles.alert)
+            .class(inlineError)
             .children(`${problem.source} could not be read: ${problem.problem}. ${problem.hint}`),
         ),
         entries === null

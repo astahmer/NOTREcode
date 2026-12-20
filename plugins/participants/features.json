@@ -25,11 +25,6 @@
           "test": "names an agent after its preset, a run as an agent run, a device and a peer after their ids"
         },
         {
-          "kind": "unit",
-          "file": "plugins/participants/test/defaults.test.ts",
-          "test": "takes initials from the first two words, else the first two characters"
-        },
-        {
           "kind": "cli",
           "recording": "plugins/participants/artifacts/participants-session.txt"
         }

@@ -48,7 +48,7 @@ import { AccountNames } from './account-names.ts'
 import { describeIdentity, identityMatches } from './identity.ts'
 
 interface CliOverride {
-  readonly binary: string
+  readonly binary?: string | undefined
   /** Arguments placed before the driver's own (a wrapper script, a fixture). */
   readonly args?: ReadonlyArray<string> | undefined
 }
@@ -86,6 +86,7 @@ const kindLabels = {
   opencode: 'OpenCode',
   copilot: 'Copilot',
   vibe: 'Mistral Vibe',
+  antigravity: 'Antigravity',
   api: 'API key',
 } satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
@@ -208,6 +209,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     account: stored.account,
     auth: state.auth,
     quota: effectiveQuota(state, now),
+    readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
   })
 
   const list = Effect.fn('accounts list')(function* (filter: { readonly kind?: AccountKind; readonly host?: string; readonly enabled?: boolean }) {
@@ -231,6 +233,19 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const underProfilesRoot = (directory: string) => {
     const root = deps.path.resolve(deps.settings.profilesRoot)
     return deps.path.resolve(directory).startsWith(`${root}${deps.path.sep}`)
+  }
+
+  /**
+   * Whether notrecode made this account's local profile, judged on real paths: a link under the profiles root that points
+   * at the person's own `~/.codex` is theirs. Anything unreadable is the person's.
+   */
+  const ownsProfile = (account: Account): Effect.Effect<boolean> => {
+    const directory = account.profileDir
+    if (directory === null || account.host !== localHost) return Effect.succeed(false)
+    return Effect.all([deps.fs.realPath(deps.settings.profilesRoot), deps.fs.realPath(directory)]).pipe(
+      Effect.map(([root, real]) => real.startsWith(`${root}${deps.path.sep}`)),
+      Effect.orElseSucceed(() => false),
+    )
   }
 
   /**
@@ -287,17 +302,32 @@ export const makeAccounts = (deps: AccountsDeps) => {
         message: `a remote account needs the profile path on worker ${host}`,
         hint: 'Pass profileDir: an absolute path on that worker (created with mode 0700 through fleet.run).',
       })
+    // agy keeps its Google sign-in in the OS keychain, which every HOME on this machine shares, so a private profile could
+    // not hold a second login: an Antigravity account on this machine is the machine's agy profile.
+    const machineProfile = kind === 'antigravity' && host === localHost && input.profileDir === undefined
+    const agyProfile = deps.settings.defaultProfiles.antigravity
+    if (machineProfile && agyProfile === undefined)
+      return yield* new InvalidAccount({ message: "this machine has no HOME, so agy's profile cannot be found", hint: 'Set HOME, or pass profileDir.' })
+    const requestedProfile = machineProfile ? agyProfile : input.profileDir
+    if (machineProfile && agyProfile !== undefined && !(yield* deps.fs.exists(agyProfile).pipe(Effect.orElseSucceed(() => false))))
+      yield* makePrivateDirectory(agyProfile).pipe(
+        Effect.mapError(
+          () => new InvalidAccount({ message: `could not create agy's profile ${agyProfile}`, hint: 'Run agy login once, then add the account again.' }),
+        ),
+      )
     const existing = yield* deps.store.list({ kind })
     // The default id names what the account is: `<provider>-<label slug>` from the name the caller gave, else the provider
     // and its next number (`claude-1`). A taken id takes a numeric suffix, so creating one never fails on a name.
     const all = yield* deps.store.list({})
     // A CLI home is the account: its login, its sessions and its quota live there, so a second id on it would be the same
     // account counted twice, with runs and quota split between two names.
-    const holder = all.find(each => each.account.host === host && each.account.profileDir !== null && each.account.profileDir === input.profileDir)
+    const holder = all.find(each => each.account.host === host && each.account.profileDir !== null && each.account.profileDir === requestedProfile)
     if (holder !== undefined)
       return yield* new AccountExists({
         account: holder.account.id,
-        hint: `The CLI home ${input.profileDir} is already the account ${holder.account.id}: use that id, or pass another profileDir.`,
+        hint: machineProfile
+          ? `This machine's agy login is already the account ${holder.account.id}: agy keeps one Google sign-in per machine, so sign in to another account with agy login on that account.`
+          : `The CLI home ${requestedProfile} is already the account ${holder.account.id}: use that id, or pass another profileDir.`,
       })
     const taken = new Set(all.map(each => each.account.id))
     const named = input.displayName === undefined ? undefined : { kind, provider: input.provider ?? null }
@@ -317,15 +347,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const now = yield* Clock.currentTimeMillis
     let profileDir: string | null = null
     let profileOwned = false
-    if (kind !== 'api' && host === localHost && input.profileDir !== undefined) {
-      if (!(yield* deps.fs.exists(input.profileDir).pipe(Effect.orElseSucceed(() => false))))
+    if (kind !== 'api' && host === localHost && requestedProfile !== undefined) {
+      if (!(yield* deps.fs.exists(requestedProfile).pipe(Effect.orElseSucceed(() => false))))
         return yield* new InvalidAccount({
-          message: `the profile directory ${input.profileDir} does not exist`,
+          message: `the profile directory ${requestedProfile} does not exist`,
           hint: 'Pass an existing CLI config home to adopt it, or omit profileDir to get a new private one.',
         })
-      profileDir = input.profileDir
+      profileDir = requestedProfile
     }
-    if (kind !== 'api' && host === localHost && input.profileDir === undefined) {
+    if (kind !== 'api' && host === localHost && requestedProfile === undefined) {
       profileDir = deps.path.join(deps.settings.profilesRoot, kind, id)
       profileOwned = true
       const created = makePrivateDirectory(deps.settings.profilesRoot).pipe(
@@ -539,11 +569,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
           detail: 'no Secrets service is provided; provide envSecrets (or another Secrets layer) at the entry point',
         })
       const resolved = yield* Effect.result(deps.secrets.value.resolve(account.secret))
-      return yield* recorded(
-        resolved._tag === 'Success'
-          ? { state: 'authenticated', method: 'api-key', detail: `${account.secret} resolves` }
-          : { state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message },
-      )
+      if (resolved._tag === 'Failure') return yield* recorded({ state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message })
+      // A resolving secret proves only that a value is stored: the provider's own answer (a refusal, an accepted usage
+      // read) outranks it until accounts.clearRefusal or a new answer replaces it.
+      const previous = (yield* deps.store.state(account.id)).auth
+      if (previous?.providerAnswer !== undefined)
+        return yield* recorded({ state: previous.state, method: previous.method, detail: previous.detail, providerAnswer: previous.providerAnswer })
+      return yield* recorded({ state: 'unverified', method: 'api-key', detail: `${account.secret} resolves; no provider answer has confirmed the key yet` })
     }
     if (account.kind === 'copilot' && account.secret !== null) {
       if (Option.isNone(deps.secrets))
@@ -756,7 +788,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const enable = Effect.fn('accounts enable verified')(function* (input: { readonly account: string; readonly verify?: boolean }) {
     if (input.verify === true) {
       const reading = yield* status(input.account)
-      if (reading.state !== 'authenticated')
+      if (reading.state !== 'authenticated' && reading.state !== 'unverified')
         return yield* new InvalidAccount({
           message:
             reading.state === 'unknown'
@@ -773,6 +805,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     readonly displayName?: string
     readonly allowExtraUsage?: boolean
     readonly models?: ReadonlyArray<string> | null
+    readonly labels?: ReadonlyArray<string>
   }) {
     const stored = yield* require(input.account)
     let models = stored.account.models ?? null
@@ -804,27 +837,59 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ...rest,
       displayName: input.displayName?.trim() || stored.account.displayName,
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
+      labels: input.labels === undefined ? stored.account.labels : [...new Set(input.labels)],
       ...(models === null ? {} : { models }),
     }
-    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models })
+    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models, labels: next.labels })
 
     return next
   })
 
-  /** One place earlier or later among the accounts of its kind; the kind's priorities are rewritten 0, 1, 2… */
-  const move = Effect.fn('accounts move')(function* (input: { readonly account: string; readonly direction: 'earlier' | 'later' }) {
+  /** One place earlier or later, or in front of `before` (null: the end), among the accounts of its kind; the kind's priorities are rewritten 0, 1, 2… */
+  const move = Effect.fn('accounts move')(function* (input: {
+    readonly account: string
+    readonly direction?: 'earlier' | 'later'
+    readonly before?: string | null
+  }) {
     const stored = yield* require(input.account)
     const peers = (yield* deps.store.list({ kind: stored.account.kind })).map(entry => entry.account)
     const index = peers.findIndex(peer => peer.id === stored.account.id)
-    const target = input.direction === 'earlier' ? index - 1 : index + 1
-    const ordered = [...peers]
-    if (target >= 0 && target < peers.length) {
-      ordered.splice(index, 1)
-      ordered.splice(target, 0, stored.account)
-    }
+    const rest = peers.filter(peer => peer.id !== stored.account.id)
+    const target = yield* placeOf({ input, index, rest, kind: stored.account.kind })
+    const ordered = target === null ? peers : rest.toSpliced(target, 0, stored.account)
     yield* deps.store.reorder(ordered.map(account => account.id))
 
     return ordered.map((account, priority) => ({ ...account, priority }))
+  })
+
+  /** Where the moved account lands in `rest` (its kind without it); null leaves the order as it is. */
+  const placeOf = Effect.fn('accounts move place')(function* (options: {
+    readonly input: { readonly account: string; readonly direction?: 'earlier' | 'later'; readonly before?: string | null }
+    readonly index: number
+    readonly rest: ReadonlyArray<Account>
+    readonly kind: AccountKind
+  }) {
+    const input = options.input
+    if ((input.direction === undefined) === (input.before === undefined))
+      return yield* new InvalidAccount({
+        message: 'accounts.move takes `direction` or `before`, not both and not neither',
+        hint: 'Pass direction earlier or later, or before another account of the kind (null for the end).',
+      })
+    if (input.direction !== undefined) {
+      const target = input.direction === 'earlier' ? options.index - 1 : options.index + 1
+      return target >= 0 && target <= options.rest.length ? target : null
+    }
+    if (input.before === null || input.before === undefined) return options.rest.length
+    if (input.before === input.account) return null
+    const before = yield* require(input.before)
+    const at = options.rest.findIndex(peer => peer.id === before.account.id)
+    if (at === -1)
+      return yield* new InvalidAccount({
+        message: `${input.before} is a ${before.account.kind} account, not a ${options.kind} one`,
+        hint: 'Accounts move only among the accounts of their kind: name one of those as `before`, or null for the end.',
+      })
+
+    return at
   })
 
   /** The enabled accounts routing skips now, each with what frees it. */
@@ -842,7 +907,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
             state: 'signed-out',
             until: null,
             reason: view.auth.detail,
-            hint: `Sign it in with \`notre accounts login --account ${account.id}\`, then check it with accounts.status.`,
+            hint:
+              view.auth.providerAnswer === 'refused' && account.kind === 'api'
+                ? `Store a new key under ${account.secret ?? 'the account secret'}, then lift the refusal with accounts.clearRefusal.`
+                : `Sign it in with \`notre accounts login --account ${account.id}\`, then check it with accounts.status.`,
           },
         ]
       if (view.quota?.exhausted === true)
@@ -864,6 +932,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const clearRefusal = Effect.fn('accounts clear refusal')(function* (input: { readonly account: string }) {
     const stored = yield* require(input.account)
     yield* deps.store.markExhausted(stored.account.id, null, null)
+    const auth = (yield* deps.store.state(stored.account.id)).auth
+    if (auth?.providerAnswer === 'refused') {
+      yield* deps.store.saveAuth({
+        account: stored.account.id,
+        state: 'unknown',
+        method: auth.method,
+        detail: 'the provider refusal was lifted; the next status check reads the credential again',
+        checkedAt: auth.checkedAt,
+      })
+      yield* Effect.ignore(status(stored.account.id))
+    }
 
     return view(stored, yield* deps.store.state(stored.account.id), yield* Clock.currentTimeMillis)
   })
@@ -899,14 +978,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const stored = yield* require(input.account)
     const now = yield* Clock.currentTimeMillis
     if (input.refusal === 'auth') {
+      const keyed = driverOf(stored.account) === null
       yield* deps.store.saveAuth({
         account: stored.account.id,
         state: 'unauthenticated',
-        method: null,
-        detail: `refused by the provider: ${input.message}; run accounts.login`,
+        method: keyed ? 'api-key' : null,
+        detail: keyed
+          ? `refused by the provider: ${input.message}; store a new key under ${stored.account.secret ?? 'the account secret'}, then run accounts.clearRefusal`
+          : `refused by the provider: ${input.message}; run accounts.login`,
+        providerAnswer: 'refused',
         checkedAt: now,
       })
-    } else {
+    } else if (driverOf(stored.account)?.quotaPerModel !== true) {
       const state = yield* deps.store.state(stored.account.id)
       const nextReset = [...(state.quota?.windows ?? [])]
         .filter(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > now)
@@ -1127,13 +1210,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
   })
 
-  const stale = (checkedAt: number | undefined, ttl: number, now: number) => checkedAt === undefined || now - checkedAt >= ttl
-
-  /** Older than the TTL, or a plan window reset since it was read: the reading describes a period that is over. */
-  const quotaStale = (quota: Quota | null, now: number) =>
-    quota === null ||
-    stale(quota.checkedAt, deps.settings.quotaTtlMs, now) ||
-    quota.windows.some(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt && window.resetsAt <= now)
+  /** When a reading goes stale: past the TTL, or when a plan window resets since it was read (the period it describes is over). */
+  const quotaStaleAt = (quota: Quota | null) =>
+    quota === null
+      ? 0
+      : Math.min(
+          quota.checkedAt + deps.settings.quotaTtlMs,
+          ...quota.windows.flatMap(window =>
+            planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt ? [window.resetsAt] : [],
+          ),
+        )
+  const quotaStale = (quota: Quota | null, now: number) => quotaStaleAt(quota) <= now
 
   /**
    * Which CLI reads would bring an account up to date; none for an account that stays exhausted anyway. A driver's quota
@@ -1147,8 +1234,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // (`accounts.status`), after a provider refused it, or after the long key TTL, instead of a keychain read per account
     // every status TTL.
     const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
-    const statusTtl = keyed && state.auth?.state === 'authenticated' ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
-    const statusDue = awaitingSignIn.has(stored.account.id) || stale(state.auth?.checkedAt, statusTtl, now)
+    const statusTtl =
+      keyed && (state.auth?.state === 'authenticated' || state.auth?.state === 'unverified') ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
+    const statusDueAt = awaitingSignIn.has(stored.account.id) || state.auth === null ? 0 : state.auth.checkedAt + statusTtl
+    const statusDue = statusDueAt <= now
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
     const readable =
@@ -1156,7 +1245,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
         ? stored.account.host === localHost && (isMistralApi(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
-    return { status: statusDue && !exhausted, quota: quotaDue }
+    // Nothing is read while the account is spent: the next read waits for the spend to lift (null: no known end).
+    const heldUntil = exhausted
+      ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null))
+      : undefined
+    const dueAt =
+      heldUntil !== undefined
+        ? heldUntil
+        : Math.max(now, Math.min(statusDueAt, readable && state.auth?.state !== 'unauthenticated' ? quotaStaleAt(state.quota) : Number.POSITIVE_INFINITY))
+    return { status: statusDue && !exhausted, quota: quotaDue, dueAt }
   }
 
   const permits = Semaphore.makeUnsafe(refreshConcurrency)
@@ -1187,18 +1284,20 @@ export const makeAccounts = (deps: AccountsDeps) => {
         noteQuota(id, read)
         if (account.kind === 'vibe') return // Its quota read already checked the profile sign-in.
         if (read._tag === 'Success' && read.success.state === 'known') {
-          if (!due.status) return
           const state = yield* deps.store.state(id)
+          const keyUnconfirmed = account.kind === 'api' && state.auth?.providerAnswer !== 'accepted'
+          if (!due.status && !keyUnconfirmed) return
           yield* deps.store.saveAuth({
             account: id,
             state: 'authenticated',
             method: account.kind === 'api' ? 'api-key' : (state.auth?.method ?? null),
             detail:
-              state.auth?.state === 'authenticated'
-                ? state.auth.detail
-                : account.kind === 'api'
-                  ? `${account.provider} accepted the account key`
+              account.kind === 'api'
+                ? `${account.provider} accepted the account key`
+                : state.auth?.state === 'authenticated'
+                  ? state.auth.detail
                   : 'signed in (its CLI answered a usage read)',
+            ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()
@@ -1284,6 +1383,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return `quota exhausted${reset}${detail ? ` (${detail})` : ''}`
   }
 
+  const councilLabel = 'council'
+
   /** `awaitReads: false` (a turn's admission): the recorded readings decide, and the caller re-reads stale ones in the background. */
   const select = Effect.fn('accounts select')(function* (input: SelectInput & { readonly awaitReads?: boolean }) {
     const kernel = yield* Kernel
@@ -1298,6 +1399,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const account = stored.account
       if (input.provider !== undefined && account.provider !== input.provider) continue
       if ((input.labels ?? []).some(label => !account.labels.includes(label))) continue
+      if (account.labels.includes(councilLabel) && !(input.labels ?? []).includes(councilLabel)) {
+        skipped.push({ account: account.id, reason: `kept for councils (label ${councilLabel})` })
+        continue
+      }
       if (input.model !== undefined && account.models !== undefined && !account.models.includes(input.model)) {
         skipped.push({ account: account.id, reason: `allows only ${account.models.join(', ')}` })
         continue
@@ -1414,5 +1519,6 @@ export const makeAccounts = (deps: AccountsDeps) => {
     select,
     environmentOf,
     leaseEnvironmentOf,
+    ownsProfile,
   }
 }

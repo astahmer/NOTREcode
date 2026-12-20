@@ -488,9 +488,11 @@ for it, never green. The queue state's record keeps a diagnostic another writer 
 **The gate's shadow.** `land-git.sh` asks the comparison for every static step it saw red, after the derived repair so it
 reads the logs the verdict reads, and logs the first line beside the step's refusal
 (`…; static-diff lint: pass — 0 new, 3 resolved, 0 same`), the whole report in `<gate>/static-shadow.log`, and one
-`m3 …` line in `<gate>/select.note`. The gate is not changed yet: `pass` is a note, `refuse` agrees with it, and `unknown`
-keeps today's behaviour, so the day's refusals can be counted for flips before the decision is enforced
-(`test/static-shadow-stub.sh`).
+`m3 …` line in `<gate>/select.note` (`test/static-shadow-stub.sh`). A `pass` excuses the step: every finding was already
+on main's record, so it is not in `REDS` and the gate note says `static red already on main: <steps>`. `refuse` and
+`unknown` keep the refusal. `LAND_STATIC_DIFF=shadow` on the lander only logs (`test/static-excuse-stub.sh`). The base is
+the nearest sha on main's first-parent chain (30 commits, `LAND_STATIC_CHAIN`) that main-check wrote a record for, and
+the answer names it when it is not the base itself.
 
 ## Why a landing stays near three minutes
 

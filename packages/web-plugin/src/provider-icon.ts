@@ -83,6 +83,7 @@ const kindBrands = new Map<string, Brand>([
   ['opencode', 'opencode'],
   ['copilot', 'copilot'],
   ['vibe', 'vibe'],
+  ['antigravity', 'google'],
 ])
 
 /** A provider id, an agent id or a model id, read for the maker it names, first match wins. */

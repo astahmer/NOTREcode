@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
@@ -20,9 +21,12 @@ import {
   webApproveAccess,
   webDenyAccess,
   webExtend,
+  webListenOnLan,
   webPublicOrigin,
   webGuestCode,
   webGuestDecide,
+  webOrigins,
+  type OriginReach,
   webGuestLogin,
   webGuestRequests,
   webGuestRevoke,
@@ -52,8 +56,21 @@ export interface WebAuthPluginOptions extends WebAuthSettings {
    * and re-binds when `server.host`/`server.port` change.
    */
   readonly address?: Effect.Effect<Option.Option<string>> | undefined
-  /** `server.host` and `server.port`, read at call time: the last fallback when the bound address is unknown. */
-  readonly server?: Effect.Effect<{ readonly host: string; readonly port: number }> | undefined
+  /**
+   * `server.host`, `server.port` and `server.lan`, read at call time: the last fallback when the bound address is unknown,
+   * and whether the owner turned LAN listening on (plain http to a Wi-Fi address is then accepted, with its warning).
+   */
+  readonly server?:
+    | Effect.Effect<{
+        readonly host: string
+        readonly port: number
+        readonly lan?: { readonly enabled: boolean; readonly host: string } | undefined
+      }>
+    | undefined
+  /** This machine's interface addresses (`Host.networkAddresses`), read only for a wildcard bind. Omitted: none. */
+  readonly networkAddresses?:
+    | Effect.Effect<ReadonlyArray<{ readonly address: string; readonly family: 'IPv4' | 'IPv6'; readonly internal: boolean }>>
+    | undefined
   /** The server's exposure (`server.expose` + `@default`), for the missing-`@ui` warning. Omitted means unknown. */
   readonly exposure?: Effect.Effect<ReadonlyArray<string>> | undefined
   /**
@@ -122,6 +139,23 @@ const tailnet = (host: string): boolean => {
   return octets !== null && octets[1] === '100' && Number(octets[2]) >= 64 && Number(octets[2]) <= 127
 }
 
+/** RFC 1918 and `.local` names: a phone on the same Wi-Fi reaches them, nobody else does. */
+const localNetwork = (host: string): boolean => {
+  if (host.endsWith('.local')) return true
+  const octets = /^(\d{1,3})\.(\d{1,3})\./u.exec(host)
+  if (octets === null) return false
+  const [first, second] = [Number(octets[1]), Number(octets[2])]
+  return first === 10 || (first === 192 && second === 168) || (first === 172 && second >= 16 && second <= 31)
+}
+
+const reachOf = (origin: string): OriginReach => {
+  const host = new URL(origin).hostname
+  return tailnet(host) ? 'tailnet' : localNetwork(host) ? 'lan' : 'internet'
+}
+
+/** Best first: the internet, the tailnet, then the local network; one entry per origin. */
+const reachOrder: ReadonlyArray<OriginReach> = ['internet', 'tailnet', 'lan']
+
 const namedInsecureOrigin = (url: URL, allow: ReadonlyArray<string>): boolean =>
   allow.some(entry => {
     const candidate = entry.trim().toLowerCase()
@@ -146,7 +180,7 @@ const wildcardRefusal = () =>
 /** The URL a browser will use, normalized to its origin, with the warning its scheme earned. */
 const resolveOrigin = Effect.fn('origin resolve')(function* (
   origin: string,
-  allowInsecureOrigins: ReadonlyArray<string>,
+  allowInsecure: { readonly origins: ReadonlyArray<string>; readonly lan: boolean },
 ): Effect.fn.Return<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> {
   const url = yield* Effect.try({
     try: () => new URL(origin),
@@ -161,7 +195,7 @@ const resolveOrigin = Effect.fn('origin resolve')(function* (
     return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
   if (url.protocol === 'https:') return accepted([])
   if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
-  if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])
+  if (namedInsecureOrigin(url, allowInsecure.origins) || (allowInsecure.lan && localNetwork(url.hostname))) return accepted([insecureWarning(url)])
   return yield* plainHttpRefusal(url)
 })
 
@@ -245,6 +279,37 @@ const exposures = exposeTools({
       title: 'Where the internet reaches this server',
       cli: { path: ['web', 'origin'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{origin|default:only this machine opens the page; `notre tunnel start --remote` makes it reachable}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: webOrigins.id,
+      title: 'Where a phone reaches this server',
+      cli: { path: ['web', 'origins'], capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'origins',
+        columns: [
+          { label: 'reach', value: '{reach}' },
+          { label: 'origin', value: '{origin}' },
+        ],
+        empty: 'only this machine opens the page.',
+        after: [
+          '{@count|no:next: `notre web lan` opens it to phones on this Wi-Fi, `notre tailscale serve start` puts it on your tailnet, or `notre tunnel start --remote` on the internet}',
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: webListenOnLan.id,
+      title: 'Listen on the local network',
+      cli: { path: ['web', 'lan'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          { when: '{restarted|yes:x}', lines: ['restarting `notre serve` onto the local network; `notre web origins` lists its Wi-Fi address.'] },
+          { when: '{restarted|no:x}', lines: ['already listening on the local network.'] },
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -351,6 +416,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webApproveAccess,
       webDenyAccess,
       webPublicOrigin,
+      webOrigins,
+      webListenOnLan,
     ],
     setup: Effect.gen(function* () {
       const settings = resolveWebAuthOptions(yield* Schema.decodeUnknownEffect(WebAuthOptions)(options))
@@ -393,23 +460,90 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         return answer.origin ?? undefined
       }).pipe(Effect.orElseSucceed(() => settings.publicUrl))
 
-      /** The origin a browser reaches: the input, the public origin, the bound address, then `server.host`/`server.port`. */
+      /** The owner turned LAN listening on and the server binds its address: the pair screen's LAN choice took effect. */
+      const listensOnLan = Effect.gen(function* () {
+        if (options.server === undefined) return false
+        const server = yield* options.server
+
+        return server.lan?.enabled === true && server.host === server.lan.host
+      })
+
+      const allowInsecure = Effect.map(listensOnLan, lan => ({ origins: settings.allowInsecureOrigins, lan }))
+
+      /**
+       * The origin a browser reaches: the input, the public origin, the bound address, then `server.host`/`server.port`.
+       * A LAN bind's own link opens on this machine: a phone gets its Wi-Fi origin from the pair screen.
+       */
       const originOf = (input: { readonly origin?: string | undefined }) =>
         Effect.gen(function* () {
+          const allow = yield* allowInsecure
           const configured = input.origin ?? (yield* publicOrigin)
-          if (configured !== undefined) return yield* resolveOrigin(configured, settings.allowInsecureOrigins)
+          if (configured !== undefined) return yield* resolveOrigin(configured, allow)
           const bound = options.address === undefined ? Option.none<string>() : yield* options.address
-          if (Option.isSome(bound) && !wildcardHosts.has(hostOf(bound.value)))
-            return yield* resolveOrigin(`http://${bound.value}`, settings.allowInsecureOrigins)
+          if (Option.isSome(bound) && !wildcardHosts.has(hostOf(bound.value))) return yield* resolveOrigin(`http://${bound.value}`, allow)
           if (options.server !== undefined) {
             const server = yield* options.server
             if (!wildcardHosts.has(server.host)) {
               const host = server.host.includes(':') ? `[${server.host}]` : server.host
-              return yield* resolveOrigin(`http://${host}:${String(server.port)}`, settings.allowInsecureOrigins)
+              return yield* resolveOrigin(`http://${host}:${String(server.port)}`, allow)
             }
           }
+          const port = yield* boundPort
+          if (allow.lan && port !== undefined) return yield* resolveOrigin(`http://127.0.0.1:${String(port)}`, allow)
           return yield* wildcardRefusal()
         })
+
+      /** The bound port, for the addresses a wildcard bind answers on. */
+      const boundPort = Effect.gen(function* () {
+        const bound = options.address === undefined ? Option.none<string>() : yield* options.address
+        if (Option.isSome(bound)) {
+          const at = bound.value.lastIndexOf(':')
+          if (at !== -1) return Number(bound.value.slice(at + 1))
+        }
+
+        return options.server === undefined ? undefined : (yield* options.server).port
+      })
+
+      /** Every origin another machine opens this server at: the public one, then what the bind answers on. Never loopback. */
+      const listOrigins = Effect.gen(function* () {
+        const candidates: Array<string> = []
+        const published = yield* publicOrigin
+        if (published !== undefined) candidates.push(published)
+        const bound = options.address === undefined ? Option.none<string>() : yield* options.address
+        const boundHost = Option.isSome(bound) ? hostOf(bound.value) : options.server === undefined ? undefined : (yield* options.server).host
+        const port = yield* boundPort
+        if (boundHost !== undefined && port !== undefined && !loopback(boundHost)) {
+          if (!wildcardHosts.has(boundHost)) candidates.push(`http://${boundHost.includes(':') ? `[${boundHost}]` : boundHost}:${String(port)}`)
+          else if (options.networkAddresses !== undefined)
+            for (const entry of yield* options.networkAddresses)
+              if (entry.family === 'IPv4' && !entry.internal) candidates.push(`http://${entry.address}:${String(port)}`)
+        }
+        const allow = yield* allowInsecure
+        const resolved = yield* Effect.forEach(candidates, candidate => Effect.option(resolveOrigin(candidate, allow)))
+        const accepted = [...new Set(resolved.flatMap(answer => (Option.isSome(answer) ? [answer.value.origin] : [])))]
+          .filter(origin => !loopback(new URL(origin).hostname))
+          .map(origin => ({ reach: reachOf(origin), origin }))
+
+        const lanListed = accepted.some(entry => entry.reach === 'lan')
+        return {
+          origins: reachOrder.flatMap(reach => accepted.filter(entry => entry.reach === reach)),
+          enable: lanListed || allow.lan ? [] : [{ reach: 'lan' as const, operation: webListenOnLan.id }],
+        }
+      }).pipe(Effect.withSpan('web origins'))
+
+      /** The press on the pair screen is the consent: write the setting, then hand the port to a server bound on the LAN. */
+      const listenOnLan = Effect.gen(function* () {
+        if (yield* listensOnLan) return { restarted: false }
+        const kernel = yield* Kernel
+        const unavailable = (step: string) => (cause: { readonly message: string }) =>
+          failure(`could not ${step}: ${cause.message}`, 'Run `notre config set server.lan.enabled true`, then `notre serve --restart`.')
+        yield* kernel
+          .invokeEncoded('config.set', { key: 'server.lan.enabled', value: true, scope: 'installation' })
+          .pipe(Effect.mapError(unavailable('turn LAN listening on')))
+        yield* kernel.invoke(serveRestart, {}).pipe(Effect.mapError(unavailable('restart the server onto the local network')))
+
+        return { restarted: true }
+      }).pipe(Effect.withSpan('web listen on lan'))
 
       const mintLink = (input: { readonly ttlSeconds?: number | undefined; readonly sessionDays?: number | undefined; readonly origin?: string | undefined }) =>
         Effect.gen(function* () {
@@ -432,11 +566,13 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           })
 
           const link = `${resolved.origin}/#login=${code}`
+          const plainHttp = insecureWarning(new URL(resolved.origin))
           return {
             link,
             qr: renderUnicodeCompact(link, qrOptions),
             expiresAt,
             warnings: [...(yield* exposureWarnings(invocation.participant)), ...resolved.warnings],
+            ...(resolved.warnings.includes(plainHttp) ? { plainHttp } : {}),
           }
         }).pipe(Effect.withSpan('web login'))
 
@@ -976,6 +1112,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
 
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
+        contribute(webOrigins).impl({ name: 'web', run: () => listOrigins }),
+        contribute(webListenOnLan).impl({ name: 'web', run: () => listenOnLan }),
         contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),

@@ -89,6 +89,7 @@ export const tailscaleServeStatus = defineOperation({
 export const tailscaleServeStart = defineOperation({
   id: 'tailscale.serve.start',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Serve this installation’s `notre serve` over HTTPS on the tailnet, on the HTTPS port given (or `tailscale.serveHttpsPort`). Refuses a port that already proxies another target, and already serving ours is success. Never runs funnel and never touches another person’s entry. Runs only when the user asked.',
   input: Schema.Struct({

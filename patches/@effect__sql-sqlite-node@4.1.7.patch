@@ -1,0 +1,48 @@
+diff --git a/dist/SqliteClient.js b/dist/SqliteClient.js
+index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..a1c2d94c94e77e049982ee4dd9659a7ad597713f 100644
+--- a/dist/SqliteClient.js
++++ b/dist/SqliteClient.js
+@@ -259,9 +259,42 @@ export const layerConfig = config => Layer.effectContext(Config.unwrap(config).p
+ export const layer = config => Layer.effectContext(Effect.map(make(config), client => Context.make(SqliteClient, client).pipe(Context.add(Client.SqlClient, client)))).pipe(Layer.provide(Reactivity.layer));
+ // internal
+ const classifyError = (cause, message, operation) => classifySqliteError(sqliteCauseWithErrno(cause), {
+-  message,
++  message: withSqliteCode(cause, message),
+   operation
+ });
++// notrecode patch: node:sqlite keeps the result code on the cause (errcode, errstr), and the message alone read
++// "Failed to execute statement" whether the file was locked, full or failing, so a log could not tell them apart.
++const sqlitePrimaryCodes = {
++  1: "SQLITE_ERROR",
++  2: "SQLITE_INTERNAL",
++  3: "SQLITE_PERM",
++  4: "SQLITE_ABORT",
++  5: "SQLITE_BUSY",
++  6: "SQLITE_LOCKED",
++  7: "SQLITE_NOMEM",
++  8: "SQLITE_READONLY",
++  9: "SQLITE_INTERRUPT",
++  10: "SQLITE_IOERR",
++  11: "SQLITE_CORRUPT",
++  13: "SQLITE_FULL",
++  14: "SQLITE_CANTOPEN",
++  15: "SQLITE_PROTOCOL",
++  17: "SQLITE_SCHEMA",
++  18: "SQLITE_TOOBIG",
++  19: "SQLITE_CONSTRAINT",
++  20: "SQLITE_MISMATCH",
++  21: "SQLITE_MISUSE",
++  26: "SQLITE_NOTADB"
++};
++const withSqliteCode = (cause, message) => {
++  if (typeof cause !== "object" || cause === null || typeof cause.errcode !== "number") {
++    return message;
++  }
++  const name = sqlitePrimaryCodes[cause.errcode & 0xff] ?? `SQLITE code ${cause.errcode}`;
++  const extended = cause.errcode > 0xff ? ` (extended ${cause.errcode})` : "";
++  const detail = typeof cause.errstr === "string" ? `: ${cause.errstr}` : "";
++  return `${message} [${name}${extended}${detail}]`;
++};
+ const sqliteCauseWithErrno = cause => {
+   if (typeof cause !== "object" || cause === null || !("errcode" in cause) || "errno" in cause) {
+     return cause;

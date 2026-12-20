@@ -9,6 +9,8 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
+    "./process-list": "./src/process-list.ts",
+    "./sampler": "./src/sampler.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/host": "./src/ui/host.ts",
     "./ui/status-cpu": "./src/ui/status-cpu.ts",
@@ -27,6 +29,10 @@
     "effect": "catalog:"
   },
   "notrecode": {
-    "id": "host-monitor"
+    "id": "host-monitor",
+    "extends": [
+      "./process-list",
+      "./sampler"
+    ]
   }
 }

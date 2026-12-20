@@ -16,9 +16,12 @@ const composerHeightVariable = '--notre-composer-height'
 
 const store = deviceStore('notrecode.composer.height', Schema.NullOr(Schema.Number), null)
 
-/** One line of the field is the least it keeps; four fifths of the window the most, so the conversation keeps a strip. */
-const clamp = (input: { readonly height: number; readonly viewport: number }): number =>
-  Math.round(Math.min(Math.max(44, input.height), Math.max(44, input.viewport * 0.8)))
+/**
+ * One line of the field is the least it keeps; half of the chat view (the conversation and the composer under the
+ * thread's header) the most, so the conversation keeps as much room as the field (owner 2026-12-18).
+ */
+const clamp = (input: { readonly height: number; readonly view: number }): number =>
+  Math.round(Math.min(Math.max(44, input.height), Math.max(44, input.view * 0.5)))
 
 /** A step of the keyboard's arrows: about a line and a half. */
 const keyStep = 24
@@ -37,10 +40,12 @@ const apply = (height: number | null) => {
 const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle: HTMLElement) =>
   Stream.callback<never>(() =>
     Effect.gen(function* () {
-      apply(store.read())
       const field = () => handle.parentElement?.querySelector<HTMLElement>('[data-part="composer-editor"]') ?? null
+      const view = () => handle.closest<HTMLElement>('[data-part="thread-stage"]')?.getBoundingClientRect().height ?? globalThis.innerHeight
+      const kept = store.read()
+      apply(kept === null ? null : clamp({ height: kept, view: view() }))
       const set = (height: number | null) => {
-        const next = height === null ? null : clamp({ height, viewport: globalThis.innerHeight })
+        const next = height === null ? null : clamp({ height, view: view() })
         apply(next)
         handle.setAttribute('aria-valuenow', String(next ?? Math.round(field()?.getBoundingClientRect().height ?? 0)))
         return next

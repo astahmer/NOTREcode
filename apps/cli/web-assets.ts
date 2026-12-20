@@ -136,7 +136,7 @@ export const prepareWebAssets = (options: {
       const script = path.join(options.root, 'apps', 'web', 'src', 'build.ts')
       yield* spawner
         .exitCode(
-          ChildProcess.make(globalThis.process.execPath, [script], {
+          ChildProcess.make(globalThis.process.execPath, [script, '--if-changed'], {
             cwd: options.root,
             stdout: 'inherit',
             stderr: 'inherit',

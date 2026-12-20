@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { Menu, MenuEvents } from '@effect/ui-kit'
+import { Combobox, ComboboxEvents, Menu, MenuEvents } from '@effect/ui-kit'
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -27,6 +28,9 @@ const populated = scenes.scenes.find(scene => scene.id === 'branch-map-populated
 const morning = Schema.decodeUnknownSync(BranchMapSnapshot)(populated?.ok === true ? populated.output : null)
 
 const loaded = BranchMapMessage.Loaded({ snapshot: morning })
+
+/** The finder's combobox item for the revision whose change id starts nvklm, on branch nv. */
+const nvklm = `Revision:nv:${morning.branches.find(branch => branch.id === 'nv')?.revisions.find(revision => revision.changeId.startsWith('nvklm'))?.changeId ?? ''}`
 
 /** The ⋯ menu, opened and picked as the kit reports it. */
 const more = 'branch-map-more'
@@ -144,7 +148,7 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread', () =>
+  it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open thread opens its thread', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
@@ -163,7 +167,7 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  it.effect('scene: the drawer names the thread on its own line, so Open conversation stays one short button at any width', () =>
+  it.effect('scene: the drawer names the thread on its own line, so Open thread stays one short button at any width', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
@@ -174,7 +178,7 @@ describe('the Branch map panel', () => {
         .expect(Locator.attr('data-branch-map-thread'))
         .toHaveAttribute('data-tip', 'Palette scope chip')
         .expect(Locator.attr('data-branch-map-open', 'th_kq'))
-        .toHaveText(/^Open conversation\s*O$/)
+        .toHaveText(/^Open thread\s*O$/)
     }),
   )
 
@@ -200,18 +204,19 @@ describe('the Branch map panel', () => {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
         .click(Locator.attr('data-branch-map-find'))
+        .resolve(HtmlCommand.Focus, { found: true })
         .expect(Locator.attr('data-branch-map-finder'))
         .toExist()
-        .type(Locator.attr('data-branch-map-search'), 'nvklm')
+        .childEmit(Combobox, 'branch-map-finder', ComboboxEvents.RequestedInputValue({ inputValue: 'nvklm', reason: 'input-change' }))
         .resolve(branchMapUrl.writing, undefined)
         .expect(Locator.attr('data-branch-map-hit'))
         .toHaveCount(1)
         .expect(Locator.attr('data-branch-map-hit', 'nv'))
         .toHaveText(/one VCS contract/)
-        .keydown(Locator.attr('data-branch-map-search'), 'ArrowDown')
+        .childEmit(Combobox, 'branch-map-finder', ComboboxEvents.Highlighted({ value: nvklm, index: 0, reason: 'keyboard' }))
         .expect(Locator.attr('data-branch-map-request', 'focus:nv'))
         .toExist()
-        .keydown(Locator.attr('data-branch-map-search'), 'Enter')
+        .childEmit(Combobox, 'branch-map-finder', ComboboxEvents.Picked({ value: nvklm, reason: 'item-press' }))
         .resolve(branchMapUrl.writing, undefined)
         .expect(Locator.attr('data-branch-map-finder'))
         .toBeAbsent()

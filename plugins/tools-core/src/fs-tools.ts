@@ -11,7 +11,9 @@ import {
   FileNotFound,
   FileNotRead,
   FileTooLarge,
+  FsFailure,
   fsApplyPatch,
+  fsCheckImages,
   fsBrowseRoots,
   fsEdit,
   fsGlob,
@@ -32,6 +34,7 @@ import {
   NotAnImage,
   type PatchChange,
   PatchFailed,
+  PathOutsideWorkspace,
   workspaceRoot,
 } from './contracts.ts'
 import { applyEdits, editHint } from './edits.ts'
@@ -668,6 +671,38 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       }),
   })
 
+  /** Many images at once, for a page marking its broken links: `readImage`'s checks, its refusal per path, no bytes read. */
+  const checkImages = contribute(fsCheckImages).impl({
+    name: 'check-images',
+    strength: 'default',
+    run: input =>
+      Effect.forEach(
+        input.paths,
+        imagePath => {
+          const refused = (problem: PathOutsideWorkspace | FileNotFound | NotAFile | NotAnImage | FileTooLarge | FsFailure) =>
+            Effect.succeed({ path: imagePath, problem })
+          return Effect.gen(function* () {
+            const target = yield* resolveIn(imagePath, input.thread, 'read')
+            if (!imageTypes.has(path.extname(target.relative).toLowerCase()))
+              return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
+            yield* existingFile(target, 'and read it')
+
+            return { path: imagePath, problem: null }
+          }).pipe(
+            Effect.catchTags({
+              PathOutsideWorkspace: refused,
+              FileNotFound: refused,
+              NotAFile: refused,
+              NotAnImage: refused,
+              FileTooLarge: refused,
+              FsFailure: refused,
+            }),
+          )
+        },
+        { concurrency: 8 },
+      ).pipe(Effect.map(images => ({ images }))),
+  })
+
   /** One folder of a file tree: its entries one level deep, ignored ones marked rather than hidden (VS Code dims them). */
   const list = contribute(fsList).impl({
     name: 'list',
@@ -746,6 +781,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
   return [
     read,
     readImage,
+    checkImages,
     readWhole,
     write,
     edit,

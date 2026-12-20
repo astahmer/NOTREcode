@@ -66,15 +66,15 @@ const emptyStepRefusalOf = (plan: PlanDefinition): PlansRefused | null => {
 }
 
 /**
- * A step may probe only a `Checks` condition: a judge needs the evidence its round produces, and a person or an event is a
- * wait, not a guard. Anything else is refused before the plan spends a round, naming the reason.
+ * A step may probe only a `Checks` or `Guard` condition: a judge needs the evidence its round produces, and a person or an
+ * event is a wait, not a guard. Anything else is refused before the plan spends a round, naming the reason.
  */
 const probeRefusalOf = (plan: PlanDefinition): PlansRefused | null => {
   for (const step of plan.steps) {
-    if (step.probe !== 'first' || step.condition._tag === 'Checks') continue
+    if (step.probe !== 'first' || step.condition._tag === 'Checks' || step.condition._tag === 'Guard') continue
     return new PlansRefused({
       message: `step ${step.key} asks for a probe of its ${step.condition._tag} condition`,
-      hint: 'Only a `Checks` step can be probed (`probe: "first"`): a judge reads what its round produces, and a person or an event is a wait. Drop `probe` or use a `Checks` condition.',
+      hint: 'Only a `Checks` or `Guard` step can be probed (`probe: "first"`): a judge reads what its round produces, and a person or an event is a wait. Drop `probe` or use a `Checks` or `Guard` condition.',
     })
   }
   return null

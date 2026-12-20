@@ -1,9 +1,10 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { phoneTargets } from '@notrecode/web-plugin/design'
@@ -11,8 +12,12 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Layer, Schema } from 'effect'
+import { Array, Effect, Layer, Option, Schema } from 'effect'
+import { safeCopiesOf } from '../safe-copies.ts'
+import { diskActionEvent } from '../ui-metadata.ts'
 import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
+import { LeftoverPreview, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -59,28 +64,37 @@ const namedTitles = 3
 const someTitles = (titles: ReadonlyArray<string>, separator: string): string =>
   titles.length <= namedTitles ? titles.join(separator) : `${titles.slice(0, namedTitles).join(separator)} and ${String(titles.length - namedTitles)} more`
 
+const copyWords = (count: number): string => (count === 1 ? '1 thread copy' : `${String(count)} thread copies`)
+
+/** A thread copy Leftovers lists as safe to remove: the one definition both panels read (`Reasons.isSafe`). */
+const SafeCopy = Schema.Struct({ id: Schema.String, path: Schema.String })
+
+/** `leftovers.preview` and `leftovers.remove` take at most 200 ids, so "Reclaim all" walks the safe copies in batches. */
+const batchesOf = (ids: ReadonlyArray<string>) => Array.chunksOf(ids, 200)
+
 const emptyWords = (count: number): string => (count === 1 ? '1 empty workspace' : `${String(count)} empty workspaces`)
 
-const minutesAgo = (at: number | null): string => {
-  if (at === null) return 'never'
-  const minutes = Math.max(0, Math.round((WallClock.currentTimeMillis() - at) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${String(minutes)} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 48) return `${String(hours)} h ago`
-  return `${String(Math.round(hours / 24))} days ago`
-}
+const minutesAgo = (at: number | null): string => (at === null ? 'never' : TextKit.age({ now: WallClock.currentTimeMillis(), at, style: 'detail' }))
+
+/** What a Storage action asks of the panel `panel` names (`page.disk.rescan`, `page.disk.reclaimall`). */
+const DiskAction = Schema.Struct({ panel: Schema.String, action: Schema.Literals(['rescan', 'reclaim-all']) })
+const decodeAction = Schema.decodeUnknownOption(DiskAction)
 
 export const DiskMessage = UiSchema.TaggedEnum({
+  Placed: { panel: Schema.String },
+  HeardAction: DiskAction.fields,
   Loaded: { usage: diskUsage.output, focus: Schema.String },
   Failed: { message: Schema.String },
   ClickedScan: {},
   Scanned: { state: Schema.String },
   ClickedPreview: { ids: Schema.Array(Schema.String) },
   ClickedReclaimAll: {},
+  LoadedSafe: { copies: Schema.Array(SafeCopy) },
+  PreviewedAll: { receipt: Schema.NullOr(diskPreview.output), copies: Schema.Array(LeftoverPreview) },
+  RemovedCopies: { removed: Schema.Int, refused: Schema.Array(Schema.String), freedBytes: Schema.NullOr(Schema.Int) },
   ClickedReview: { path: Schema.String },
   ToggledCaveat: {},
-  Previewed: { receipt: diskPreview.output, ask: Schema.Boolean },
+  Previewed: { receipt: diskPreview.output },
   ReadUrl: { sort: Schema.String, breakdown: Breakdown },
   ClickedSort: { sort: Schema.String },
   ToggledBreakdown: {},
@@ -139,12 +153,9 @@ export class Scan extends Command.Service<Scan>()('disk-island/Scan', {
   )
 }
 
-/**
- * The receipt for the named stores: bytes that die, bytes that stay shared, rebuild cost, what is skipped.
- * `ask` goes straight to the confirmation, for "Reclaim all safe", where the receipt is what the person confirms.
- */
+/** The receipt for the named stores: bytes that die, bytes that stay shared, rebuild cost, what is skipped. */
 export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
-  args: { ids: Schema.Array(Schema.String), ask: Schema.Boolean },
+  args: { ids: Schema.Array(Schema.String) },
   success: DiskMessage,
   mode: 'switch',
 }) {
@@ -152,13 +163,106 @@ export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids, ask }: { readonly ids: ReadonlyArray<string>; readonly ask: boolean }) =>
+      return ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
         client.invoke(diskPreview, { kind: 'store-prune', ids: [...ids] }).pipe(
           Effect.match({
-            onSuccess: receipt => DiskMessage.Previewed({ receipt, ask }),
+            onSuccess: receipt => DiskMessage.Previewed({ receipt }),
             onFailure: error => DiskMessage.Failed({ message: describeError(error) }),
           }),
         )
+    }),
+  )
+}
+
+/** The thread copies Leftovers would remove with nothing to lose; without the Leftovers plugin there are none. */
+export class LoadSafeCopies extends Command.Service<LoadSafeCopies>()('disk-island/LoadSafeCopies', {
+  args: {},
+  success: DiskMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(leftoversList, { kinds: ['workspace'] }).pipe(
+          Effect.map(listed =>
+            DiskMessage.LoadedSafe({
+              copies: safeCopiesOf(listed.items),
+            }),
+          ),
+          Effect.catch(() => Effect.succeed(DiskMessage.LoadedSafe({ copies: [] }))),
+        )
+    }),
+  )
+}
+
+/** "Reclaim all safe": the store receipt and the Leftovers receipt for the safe thread copies, confirmed as one. */
+export class PreviewAll extends Command.Service<PreviewAll>()('disk-island/PreviewAll', {
+  args: { stores: Schema.Array(Schema.String), copies: Schema.Array(Schema.String) },
+  success: DiskMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ stores, copies }: { readonly stores: ReadonlyArray<string>; readonly copies: ReadonlyArray<string> }) =>
+        Effect.all(
+          {
+            receipt: stores.length === 0 ? Effect.succeed(null) : client.invoke(diskPreview, { kind: 'store-prune', ids: [...stores] }),
+            copies: previewCopies({ client, ids: copies }),
+          },
+          { concurrency: 2 },
+        ).pipe(
+          Effect.match({
+            onSuccess: answer => DiskMessage.PreviewedAll(answer),
+            onFailure: error => DiskMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const RemovalBatch = Schema.Struct({ ids: Schema.Array(Schema.String), token: Schema.String })
+
+/** The Leftovers receipts for the safe copies, one per batch of at most 200 ids. */
+export const previewCopies = (input: { readonly client: KernelClient['Service']; readonly ids: ReadonlyArray<string> }) =>
+  Effect.forEach(batchesOf(input.ids), ids => input.client.invoke(leftoversPreview, { action: 'remove', ids: [...ids] }))
+
+/** Removes each batch held to its own receipt's token; a refused batch is answered in words and the next one still runs. */
+export const removeBatches = (input: { readonly client: KernelClient['Service']; readonly batches: ReadonlyArray<typeof RemovalBatch.Type> }) =>
+  Effect.forEach(input.batches, batch =>
+    input.client.invoke(leftoversRemove, { ids: [...batch.ids], confirm: true, expectedToken: batch.token }).pipe(
+      Effect.match({
+        onSuccess: answer => ({
+          removed: answer.outcomes.filter(outcome => outcome.removed).length,
+          refused: answer.outcomes.filter(outcome => !outcome.removed).map(outcome => outcome.message),
+          freedBytes: answer.freedBytes ?? null,
+        }),
+        onFailure: error => ({ removed: 0, refused: [describeError(error)], freedBytes: null }),
+      }),
+    ),
+  ).pipe(
+    Effect.map(answers =>
+      DiskMessage.RemovedCopies({
+        removed: answers.reduce((sum, answer) => sum + answer.removed, 0),
+        refused: answers.flatMap(answer => answer.refused),
+        freedBytes: answers.some(answer => answer.freedBytes === null) ? null : answers.reduce((sum, answer) => sum + (answer.freedBytes ?? 0), 0),
+      }),
+    ),
+  )
+
+/** Removes exactly the copies each Leftovers receipt said would go, batch by batch, each held to its own token. */
+export class RemoveCopies extends Command.Service<RemoveCopies>()('disk-island/RemoveCopies', {
+  args: { batches: Schema.Array(RemovalBatch) },
+  success: DiskMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ batches }: { readonly batches: ReadonlyArray<typeof RemovalBatch.Type> }) => removeBatches({ client, batches })
     }),
   )
 }
@@ -354,12 +458,16 @@ const styles = {
 const IslandPathParams = Schema.Struct({ path: Schema.optionalKey(Schema.String) })
 
 const DiskModel = Schema.Struct({
+  /** The layout panel this view is drawn in (`IslandInstance`), so an action from its own bar reaches it and no other. */
+  panel: Schema.String,
   focusPath: Schema.String,
   caveatOpen: Schema.Boolean,
   sort: Schema.String,
   breakdown: Breakdown,
   usage: Schema.NullOr(diskUsage.output),
   receipt: Schema.NullOr(diskPreview.output),
+  safe: Schema.Array(SafeCopy),
+  copies: Schema.Array(LeftoverPreview),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -371,12 +479,20 @@ type DiskModel = typeof DiskModel.Type
 
 const DiskDef = Html.component({ name: 'Storage', model: DiskModel, message: DiskMessage, events: IslandEvents })
 
+const reclaimTips = {
+  running: 'Frees after the turn',
+  unknown: 'Unconfirmed: no writer recorded',
+  idle: 'Frees when it goes',
+  stale: 'Frees when it goes',
+} satisfies Record<DiskThread['state'], string>
+
 const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, maxTotal: number) => {
   const reclaimable = Math.max(0, thread.uniqueBytes)
   const total = Math.max(1, thread.sizeBytes)
   // Every bar shares one scale (the largest workspace), so a short row cannot look as comparable as a full one.
   const widthShare = Math.max(2, Math.round((thread.sizeBytes / Math.max(1, maxTotal)) * 100))
   const uniqueShare = Math.round((thread.uniqueBytes / total) * 100)
+  const atLeast = thread.complete ? '' : '≥ '
   return h.li
     .key(thread.thread)
     .class(styles.row)
@@ -388,11 +504,8 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
         h.span
           .class(styles.number)
           .attr('data-disk-reclaimable', '')
-          .attr(
-            'data-tip',
-            thread.state === 'running' ? 'Frees after the turn' : thread.state === 'unknown' ? 'Unconfirmed: no writer recorded' : 'Frees when it goes',
-          )
-          .children(thread.state === 'running' || thread.state === 'unknown' ? `${bytes(reclaimable)}?` : bytes(reclaimable)),
+          .attr('data-tip', thread.complete ? reclaimTips[thread.state] : 'Not fully measured')
+          .children(`${atLeast}${bytes(reclaimable)}${thread.state === 'running' || thread.state === 'unknown' ? '?' : ''}`),
       ),
       h.div
         .class(styles.splitTrack)
@@ -421,7 +534,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
         h.span
           .class(styles.meta)
           .children(
-            `${thread.state} · ${bytes(thread.sizeBytes)} total`,
+            `${thread.state} · ${atLeast}${bytes(thread.sizeBytes)} total`,
             thread.sharedBytes === 0 ? '' : ` · ${bytes(thread.sharedBytes)} shared`,
             ` · ${thread.blocked ?? `last write ${minutesAgo(thread.lastWriteAt)}`}`,
           ),
@@ -510,25 +623,67 @@ const askReclaim = (receipt: DiskReceipt) =>
     intent: 'reclaim',
   })
 
+const willOf = (copies: ReadonlyArray<LeftoverPreview>) => copies.reduce((sum, batch) => sum + batch.counts.will, 0)
+
+const askReclaimAll = (receipt: DiskReceipt | null, copies: ReadonlyArray<LeftoverPreview>) => {
+  const will = willOf(copies)
+  const stores = receipt?.items.length ?? 0
+  const parts = [will === 0 ? '' : `${copyWords(will)} holding no work`, stores === 0 ? '' : `${String(stores)} shared cache(s)`].filter(part => part !== '')
+  return AskReclaim.make({
+    title: `Reclaim ${bytes((receipt?.expectedFreeBytes ?? 0) + copies.reduce((sum, batch) => sum + (batch.bytes ?? 0), 0))}?`,
+    body: `${parts.join(' and ')}: removed permanently, each through the operation that owns it.`,
+    confirmLabel: 'Reclaim',
+    intent: 'reclaim',
+  })
+}
+
+/** The layout panel id this view is drawn in; `''` outside a layout, where no panel action names it. */
+export const ReadPanel = Command.make('disk-island/ReadPanel', { args: {} }, () =>
+  Effect.serviceOption(IslandInstance).pipe(
+    Effect.map(found => DiskMessage.Placed({ panel: Option.match(found, { onNone: () => '', onSome: instance => instance.id }) })),
+  ),
+)
+
+/** The click a heard action stands for, so the bar's button and the panel's own path run one update. */
+export const PressAction = Command.make('disk-island/PressAction', { args: { action: DiskAction.fields.action } }, ({ action }) =>
+  Effect.succeed(action === 'rescan' ? DiskMessage.ClickedScan() : DiskMessage.ClickedReclaimAll()),
+)
+
+const actionHeard = HtmlSubscription.onCustomEvent(diskActionEvent, ({ detail }) =>
+  Option.getOrUndefined(Option.map(decodeAction(detail), heard => DiskMessage.HeardAction(heard))),
+)
+
 export const DiskNoDeps = DiskDef.make({
   init: $ =>
     $.set({
+      panel: '',
       focusPath: '',
       caveatOpen: false,
       sort: 'reclaimable',
       breakdown: 'hidden',
       usage: null,
       receipt: null,
+      safe: [],
+      copies: [],
       notice: '',
       error: '',
       busy: false,
       showEmpty: false,
       showErrors: false,
     }).run(
+      ReadPanel.make(),
       LoadUsage.make(),
+      LoadSafeCopies.make(),
       diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, breakdown: values.breakdown })),
     ),
+  subscriptions: () => [actionHeard],
   update: {
+    Placed: ($, { panel }) => $.evolve({ panel }),
+    HeardAction: ($, { panel, action }) => {
+      if (panel === '' || panel !== $.model.panel || $.model.busy || $.model.usage === null) return $
+      if (action === 'reclaim-all' && $.model.usage.stores.length === 0 && $.model.safe.length === 0) return $
+      return $.run(PressAction.make({ action }))
+    },
     ReadUrl: ($, { sort, breakdown }) => $.evolve({ sort, breakdown }),
     ClickedSort: ($, { sort }) => $.evolve({ sort }).run(diskUrl.save({ sort })),
     ToggledBreakdown: $ => {
@@ -540,19 +695,28 @@ export const DiskNoDeps = DiskDef.make({
     ClickedScan: $ => $.evolve({ busy: true, notice: '', error: '' }).run(Scan.make()),
     Scanned: ($, { state }) =>
       $.evolve({ notice: state === 'queued' ? 'A walk started; these numbers stay until it lands.' : `The walk is ${state}.` }).run(LoadUsage.make()),
-    ClickedPreview: ($, { ids }) => $.evolve({ busy: true, receipt: null, error: '' }).run(Preview.make({ ids, ask: false })),
+    ClickedPreview: ($, { ids }) => $.evolve({ busy: true, receipt: null, error: '' }).run(Preview.make({ ids })),
     ClickedReclaimAll: $ =>
-      $.evolve({ busy: true, receipt: null, error: '', notice: '' }).run(
-        Preview.make({ ids: ($.model.usage?.stores ?? []).map(store => store.id), ask: true }),
+      $.evolve({ busy: true, receipt: null, copies: [], error: '', notice: '' }).run(
+        PreviewAll.make({ stores: ($.model.usage?.stores ?? []).map(store => store.id), copies: $.model.safe.map(copy => copy.id) }),
       ),
-    Previewed: ($, { receipt, ask }) => {
-      if (!ask) return $.evolve({ receipt, busy: false, error: '' })
-      if (receipt.items.length === 0) return $.evolve({ receipt, busy: false, error: '', notice: 'Nothing is safe to reclaim right now.' })
-      return $.evolve({ receipt, busy: true, error: '' }).run(askReclaim(receipt))
+    LoadedSafe: ($, { copies }) => $.evolve({ safe: copies }),
+    PreviewedAll: ($, { receipt, copies }) => {
+      if ((receipt?.items.length ?? 0) === 0 && willOf(copies) === 0)
+        return $.evolve({ receipt: null, copies: [], busy: false, notice: 'Nothing is safe to reclaim right now.' })
+      return $.evolve({ receipt, copies, busy: true, error: '' }).run(askReclaimAll(receipt, copies))
     },
+    RemovedCopies: ($, { removed, refused, freedBytes }) => {
+      const receipt = $.model.receipt
+      const notice = `Removed ${copyWords(removed)}${freedBytes === null ? '' : `, freed ${bytes(freedBytes)}`}.`
+      const next = $.evolve({ copies: [], notice, error: refused[0] ?? '' })
+      if (receipt === null || receipt.items.length === 0) return next.evolve({ receipt: null, busy: false }).run(LoadUsage.make(), LoadSafeCopies.make())
+      return next.run(Reclaim.make({ kind: 'store-prune', ids: receipt.items.map(item => item.id), expectedFreeBytes: receipt.expectedFreeBytes }))
+    },
+    Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
     ClickedReview: ($, { path }) => $.emit(IslandEvents.OpenPanel({ kind: 'leftovers', params: { path } })),
     ToggledCaveat: $ => $.evolve({ caveatOpen: !$.model.caveatOpen }),
-    Cancelled: $ => $.evolve({ receipt: null, busy: false }),
+    Cancelled: $ => $.evolve({ receipt: null, copies: [], busy: false }),
     ClickedReclaim: $ => {
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({})
@@ -583,6 +747,10 @@ export const DiskNoDeps = DiskDef.make({
     ToggledEmpty: $ => $.evolve({ showEmpty: !$.model.showEmpty }),
     ToggledErrors: $ => $.evolve({ showErrors: !$.model.showErrors }),
     Confirmed: $ => {
+      const batches = $.model.copies
+        .map(batch => ({ ids: batch.items.filter(item => item.outcome === 'will').map(item => item.id), token: batch.token }))
+        .filter(batch => batch.ids.length > 0)
+      if (batches.length > 0) return $.evolve({ busy: true, error: '' }).run(RemoveCopies.make({ batches }))
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({ busy: false })
       const kind = 'store-prune' as const
@@ -594,9 +762,9 @@ export const DiskNoDeps = DiskDef.make({
       $.evolve({
         receipt: null,
         busy: false,
-        notice: `Freed ${bytes(result.freedBytes)} of ${bytes(result.promisedBytes)} promised${result.failed.length === 0 ? '' : `; ${String(result.failed.length)} item(s) refused`}.`,
+        notice: `${$.model.notice.startsWith('Removed ') ? `${$.model.notice} ` : ''}Freed ${bytes(result.freedBytes)} of ${bytes(result.promisedBytes)} promised${result.failed.length === 0 ? '' : `; ${String(result.failed.length)} item(s) refused`}.`,
         error: result.failed[0]?.hint ?? '',
-      }).run(LoadUsage.make()),
+      }).run(LoadUsage.make(), LoadSafeCopies.make()),
   },
   view: (h, model) => {
     const usage = model.usage
@@ -612,17 +780,19 @@ export const DiskNoDeps = DiskDef.make({
           model.error === ''
             ? h.p.attr('data-disk-loading', '').class(panelClasses.note).children('Reading the last walk…')
             : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
+          HintActions.buttons(h, model.error),
         )
     const total = usage.volume.totalBytes
     const used = Math.max(0, total - usage.volume.availableBytes)
-    const threadBytes = usage.threads.reduce((sum, thread) => sum + thread.sizeBytes, 0)
+    const threadBytes = usage.threads.reduce((sum, thread) => sum + Math.max(0, thread.uniqueBytes), 0)
     const storeBytes = usage.stores.reduce((sum, store) => sum + store.sizeBytes, 0)
     const otherBytes = Math.max(0, used - threadBytes - storeBytes)
     const share = (value: number) => (total === 0 ? 0 : Math.min(100, (value / total) * 100))
-    const reclaimable = usage.threads.filter(thread => thread.blocked === null).reduce((sum, thread) => sum + Math.max(0, thread.uniqueBytes), 0)
+    const safePaths = new Set(model.safe.map(copy => copy.path))
+    const reclaimable = usage.threads.filter(thread => safePaths.has(thread.path)).reduce((sum, thread) => sum + Math.max(0, thread.uniqueBytes), 0)
     const underFloor = usage.volume.availableBytes < usage.volume.floorBytes
-    const measured = usage.threads.filter(thread => thread.sizeBytes > 0)
-    const empty = usage.threads.filter(thread => thread.sizeBytes === 0)
+    const measured = usage.threads.filter(thread => thread.sizeBytes > 0 || !thread.complete)
+    const empty = usage.threads.filter(thread => thread.sizeBytes === 0 && thread.complete)
     const listed = model.showEmpty ? usage.threads : measured
     const maxTotal = Math.max(...usage.threads.map(row => row.sizeBytes), 1)
     const cleanups = usage.gone.length + (usage.scan.errors.length === 0 ? 0 : 1)
@@ -633,19 +803,7 @@ export const DiskNoDeps = DiskDef.make({
       .class(panelClasses.pageLane)
       .class(phoneTargets)
       .children(
-        PanelParts.header(h, {
-          title: 'Storage',
-          actions: [
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedScan() })
-              .attr('data-disk-action', 'scan')
-              .class(buttonClasses.secondarySm)
-              .children('Rescan'),
-            Button(h, { props: { type: 'button', disabled: model.busy || usage.stores.length === 0 }, onPress: DiskMessage.ClickedReclaimAll() })
-              .attr('data-disk-action', 'reclaim-all')
-              .class(buttonClasses.secondarySm)
-              .children('Reclaim all safe…'),
-          ],
-        }),
+        PanelParts.header(h, { title: 'Storage' }),
         h.div
           .attr('data-disk-summary', '')
           .class(styles.summary)
@@ -715,6 +873,7 @@ export const DiskNoDeps = DiskDef.make({
             model.caveatOpen && usage.scan.uncertainty !== null ? h.span.class(styles.roles).children(usage.scan.uncertainty) : h.span,
           ),
         model.error === '' ? h.span : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
+        HintActions.buttons(h, model.error),
         model.notice === '' ? h.span : h.p.attr('data-disk-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         cleanups === 0
           ? h.span
@@ -890,9 +1049,22 @@ export const DiskNoDeps = DiskDef.make({
 export const DiskEvents = IslandEvents
 
 export const Disk = DiskNoDeps.pipe(
-  Component.provide([LoadUsage.layer, Scan.layer, Preview.layer, Reclaim.layer, ForgetGone.layer, AskReclaim.layer.pipe(Layer.provide(PageDialog.layer))], {
-    local: true,
-  }),
+  Component.provide(
+    [
+      LoadUsage.layer,
+      LoadSafeCopies.layer,
+      PreviewAll.layer,
+      RemoveCopies.layer,
+      Scan.layer,
+      Preview.layer,
+      Reclaim.layer,
+      ForgetGone.layer,
+      AskReclaim.layer.pipe(Layer.provide(PageDialog.layer)),
+    ],
+    {
+      local: true,
+    },
+  ),
 )
 
 export default { component: Disk, events: DiskEvents } satisfies IslandModule

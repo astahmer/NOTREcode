@@ -9,13 +9,13 @@ import { usageThread } from '@notrecode/observability/usage'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
-import { interruptPartKind, messagesSend, messagesWatch, type Message, threadsModel } from '@notrecode/threads/contracts'
+import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsArchive, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { agentOscKind } from '../src/notification.ts'
-import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
+import { accountIn, findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 const claudeTurnKind = 'agent.external.claude-code'
 
@@ -73,6 +73,19 @@ const drainGate = (draining: { on: boolean }) =>
       contribute(runsStart).admit({
         name: 'handed-off',
         guard: () => Effect.succeed(draining.on ? Verdict.deny('this server handed its port to a successor and starts no new run') : Verdict.allow),
+      }),
+    ]),
+  })
+
+/** Records each `messages.list` read: a recovery pass over a thread with nothing unread reads only past the turn's prompt. */
+const messageReads = (reads: Array<typeof messagesList.input.Type>) =>
+  definePlugin({
+    id: 'test-message-reads',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(messagesList).observe({
+        name: 'record',
+        tap: event => (event._tag === 'Succeeded' ? Effect.sync(() => reads.push(event.input)) : Effect.void),
       }),
     ]),
   })
@@ -562,6 +575,31 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'a codex turn that spent and then failed records what its rollout says it spent',
+    () =>
+      withSession(
+        'codex',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('fails-after-spending')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+            assert.strictEqual(started.state, 'failed')
+            assert.deepInclude(
+              (yield* kernel.invoke(usageReport, { groupBy: 'model' })).groups.find(entry => entry.key === 'codex'),
+              { calls: 1, inputTokens: 5000, cachedTokens: 4000, outputTokens: 60 },
+            )
+          }),
+        {
+          account: dirs => [
+            accountIn({ runtime: 'codex', account: 'codex-work', profileDir: `${dirs.home}/codex-work`, environment: profile => ({ CODEX_HOME: profile }) }),
+          ],
+        },
+      ),
+    spawns(1),
+  )
+
+  live(
     'resume: false always starts a fresh CLI session',
     () =>
       withSession('claude-fresh', () =>
@@ -732,6 +770,7 @@ describe.concurrent('external agent runtimes', () => {
     'a message whose turn a draining server refused is answered once by the next recovery pass, with no new message',
     () => {
       const draining = { on: false }
+      const reads: Array<typeof messagesList.input.Type> = []
       return withSession(
         'claude',
         () =>
@@ -747,7 +786,16 @@ describe.concurrent('external agent runtimes', () => {
             draining.on = false
             yield* kernel.invoke(runsRecover, {})
             yield* settledTurns(threadId, 2)
+            reads.length = 0
             yield* kernel.invoke(runsRecover, {})
+            // Nothing is left unread: the pass (it runs beside runs.recover) reads the few messages past the latest turn's
+            // prompt, not the thread's newest page.
+            const first = yield* Effect.sync(() => reads.find(read => read.thread === threadId)).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: read => read !== undefined }),
+              Effect.timeout('10 seconds'),
+            )
+            assert.strictEqual(first?.order ?? 'asc', 'asc')
+            assert.isDefined(first?.cursor, 'the pass reads past the turn it settled')
             const again = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true }))
             assert.strictEqual(again._tag, 'NothingToRun', 'the second pass claimed nothing: no turn is left to join')
             assert.lengthOf(yield* kernel.invoke(runsList, { threadId, kind: claudeTurnKind, limit: 10 }), 2)
@@ -755,10 +803,46 @@ describe.concurrent('external agent runtimes', () => {
             assert.include(text, 'prompt:sent while draining')
             assert.strictEqual(promptsIn(text), 2)
           }),
-        { plugins: [drainGate(draining)] },
+        { plugins: [drainGate(draining), messageReads(reads)] },
       )
     },
     spawns(2),
+  )
+
+  live(
+    'the recovery pass leaves an archived thread alone, whatever input its last turn never read',
+    () => {
+      const draining = { on: false }
+      const reads: Array<typeof messagesList.input.Type> = []
+      return withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const archived = yield* threadWith('archived later')
+            const open = yield* threadWith('still open')
+            yield* kernel.invoke(agentRun, { threadId: archived, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: open, agent: 'claude-code', wait: true })
+            draining.on = true
+            for (const threadId of [archived, open])
+              yield* Effect.exit(
+                kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true, message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] } }),
+              )
+            draining.on = false
+            yield* kernel.invoke(threadsArchive, { thread: archived })
+            reads.length = 0
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(open, 2)
+            assert.isUndefined(
+              reads.find(read => read.thread === archived),
+              'every pass read the archived thread and failed its turn on ThreadArchived (2026-12-20: 500+ warnings an hour)',
+            )
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: archived, kind: claudeTurnKind, limit: 10 }), 1)
+          }),
+        { plugins: [drainGate(draining), messageReads(reads)] },
+      )
+    },
+    spawns(3),
   )
 
   live(

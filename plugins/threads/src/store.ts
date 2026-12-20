@@ -2,6 +2,7 @@ import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { Effect, Match, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@notrecode/storage'
+import { modelChangePartKind } from './model-changes.ts'
 import type { SqlError } from 'effect/sql/SqlError'
 import {
   type Message,
@@ -151,7 +152,27 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE thread_purges (id TEXT PRIMARY KEY, purged_at INTEGER NOT NULL) WITHOUT ROWID`),
     ),
   },
+  {
+    // The few messages that change a thread's model (`threads.model`): without it each read scanned every part of the thread.
+    id: '013-messages-model-changes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX messages_model_changes ON messages (thread_id, seq) WHERE parts LIKE '%"${sql.literal(modelChangePartKind)}"%'`),
+    ),
+  },
+  {
+    // The last message rowid the start-up search backfill checked, so a start reads only the messages after it.
+    id: '014-thread-search-backfill',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE thread_search_backfill (source TEXT PRIMARY KEY, last_rowid INTEGER NOT NULL) WITHOUT ROWID`),
+    ),
+  },
 ]
+
+/**
+ * `parts LIKE '%"agent.model"%'`, written out rather than bound: SQLite plans a partial index only for the very term in its
+ * WHERE, and a bound pattern is not. A kind that is not a plain dotted name is bound, never written into the SQL.
+ */
+const plainKind = /^[a-z][a-z0-9.-]*$/
 
 const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number })))
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -317,6 +338,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const messageFields = sql.literal(messageColumns)
   /** The extra `AND` a page filtered by correlation id adds, or nothing when it asks for the whole thread. */
   const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
+  // The LIKE skips parsing the JSON of every message without the kind's name in it; the EXISTS is the exact check.
+  const extensionKey = (kind: string | undefined) =>
+    kind === undefined
+      ? sql.literal('')
+      : sql`AND ${plainKind.test(kind) ? sql.literal(`parts LIKE '%"${kind}"%'`) : sql`parts LIKE ${`%${JSON.stringify(kind)}%`}`} AND EXISTS (SELECT 1 FROM json_each(parts) part
+          WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = ${kind})`
   const oneThread = (thread: string) => (rows: ReadonlyArray<Thread>) => {
     const [first] = rows
     return first ? Effect.succeed(first) : Effect.fail(threadNotFound(thread))
@@ -376,10 +403,22 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
     )
 
-  const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined; readonly parent?: string | undefined }) =>
+  const filter = (input: {
+    readonly project?: string | undefined
+    readonly includeArchived?: boolean | undefined
+    readonly parent?: string | undefined
+    readonly roots?: boolean | undefined
+  }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
       ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
+      // A child of an archived or missing parent stays a root: no opened row would ever read it.
+      ...(input.roots === true
+        ? [
+            sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
+                WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL)`,
+          ]
+        : []),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -565,6 +604,19 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       sql`INSERT INTO thread_seen (thread_id, participant, seq, seen_at) VALUES (${input.thread}, ${input.participant}, ${input.seq}, ${input.at})
         ON CONFLICT (thread_id, participant) DO UPDATE SET seq = excluded.seq, seen_at = excluded.seen_at`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
+    /** Moves `participant`'s place to the newest message of every unarchived thread they have unread (or `project`'s): how many moved. */
+    seeAllUnread: (input: { readonly participant: string; readonly project: string | null; readonly at: number }) =>
+      sql<{ readonly thread_id: string }>`UPDATE thread_seen AS s
+        SET seq = (SELECT max(m.seq) FROM messages m WHERE m.thread_id = s.thread_id), seen_at = ${input.at}
+        WHERE s.participant = ${input.participant} AND s.seq > 0
+          AND EXISTS (SELECT 1 FROM threads t WHERE t.id = s.thread_id AND t.archived_at IS NULL
+            AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)))
+          AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})
+        RETURNING thread_id`.pipe(
+        Effect.map(rows => rows.length),
+        Effect.mapError(storageFailure),
+      ),
+
     /** Moves `participant`'s place in `thread` forward to `seq`; an older seq leaves it where it is. */
     see: (input: { readonly thread: string; readonly participant: string; readonly seq: number; readonly at: number }) =>
       sql`INSERT INTO thread_seen (thread_id, participant, seq, seen_at) VALUES (${input.thread}, ${input.participant}, ${input.seq}, ${input.at})
@@ -605,6 +657,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly project?: string | undefined
       readonly includeArchived?: boolean | undefined
       readonly parent?: string | undefined
+      readonly roots?: boolean | undefined
       readonly limit: number
       readonly cursor?: string | undefined
     }) =>
@@ -845,11 +898,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly limit: number
       /** Set only by a page that asks for one idempotency key (`messages.list`); every other read takes the thread. */
       readonly correlationId?: string | undefined
+      readonly extension?: string | undefined
     }) =>
       messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ORDER BY seq ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ORDER BY seq DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ORDER BY seq ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ORDER BY seq DESC LIMIT ${input.limit}`,
       ),
   }
 }

@@ -9,6 +9,7 @@ import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
 import { CodeHighlight } from '@notrecode/web-plugin/markdown'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import {
   CopyMessage,
   HistoryReserve,
@@ -584,6 +585,9 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
         unreadable: { '/etc/shot.png': '/etc/shot.png is outside the workspace' },
       })
       s.expect(ref('/etc/shot.png')).toHaveText('/etc/shot.png')
+      // Broken before anyone hovers it: the link reads as one, its glyph a crossed-out picture.
+      s.expect(ref('/etc/shot.png')).toHaveAttribute('data-broken', '')
+      s.expect(Locator.inside(ref('/etc/shot.png'), Locator.attr('data-part', 'image-ref-icon'))).toHaveAttribute('class', iconMasks.imageOff)
       s.focus(ref('/etc/shot.png')).emitted(TimelineEvents.PreviewedImage({ uri: '/etc/shot.png' }))
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
       s.expect(Locator.attr('data-part', 'image-preview-frame')).toHaveAttribute('role', 'alert')

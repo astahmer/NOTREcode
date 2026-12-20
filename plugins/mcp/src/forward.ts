@@ -13,6 +13,7 @@ export const ForwardedCaller = Schema.Struct({
   scope: Schema.Record(Schema.String, Schema.String),
   include: Schema.optionalKey(Schema.Array(Schema.String)),
   exclude: Schema.optionalKey(Schema.Array(Schema.String)),
+  core: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ForwardedCaller = typeof ForwardedCaller.Type
 

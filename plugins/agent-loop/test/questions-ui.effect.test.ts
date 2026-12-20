@@ -5,6 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { ContextCard, ContextCards } from '@notrecode/runtime-contracts/context-cards'
@@ -55,6 +56,7 @@ const row = (over: Partial<QuestionRow> & Pick<QuestionRow, 'id' | 'text' | 'sta
   path: null,
   line: null,
   cardDetail: '',
+  cardText: '',
   cardValue: '',
   cardWho: '',
   cardWhoName: '',
@@ -68,7 +70,7 @@ const row = (over: Partial<QuestionRow> & Pick<QuestionRow, 'id' | 'text' | 'sta
 const rows: ReadonlyArray<QuestionRow> = [
   row({
     id: 'q:bbbbbbbb',
-    text: 'Ship on Friday?',
+    text: 'Ship on **Friday**?',
     status: 'open',
     detail: 'Open · reply ready: yes',
     mark: 'waiting',
@@ -126,14 +128,24 @@ const board: QuestionBoard = {
   viewer: 'person:alice',
   rows,
   card: [rows[0]!, rows[1]!],
+  unanswered: [rows[0]!],
+  answered: [rows[1]!],
   counts: { total: 4, needsYou: 2, open: 2, answered: 1, history: 1, landed: 0, withdrawn: 1, missingWorkLink: 1 },
   settled: '',
+}
+
+/** The board `questions.board` reads once Ship on Friday is answered: the row no longer needs anyone. */
+const answeredBoard: QuestionBoard = {
+  ...board,
+  rows: rows.map((each): QuestionRow => (each.id === 'q:bbbbbbbb' ? { ...each, status: 'answered', needsPerson: false, mark: 'done' } : each)),
 }
 
 const empty: QuestionBoard = {
   viewer: 'person:alice',
   rows: [],
   card: [],
+  unanswered: [],
+  answered: [],
   counts: { total: 0, needsYou: 0, open: 0, answered: 0, history: 0, landed: 0, withdrawn: 0, missingWorkLink: 0 },
   settled: '',
 }
@@ -199,6 +211,7 @@ describe('the card and the panel agree on what is new', () => {
             .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seen }] }))
         })
       const s = yield* pinned('open')
+      s.expectMount(PluginComposer.Completion({}))
       // The open tab draws the card's open rows; the answered one is checked on its own tab below.
       for (const each of fixture.card.filter(row => row.status === 'open'))
         s.expect(
@@ -223,7 +236,7 @@ describe('the card and the panel agree on what is new', () => {
       answered.expect(Locator.inside(Locator.attr('data-question-row', 'q:ans00001'), Locator.attr('data-question-new', 'false'))).toExist()
       answered.expect(Locator.attr('data-questions-new', 'answered')).toBeAbsent()
       // Its header carries the card's check for done, never a filled dot (a dot only means new).
-      answered.expect(Locator.inside(Locator.attr('data-questions-group-head', 'answered'), Locator.attr('data-questions-mark', 'check'))).toExist()
+      answered.expect(Locator.inside(Locator.attr('data-questions-group'), Locator.attr('data-questions-mark', 'check'))).toExist()
       // The reader answered it: "You answered", never their own participant name, said once in the open row: under the
       // quote, not again on the meta line.
       answered.expect(Locator.attr('data-question-answered-by')).toHaveText(/^You answered·/u)
@@ -232,6 +245,26 @@ describe('the card and the panel agree on what is new', () => {
       s.expect(Locator.inside(Locator.attr('data-questions-group-head', 'needs'), Locator.attr('data-questions-mark', 'ring'))).toExist()
     }),
   )
+
+  it('reads a question on the card without its fenced preview', () => {
+    const board = questionBoardOf(
+      [
+        row({
+          id: 'q:fence001',
+          text: 'Which header layout?\n\n```html preview Header\n<div style="padding:8px">Short header mock</div>\n```\n\nPick **one**.',
+          status: 'open',
+          detail: '',
+          needsPerson: true,
+        }),
+      ],
+      { now: 200, viewer: 'person:alice' },
+    )
+    const card = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1', since: 0 })
+    assert.deepStrictEqual(
+      (card?.rows ?? []).map(each => each.label),
+      ['Which header layout? Pick **one**.'],
+    )
+  })
 })
 
 describe('Questions panel', () => {
@@ -250,6 +283,17 @@ describe('Questions panel', () => {
     }),
   )
 
+  // Owner 2026-12-19: "See all questions" was its own row under the tabs; it is the header's icon verb, as Changes' VCS graph.
+  it.effect('the thread card opens every question from an icon in its header, not a row under its tabs', () =>
+    Effect.sync(() => {
+      const view = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1' })
+      assert.deepStrictEqual(
+        view?.actions.map(action => [action.id, action.title, action.icon, action.head, action.places]),
+        [['open-questions', 'See all questions', 'list', true, false]],
+      )
+    }),
+  )
+
   // Codex-ask14: the card declares it is done as data (`settled`), so the strip and the fold never read a "✓" in its words.
   it.effect('the thread card reads answered and declares itself settled once every question is answered, not before', () =>
     Effect.sync(() => {
@@ -260,6 +304,23 @@ describe('Questions panel', () => {
       assert.strictEqual(waiting?.summary, '1 answered of 4')
       assert.strictEqual(waiting?.settled, undefined)
       assert.isTrue(Schema.is(ContextCard)(questionsCard), 'the declaration decodes')
+    }),
+  )
+
+  it.effect('the thread card flips between Unanswered, Answered and All, each from the board, without the Latest answer rule', () =>
+    Effect.sync(() => {
+      const fixture = questionBoardOf(rows, { now: 1_000, viewer: 'person:alice' })
+      const view = ContextCards.view({ now: 0, card: questionsCard, answer: fixture, threadId: 't-1' })
+      assert.deepStrictEqual(
+        view?.tabs?.map(tab => [tab.value, tab.rows.length]),
+        [
+          ['unanswered', fixture.unanswered.length],
+          ['answered', 1],
+          ['all', rows.length],
+        ],
+      )
+      assert.isTrue(fixture.unanswered.length > 0)
+      assert.isTrue(view?.tabs?.every(tab => tab.rows.every(row => row.divider === null)))
     }),
   )
 
@@ -289,14 +350,19 @@ describe('Questions panel', () => {
         // "Needs you" is said once, in the group's header, never again on each row under it.
         .expect(Locator.attr('data-questions-group', 'needs'))
         .toHaveText(/^Needs you1/u)
-        // The row leads with its asker's initial (an agent's mark is dashed) and no chevron: the whole row opens.
+        // The row leads with its state mark only: the asker is named in the meta line, never in an avatar column (2026-12-18).
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         // An open row ends its meta line on how long it has waited, a date on every row, never a blank column.
         .toHaveText(/(?:waiting|·)?\S*$/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-age')))
         .toHaveText(/\S/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-avatar')))
-        .toHaveAttribute('data-agent', 'true')
+        .toBeAbsent()
+        // Agent text is markdown: the question renders it with the chat's renderer, never the raw stars (2026-12-18).
+        .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.tag('strong')))
+        .toHaveText('Friday')
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toHaveText(/^(?!.*\*\*).*Friday/su)
         .expect(Locator.attr('data-question-meta'))
         .toHaveText(/^coder(?:(?!coder).)*$/u)
         // The tabs are the one control: nothing folds inside a tab, and no second header repeats the tab.
@@ -309,7 +375,7 @@ describe('Questions panel', () => {
         .resolve(questionsUrl.writing, undefined)
         // A folded answered row still says what was decided, its meta who answered and the age column since: who · when · state.
         .expect(Locator.attr('data-question-row', 'q:aaaaaaaa'))
-        .toHaveText(/^cKeep the old API\?nocoder.*alice answered$/u)
+        .toHaveText(/^Keep the old API\?nocoder.*alice answered$/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:aaaaaaaa'), Locator.attr('data-question-preview')))
         .toHaveText('no')
         .expect(Locator.attr('data-question-row', 'a:ak000001'))
@@ -379,6 +445,7 @@ describe('Questions panel', () => {
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: 5 }] }))
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-new', 'true')))
         .toExist()
     }),
@@ -439,6 +506,53 @@ describe('Questions panel', () => {
     }),
   )
 
+  // Owner 2026-12-18: the Answered tab was one undated heap; it reads as a log grouped by the day each answer was given.
+  it.effect('scene: the Answered tab groups answers by day: Today, Yesterday, Previous 7 days, then the date', () =>
+    Effect.gen(function* () {
+      const now = new Date(2026, 11, 18, 16, 0).getTime()
+      const answeredOn = (id: string, at: number) =>
+        row({
+          id,
+          text: `Question ${id}`,
+          status: 'answered',
+          detail: '',
+          mark: 'done',
+          answer: { kind: 'text', text: 'yes', selected: [], custom: 'yes', by: 'alice', at, messageId: null },
+          askedAt: at - 60_000,
+          answeredAt: at,
+          updatedAt: at,
+        })
+      const days = questionBoardOf(
+        [
+          answeredOn('q:week0001', new Date(2026, 11, 15, 9, 0).getTime()),
+          answeredOn('q:today001', new Date(2026, 11, 18, 9, 0).getTime()),
+          answeredOn('q:old00001', new Date(2026, 11, 8, 9, 0).getTime()),
+          answeredOn('q:yday0001', new Date(2026, 11, 17, 22, 0).getTime()),
+        ],
+        { now, viewer: 'person:alice' },
+      )
+      const s = yield* HtmlScene.make(Questions, {})
+      s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
+        .resolve(questionsUrl.writing, undefined)
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: days, now }))
+        .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
+      const heads = [
+        { title: 'Today', id: 'q:today001' },
+        { title: 'Yesterday', id: 'q:yday0001' },
+        { title: 'Previous 7 days', id: 'q:week0001' },
+        { title: 'Dec 8', id: 'q:old00001' },
+      ]
+      s.expect(Locator.attr('data-questions-group-head')).toHaveCount(heads.length)
+      for (const { title, id } of heads)
+        s.expect(Locator.attr('data-questions-group-head', `answered:${title}`))
+          .toHaveText(new RegExp(`^${title}1$`, 'u'))
+          .expect(Locator.inside(Locator.attr('data-questions-group', `answered:${title}`), Locator.attr('data-question-row', id)))
+          .toExist()
+    }),
+  )
+
   it.effect('scene: the direction dropdown keeps only what you asked, on the tab already shown', () =>
     Effect.gen(function* () {
       const s = yield* opened({ status: 'answered' })
@@ -463,6 +577,7 @@ describe('Questions panel', () => {
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toHaveAttribute('aria-expanded', 'true')
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-answer', 'q:bbbbbbbb'))
         .toHaveText(/yes/u)
     }),
@@ -476,6 +591,7 @@ describe('Questions panel', () => {
         .toHaveAttribute('data-question-group', 'open')
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         // An Answer with nothing chosen stays disabled and the old helper sentence is gone: the rows explain the choice.
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveAttribute('disabled', '')
@@ -489,31 +605,31 @@ describe('Questions panel', () => {
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveAttribute('disabled', false)
         .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
-        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '' }))
+        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '', threadId: 't-1', callId: null }))
         .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
         .expectHas(LoadBoard.make({ thread: '' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: answeredBoard }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
     }),
   )
 
-  it.effect('scene: an answered row leaves Open at the press, before questions.answer replies', () =>
+  // The kit radio emits nothing for the value already picked, so a picked answer could not be taken back (2026-12-18).
+  it.effect('scene: clicking the picked choice again clears it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
-        .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
-        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '' }))
-        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toBeAbsent()
-        // A read from before the answer landed keeps the row answered: the press is not undone by a stale board.
-        .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
-        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toBeAbsent()
+        .expect(Locator.attr('data-question-choice', 'no'))
+        .toHaveAttribute('aria-checked', 'true')
+        .click(Locator.attr('data-question-choice', 'no'))
+        .expect(Locator.attr('data-question-choice', 'no'))
+        .toHaveAttribute('aria-checked', 'false')
+        .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
+        .toHaveAttribute('disabled', '')
     }),
   )
 
@@ -547,15 +663,15 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .click(Locator.attr('data-question-skip', 'q:bbbbbbbb'))
-        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toBeAbsent()
         .resolve(AnswerQuestion, QuestionsMessage.AnswerFailed({ id: 'q:bbbbbbbb', message: 'the question was withdrawn' }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toHaveAttribute('data-question-group', 'open')
         .expect(Locator.text('the question was withdrawn'))
         .toExist()
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .expectMount(PluginComposer.Completion({}))
     }),
   )
 
@@ -565,13 +681,14 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-use-reply', 'm-42'))
         .toHaveText('Use this reply')
         .click(Locator.attr('data-question-use-reply', 'm-42'))
-        .expectHas(UseReplyCommand.make({ id: 'q:bbbbbbbb', messageId: 'm-42' }))
+        .expectHas(UseReplyCommand.make({ id: 'q:bbbbbbbb', messageId: 'm-42', threadId: 't-1', callId: null, selected: ['yes'], custom: '' }))
         .resolve(UseReplyCommand, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
         .expectHas(LoadBoard.make({ thread: '' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: answeredBoard }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
     }),
@@ -583,6 +700,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveText('Answer')
         .expect(Locator.attr('data-question-skip', 'q:bbbbbbbb'))

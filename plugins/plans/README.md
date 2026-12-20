@@ -14,6 +14,7 @@ other.
 ```ts
 type Condition =
   | { _tag: 'Checks'; checks?: string[] } // deterministic: checks.run then checks.done
+  | { _tag: 'Guard'; guardId: string } // deterministic: guards.eval is met; unmet or unknown runs the round
   | { _tag: 'Judge'; criteria: string; agent?: string } // a separate judgement, through decide.ask
   | { _tag: 'Approval'; reason: ApprovalReason; by?: string[]; note?: string; timeoutHours?: number }
   | { _tag: 'Event'; name: string; where?: WhereClause[]; timeoutHours?: number }
@@ -25,7 +26,7 @@ type Step = {
   do?: string // the agent instruction a round follows; empty for a pure gate
   condition: Condition
   needs?: string[] // step keys this step waits for; it starts only once they proved their condition
-  probe?: 'first' | 'never' // 'first': ask a Checks condition before the first round; default 'never'
+  probe?: 'first' | 'never' // 'first': ask a Checks or Guard condition before the first round; default 'never'
   loop?: StepLoop // maxRounds (default 20, cap 256), maxCostMicros, timeoutMillis, stallRounds
   onFail?: { repair: string } // one repair round with this instruction, then the loop continues
   after?: Action[] // runs once the condition holds, before the next step
@@ -45,11 +46,12 @@ rules a workflow's steps and a swarm's tasks use.
 
 By default a step spends one agent round and _then_ checks its condition, so a plan whose work is already done (a
 previous run landed it, a person fixed it by hand) pays a model turn to learn nothing. `probe: 'first'` flips that for a
-`Checks` step: the check is asked first, and when it already holds the step is done on its receipt with **no agent turn**
+`Checks` or `Guard` step: the check is asked first, and when it already holds the step is done on its receipt with **no agent turn**
 and **no declared `run` actions** (the passing check is the proof that work happened; repeating it would double a side
 effect). The probe is journaled (`step:<key>:probe-<n>`) whether it passes or fails, so the journal says why a round was
-needed. Off by default, and only a `Checks` step may ask for it: a judge needs the round's evidence, a person or an event
-is a wait. Measured plan: [plans/32 §5](../../plans/32-plans-as-steps.md).
+needed. Off by default, and only a `Checks` or `Guard` step may ask for it: a judge needs the round's evidence, a person or an event
+is a wait. A `Guard` step passes only on `met`: `unknown` runs the round like `unmet`, never passes on a guess, and a
+guard id that does not exist is refused at `plans.start`. Measured plan: [plans/32 §5](../../plans/32-plans-as-steps.md).
 
 Three plans to copy and adapt live in [examples/](examples/): a dependency upgrade, a fix-and-ship and a release.
 

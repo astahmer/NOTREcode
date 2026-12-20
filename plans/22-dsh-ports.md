@@ -12,7 +12,7 @@ first-party code. This plan ranks every package under `~/dev/dshfiles/plugins/@d
 4. **compat**: keep importing it with `notre dsh import` until someone needs more.
 5. **drop**: DSH-shell infrastructure, a native fork of DSH code, or a library whose seam notrecode already has.
 
-Porting follows [`.agents/skills/migrate-dsh-plugin`](../.agents/skills/migrate-dsh-plugin/SKILL.md). A port keeps
+Porting reimplements the package against notrecode operations and contributions (AGENTS.md "Adopt, port or build"). A port keeps
 provenance (package, version, MIT) and must not clash with its compat import: imports are `dsh-<package>.*`, ports use
 their own ids ([plugins/dsh-compat/test/native-ports.test.ts](../plugins/dsh-compat/test/native-ports.test.ts)).
 

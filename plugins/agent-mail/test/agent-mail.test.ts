@@ -12,7 +12,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
-import { type Message, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
 import { agentMailPlugin, type AgentMailOptions, agentsMail, agentsMailWatch, agentsRead, agentsSend, type Mail, type MailState } from '../src/index.ts'
@@ -31,14 +31,16 @@ const toolOutput = (request: ModelRequest) => {
 const mailIn = (text: string) => /Message (\S+) from (\S+)/u.exec(text)?.slice(1) ?? []
 
 /**
- * One stateless script for both agents. ALPHA asks beta a question by message, ends its turn, and reports the answer
- * when it arrives. BETA answers every message with a reply. With `pingPong`, both keep replying to whatever they get,
- * so only the loop guard stops them.
+ * One stateless script for every agent. ALPHA asks beta a question by message, ends its turn, and reports the answer
+ * when it arrives. BETA answers every message with a reply. With `pingPong`, they keep messaging whatever they get, so
+ * only the loop guard stops them: `repeat` answers the same words every time, `fresh` answers with something new each
+ * time, `cycle` passes each mail on around alpha → beta → gamma → alpha.
  */
 const router =
-  (options: { readonly pingPong: boolean }) =>
+  (options: { readonly pingPong: false | 'repeat' | 'fresh' | 'cycle' }) =>
   (request: ModelRequest): ScriptedTurn => {
     const alpha = request.system?.includes('ALPHA') === true
+    const gamma = request.system?.includes('GAMMA') === true
     if (lastIsTool(request)) return { text: [toolOutput(request).includes('MailRefused') ? 'stopping: the conversation is looping' : 'sent; ending my turn'] }
     const text = lastUser(request)
     const [id, from] = mailIn(text)
@@ -48,7 +50,10 @@ const router =
     }
     if (text.includes('FYI')) return { text: ['noted'] }
     if (alpha && !options.pingPong) return { text: [`beta answered: ${text.split('\n')[2] ?? ''}`] }
-    return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body: alpha ? 'ping' : '4' } }] }
+    if (options.pingPong === 'cycle')
+      return { toolCalls: [{ name: 'agents_send', params: { to: alpha ? 'agent:beta' : gamma ? 'agent:alpha' : 'agent:gamma', body: `about ${id}` } }] }
+    const body = options.pingPong === 'fresh' ? `about ${id}` : alpha ? 'ping' : '4'
+    return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body } }] }
   }
 
 /**
@@ -82,7 +87,7 @@ const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
 
 const session = <A, E>(
   options: {
-    readonly pingPong: boolean
+    readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
     readonly mail?: AgentMailOptions
     readonly budgets?: BudgetsOptions
     readonly calls?: { count: number }
@@ -126,6 +131,7 @@ const session = <A, E>(
             agents: [
               { id: 'alpha', model: 'scripted/default', systemPrompt: 'ALPHA: ask beta, report its answer.', tools: ['agents.send', 'agents.read'] },
               { id: 'beta', model: 'scripted/default', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] },
+              { id: 'gamma', model: 'scripted/default', systemPrompt: 'GAMMA: pass every message on.', tools: ['agents.send'] },
             ],
           }),
         ],
@@ -146,6 +152,7 @@ const session = <A, E>(
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
 const alice = human('alice', { correlationId: 'test' })
+const bob = human('bob', { correlationId: 'none' })
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -170,6 +177,28 @@ const agentSays = (thread: string, prefix: string) =>
   )
 
 const stamps = (mail: Mail) => [mail.createdAt > 0, mail.deliveredAt !== null, mail.readAt !== null, mail.answeredAt !== null]
+
+/** Alpha starts talking to beta in a new thread; the first refused mail, and every mail's (depth, sent or refused). */
+const talkUntilRefused = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'ping pong' })
+  yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Start talking to beta.' }] })
+  // Subscribed before the first message: the refusal may come from a later turn than the one started here.
+  const refused = yield* Effect.forkChild(
+    kernel.stream(agentsMailWatch, {}).pipe(
+      Stream.filter(mail => mail.state === 'refused'),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+    { startImmediately: true },
+  )
+  yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha' })
+  const refusal = yield* Fiber.join(refused)
+  const everything = yield* kernel.invoke(agentsRead, { box: 'all', limit: 50 })
+  const hops = everything.toSorted((a, b) => a.depth - b.depth).map(mail => [mail.depth, mail.state === 'refused' ? 'refused' : 'sent'])
+
+  return { refusal, hops }
+})
 
 describe('agent mail', () => {
   it.live(
@@ -257,40 +286,57 @@ describe('agent mail', () => {
   )
 
   it.live(
-    'the loop guard stops two agents replying to each other forever, and records the refusal',
+    'the loop guard stops two agents answering each other with nothing new, and records the refusal',
     () =>
       session(
-        { pingPong: true, mail: { maxDepth: 4 } },
+        { pingPong: 'repeat' },
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(threadsCreate, { title: 'ping pong' })
-          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Start talking to beta.' }] })
-          // Subscribed before the first message: the refusal may come from a later turn than the one started here.
-          const refused = yield* Effect.forkChild(
-            kernel.stream(agentsMailWatch, {}).pipe(
-              Stream.filter(mail => mail.state === 'refused'),
-              Stream.runHead,
-              Effect.map(Option.getOrThrow),
-            ),
-            { startImmediately: true },
-          )
-          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha' })
-          const refusal = yield* Fiber.join(refused)
-          assert.strictEqual(refusal.depth, 5)
-          assert.match(refusal.reason ?? '', /^loop: 5 hops exceed 4/u)
+          const loop = yield* talkUntilRefused
+          assert.match(loop.refusal.reason ?? '', /^loop: repeats mail \S+ with nothing new/u)
+          assert.deepStrictEqual(loop.hops, [
+            [1, 'sent'],
+            [2, 'sent'],
+            [3, 'sent'],
+            [4, 'refused'],
+          ])
+        }),
+      ),
+    15_000,
+  )
 
-          const everything = yield* kernel.invoke(agentsRead, { box: 'all', limit: 50 })
+  it.live(
+    'two agents saying something new each time talk past maxDepth, up to maxPairDepth',
+    () =>
+      session(
+        { pingPong: 'fresh', mail: { maxDepth: 4, maxPairDepth: 8 } },
+        Effect.gen(function* () {
+          const loop = yield* talkUntilRefused
+          assert.match(loop.refusal.reason ?? '', /^loop: 9 hops between two parties exceed 8/u)
           assert.deepStrictEqual(
-            everything.map(mail => [mail.depth, mail.state === 'refused' ? 'refused' : 'sent']).toSorted(),
-            [
-              [1, 'sent'],
-              [2, 'sent'],
-              [3, 'sent'],
-              [4, 'sent'],
-              [5, 'refused'],
-            ],
-            'four hops went through, the fifth was refused',
+            loop.hops,
+            [1, 2, 3, 4, 5, 6, 7, 8].map(depth => [depth, 'sent']).concat([[9, 'refused']]),
+            'a long two-party conversation is not a loop until maxPairDepth',
           )
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a cycle across three agents stops at maxDepth even when each mail says something new',
+    () =>
+      session(
+        { pingPong: 'cycle', mail: { maxDepth: 4, maxPairDepth: 8 } },
+        Effect.gen(function* () {
+          const loop = yield* talkUntilRefused
+          assert.match(loop.refusal.reason ?? '', /^loop: 5 hops across 4 parties exceed 4/u)
+          assert.deepStrictEqual(loop.hops, [
+            [1, 'sent'],
+            [2, 'sent'],
+            [3, 'sent'],
+            [4, 'sent'],
+            [5, 'refused'],
+          ])
         }),
       ),
     15_000,
@@ -311,9 +357,7 @@ describe('agent mail', () => {
           assert.strictEqual(read.state, 'read', "the step's promptThrough reached the message")
           assert.isNotNull(read.runId)
 
-          const toAlice = yield* kernel
-            .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
-            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+          const toAlice = yield* kernel.invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' }).pipe(Effect.provideService(CurrentInvocation, bob))
           assert.deepInclude(toAlice, { toKind: 'human', state: 'delivered' })
           const reading = yield* Effect.forkChild(reaches(toAlice.id, 'read'), { startImmediately: true })
           const items = yield* kernel.invoke(inboxList, {})
@@ -331,16 +375,31 @@ describe('agent mail', () => {
   )
 
   it.live(
+    'mail an agent sends a person is kept in agent mail and never rings their inbox',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const byAgent = yield* kernel
+            .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
+            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+          assert.deepInclude(byAgent, { toKind: 'human', state: 'delivered' })
+          assert.deepStrictEqual((yield* kernel.invoke(inboxList, { status: 'all' })).items, [])
+        }),
+      ),
+    // Boots the local runtime; nothing scripted runs.
+    15_000,
+  )
+
+  it.live(
     'a bulk read settles only the mail it read: a snoozed message stays unread until its own markRead',
     () =>
       session(
         { pingPong: false },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const fromBeta = (body: string) =>
-            kernel
-              .invoke(agentsSend, { to: 'human:alice', body })
-              .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+          const fromBeta = (body: string) => kernel.invoke(agentsSend, { to: 'human:alice', body }).pipe(Effect.provideService(CurrentInvocation, bob))
           const shown = yield* fromBeta('FYI: the build is green.')
           const sleeping = yield* fromBeta('FYI: the deploy is done.')
           const items = (yield* kernel.invoke(inboxList, {})).items
@@ -380,7 +439,7 @@ describe('agent mail', () => {
           const kernel = yield* Kernel
           const sent = yield* kernel
             .invoke(agentsSend, { to: 'human:alice', body: 'FYI: only alice reads this.' })
-            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+            .pipe(Effect.provideService(CurrentInvocation, bob))
           const notice = (yield* kernel.invoke(inboxList, {})).items.find(entry => entry.notification?.subject.id === sent.id)
           if (notice === undefined) return assert.fail('the notice is not in alice’s inbox')
           const provenance = { producer: 'agent-mail', kind: 'mail.received', kindVersion: 1, subject: { kind: 'mail', id: sent.id } }
@@ -430,9 +489,7 @@ describe('agent mail', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const sending = yield* Effect.forkChild(
-              kernel
-                .invoke(agentsSend, { to: 'human:alice', body: 'FYI: sent while you were reading' })
-                .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' }))),
+              kernel.invoke(agentsSend, { to: 'human:alice', body: 'FYI: sent while you were reading' }).pipe(Effect.provideService(CurrentInvocation, bob)),
               { startImmediately: true },
             )
             // The notice is committed and the message is still queued: this is the window the two paths race in.
@@ -470,7 +527,7 @@ describe('agent mail', () => {
             const kernel = yield* Kernel
             const sent = yield* kernel
               .invoke(agentsSend, { to: 'human:alice', body: 'FYI: nobody will read this' })
-              .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+              .pipe(Effect.provideService(CurrentInvocation, bob))
             assert.strictEqual(sent.state, 'failed', 'a refused notice is not a delivery')
             assert.include(sent.reason ?? '', 'unavailable', 'the refusal names why the notice was not stored')
             assert.deepStrictEqual((yield* kernel.invoke(inboxList, {})).items, [], 'nothing reached the inbox')
@@ -511,6 +568,66 @@ describe('agent mail', () => {
             yield* kernel.invokeEncoded('ui.contributions', {}),
           )
           assert.deepInclude(panels, { _tag: 'PanelKind', id: 'agent-mail.messages' }, 'the web panel is a layout contribution')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+  it.live(
+    'the rate limit counts each sending thread apart; a refused report reaches its recipient once as a notice',
+    () =>
+      session(
+        { pingPong: false, mail: { rateLimit: { max: 2, perSeconds: 3_600 } } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const first = yield* kernel.invoke(threadsCreate, { title: 'child one' })
+          const second = yield* kernel.invoke(threadsCreate, { title: 'child two' })
+          // Every Claude Code child calls in through the same MCP identity: only its thread tells them apart.
+          const report = (child: string, body: string) =>
+            kernel
+              .invoke(agentsSend, { to: `thread:${parent.id}`, body, wake: false })
+              .pipe(Effect.provideService(CurrentInvocation, agent('mcp:claude-code', { correlationId: `${child}-${body}`, scope: { thread: child } })))
+          yield* report(first.id, 'one: started')
+          yield* report(first.id, 'one: halfway')
+          yield* report(second.id, 'two: started')
+          yield* report(second.id, 'two: halfway')
+          const over = yield* Effect.flip(report(first.id, 'one: done, tests green'))
+          assert.deepInclude(over, { _tag: 'MailRefused', reason: 'rateLimited' })
+          assert.include(over.hint, parent.id, 'the sender is told its recipient heard of the refusal')
+          yield* Effect.flip(report(first.id, 'one: done, again'))
+
+          const posted = (yield* kernel.invoke(messagesList, { thread: parent.id })).messages.map(textOf)
+          const notices = posted.filter(text => text.includes('rate limit'))
+          assert.strictEqual(notices.length, 1, 'one notice per sending thread and window, not one per refusal')
+          assert.include(notices[0], first.id, 'the notice names the sending thread')
+          assert.include(notices[0], 'one: done, tests green', 'the notice carries the refused body')
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+  it.live(
+    'by default only a burst is refused: a child reporting all along is never stopped, thirty mails in a minute are',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parent = yield* kernel.invoke(threadsCreate, { title: 'coordinator' })
+          const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+          const report = (n: number) =>
+            kernel
+              .invoke(agentsSend, { to: `thread:${parent.id}`, body: `progress ${n}`, wake: false })
+              .pipe(Effect.provideService(CurrentInvocation, agent('mcp:claude-code', { correlationId: `report-${n}`, scope: { thread: child.id } })))
+          const sent = yield* Effect.forEach(
+            Array.from({ length: 30 }, (_, n) => n + 1),
+            report,
+          )
+          assert.deepStrictEqual(new Set(sent.map(mail => mail.state)), new Set(['delivered']), 'thirty reports in a row all arrive')
+          const burst = yield* Effect.flip(report(31))
+          assert.deepInclude(burst, { _tag: 'MailRefused', reason: 'rateLimited' })
+          assert.include(burst.message, 'in the last 60 seconds', 'the window is a burst, not an hour')
         }),
       ),
     // Boots the local runtime (SQLite, every built-in).

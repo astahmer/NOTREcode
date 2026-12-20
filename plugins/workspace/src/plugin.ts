@@ -104,7 +104,7 @@ export interface WorkspaceOptions {
   readonly vcsJj?: boolean | undefined
   /** The `jj` executable; `jj` on `PATH` by default. */
   readonly command?: string
-  /** A `jj` command still running after this long is killed. Default 60 s. */
+  /** Ordinary JJ commands time out after 60 s by default. Workspace checkout waits for JJ to exit. */
   readonly timeoutMs?: number
   /**
    * A recipe setup command still running after this long is killed with its process group. Default 10 min: installing
@@ -228,11 +228,11 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // A destructive git command in a colocated checkout is refused before it runs: jj could not undo it.
         ...gitGuardContributions({ fs, path }),
         // Agents land through the queue: a shell command that moves or publishes local main is refused before it runs.
-        ...localMainGuardContributions(),
+        ...localMainGuardContributions({ fs, path }),
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
-        ...workspaceLeftovers({ fs, path }),
+        ...workspaceLeftovers({ jj, fs, path }),
         ...jjWorkspaceLeftovers({ jj, fs, path }),
         ...WorkspaceLeftovers.detail({ jj, fs, path }),
         ...WorkspaceLeftovers.land({ jj }),

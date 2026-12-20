@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
-import { questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
+import { AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -26,7 +26,7 @@ import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
@@ -57,11 +57,13 @@ import {
   launchStep,
   warmStep,
 } from './external-receipt.ts'
+import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
+import { type CliCacheWarmer, pingSpend } from './cli-cache-warm.ts'
 import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
 import { SessionLines } from './session-lines.ts'
 import { cliModel } from './protocols.ts'
@@ -185,7 +187,8 @@ const failureHint = (input: {
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 export const refusalOf = (text: string): 'quota' | 'auth' | null => {
-  if (/usage limit|rate[ _-]?limit|limit reached|hit your limit|quota|out of credits|insufficient_quota|\b429\b/i.test(text)) return 'quota'
+  if (/usage limit|rate[ _-]?limit|limit reached|hit your (?:\w+ )?limit|spend limit|quota|out of credits|insufficient_quota|\b429\b/i.test(text))
+    return 'quota'
   if (/not logged in|please run \/login|unauthori[sz]ed|authenticat|\b401\b|invalid api key|login required|not signed in/i.test(text)) return 'auth'
   return null
 }
@@ -272,6 +275,11 @@ export interface TurnDeps {
   readonly auth: 'cli' | 'oidc'
   /** Park a turn with no usable account as a durable wait for sign-in instead of failing. */
   readonly waitForSignIn: boolean
+  /**
+   * Called once a drive settles a turn on a quota refusal no account was left to answer, before the turn fails: the
+   * runtime decides there whether a strict follow-up waits for the reset (`quotaResume`).
+   */
+  readonly quotaSpent: (spent: { readonly runId: string; readonly threadId: string }) => Effect.Effect<void, never, Kernel>
   /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
@@ -299,6 +307,8 @@ export interface TurnDeps {
   readonly keeperHome: string | null
   /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
   readonly keeperAttachTimeoutMs: number
+  /** Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none. */
+  readonly cacheWarm: { readonly warmer: CliCacheWarmer; readonly lifetimeMs: number; readonly durationMs: number } | null
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
   readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly maxWarmIdle: number } | null
   /**
@@ -506,6 +516,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const stored = yield* Deferred.make<void>()
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
               Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
+              Effect.provideService(AskedOnRunCard, true),
               withInvocation(as),
               Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
               Effect.catch(() => Effect.succeed(blank)),
@@ -560,6 +571,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
+    const failureCause = yield* Ref.make<string | null>(null)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
     const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag'> | null>(null)
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
@@ -571,6 +583,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const noSpend: ExternalSpent = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, costMicros: 0 }
     const processSpent = yield* Ref.make(noSpend)
     const sessionSpent = yield* Ref.make(noSpend)
+    /** The running totals of the turn's last report: what a resume of its session restores, so a ping takes them off. */
+    const lastReported = yield* Ref.make(noSpend)
     const toolCalls = yield* Ref.make(0)
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
@@ -723,19 +737,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const subagentThreads = new Map<string, string>()
     const startedByLaunch = new Map<string, { readonly name: string | null; readonly model: string | null }>()
     const launches = new SubagentLaunches()
-    yield* ExternalThreadHistory.each({
-      threadId: input.threadId,
-      visit: message => {
-        for (const part of message.parts) {
-          if (part._tag === 'ToolCall') launches.noteCall(part.callId, part.tool, part.input)
-          if (part._tag === 'ToolResult') launches.noteResult(part.callId, part.output)
-          if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
-            const data = SubagentThreads.decode(part.data)
-            if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+    // Read once, the first time a subagent reports: a long thread's whole history is hundreds of MB of decoded parts, and
+    // most turns launch no subagent.
+    const launchedBefore = yield* Effect.cached(
+      ExternalThreadHistory.each({
+        threadId: input.threadId,
+        visit: message => {
+          for (const part of message.parts) {
+            if (part._tag === 'ToolCall') launches.noteCall(part.callId, part.tool, part.input)
+            if (part._tag === 'ToolResult') launches.noteResult(part.callId, part.output)
+            if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
+              const data = SubagentThreads.decode(part.data)
+              if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+            }
           }
-        }
-      },
-    })
+        },
+      }).pipe(Effect.provideService(Kernel, kernel)),
+    )
     /**
      * The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. It records
      * the route the subagent runs on, so its header and composer name this runtime, account and model, not a default.
@@ -750,7 +768,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (known !== undefined) return { threadId: known, made: false }
         const launchInput = launches.inputOf(launch)
         const title = SubagentThreads.title(started?.name ?? SubagentThreads.nameOf(launchInput), ThreadTitles.fromParts(first))
-        const made = yield* kernel.invoke(threadsCreate, input.project === undefined ? { title } : { title, project: input.project }).pipe(withInvocation(as))
+        const made = yield* kernel.invoke(threadsCreate, SubagentThreads.createInput({ title, project: input.project })).pipe(withInvocation(as))
         yield* kernel.invoke(threadsLink, { threadId: made.id, parentId: input.threadId, kind: 'subagent' }).pipe(withInvocation(as))
         subagentThreads.set(launch, made.id)
         const route = SubagentThreads.routeOf({
@@ -823,7 +841,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Failure') {
-            yield* Ref.set(failure, event.message)
+            if (event.cause === true) yield* Ref.set(failureCause, event.message)
+            const cause = yield* Ref.get(failureCause)
+            yield* Ref.set(failure, cause === null || event.message.includes(cause) ? event.message : `${cause}. ${event.message}`)
             continue
           }
           if (event._tag === 'Context') {
@@ -855,6 +875,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               cacheWriteTokens: event.cacheWriteTokens ?? 0,
               costMicros: event.costMicros,
             }
+            yield* Ref.set(lastReported, totals)
             const current = yield* Ref.get(sessionId)
             // A warm CLI process keeps its cumulative ledger across turns, so its baseline rides with the session's, as
             // a session ledger's does: without it every resumed turn records the whole process total again.
@@ -905,6 +926,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 outputTokens: spent.outputTokens,
                 cachedTokens: spent.cachedTokens,
                 cacheWriteTokens: spent.cacheWriteTokens ?? 0,
+                ...(event.modelCalls === undefined ? {} : { modelCalls: event.modelCalls }),
                 costMicros: spent.costMicros,
                 measured: true,
                 purpose: 'agent',
@@ -951,6 +973,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const event of events) {
             if (event._tag !== 'Subagent') continue
+            yield* launchedBefore.pipe(Effect.catchCause(cause => Effect.logWarning('the subagents this thread launched before could not be read', { cause })))
             const launch = launches.launchOf(event.parent)
             if (event.activity._tag === 'Started') startedByLaunch.set(launch, { name: event.activity.name, model: event.activity.model })
             const own = SubagentThreads.partsOf(event.activity, launches.inputOf(launch))
@@ -1063,6 +1086,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             hint: 'Update NOTREcode and the CLI together: the report format is part of the version this runtime was written for.',
           })
         yield* onEvents(report.read(decoded.value))
+      })
+
+    /**
+     * The spend a failed or killed `codex exec` turn never put on its stream, read from the session's rollout: recorded
+     * through the same session ledger, so a turn whose `turn.completed` already counted it records nothing more.
+     */
+    const unreportedCodexSpend = (environment: Readonly<Record<string, string | null>>, exit: Exit.Exit<ExternalProcessResult, unknown>) =>
+      Effect.gen(function* () {
+        const codexHome = environment['CODEX_HOME']
+        const session = yield* Ref.get(sessionId)
+        const failed = Exit.isFailure(exit) || exit.value.exitCode !== 0 || exit.value.signal !== null || (yield* Ref.get(failure)) !== null
+        if (codexHome === undefined || codexHome === null || session === null || !failed) return
+        const spent = yield* CodexRollout.sessionSpent({ codexHome, sessionId: session }).pipe(withPlatform)
+        if (Option.isSome(spent)) yield* onEvents([spent.value])
       })
 
     const report = deps.protocol.report
@@ -1485,6 +1522,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               extraArgs: deps.args,
               cwd: root.root,
               environment: { ...leasedEnvironment, ...instructions },
+              ownsHome: leased.ownsHome === true,
               protocol: deps.protocol,
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
@@ -1496,7 +1534,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               mcpGateway:
                 deps.mcpGateway === undefined
                   ? undefined
-                  : McpGatewayServers.forTurn(deps.mcpGateway, deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId }),
+                  : yield* McpGatewayServers.reachFrom(
+                      deps.fileSystem,
+                      McpGatewayServers.forTurn(
+                        deps.mcpGateway,
+                        deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId },
+                      ),
+                      { project: root.root, threadId: input.threadId },
+                    ),
               model: runModel,
               effort: input.reasoningEffort ?? null,
               instructions: input.instructions ?? null,
@@ -1529,6 +1574,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
             yield* dispatch({ fenced: request.keeper !== undefined })
+            if (deps.cacheWarm !== null) yield* deps.cacheWarm.warmer.disarm(input.threadId)
             // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
             // this turn reads a local one, so a remote turn keeps the session and usage its report names.
             const saved =
@@ -1549,7 +1595,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     },
                   }
             const outcome = yield* local
-              ? Effect.map(run(deps.spawner, request).pipe(withPlatform), ran => ({ ...ran, ranOn: 'local' }))
+              ? run(deps.spawner, request).pipe(
+                  withPlatform,
+                  Effect.onExit(exit =>
+                    run === runExternalProcess && deps.protocol.id === codexProtocolId ? unreportedCodexSpend(request.environment, exit) : Effect.void,
+                  ),
+                  Effect.map(ran => ({ ...ran, ranOn: 'local' })),
+                )
               : runRemoteExternalProcess({
                   ...request,
                   workerId: host,
@@ -1568,6 +1620,75 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             // A remote turn's report was saved into the same directory by `fleet.exec`'s `Collected`, and read the same way.
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
+            // A temporary instructions directory is gone after this attempt: a ping without it would miss the cache.
+            const warm = deps.cacheWarm
+            const warmSession = yield* Ref.get(sessionId)
+            if (warm !== null && local && outcome.exitCode === 0 && outcome.signal === null && instructionsDirectory === null && warmSession !== null) {
+              const spent = yield* Ref.make<Extract<ExternalEvent, { readonly _tag: 'Usage' }> | undefined>(undefined)
+              const session = yield* Ref.get(lastReported)
+              const ping = runExternalProcess(deps.spawner, {
+                ...request,
+                // The turn's own launch, so the ping reads the prefix it wrote; nothing is saved to the session.
+                extraArgs: [...deps.args, '--no-session-persistence'],
+                prompt: 'Reply with ok.',
+                images: [],
+                sessionId: warmSession,
+                exportDir: null,
+                askPermission: request.askPermission === undefined ? undefined : () => Effect.succeed(false),
+                askQuestion: request.askQuestion === undefined ? undefined : () => Effect.succeed([]),
+                register: () => Effect.void,
+                unregister: () => Effect.void,
+                onEvents: events => Effect.forEach(events, event => (event._tag === 'Usage' ? Ref.set(spent, event) : Effect.void), { discard: true }),
+                onNotifications: () => Effect.void,
+                keeper: undefined,
+              }).pipe(
+                withPlatform,
+                Effect.andThen(Ref.get(spent)),
+                Effect.map(usage =>
+                  usage === undefined
+                    ? undefined
+                    : {
+                        usage,
+                        own: pingSpend({
+                          reported: {
+                            inputTokens: usage.inputTokens,
+                            outputTokens: usage.outputTokens,
+                            cachedTokens: usage.cachedTokens,
+                            cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+                            costMicros: usage.costMicros,
+                          },
+                          session: { ...session, cacheWriteTokens: session.cacheWriteTokens ?? 0 },
+                        }),
+                      },
+                ),
+                Effect.tap(read =>
+                  read === undefined
+                    ? Effect.void
+                    : kernel
+                        .invoke(usageRecord, {
+                          provider: read.usage.provider,
+                          model: read.usage.model ?? runModel ?? deps.protocol.defaultModel,
+                          thread: input.threadId,
+                          ...attribution(leased.account),
+                          ...read.own,
+                          measured: true,
+                          purpose: 'cache-warm',
+                        })
+                        .pipe(withInvocation(as)),
+                ),
+                Effect.map(read => read?.own),
+                Effect.catchCause(cause =>
+                  Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined),
+                ),
+              )
+              yield* warm.warmer.arm({
+                threadId: input.threadId,
+                ping,
+                lifetimeMs: warm.lifetimeMs,
+                durationMs: warm.durationMs,
+                promptTokens: (yield* Ref.get(context))?.tokens ?? 0,
+              })
+            }
 
             return outcome
           })
@@ -1615,13 +1736,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             reason: refusal,
             message: (reported ?? result.stderr).slice(0, 500),
           })
-          .pipe(withInvocation(as))
+          .pipe(
+            withInvocation(as),
+            // No plugin records refusals for this agent (a keyed runtime such as Command Code): the CLI's own failure stands.
+            Effect.catchTag('ResolutionError', () => Effect.succeed({ retry: false })),
+          )
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
-          return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount] }
+          return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
         failed.push(ranAccount)
-        refused = { ...result, account: ranAccount, failedAccounts: failed }
+        refused = { ...result, account: ranAccount, failedAccounts: failed, refusal }
         yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': refusal })
       }
     })
@@ -1827,6 +1952,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const outcome = settled.value.result
     const storedSession = settled.value.sessionId
     const reportedFailure = settled.value.failure
+    if (outcome.refusal === 'quota' && scope.mode === 'forward')
+      yield* deps.quotaSpent({ runId, threadId: input.threadId }).pipe(Effect.provideService(Kernel, kernel))
 
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed

@@ -82,7 +82,7 @@ describe('ContextCard', () => {
       ],
       actions: [
         { id: 'open', title: 'Open in editor', command: 'page.hostopen.open', input: {}, beside: 'Folder' },
-        { id: 'land', title: 'Land', command: 'page.workspace.land', input: {} },
+        { id: 'land', title: 'Land', command: 'page.workspace.land', input: {}, head: true },
       ],
     } as const
     assert.strictEqual(decode(card)._tag, 'Success')
@@ -96,10 +96,10 @@ describe('ContextCard', () => {
       ['2 revisions into main', 'main'],
     )
     assert.deepStrictEqual(
-      shown(2)?.actions.map(action => [action.id, action.beside]),
+      shown(2)?.actions.map(action => [action.id, action.beside, action.head]),
       [
-        ['open', 'Folder'],
-        ['land', undefined],
+        ['open', 'Folder', undefined],
+        ['land', undefined, true],
       ],
     )
   })
@@ -572,14 +572,16 @@ describe('reading the context cards', () => {
 
 describe('ContextCards.changes', () => {
   // Owner 2026-12-17 (follow-up c): a draft annotation added shows its card at once, not on the column's 30 s timer.
-  it.effect("emits a card's id on each event of its declared watch, with the card's own query input", () =>
+  // 2026-12-19: a watch opens with the state the column has just read (`inbox.watch`'s snapshot): passed on, each thread
+  // tab read `ui.contextCards` again half a second after mounting.
+  it.effect("emits a card's id on each event of its declared watch after the state it opens with, with the card's own query input", () =>
     Effect.gen(function* () {
       const watched = { ...checks, id: 'watched', query: { operation: 'checks.done', input: { threadId: '{threadId}' }, watch: 'checks.watch' } }
       const inputs: Array<Schema.Json> = []
       const events = yield* ContextCards.changes(
         (operation, input) => {
           inputs.push(input)
-          return operation === 'checks.watch' ? Stream.make(1, 2) : Stream.fail('no such watch')
+          return operation === 'checks.watch' ? Stream.make('opened', 1, 2) : Stream.fail('no such watch')
         },
         [checks, watched, { ...watched, id: 'broken', query: { ...watched.query, watch: 'gone.watch' } }],
         't1',

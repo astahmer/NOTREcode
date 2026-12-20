@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",

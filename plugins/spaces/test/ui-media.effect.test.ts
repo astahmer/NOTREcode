@@ -1,4 +1,5 @@
 import { HtmlScene } from '@effect/ui/html/testing'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { HtmlFiles } from '@effect/ui/html'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -11,6 +12,7 @@ import {
   OpenPage,
   PageMediaText,
   PutMedia,
+  ReadMediaLimit,
   RemoveMedia,
   SpacesMessage,
   SpacesNoDeps,
@@ -167,7 +169,7 @@ describe('Spaces panel: media and preview', () => {
     }),
   )
 
-  it.effect('scene: a file over the limit is refused with that limit, and never leaves the browser', () =>
+  it.effect('scene: a file over the limit is refused with that limit and a one-press raise to its size, and never leaves the browser', () =>
     Effect.gen(function* () {
       const tooBig = pngFile('huge.png', maxMediaBytes + 1024 * 1024)
       const scene = yield* opened('Ship the launch.\n')
@@ -175,6 +177,9 @@ describe('Spaces panel: media and preview', () => {
         .click(Locator.attr('data-page-attach'))
         .expectHas(HtmlFiles.Pick.make({ multiple: false }))
         .resolve(HtmlFiles.Pick, { opened: true, files: [tooBig] })
+        // The limit is read again before a refusal: the one the panel loaded may have been raised since.
+        .expectExact(ReadMediaLimit.make({ file: tooBig }))
+        .resolve(ReadMediaLimit, SpacesMessage.ReadMediaLimit({ file: tooBig, limit: maxMediaBytes }))
         // Nothing is stored: the refusal happens before a byte is read, and it names the limit and the command that raises it.
         .expectNone()
         .expect(Locator.attr('data-spaces-error'))
@@ -182,13 +187,43 @@ describe('Spaces panel: media and preview', () => {
         .expect(Locator.attr('data-spaces-error'))
         .toHaveText(/over the 20\.0 MB one media may hold/)
         .expect(Locator.attr('data-spaces-error'))
-        .toHaveText(/raise it with `notre config set artifacts\.maxBytes 20971520`/)
+        .toHaveText(/raise it with `notre config set artifacts\.maxBytes 22020096`/)
+        // The raise is one press: to the file's own size, so the same attach then fits.
+        .expect(Locator.attr(HintActions.attribute, HintActions.encode({ _tag: 'ConfigSet', key: 'artifacts.maxBytes', value: '22020096' })))
+        .toHaveText('Set artifacts.maxBytes')
         .expect(Locator.attr('data-media'))
         .toHaveCount(0)
       assert.strictEqual(
         PageMediaText.tooLarge('x.wav', 1024 * 1024, maxMediaBytes),
-        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise it with `notre config set artifacts.maxBytes 20971520`.',
+        'x.wav is 1.0 MB, over the 20.0 MB one media may hold. Attach a smaller file, or raise it with `notre config set artifacts.maxBytes 1048576`.',
       )
+    }),
+  )
+
+  it.effect('scene: a limit raised after the panel loaded lets the same file through, and clears the refusal', () =>
+    Effect.gen(function* () {
+      const file = pngFile('diagram.png', 5000)
+      const stored = media({ uri: 'artifact:sha256:d1a9', name: 'diagram.png', size: file.size })
+      const scene = yield* opened('Ship the launch.\n', { mediaMaxBytes: 2048 })
+      scene
+        .click(Locator.attr('data-page-attach'))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [file] })
+        .resolve(ReadMediaLimit, SpacesMessage.ReadMediaLimit({ file, limit: 2048 }))
+        .expect(Locator.attr('data-spaces-error'))
+        .toHaveText(/over the 2 KB one media may hold/)
+        // The refusal's button set artifacts.maxBytes to 5000; Attach again reads that.
+        .click(Locator.attr('data-page-attach'))
+        .resolve(HtmlFiles.Pick, { opened: true, files: [file] })
+        .resolve(ReadMediaLimit, SpacesMessage.ReadMediaLimit({ file, limit: 5000 }))
+        .expectHas(PutMedia.make({ page: 'launch/plan', file }))
+        .expect(Locator.attr('data-spaces-error'))
+        .toHaveText('')
+        .resolve(
+          PutMedia,
+          SpacesMessage.AttachedMedia({ name: 'diagram.png', text: bodyWith(`![diagram.png](${stored.uri})`), version: 8, rev: 4, media: [stored] }),
+        )
+        .expect(Locator.attr('data-media', stored.uri))
+        .toExist()
     }),
   )
 
@@ -213,7 +248,7 @@ describe('Spaces panel: media and preview', () => {
       // A file past the configured limit is still refused, and the words carry the limit the panel read.
       assert.strictEqual(
         PageMediaText.tooLarge('take.wav', 60 * 1024 * 1024, configured),
-        'take.wav is 60.0 MB, over the 50.0 MB one media may hold. Attach a smaller file, or raise it with `notre config set artifacts.maxBytes 52428800`.',
+        'take.wav is 60.0 MB, over the 50.0 MB one media may hold. Attach a smaller file, or raise it with `notre config set artifacts.maxBytes 62914560`.',
       )
     }),
   )

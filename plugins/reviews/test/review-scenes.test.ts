@@ -115,7 +115,7 @@ describe('Review scenes', () => {
 
   it('the error scene fails reviews.threadDiff with the message the panel shows, as the kernel’s own failure', () => {
     const kernel = kernelFor('reviews-thread-diff-error')
-    assert.include(failureOf(kernel.client.invoke(reviewsThreadDiff, diffInput)).message, 'change set failed')
+    assert.include(failureOf(kernel.client.invoke(reviewsThreadDiff, diffInput)).message, 'changes failed')
     assert.deepStrictEqual(kernel.refusedCalls(), [])
   })
 

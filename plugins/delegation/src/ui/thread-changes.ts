@@ -1,6 +1,6 @@
 import { runsWatch } from '@notrecode/runs/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { messagesWatch } from '@notrecode/threads/contracts'
+import { latestMessages } from '@notrecode/threads/latest-messages'
 import { Effect, Stream } from 'effect'
 
 /**
@@ -15,7 +15,7 @@ export const threadChanges = (threadId: string): Stream.Stream<void, never, Kern
     KernelClient.use(client =>
       Effect.succeed(
         Stream.merge(
-          client.stream(messagesWatch, { thread: threadId, tail: 1 }).pipe(Stream.catchCause(() => Stream.empty)),
+          latestMessages(threadId).pipe(Stream.catchCause(() => Stream.empty)),
           client.stream(runsWatch, { threadId, fromNow: true }).pipe(
             Stream.filter(entry => entry.event._tag === 'Lifecycle'),
             Stream.catchCause(() => Stream.empty),

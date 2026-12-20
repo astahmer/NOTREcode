@@ -14,8 +14,8 @@ import {
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { Deferred, Effect, Exit, Path, Stream } from 'effect'
-import { fleetEnrollCommand } from '../src/cli/fleet.ts'
-import { fleetWorkers } from '../src/contracts.ts'
+import { fleetEnrollCommand, fleetHostsCommand, fleetPauseCommand, fleetResumeCommand } from '../src/cli/fleet.ts'
+import { fleetHosts, fleetWorkers } from '../src/contracts.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, startCluster } from './cluster.ts'
 
@@ -143,6 +143,52 @@ describe('notre fleet enroll takes --worker-id', () => {
           assert.match(plain, /^notre worker join \S+ --token \S+$/mu)
           assert.notInclude(plain, '--id')
           assert.match(reusable.stderr.join('\n'), /the token stays valid for \d+ s; run this again for a fresh one/u)
+        }),
+      ),
+    15_000,
+  )
+})
+
+describe('notre fleet pause and resume', () => {
+  // 15 s: a real worker over a loopback WebSocket, as the other cluster tests take.
+  it.live(
+    'pauses a host until resumed or for some minutes, and lists it with its pause',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const calls: Array<ServerCall> = []
+          const provide = <A, E, R>(recorded: Recorded, effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              Effect.provideService(Caller, neverLocal),
+              Effect.provideService(Confirm, neverAsked),
+              Effect.provideService(Output, recordingOutput(recorded)),
+              Effect.provideService(Server, recordingServer({ kernel: cluster.kernel, calls })),
+            )
+          const pausedOf = Effect.map(cluster.kernel.invoke(fleetHosts, {}), known => known.hosts.find(host => host.id === 'worker-1'))
+
+          const timed: Recorded = { stdout: [], stderr: [] }
+          yield* provide(timed, fleetPauseCommand.run({ args: { host: 'worker-1' }, flags: { minutes: 60 }, prepared: undefined, usage: 'notre fleet pause' }))
+          assert.deepStrictEqual(calls.at(-1)?.input, { host: 'worker-1', pauseMinutes: 60 })
+          assert.match(timed.stdout.join('\n'), /^worker-1: paused · 60 min left; work it holds finishes, `notre fleet resume worker-1` lets new work in$/mu)
+          assert.isNotNull((yield* pausedOf)?.pausedUntil)
+
+          const listed: Recorded = { stdout: [], stderr: [] }
+          yield* provide(listed, fleetHostsCommand.run({ args: {}, flags: {}, prepared: undefined, usage: 'notre fleet hosts' }))
+          assert.match(listed.stdout.join('\n'), /worker-1\s+paused · 60 min left/u)
+          assert.match(listed.stderr.join('\n'), /^1 host · 1 connected · 1 paused$/mu)
+
+          const held: Recorded = { stdout: [], stderr: [] }
+          yield* provide(held, fleetPauseCommand.run({ args: { host: 'worker-1' }, flags: {}, prepared: undefined, usage: 'notre fleet pause' }))
+          assert.deepStrictEqual(calls.at(-1)?.input, { host: 'worker-1', pauseMinutes: 0 }, 'no --minutes pauses until resumed')
+          assert.match(held.stdout.join('\n'), /^worker-1: paused until resumed;/mu)
+          assert.isNull((yield* pausedOf)?.pausedUntil)
+
+          const resumed: Recorded = { stdout: [], stderr: [] }
+          yield* provide(resumed, fleetResumeCommand.run({ args: { host: 'worker-1' }, flags: {}, prepared: undefined, usage: 'notre fleet resume' }))
+          assert.deepStrictEqual(calls.at(-1)?.input, { host: 'worker-1', resume: true })
+          assert.isFalse((yield* pausedOf)?.paused)
+          assert.notInclude(resumed.stdout.join('\n'), 'paused')
         }),
       ),
     15_000,

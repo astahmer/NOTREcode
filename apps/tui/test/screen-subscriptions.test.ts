@@ -54,7 +54,8 @@ const pairKey = (subscriber: string, target: string) => `${subscriber}->${target
 /** One entry of a read: `thread` is the end the reader does not already hold, as `threads.subscriptions` defines it. */
 const entryOf = (edge: Edge, rows: Rows, end: 'subscriber' | 'target') => {
   const key = pairKey(edge.subscriber, edge.target)
-  return { thread: edge[end], title: edge.title, muted: rows.muted.includes(key), source: edge.source, since, events: ['turn' as const] }
+  const origin = `${edge.source === 'create' ? 'created' : 'asked to watch'} ${end === 'target' ? 'here' : 'this thread'}`
+  return { thread: edge[end], title: edge.title, muted: rows.muted.includes(key), source: edge.source, origin, since, events: ['turn' as const] }
 }
 
 /** The three contracts, over one table: the screen reads it, `m` and `x` write it, and the reload reads the result. */

@@ -214,7 +214,7 @@ describe.skipIf(!hasDshfiles)('dsh-compat: real dshfiles plugins, unmodified', (
           report.skipped.filter(row => row.kind === 'service').map(row => row.name),
           ['fs', 'workingDirectory', 'sessions'],
         )
-        assert.include(report.hint, 'migrate-dsh-plugin')
+        assert.include(report.hint, 'notre plugins create')
         assert.include(report.hint, 'tools-core fs.*')
         const imported = yield* compat.invoke(dshImport, { path: `${dshfiles}/apply-patch`, dryRun: true })
         assert.isNull(imported.installed)

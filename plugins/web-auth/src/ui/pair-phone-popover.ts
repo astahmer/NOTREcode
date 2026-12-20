@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -8,9 +8,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { qrView } from '@notrecode/web-plugin/qr'
 import { Effect, Schema } from 'effect'
-import { minutesLeft, mintPairing, Pairing } from './pair-phone.ts'
+import { OriginReach } from '../contracts.ts'
+import { Pairing, PairingFlow } from './pair-phone.ts'
 
 /**
  * The rail foot's QR (owner round 35 #2; dshfiles' phone-pairing `PairingQrButton`): a popover beside the rail with the
@@ -25,7 +25,11 @@ export const PairPopoverMessage = UiSchema.TaggedEnum({
   Minted: { pairing: Pairing, now: Schema.Int },
   Failed: { message: Schema.String },
   PressedAgain: {},
+  Picked: { reach: OriginReach },
+  PressedEnable: { operation: Schema.String, reach: OriginReach },
   PressedTab: {},
+  PressedPublicUrl: {},
+  Ticked: { now: Schema.Number },
 })
 
 export class Configure extends Command.Service<Configure>()('pair-phone-popover/Configure', { args: {}, success: PairPopoverMessage }) {
@@ -34,12 +38,34 @@ export class Configure extends Command.Service<Configure>()('pair-phone-popover/
   )
 }
 
-export class Mint extends Command.Service<Mint>()('pair-phone-popover/Mint', { args: {}, success: PairPopoverMessage, mode: 'switch' }) {
+export class Mint extends Command.Service<Mint>()('pair-phone-popover/Mint', {
+  args: { reach: Schema.NullOr(OriginReach) },
+  success: PairPopoverMessage,
+  mode: 'switch',
+}) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
-      client => () =>
-        mintPairing(client).pipe(
+      client => (args: { readonly reach: OriginReach | null }) =>
+        PairingFlow.mint(client, args.reach).pipe(
+          Effect.map(minted => PairPopoverMessage.Minted(minted)),
+          Effect.catch(error => Effect.succeed(PairPopoverMessage.Failed({ message: describeError(error) }))),
+        ),
+    ),
+  )
+}
+
+/** "Listen on Wi-Fi" or "Turn on Tailscale": the plugin's operation, then a code on the kind it turned on. */
+export class Enable extends Command.Service<Enable>()('pair-phone-popover/Enable', {
+  args: { operation: Schema.String, reach: OriginReach },
+  success: PairPopoverMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => (args: { readonly operation: string; readonly reach: OriginReach }) =>
+        PairingFlow.enableThenMint(client, args.operation, args.reach).pipe(
           Effect.map(minted => PairPopoverMessage.Minted(minted)),
           Effect.catch(error => Effect.succeed(PairPopoverMessage.Failed({ message: describeError(error) }))),
         ),
@@ -75,17 +101,6 @@ const styles = {
   title: css.class({ alignSelf: 'stretch', margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
   placeholder: css.class({ width: '208px', height: '208px', borderRadius: 'md', backgroundColor: 'bg-muted' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', textAlign: 'center' }),
-  link: css.class({
-    maxWidth: '100%',
-    fontFamily: 'mono',
-    fontSize: '2xs',
-    color: 'fg-muted',
-    overflowWrap: 'anywhere',
-    textAlign: 'center',
-    userSelect: 'all',
-  }),
-  warnings: css.class({ margin: 0, paddingLeft: 2, color: 'warning-ink', fontSize: 'xs' }),
-  actions: css.class({ display: 'flex', gap: 1, alignSelf: 'stretch', justifyContent: 'center' }),
 }
 
 const Model = Schema.Struct({
@@ -93,6 +108,7 @@ const Model = Schema.Struct({
   open: Schema.Boolean,
   pairing: Schema.NullOr(Pairing),
   now: Schema.Int,
+  busy: Schema.Boolean,
   error: Schema.String,
 })
 type Model = typeof Model.Type
@@ -113,46 +129,48 @@ const body = Def.fragment((h, model: Model) => {
   const pairing = model.pairing
   if (pairing === null)
     return [h.span.class(styles.placeholder).attr('aria-hidden', 'true'), h.p.class(styles.note).attr('aria-busy', 'true').children('Making a pairing code…')]
-  return [
-    qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this notrecode' }).attr('data-pair-phone', 'qr'),
-    h.p.class(styles.note).children(`Scan it once with the phone's camera. It expires in ${minutesLeft(pairing.expiresAt, model.now)} min.`),
-    h.code.class(styles.link).attr('data-pair-phone', 'link').children(pairing.link),
-    pairing.warnings.length === 0
-      ? null
-      : h.ul
-          .class(styles.warnings)
-          .attr('role', 'status')
-          .children(...pairing.warnings.map(warning => h.li.children(warning))),
-    h.div
-      .class(styles.actions)
-      .children(
-        h.button
-          .attr('type', 'button')
-          .attr('data-pair-phone', 'again')
-          .class(buttonClasses.secondarySm)
-          .on('click', PairPopoverMessage.PressedAgain())
-          .children('New code'),
-        h.button
-          .attr('type', 'button')
-          .attr('data-pair-phone', 'tab')
-          .class(buttonClasses.ghostXs)
-          .on('click', PairPopoverMessage.PressedTab())
-          .children('Open in a tab'),
-      ),
-  ]
+  return PairingFlow.body(h, {
+    pairing,
+    now: model.now,
+    busy: model.busy,
+    onPick: reach => PairPopoverMessage.Picked({ reach }),
+    onEnable: (operation, reach) => PairPopoverMessage.PressedEnable({ operation, reach }),
+    again: PairPopoverMessage.PressedAgain(),
+    onPublicUrl: PairPopoverMessage.PressedPublicUrl(),
+    actions: [
+      h.button
+        .attr('type', 'button')
+        .attr('data-pair-phone', 'tab')
+        .class(buttonClasses.ghostXs)
+        .on('click', PairPopoverMessage.PressedTab())
+        .children('Open in a tab'),
+    ],
+  })
 })
 
 export const PairPhonePopoverNoDeps = Def.make({
-  init: $ => $.set({ compact: null, open: false, pairing: null, now: 0, error: '' }).run(Configure.make()),
+  init: $ => $.set({ compact: null, open: false, pairing: null, now: 0, busy: false, error: '' }).run(Configure.make()),
+  subscriptions: $ => [
+    $.model.open && $.model.pairing?.code
+      ? Subscription.make(
+          'tick',
+          PairingFlow.ticks(now => PairPopoverMessage.Ticked({ now })),
+        )
+      : false,
+  ],
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     // One fresh single-use code per open; closing forgets it (dshfiles' `onOpenChange`).
-    Opened: $ => $.evolve({ open: true, pairing: null, error: '' }).run(Mint.make()),
-    Closed: $ => $.evolve({ open: false, pairing: null, error: '' }),
-    Minted: ($, { pairing, now }) => ($.model.open ? $.evolve({ pairing, now, error: '' }) : $),
-    Failed: ($, { message }) => ($.model.open ? $.evolve({ error: message }) : $),
-    PressedAgain: $ => $.evolve({ pairing: null, error: '' }).run(Mint.make()),
+    Opened: $ => $.evolve({ open: true, pairing: null, busy: true, error: '' }).run(Mint.make({ reach: null })),
+    Closed: $ => $.evolve({ open: false, pairing: null, busy: false, error: '' }),
+    Minted: ($, { pairing, now }) => ($.model.open ? $.evolve({ pairing, now, busy: false, error: '' }) : $),
+    Failed: ($, { message }) => ($.model.open ? $.evolve({ busy: false, error: message }) : $),
+    PressedAgain: $ => $.evolve({ busy: true, error: '' }).run(Mint.make({ reach: $.model.pairing?.picked ?? null })),
+    Picked: ($, { reach }) => $.evolve({ pairing: PairingFlow.pick($.model.pairing, reach), error: '' }).run(Mint.make({ reach })),
+    PressedEnable: ($, { operation, reach }) => $.evolve({ busy: true, error: '' }).run(Enable.make({ operation, reach })),
     PressedTab: $ => $.evolve({ open: false, pairing: null }).emit(IslandEvents.OpenPanel({ kind: 'pair-phone', params: {} })),
+    PressedPublicUrl: $ => $.evolve({ open: false, pairing: null }).emit(PairingFlow.openPublicUrl),
+    Ticked: ($, { now }) => $.evolve({ now }),
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
@@ -177,7 +195,11 @@ export const PairPhonePopoverNoDeps = Def.make({
         },
         view: popover => {
           const glyph = h.span.attr('aria-hidden', 'true').class(iconMasks.qr)
-          const trigger = h.button.attr('id', 'pair-phone').attr('type', 'button').attr('data-tip', 'Pair a phone')
+          // No tooltip while the popover is open: on a phone it covered the popover's buttons.
+          const trigger = h.button
+            .attr('id', 'pair-phone')
+            .attr('type', 'button')
+            .attr('data-tip', model.open ? undefined : 'Pair a phone')
           const portal = popover.portal(h.dialog.class(styles.floating))
           return h.span.class(styles.host).children(
             popover.trigger({
@@ -204,6 +226,6 @@ export const PairPhonePopoverNoDeps = Def.make({
 })
 
 /** Each placement (rail, phone menu) keeps its own open state and code (`local`). */
-export const PairPhonePopover = PairPhonePopoverNoDeps.pipe(Component.provide([Configure.layer, Mint.layer], { local: true }))
+export const PairPhonePopover = PairPhonePopoverNoDeps.pipe(Component.provide([Configure.layer, Mint.layer, Enable.layer], { local: true }))
 
 export default { component: PairPhonePopover, events: IslandEvents } satisfies IslandModule

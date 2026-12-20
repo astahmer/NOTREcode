@@ -183,17 +183,20 @@ const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(PersistedS
 const PersistedView = Schema.Struct({ value: RunState, context: RunContext })
 const decodeView = Schema.decodeUnknownSync(PersistedView)
 
-const view = (persisted: Snapshot<unknown>): LifecycleView => {
-  const decoded = decodeView(persisted)
-  return {
-    state: decoded.value,
-    pendingApproval: decoded.context.pendingApproval,
-    approvalRequests: decoded.context.approvalRequests,
-    reason: decoded.context.reason,
-    pendingWait: decoded.context.pendingWait ?? null,
-    stoppedBy: decoded.context.stoppedBy ?? null,
-  }
-}
+/** A stored snapshot read for its lifecycle only: one parse, none of the actor fields `restoreActor` needs. */
+export const StoredView = Schema.fromJsonString(PersistedView)
+const decodeStoredView = Schema.decodeUnknownSync(StoredView)
+
+export const viewOf = (decoded: typeof PersistedView.Type): LifecycleView => ({
+  state: decoded.value,
+  pendingApproval: decoded.context.pendingApproval,
+  approvalRequests: decoded.context.approvalRequests,
+  reason: decoded.context.reason,
+  pendingWait: decoded.context.pendingWait ?? null,
+  stoppedBy: decoded.context.stoppedBy ?? null,
+})
+
+const view = (persisted: Snapshot<unknown>): LifecycleView => viewOf(decodeView(persisted))
 
 interface MachineStep {
   readonly persisted: string
@@ -224,6 +227,6 @@ const apply = (stored: string, event: MachineEvent): MachineStep => {
 export const RunLifecycle = {
   initial,
   apply,
-  read: (stored: string): LifecycleView => view(decodeSnapshot(stored)),
+  read: (stored: string): LifecycleView => viewOf(decodeStoredView(stored)),
   isFinal: (state: RunState): boolean => state === 'completed' || state === 'cancelled',
 }

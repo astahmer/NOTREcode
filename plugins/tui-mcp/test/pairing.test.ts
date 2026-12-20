@@ -4,9 +4,9 @@ import { CallerSession, type CallerSessionShape, CurrentInvocation, type Invocat
 import { makeKernel as makeBareKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Fiber, Schema } from 'effect'
+import { Effect, Fiber, Option, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { tuiCallOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'
+import { tuiCallOp, tuiOffersOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'
 import { Policies } from '../src/policy.ts'
 import { makeTuiMcpPlugin } from '../src/plugin.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -58,7 +58,7 @@ const connection = (grant: ReadonlySet<string>) => {
   }
   return session
 }
-const exact = (): ReadonlySet<string> => new Set([tuiPairOp.id])
+const exact = (): ReadonlySet<string> => new Set([tuiPairOp.id, tuiOffersOp.id])
 
 const pair = (
   kernel: Effect.Success<ReturnType<typeof makeKernel>>,
@@ -69,6 +69,17 @@ const pair = (
   const call = kernel.invoke(tuiPairOp, input).pipe(Effect.provideService(CurrentInvocation, invocation))
   return session === undefined ? call : call.pipe(Effect.provideService(CallerSession, session))
 }
+
+/** The first request ticket the terminal's `tui.offers` follow pushes. */
+const firstOffer = (kernel: Effect.Success<ReturnType<typeof makeKernel>>, pairing: string, session: CallerSessionShape) =>
+  kernel
+    .stream(tuiOffersOp, { pairing })
+    .pipe(
+      Stream.provideService(CurrentInvocation, person()),
+      Stream.provideService(CallerSession, session),
+      Stream.runHead,
+      Effect.flatMap(Option.match({ onNone: () => Effect.die('the follow ended before an offer'), onSome: Effect.succeed })),
+    )
 
 describe('what the terminal channel never carries', () => {
   const declared = new Set(['runs.approve', 'reviews.accept', 'agent.plan.approve', 'hooks.decide', 'compositions.approve'])
@@ -85,7 +96,8 @@ describe('what the terminal channel never carries', () => {
   })
 
   it('refuses its own control plane and lets every terminal action through', () => {
-    for (const action of ['tui.pair', 'tui.tools', 'tui.call']) assert.isTrue(Policies.internal(action), `${action} is the channel's own control plane`)
+    for (const action of ['tui.pair', 'tui.offers', 'tui.tools', 'tui.call'])
+      assert.isTrue(Policies.internal(action), `${action} is the channel's own control plane`)
     for (const action of ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run'])
       assert.isFalse(Policies.control({ action, approvals: new Set() }), `${action} is an action an agent may take`)
     assert.isTrue(Policies.control({ action: 'tui.tools', approvals: new Set() }), 'an indirect call never reaches the channel itself')
@@ -204,8 +216,7 @@ describe('tui.tools and tui.call', () => {
       const listing = yield* kernel
         .invoke(tuiToolsOp, { pairing: opened.pairing.slice(0, 8) })
         .pipe(Effect.provideService(CurrentInvocation, person()), Effect.provideService(CallerSession, caller), Effect.forkScoped)
-      const offered = yield* pair(kernel, { _tag: 'Poll', pairing: opened.pairing }, person(), terminal)
-      if (offered._tag !== 'Offered') return yield* Effect.die('the terminal was not offered the list')
+      const offered = yield* firstOffer(kernel, opened.pairing, terminal)
       const claimed = yield* pair(kernel, { _tag: 'Claim', pairing: opened.pairing, ticket: offered.ticket }, person(), terminal)
       assert.strictEqual(claimed._tag, 'Claimed')
       yield* pair(
@@ -249,8 +260,7 @@ describe('tui.tools and tui.call', () => {
       const calling = yield* kernel
         .invoke(tuiCallOp, { pairing: opened.pairing.slice(0, 8), action: 'tui.frame.read', input: {} })
         .pipe(Effect.provideService(CurrentInvocation, person()), Effect.provideService(CallerSession, caller), Effect.forkScoped)
-      const offered = yield* pair(kernel, { _tag: 'Poll', pairing: opened.pairing }, person(), terminal)
-      if (offered._tag !== 'Offered') return yield* Effect.die('the terminal was not offered the call')
+      const offered = yield* firstOffer(kernel, opened.pairing, terminal)
       yield* pair(kernel, { _tag: 'Claim', pairing: opened.pairing, ticket: offered.ticket }, person(), terminal)
       yield* pair(
         kernel,

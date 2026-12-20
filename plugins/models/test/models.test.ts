@@ -132,6 +132,7 @@ describe('usage', () => {
         {
           key: 'scripted/default',
           calls: 1,
+          modelCalls: 1,
           inputTokens: 1_000_000,
           outputTokens: 10_000,
           cachedTokens: 0,

@@ -1,4 +1,5 @@
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Effect, Schema } from 'effect'
 import { contractValue } from './contract-value.ts'
 
@@ -35,22 +36,27 @@ export const ToolResult = Schema.Struct({
 })
 export type ToolResult = typeof ToolResult.Type
 
-type PaletteToolsBody = (typeof import('./palette-tools-body.ts'))['PaletteTools']
+type PaletteToolsChunk = typeof import('./palette-tools-body.ts')
+type PaletteToolsBody = PaletteToolsChunk['PaletteTools']
 
 let loaded: PaletteToolsBody | undefined
+
+/** The body from `load`, kept once it arrived. */
+export const loadPaletteToolsFrom = (load: () => Promise<PaletteToolsChunk>) =>
+  Effect.suspend(() =>
+    loaded === undefined
+      ? loadChunk(load).pipe(
+          Effect.map(chunk => chunk.PaletteTools),
+          Effect.tap(body => Effect.sync(() => (loaded = body))),
+        )
+      : Effect.succeed(loaded),
+  )
 
 /**
  * Fetches the form and render code once; the palette asks for it with every open, next to `tools.list`, so a row can
  * only be chosen once it is here.
  */
-export const loadPaletteTools: Effect.Effect<PaletteToolsBody> = Effect.suspend(() =>
-  loaded === undefined
-    ? Effect.promise(() => import('./palette-tools-body.ts')).pipe(
-        Effect.map(chunk => chunk.PaletteTools),
-        Effect.tap(body => Effect.sync(() => (loaded = body))),
-      )
-    : Effect.succeed(loaded),
-)
+export const loadPaletteTools = loadPaletteToolsFrom(() => import('./palette-tools-body.ts'))
 
 /** The form and render code if a palette open fetched it already. */
 export const loadedPaletteTools = (): PaletteToolsBody | undefined => loaded

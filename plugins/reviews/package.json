@@ -15,7 +15,6 @@
     "./tui/review": "./src/tui/review.ts",
     "./diff-colors": "./src/ui/diff-colors.ts",
     "./ui/diff-stat": "./src/ui/diff-stat.ts",
-    "./ui/pending": "./src/ui/pending.ts",
     "./ui/review": "./src/ui/review.ts",
     "./ui/review-card": "./src/ui/review-card.ts"
   },
@@ -106,7 +105,7 @@
     "tui": [
       {
         "screen": "review",
-        "title": "Review",
+        "title": "Changes",
         "slash": "review",
         "module": "./tui/review",
         "operations": [

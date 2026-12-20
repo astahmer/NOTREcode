@@ -5,7 +5,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option } from 'effect'
 import type { mountLogin } from './login-page.ts'
 import { type HeldCredential, LoginSession } from './session.ts'
-import { watchHeldSession } from './session-watch.ts'
+import { connectionWakes, watchHeldSession } from './session-watch.ts'
 
 type LoginProps = Parameters<typeof mountLogin>[1]
 
@@ -22,6 +22,7 @@ const followSession = (credential: HeldCredential, client: TransportClient) =>
   Effect.runFork(
     watchHeldSession({
       check: LoginSession.watchedOn(client, credential),
+      wakes: connectionWakes(client.status),
       onExpired: Effect.sync(() => {
         // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
         // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.

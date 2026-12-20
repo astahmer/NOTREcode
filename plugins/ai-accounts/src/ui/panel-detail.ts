@@ -2,6 +2,7 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { SelectField } from '@notrecode/web-plugin/select-field'
+import { tabStrip as tabStripClasses } from '@notrecode/web-plugin/tab-strip'
 import { AccountNames } from '../account-names.ts'
 import { type AccountView, type ExtraUsage, noLocalProfile } from '../contracts.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
@@ -108,7 +109,7 @@ const tabLabels = { models: 'Models', settings: 'Settings', usage: 'Usage' } as 
 
 const tabStrip = (h: H, model: PanelModel) =>
   h.div
-    .class(styles.tabs)
+    .class(tabStripClasses.list, styles.tabsInset)
     .attr('role', 'tablist')
     .attr('aria-label', 'Account sections')
     .children(
@@ -119,7 +120,7 @@ const tabStrip = (h: H, model: PanelModel) =>
           .attr('role', 'tab')
           .attr('data-tab', tab)
           .attr('aria-selected', String(model.tab === tab))
-          .class(styles.tab)
+          .class(tabStripClasses.tab)
           .on('click', PanelMessage.PickedTab({ tab }))
           .children(tabLabels[tab]),
       ),
@@ -137,7 +138,62 @@ const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) =>
   h.dd.class(styles.factValue).children(value),
 ]
 
-const signInWords = { authenticated: 'Signed in', unauthenticated: 'Sign-in expired', unknown: 'Unconfirmed' } as const
+const signInWords = { authenticated: 'Signed in', unverified: 'Key unverified', unauthenticated: 'Sign-in expired', unknown: 'Unconfirmed' } as const
+
+/** What the guard's state means for the account's turns: only `trusted` and `managed` run the hook. */
+const guardWords = {
+  trusted: 'Guard on',
+  managed: 'Guard on · managed by this machine',
+  untrusted: 'Guard off',
+  changed: 'Guard off · the hook changed since it was trusted',
+  notApplicable: 'Guard off · no guard hook on this server',
+  unavailable: 'Guard status unknown',
+} as const
+
+/** The one action each state offers: trust the hook it would run, turn it off, or ask Codex again. */
+const guardActions = {
+  trusted: { action: 'revoke', label: 'Turn off', pending: 'Turning off…' },
+  untrusted: { action: 'trust', label: 'Trust guard hook', pending: 'Trusting…' },
+  changed: { action: 'trust', label: 'Trust guard hook', pending: 'Trusting…' },
+  unavailable: { action: 'status', label: 'Check again', pending: 'Checking…' },
+} as const
+
+/**
+ * A Codex account's Shell guard (the owner's opt-in, council 2026-12-19): Codex runs notrecode's guard hook only once
+ * that account's home trusts it, so the section says whether it does and offers the one change, with the exact command
+ * Codex will trust shown before it is trusted.
+ */
+const guardSection = (h: H, model: PanelModel, account: string) => {
+  const answer = model.guardHook?.account === account ? model.guardHook : null
+  if (answer === null)
+    return section(
+      h,
+      'Shell guard',
+      h.p
+        .class(styles.note)
+        .attr('data-guard-state', 'loading')
+        .children(model.guardPending === '' ? 'Not checked' : 'Checking…'),
+    )
+  const offer = answer.state === 'managed' || answer.state === 'notApplicable' ? null : guardActions[answer.state]
+  const showCommand = answer.command !== null && (answer.state === 'untrusted' || answer.state === 'changed')
+  return section(
+    h,
+    'Shell guard',
+    h.div.class(styles.row).children(
+      h.span.attr('data-guard-state', answer.state).children(guardWords[answer.state]),
+      offer !== null &&
+        h.button
+          .attr('type', 'button')
+          .attr('data-guard-action', offer.action)
+          .attr('disabled', model.guardPending === '' ? undefined : '')
+          .class(offer.action === 'trust' ? buttonClasses.primarySm : buttonClasses.secondarySm)
+          .on('click', PanelMessage.PressedGuardHook({ account, action: offer.action }))
+          .children(model.guardPending === offer.action ? offer.pending : offer.label),
+    ),
+    showCommand && h.code.class(styles.mono).attr('data-guard-command', '').children(answer.command),
+    answer.state === 'unavailable' && h.p.class(styles.note).children([answer.message, answer.hint].filter(Boolean).join(' ')),
+  )
+}
 
 const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
   const account = view.account
@@ -179,6 +235,7 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
         ),
         h.div.children(checkButton(h, model, account.id, 'data-settings-check')),
       ),
+      account.kind === 'codex' && guardSection(h, model, account.id),
       section(
         h,
         'Model defaults',

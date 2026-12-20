@@ -43,9 +43,11 @@ import { mailMentionSource, messagesPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface AgentMailOptions {
-  /** Hops one conversation may take (a reply, or a mail from a turn a mail woke, is one deeper). Default 6. */
+  /** Hops a conversation across three or more parties may take (a reply, or a mail from a turn a mail woke, is one deeper). Default 6. */
   readonly maxDepth?: number
-  /** Mails one sender may send to one address per window, refusals excluded. Default 20 per hour. */
+  /** Hops a conversation between two parties may take while each mail says something new. Default 24, never below `maxDepth`. */
+  readonly maxPairDepth?: number
+  /** Mails one sender may send to one address per window, refusals excluded: a burst breaker, not a quota. Default 30 per minute. */
   readonly rateLimit?: { readonly max: number; readonly perSeconds: number }
   /** How long delivery is followed for the `read` state after a wake (the recipient's turn may queue). Default 10 minutes. */
   readonly followMillis?: number
@@ -142,8 +144,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
     setup: Effect.gen(function* () {
       const store: Store = yield* makeStore
       const maxDepth = options.maxDepth ?? 6
+      const maxPairDepth = Math.max(options.maxPairDepth ?? 24, maxDepth)
       const maxAnswers = options.maxAnswers ?? 3
-      const rateLimit = options.rateLimit ?? { max: 20, perSeconds: 3_600 }
+      const rateLimit = options.rateLimit ?? { max: 30, perSeconds: 60 }
       const followFor = Duration.millis(options.followMillis ?? 600_000)
 
       const asMailer = (from: Participant, invocation: Invocation) =>
@@ -437,6 +440,34 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           return delivered
         })
 
+      /**
+       * Tells a thread that a mail to it was refused, with the mail's body, and wakes its agent like a delivery would.
+       * False when the notice could not be posted: the sender's hint then does not claim the recipient knows.
+       */
+      const tellRefused = (input: {
+        readonly mail: Mail
+        readonly threadId: string
+        readonly why: string
+        readonly wake: boolean
+        readonly from: Participant
+        readonly invocation: Invocation
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const as = asMailer(input.from, input.invocation)
+          const text = [
+            `Message ${input.mail.id} to this thread was refused by the rate limit: ${input.why}.`,
+            'Later messages from that sender are refused until the window passes; this is the only notice.',
+            '',
+            input.mail.body,
+          ].join('\n')
+          const previous = input.wake ? yield* lastTurn(input.threadId) : Option.none()
+          if (Option.isSome(previous)) yield* kernel.invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' }).pipe(as)
+          else yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text }] }).pipe(as)
+
+          return true
+        }).pipe(Effect.orElseSucceed(() => false))
+
       /** A peer's shared agent: the mail lands in this installation's mailbox thread and the agent's loop runs on the peer. */
       const deliverRemote = (input: { readonly mail: Mail; readonly wake: boolean; readonly from: Participant; readonly invocation: Invocation }) =>
         Effect.gen(function* () {
@@ -485,8 +516,23 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           return delivered
         })
 
+      const deliveredToPerson = (mail: Mail) =>
+        Effect.gen(function* () {
+          return yield* store.delivered({
+            id: mail.id,
+            thread: null,
+            agent: null,
+            messageId: null,
+            messageSeq: null,
+            runId: null,
+            at: yield* Clock.currentTimeMillis,
+          })
+        })
+
       const deliverHuman = (input: { readonly mail: Mail }) =>
         Effect.gen(function* () {
+          // The owner's rule: only a person's mail rings a person. An agent's mail stays readable in agent mail.
+          if (input.mail.from.kind !== 'human') return yield* deliveredToPerson(input.mail)
           const kernel = yield* Kernel
           const id = input.mail.to.slice('human:'.length)
           // One neutral event: a center stores the row if one is loaded, and the mail row is the record either way.
@@ -509,15 +555,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             })
           // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail through the
           // committed-read signal's provenance, so neither side stores the other's id.
-          return yield* store.delivered({
-            id: input.mail.id,
-            thread: null,
-            agent: null,
-            messageId: null,
-            messageSeq: null,
-            runId: null,
-            at: yield* Clock.currentTimeMillis,
-          })
+          return yield* deliveredToPerson(input.mail)
         })
 
       /**
@@ -557,6 +595,35 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
        * the turn runs in the peer's thread) and a reply to a peer's mail that named a reply address (a plain
        * `peers.call agents.send`). The local row always records what was pushed, even when the push fails.
        */
+      const partyOf = (mail: Mail) => mail.fromThread ?? mail.from.id
+      const wordsOf = (body: string) => body.trim().replaceAll(/\s+/gu, ' ').toLowerCase()
+      // A loop is a sender repeating itself in one conversation, or a conversation past its hop limit: two parties (an
+      // orchestrator and its child settling one decision) may go on far longer than a cycle across three or more.
+      const loopOf = (input: { readonly parent: Option.Option<Mail>; readonly depth: number; readonly party: string; readonly body: string }) =>
+        Effect.gen(function* () {
+          const chain = Option.isNone(input.parent) ? [] : yield* store.chain({ id: input.parent.value.id, limit: maxPairDepth })
+          const words = wordsOf(input.body)
+          const repeated = chain.find(mail => partyOf(mail) === input.party && wordsOf(mail.body) === words)
+          if (repeated !== undefined)
+            return Option.some({
+              reason: `loop: repeats mail ${repeated.id} with nothing new`,
+              message: `this message repeats mail ${repeated.id} you already sent in this mail exchange: a message loop between agents is likely`,
+              hint: 'Stop messaging and end your turn with an answer for the person, or send something the other agent does not know yet.',
+            })
+          const parties = new Set([input.party, ...chain.map(partyOf)]).size
+          // A depth a peer carried has hops this installation never saw: who took part is unknown, so the strict limit holds.
+          const twoParties = parties <= 2 && chain.length + 1 >= input.depth
+          const limit = twoParties ? maxPairDepth : maxDepth
+          if (input.depth <= limit) return Option.none()
+          const across = twoParties ? 'between two parties' : chain.length + 1 >= input.depth ? `across ${parties} parties` : 'across parties a peer saw'
+
+          return Option.some({
+            reason: `loop: ${input.depth} hops ${across} exceed ${limit}`,
+            message: `this mail exchange reached ${input.depth} hops ${across} (limit ${limit}): a message loop between agents is likely`,
+            hint: `Stop messaging and end your turn with an answer for the person; raise plugins.builtin.agent-mail.config.${twoParties ? 'maxPairDepth' : 'maxDepth'} if the exchange is meant to go on.`,
+          })
+        })
+
       const pushAnswer = (input: {
         readonly input: typeof agentsSend.input.Type
         readonly from: Participant
@@ -566,6 +633,8 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         /** The peer's mail id to answer; omitted when the peer did not name one. */
         readonly replyTo: string | undefined
         readonly depth: number
+        /** The mail this one follows: the one it answers, or the one that woke this turn. */
+        readonly parent: Option.Option<Mail>
         /** The mail this answers here, marked `answered` once the push lands. */
         readonly answers: Mail | undefined
       }) =>
@@ -584,6 +653,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               agent: null,
               body: input.input.body,
               replyTo: input.replyTo ?? null,
+              parent: Option.getOrNull(Option.map(input.parent, mail => mail.id)),
               depth: input.depth,
               state: 'queued',
               reason: null,
@@ -599,26 +669,29 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               agent: null,
               body: input.input.body,
               replyTo: input.replyTo ?? null,
+              parent: Option.getOrNull(Option.map(input.parent, mail => mail.id)),
               depth: input.depth,
               state: 'refused',
               reason,
               at,
             })
-          if (input.depth > maxDepth) {
-            const row = yield* recordRefusal(`loop: ${input.depth} hops exceed ${maxDepth}`)
-            return yield* refused(
-              'loop',
-              `this conversation reached ${input.depth} hops (limit ${maxDepth}): a message loop between agents is likely`,
-              'Stop messaging and end your turn with an answer for the person; raise plugins.builtin.agent-mail.config.maxDepth if the exchange is meant to go on.',
-              row.id,
-            )
+          const loop = yield* loopOf({
+            parent: input.parent,
+            depth: input.depth,
+            party: input.invocation.scope.thread ?? input.thread,
+            body: input.input.body,
+          })
+          if (Option.isSome(loop)) {
+            const row = yield* recordRefusal(loop.value.reason)
+            return yield* refused('loop', loop.value.message, loop.value.hint, row.id)
           }
-          const sent = yield* store.sentSince({ from: input.from.id, to, since: at - rateLimit.perSeconds * 1_000 })
+          const sender = { id: input.from.id, thread: input.invocation.scope.thread ?? input.thread }
+          const sent = yield* store.sentSince({ sender, to, since: at - rateLimit.perSeconds * 1_000 })
           if (sent >= rateLimit.max) {
             const row = yield* recordRefusal(`rate limit: ${sent} messages to ${to} in ${rateLimit.perSeconds}s`)
             return yield* refused(
               'rateLimited',
-              `${input.from.id} sent ${sent} messages to ${to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
+              `thread ${sender.thread} (${input.from.id}) sent ${sent} messages to ${to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
               'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
               row.id,
             )
@@ -661,16 +734,19 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const original = input.replyTo === undefined ? Option.none<Mail>() : yield* store.get(input.replyTo)
           if (input.replyTo !== undefined && Option.isNone(original)) {
             const peer = yield* peerThreadOf(invocation)
-            if (Option.isSome(peer))
+            if (Option.isSome(peer)) {
+              const woke = yield* store.ofRun(invocation.correlationId)
               return yield* pushAnswer({
                 input,
                 from,
                 invocation,
                 thread: peer.value,
                 replyTo: input.replyTo,
-                depth: (yield* store.depthOfRun(invocation.correlationId)) + 1,
+                depth: Option.match(woke, { onNone: () => 0, onSome: mail => mail.depth }) + 1,
+                parent: woke,
                 answers: undefined,
               })
+            }
             return yield* new MailNotFound({ id: input.replyTo, hint: 'List your messages with agents.read to find the id to answer.' })
           }
           // A peer's mail named where its answer goes: push the answer there instead of treating it as local.
@@ -683,6 +759,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               thread: addressedToPeer.value.thread,
               replyTo: addressedToPeer.value.mail ?? undefined,
               depth: original.value.depth + 1,
+              parent: original,
               answers: original.value,
             })
           const addressed = input.to !== undefined ? parseAddress(input.to) : Option.isSome(original) ? yield* replyTarget(original.value) : undefined
@@ -705,7 +782,8 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
 
           // Loop guard: a reply is one hop deeper than what it answers; a mail sent from a turn a mail woke, one deeper than that mail.
           // A peer's mail also carries the depth of the mail it answers, and the deeper of the two is the one counted.
-          const parentDepth = Option.isSome(original) ? original.value.depth : yield* store.depthOfRun(invocation.correlationId)
+          const parent = Option.isSome(original) ? original : yield* store.ofRun(invocation.correlationId)
+          const parentDepth = Option.match(parent, { onNone: () => 0, onSome: mail => mail.depth })
           const carried = Option.map(replyAddress, reply => reply.depth)
           const depth = Option.isSome(carried) ? Math.max(parentDepth + 1, carried.value) : parentDepth + 1
           const recordRefusal = (reason: string) =>
@@ -718,27 +796,35 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               agent: null,
               body: input.body,
               replyTo: input.replyTo ?? null,
+              parent: Option.getOrNull(Option.map(parent, mail => mail.id)),
               depth,
               state: 'refused',
               reason,
               at,
             })
-          if (depth > maxDepth) {
-            const row = yield* recordRefusal(`loop: ${depth} hops exceed ${maxDepth}`)
-            return yield* refused(
-              'loop',
-              `this conversation reached ${depth} hops (limit ${maxDepth}): a message loop between agents is likely`,
-              'Stop messaging and end your turn with an answer for the person; raise plugins.builtin.agent-mail.config.maxDepth if the exchange is meant to go on.',
-              row.id,
-            )
+          const loop = yield* loopOf({ parent, depth, party: invocation.scope.thread ?? from.id, body: input.body })
+          if (Option.isSome(loop)) {
+            const row = yield* recordRefusal(loop.value.reason)
+            return yield* refused('loop', loop.value.message, loop.value.hint, row.id)
           }
-          const sent = yield* store.sentSince({ from: from.id, to: target.to, since: at - rateLimit.perSeconds * 1_000 })
+          const sender = { id: from.id, thread: invocation.scope.thread ?? null }
+          const since = at - rateLimit.perSeconds * 1_000
+          const sent = yield* store.sentSince({ sender, to: target.to, since })
           if (sent >= rateLimit.max) {
+            const announced = yield* store.rateRefusedSince({ sender, to: target.to, since })
+            const why = `${sender.thread === null ? from.id : `thread ${sender.thread} (${from.id})`} sent ${sent} messages to ${target.to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`
             const row = yield* recordRefusal(`rate limit: ${sent} messages to ${target.to} in ${rateLimit.perSeconds}s`)
+            // A refused report must not vanish: the recipient thread hears of the first refusal in the window, with its body.
+            const told =
+              target.kind === 'thread' && announced === 0
+                ? yield* tellRefused({ mail: row, threadId: target.ref, why, wake: input.wake ?? true, from, invocation })
+                : false
             return yield* refused(
               'rateLimited',
-              `${from.id} sent ${sent} messages to ${target.to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
-              'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
+              why,
+              told
+                ? `Thread ${target.ref} was told this message was refused and given its body; wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.`
+                : 'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
               row.id,
             )
           }
@@ -797,6 +883,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             agent: resolved.agent ?? null,
             body: input.body,
             replyTo: input.replyTo ?? null,
+            parent: Option.getOrNull(Option.map(parent, mail => mail.id)),
             depth,
             state: 'queued',
             reason: null,

@@ -71,7 +71,7 @@ class SaveRegionLayout extends Command.Service<SaveRegionLayout>()('shell/SaveRe
         configContracts.pipe(
           Effect.flatMap(contracts => client.invoke(contracts.configSet, { key: 'web.regions', value: Schema.encodeSync(RegionLayout)(layout) })),
           Effect.catch(error =>
-            Effect.sync(() => toasts.show({ message: `The status bar was not saved: ${describeError(error)} Arrange it again once the server answers.` })),
+            Effect.sync(() => toasts.show({ message: `The arrangement was not saved: ${describeError(error)} Arrange it again once the server answers.` })),
           ),
           Effect.as(ShellMessage.MovedFocus()),
         )

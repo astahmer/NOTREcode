@@ -3,10 +3,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
+import { BuildInputs, inputsFile } from './build-inputs.ts'
+import { TransformMemo } from './transform-memo.ts'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const packageDirectory = `${import.meta.dirname}/..`
+const repositoryRoot = `${import.meta.dirname}/../../..`
 
 interface BuiltAsset {
   readonly fileName: string
@@ -92,7 +95,8 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
 })
 
 /**
- * `--watch` (`notre serve --hot`): the same production build, rebuilt on every source save into `outDir`. Old chunks stay
+ * `--watch` (`notre serve --hot`): the production build unminified (a local page; minifying every chunk cost a few tenths
+ * of a second per save), rebuilt on every source save into `outDir`. Old chunks stay
  * (`emptyOutDir: false`), so a page still drawing the previous build loads its lazy chunks until it swaps; the server
  * serves the new build once a line says it is complete. One line per build on stdout: `web build ready <ms>`, or
  * `web build failed: <reason>` (the previous build stays served). Runs while its stdin stays open (a terminal, or the
@@ -125,14 +129,22 @@ class WebWatchUnavailable extends Schema.TaggedError<WebWatchUnavailable>()('Web
 
 const watchWeb = (options: { readonly outDir: string }) =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    // A watch build rewrites the directory in place: the one-shot build's record no longer describes it.
+    yield* fs.remove(path.join(path.resolve(packageDirectory, options.outDir), inputsFile), { force: true }).pipe(Effect.ignore)
     const config = webViteConfig({ root: packageDirectory })
     globalThis.process.env['NODE_ENV'] = 'production'
     const watcher = yield* Effect.promise(() =>
       build({
         ...config,
+        // yumcss's transform was ~8 s of a ~9 s rebuild: unchanged modules keep its last answer (`transform-memo.ts`).
+        plugins: (config.plugins ?? []).map(plugin =>
+          plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
+        ),
         // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
         define: { ...config.define, [hotBuildDefine]: 'true' },
-        build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: true, watch: {} },
+        build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
       }),
     )
     if (!('on' in watcher))
@@ -162,6 +174,26 @@ const watchWeb = (options: { readonly outDir: string }) =>
       stdin.resume()
     })
   }).pipe(Effect.scoped)
+
+/**
+ * The one-shot build, written to `outDir` (relative to the app) and stamped, with the record of what it read. `ifChanged`
+ * first compares that record with the tree and keeps the build when nothing it read changed: an update that touched no web
+ * file restamps the commit and returns in a second instead of rebuilding for ~45 s (`apps/cli/build.ts` asks for it).
+ */
+const buildOnce = Effect.fn('web build once')(function* (options: { readonly outDir: string; readonly ifChanged: boolean }) {
+  const path = yield* Path.Path
+  const root = path.resolve(repositoryRoot)
+  const outDir = path.resolve(packageDirectory, options.outDir)
+  if (options.ifChanged && (yield* BuildInputs.current({ root, outDir }))) {
+    yield* stampSource(options.outDir)
+    return yield* Console.log(`${options.outDir}: web build unchanged, kept`)
+  }
+  const files = yield* buildWeb({ write: true, outDir: options.outDir })
+  const moduleIds = files.flatMap(file => (file.kind === 'chunk' ? file.modules.map(module => module.id) : []))
+  yield* BuildInputs.record({ root, outDir, moduleIds })
+  yield* stampSource(options.outDir)
+  yield* Console.log(files.map(file => `${options.outDir}/${file.fileName} ${file.text.length} B`).join('\n'))
+})
 
 /**
  * `.source-commit` beside the build: the Git commit it was built from, the way `apps/cli/build.ts` stamps the CLI. A server
@@ -194,11 +226,9 @@ if (import.meta.main) {
     globalThis.process.exitCode = 1
     Console.error('hint: --out-dir needs a directory to build into, e.g. node apps/web/src/build.ts --out-dir /tmp/web-build').pipe(NodeRuntime.runMain)
   } else if (globalThis.process.argv.includes('--watch')) {
-    watchWeb({ outDir: flag.value ?? 'dist' }).pipe(NodeRuntime.runMain)
+    watchWeb({ outDir: flag.value ?? 'dist' }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
   } else {
-    buildWeb(flag.value === undefined ? { write: true } : { write: true, outDir: flag.value }).pipe(
-      Effect.tap(() => stampSource(flag.value ?? 'dist')),
-      Effect.flatMap(files => Console.log(files.map(file => `${flag.value ?? 'dist'}/${file.fileName} ${file.text.length} B`).join('\n'))),
+    buildOnce({ outDir: flag.value ?? 'dist', ifChanged: globalThis.process.argv.includes('--if-changed') }).pipe(
       Effect.provide(NodeServices.layer),
       NodeRuntime.runMain,
     )

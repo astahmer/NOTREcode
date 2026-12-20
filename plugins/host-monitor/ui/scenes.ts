@@ -48,6 +48,29 @@ const metrics = {
 /** This machine only: the panel offers no picker, as on an installation with neither paired hosts nor a fleet. */
 const targets = { operation: 'host.targets', reply: { ok: true as const, output: { targets: [{ _tag: 'Local', name: 'This machine' }] } } }
 
+/** This machine and a connected fleet worker: the picker offers both, and the worker is read through the coordinator. */
+const fleetTargets = {
+  operation: 'host.targets',
+  reply: {
+    ok: true as const,
+    output: {
+      targets: [
+        { _tag: 'Local', name: 'build-box' },
+        { _tag: 'Worker', id: 'linux-box', name: 'linux-box', connected: true, freeDiskBytes: 412 * gib, freeMemoryBytes: 41 * gib },
+      ],
+    },
+  },
+}
+const workerMetrics = {
+  ok: true as const,
+  output: {
+    ...metrics.output,
+    host: { name: 'linux-box', platform: 'linux', cores: 16 },
+    memory: { totalBytes: 64 * gib, usedBytes: 23 * gib },
+    disk: { path: '/home/me/.notrecode', totalBytes: 1863 * gib, availableBytes: 412 * gib },
+  },
+}
+
 const row = (pid: number, name: string, cpuPercent: number, memoryBytes: number, owner: { kind: string; label: string; thread: string | null } | null) => ({
   pid,
   ppid: 1,
@@ -133,6 +156,13 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [targets, { operation: 'host.metrics', reply: metrics }, { operation: 'host.processes', reply: processes }, surplusLimits],
+    },
+    {
+      id: 'host-monitor-worker',
+      label: 'A fleet worker picked from the header, read through the coordinator',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [fleetTargets, { operation: 'host.metrics', reply: workerMetrics }, { operation: 'host.processes', reply: processes }, noLimits],
     },
   ],
 })

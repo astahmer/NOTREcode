@@ -287,7 +287,7 @@ export const webmcpTab = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab keeps polling and ends when revoked or abandoned. Only that exact connection can listen, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
+    'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab follows `webmcp.offers` and ends when revoked or abandoned. Only that exact connection can follow, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', {
       origin: Schema.String.check(Schema.isMaxLength(512)),
@@ -295,17 +295,30 @@ export const webmcpTab = defineOperation({
       auto: Schema.optionalKey(Schema.Boolean),
     }),
     Schema.TaggedStruct('Close', { pairing: PairingId }),
-    Schema.TaggedStruct('Poll', { pairing: PairingId }),
     Schema.TaggedStruct('Claim', { pairing: PairingId, ticket: TicketId }),
     Schema.TaggedStruct('Finish', { pairing: PairingId, ticket: TicketId, result: TabResult }),
   ]),
   output: Schema.Union([
     Schema.TaggedStruct('Opened', { pairing: PairingId, participant: Schema.String }),
-    Schema.TaggedStruct('Offered', { ticket: TicketId }),
     Schema.TaggedStruct('Claimed', { dispatch: Dispatch }),
-    Schema.TaggedStruct('Idle', {}),
     Schema.TaggedStruct('Done', {}),
   ]),
+  error: PageUnavailable,
+})
+
+/**
+ * The requests waiting for one paired tab, pushed as they arrive: the tab claims each ticket with `webmcp.tab`. The
+ * follow is the pairing's heartbeat: the pairing lasts while it is open, and one nobody followed for five minutes was
+ * abandoned. It ends when the pairing is revoked, and fails once it expired.
+ */
+export const webmcpOffers = defineOperation({
+  id: 'webmcp.offers',
+  kind: 'subscription',
+  exposure: ['admin'],
+  description:
+    'Follows the requests waiting for one WebMCP pairing on the authenticated browser connection that opened it: each element is a ticket the tab claims with `webmcp.tab`. Only that exact connection can follow it. Read-only.',
+  input: Schema.Struct({ pairing: PairingId }),
+  output: Schema.Struct({ ticket: TicketId }),
   error: PageUnavailable,
 })
 
@@ -332,7 +345,7 @@ export const webmcpPairings = defineOperation({
   error: PageUnavailable,
 })
 
-export const operations = [webmcpPage, webmcpPairings, pageToolsOp, pageCallOp, webmcpTab] as const
+export const operations = [webmcpPage, webmcpPairings, pageToolsOp, pageCallOp, webmcpTab, webmcpOffers] as const
 
 /**
  * A UI-only action, declared once next to the Messages it sends: the bridge registers it as the tool `page.<name>`

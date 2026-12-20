@@ -9,8 +9,11 @@ interface Listed {
   readonly updatedAt: number
 }
 
-/** As many as the shell read with `threads.list` before: the drawer draws eight, a tab or the palette finds its own. */
-const kept = 200
+/**
+ * The newest page only: the phone landing draws eight, and a tab whose thread is older names it from its own read until
+ * that thread's next upsert (owner 2026-12-19: two hundred threads were a 65 kB snapshot on every load).
+ */
+const kept = 25
 
 /** `threads.list`'s order: the newest activity first, then the id. */
 const newestFirst = (left: Listed, right: Listed) =>

@@ -11,8 +11,8 @@ export const processesPanel = {
   description: 'Dev servers and watchers this installation supervises.',
   icon: 'play',
   multiple: false,
-  // The processes running now: no stream says when one stops, so the page reads it again every 30 s while visible.
-  badge: { operation: 'processes.count', field: 'running' },
+  // The processes running now, read again each time the supervisor records a change (`processes.watch`), never on a timer.
+  badge: { operation: 'processes.count', field: 'running', watch: 'processes.watch' },
   // The view's own actions in the frame round it (VS Code's view title actions): a terminal and the thread's preview
   // inline, the machine's load in the bar's ⋯. Each opens a panel; none acts on a process.
   actions: [
@@ -65,7 +65,6 @@ export const previewPanel = {
   _tag: 'PanelKind',
   plugin: 'processes',
   id: 'preview',
-  workSurface: true,
   title: 'Preview',
   category: 'code',
   description: 'The web app a thread builds, in a browser beside it.',
@@ -163,7 +162,7 @@ export const processesStatusItem = {
   plugin: 'processes',
   id: 'running',
   title: 'Processes',
-  query: { operation: 'processes.statusLines', field: 'lines' },
+  query: { operation: 'processes.statusLines', field: 'lines', watch: 'processes.watch' },
   label: ['{count} processes'],
   lines: 'lines',
   hiddenByDefault: true,

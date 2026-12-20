@@ -247,7 +247,7 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * The count a panel kind shows on its rail item and its tab (DSH's Inbox pill): how many things wait in that view. The
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
- * the `watch` subscription (called with `{}`), or every 30 s while the page is visible when the kind names none. Zero
+ * the `watch` subscription (called with `{}`), or every 5 min while the page is visible when the kind names none. Zero
  * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
  * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
  * the revisions to fetch, otherwise the revisions a restart runs).
@@ -644,7 +644,9 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
  * command it runs with `input`, its title (the button's name and tip) and an icon the page knows. Where the panel sits
  * picks the bar: the view's own title row in the main area and on a phone, the sidebar's title bar in a sidebar. The bar
  * draws the `primary` ones as icon buttons, in this order, as many as it holds (two in a sidebar), and folds the rest
- * into its ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why.
+ * into its ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why. An `input` value `'{panel}'`
+ * becomes the id of the panel the action is drawn for (from the palette: the focused one of its kind, else the first open),
+ * so a view open twice acts on its own instance; any other value passes as written.
  */
 const PanelAction = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
@@ -903,12 +905,6 @@ export const UiContribution = Schema.Union([
     keywords: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
     newTab: Schema.optionalKey(Schema.Boolean),
-    /**
-     * `true`: a view of one thread that is a place to work (files, a review, a browser, a preview), so the new tab's
-     * launcher and the rail `+` offer it. A thread view without it lives beside its thread (a context card, the thread
-     * header, the palette) and stays out of those menus. Only read for a kind that reads or is keyed by `threadId`.
-     */
-    workSurface: Schema.optionalKey(Schema.Boolean),
     /**
      * The job the view serves, which groups it where every view is listed (a phone's More sheet): `agents` (the agents,
      * their mail, tools and prompts), `work` (tasks, plans, runs), `code` (version control, reviews, files, terminals), `system` (the machine, usage, storage, updates) or

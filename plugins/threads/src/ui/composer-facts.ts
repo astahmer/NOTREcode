@@ -59,8 +59,18 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)
 
-/** Whether two facts draw the same composer when only their draft differs (a composer-originated keystroke echoes). */
-export const sameComposerFactsBesidesDraft = sameOtherFacts
-
 /** One channel per thread tab, by the layout's panel id. */
 export const composerChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })
+
+/**
+ * Publishes the facts the thread view drew for its composer on `panel`. A keystroke the composer reported (`typed`) is
+ * already in its field: drawing it back would render the composer a second time for every key, so the channel only
+ * keeps it, and a composer drawn again (a tab switch remounts it) starts from the newest draft, not the one before the
+ * typing (owner 2026-12-18: the last words came back seconds later). A command's draft, a send's empty draft or any
+ * other fact still goes through.
+ */
+export const drawComposerFacts = (input: { readonly panel: string; readonly facts: ComposerFacts; readonly typed: boolean }) => {
+  const channel = composerChannels.of(input.panel)
+  if (input.typed && sameOtherFacts(channel.current(), input.facts)) return channel.keep(input.facts)
+  channel.publish(input.facts)
+}

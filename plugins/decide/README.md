@@ -51,6 +51,14 @@ does prose with no exit code: the layer never guesses a pass.
    refuses with `DecideUndecided` (a hint names the evidence shape and this setting) instead of spending a turn to
    guess. Set it to `true` to keep the judge turn as the last fallback.
 
+## A guard before every rule
+
+A call that names `guardId` is answered from that stored guard (`guards.eval`, plan 32 G5) before the rules, Jev and
+the judge turn: `met` passes and `unmet` fails with its residual, both with `decidedBy: 'decide/guard'`, no HTTP call and
+no model turn. `unknown` is never a verdict, so it falls through to the rest of the chain. A guard that cannot be read
+(no such id, the guards plugin not loaded) refuses with `DecideUndecided` instead of letting a model guess. It is on
+whether `decide.rules` is or not; a call without `guardId` skips it.
+
 ## Jev, the built-in second opinion
 
 `decide.jev` turns TypeSafe's Jev classifier (`POST /v1/systemone`, the wire shape `@dshfiles/jev` speaks) on for

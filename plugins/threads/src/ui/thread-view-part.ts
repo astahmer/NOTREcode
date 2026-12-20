@@ -35,7 +35,6 @@ import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { directStreams, makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
 import {
   CallGroups,
   type Item,
@@ -52,7 +51,7 @@ import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-th
 import { Attachments, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
-import { composerChannels, sameComposerFactsBesidesDraft } from '@notrecode/threads/web/composer-facts'
+import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
 import { DraftCaret, DraftSelection, ImageDraft } from '@notrecode/threads/web/image-draft'
@@ -137,6 +136,30 @@ export class MirroredWorks {
     if (facts.state === 'failed') return { state: 'failed', since: facts.startedAt }
     return null
   }
+
+  /**
+   * The work of the CLI subagent the thread mirrors, read when it opens and again whenever it or its parent changes (a
+   * subagent's step posts here; its end posts in the parent). A thread with no parent reads once and follows nothing.
+   */
+  static readonly follow = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+    Stream.unwrap(
+      KernelClient.use(client =>
+        Effect.gen(function* () {
+          const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(Effect.map(answer => answer.facts[0]))
+          const first = yield* read
+          const received = (facts: ThreadFacts | undefined) => ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) })
+          const parent = first?.parent ?? null
+          if (parent === null) return Stream.make(received(first))
+          const changes = client.stream(threadsWatch, { limit: 0 }).pipe(
+            Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
+            Stream.mapEffect(() => read),
+            Stream.map(received),
+          )
+
+          return Stream.concat(Stream.make(received(first)), changes)
+        }),
+      ).pipe(Effect.orElseSucceed(() => Stream.empty)),
+    ).pipe(Stream.catch(() => Stream.empty))
 
   /** Since when the subagent works, while the thread runs no turn of its own; undefined otherwise. */
   static readonly workingSince = (model: { readonly runId: string; readonly busy: boolean; readonly mirrored: MirroredWork | null }): number | undefined =>
@@ -265,6 +288,8 @@ export const ThreadViewModel = Schema.Struct({
   error: Schema.String,
   /** The wire tag behind a failed call's `error`, while its words show: a Settings section that fixes it draws a button. */
   errorTag: Schema.String,
+  /** The notice a refused Copy image, Download or Show in Finder left in `error`: the next image change or try clears it. */
+  imageFailure: Schema.String,
   /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
   me: Schema.String,
   agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
@@ -427,7 +452,7 @@ export const ThreadViewModel = Schema.Struct({
   find: FindState,
   /**
    * Playback (`replay/player.ts`): the tab is a recording, not a live session. Its streams are read directly instead of
-   * through `kept-streams.ts`, which exists to survive a live tab collection's restarts.
+   * through `StreamOptions.linger`, which exists to survive a live tab collection's restarts.
    */
   replay: Schema.Boolean,
   /** The folder the new thread will run in (the composer's folder chip, `threads.create`'s `project`); `''` is the server's own. */
@@ -527,6 +552,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
+  /** The answers the pages of `threadId` held were dropped: the next read of any of them asks the server. */
+  InvalidatedMessages: { threadId: Schema.String },
   /**
    * `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls.
    * `anyway`: the inline guard's Steer anyway, so a steer right after another person's send goes through.
@@ -571,6 +598,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ClosedImageMenu: {},
   /** An image menu's entry, or `page.thread.image.copy|download|reveal`: the image `uri` copied, saved or shown in Finder. */
   ActedOnImage: { uri: Schema.String, action: ImageAction },
+  /** An image action was refused (an image that could not be read, no clipboard): its notice stays until the next one. */
+  ImageActionFailed: { message: Schema.String },
   /** The page went out of view at `at` (epoch ms): it reports nothing and its place stops following until it returns. */
   Left: { at: Schema.Number },
   /** The page came back into view at `at`: what arrived while it was hidden is read now. */
@@ -685,6 +714,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedEmbeds: { uris: Schema.Array(Schema.String) },
   /** An image a message names could not be read (outside the workspace, missing, too large). */
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
+  /** The named image paths the server says cannot be read, checked in one call when their messages arrived. */
+  CheckedNamedImages: { unreadable: Schema.Array(Schema.Struct({ uri: Schema.String, reason: Schema.String })) },
   /** A drawn picture did not load from `src`: past its read handle's expiry it is read again, else it is unreadable. */
   BrokeImage: { uri: Schema.String, src: Schema.String },
   /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
@@ -788,11 +819,17 @@ class LoadPicture extends Command.Service<LoadPicture>()('LoadPicture', { args: 
     }),
   )
 }
+/** A page of a thread's messages is asked for once, and read from the client until that thread's events drop it. */
+const messagesOnce = { keep: true } as const
 
 /**
  * The page before the oldest loaded message. A bounded open carries `earlier` (the snapshot's oldest seq); this reads one
  * page below it, so a thread longer than the first page is walked back one frame at a time instead of arriving whole.
  * `opened` is the open that asked (`ThreadViewModel.opened`): the answer is only this view's while that open is current.
+ *
+ * Every page a view reads is asked for once (`keep`): a page is immutable, so a frame drawn again, a seek or a second
+ * view of the same thread is answered from the client, never the server. A thread's message events drop its pages
+ * (`InvalidateMessages`), which is what makes the next read a fresh one.
  */
 class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
   args: { threadId: Schema.String, cursor: Schema.Number, opened: Schema.Number },
@@ -803,7 +840,7 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
       const client = yield* KernelClient
 
       return ({ threadId, cursor, opened }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }).pipe(
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
           Effect.catch(failed),
         )
@@ -824,7 +861,7 @@ class LoadReplay extends Command.Service<LoadReplay>()('LoadReplay', { args: { t
         Effect.gen(function* () {
           const replay = yield* client.invoke(threadsReplay, { thread: threadId })
           const seq = (replay.markers.find(marker => marker.id === at) ?? replay.markers.at(-1))?.seq ?? replay.through
-          const page = yield* client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize })
+          const page = yield* client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }, messagesOnce)
 
           return ThreadViewMessage.Replay({ event: ThreadReplayEvent.Loaded({ replay, messages: page.messages.toReversed() }) })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))))
@@ -842,9 +879,30 @@ class LoadReplayPage extends Command.Service<LoadReplayPage>()('LoadReplayPage',
       const client = yield* KernelClient
 
       return ({ threadId, seq }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }).pipe(
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: replayPageSize }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.Replay({ event: ThreadReplayEvent.Paged({ messages: page.messages.toReversed() }) })),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.Replay({ event: ThreadReplayEvent.Failed({ reason: describeError(error) }) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * A thread's message events (`messages.watch`) landed: its `messages.list` pages are from before them. Dropped by the
+ * thread alone, so another thread's pages keep being read from the client.
+ */
+class InvalidateMessages extends Command.Service<InvalidateMessages>()('InvalidateMessages', {
+  args: { threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId }) =>
+        (client.invalidate?.({ operations: [messagesList.id, messagesWatch.id], where: { thread: threadId } }) ?? Effect.void).pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.as(ThreadViewMessage.InvalidatedMessages({ threadId })),
         )
     }),
   )
@@ -1037,6 +1095,39 @@ const ReadNamedImages = Command.make('ReadNamedImages', { args: { texts: Schema.
  * The local paths `texts` show in place (`![](path)`) that their message holds no copy of and no reason for (`skip`):
  * a person's message, or an answer posted where the copy is off. The page reads those through `fs.readImage`.
  */
+/**
+ * Every image path the texts name, checked in one `fs.checkImages` call: a broken link then looks broken before anyone
+ * hovers it. Only its refusals come back; a failed check marks nothing, and the hover still reads.
+ */
+class CheckNamedImages extends Command.Service<CheckNamedImages>()('CheckNamedImages', {
+  args: { entries: Schema.Array(Schema.Struct({ text: Schema.String, skip: Schema.Array(Schema.String) })), threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ entries, threadId }) =>
+        Effect.gen(function* () {
+          const refs = yield* inlineRefs
+          const paths = [
+            ...new Set(
+              entries.flatMap(entry =>
+                refs.InlineRefs.imagesOf(entry.text)
+                  .map(image => image.uri)
+                  .filter(uri => !httpImage.test(uri) && !uri.startsWith('artifact:') && !entry.skip.includes(uri)),
+              ),
+            ),
+          ]
+          if (paths.length === 0) return ThreadViewMessage.CheckedNamedImages({ unreadable: [] })
+          const io = yield* attachmentIo
+
+          return ThreadViewMessage.CheckedNamedImages({ unreadable: yield* io.checkImages(client, { paths, threadId }) })
+        }).pipe(Effect.orElseSucceed(() => ThreadViewMessage.CheckedNamedImages({ unreadable: [] })))
+    }),
+  )
+}
+
 const ReadEmbeds = Command.make(
   'ReadEmbeds',
   { args: { entries: Schema.Array(Schema.Struct({ text: Schema.String, skip: Schema.Array(Schema.String) })) } },
@@ -1060,7 +1151,7 @@ const CopyImage = Command.make('CopyImage', { args: { src: Schema.String } }, ({
   imageActions.pipe(
     Effect.flatMap(actions => actions.ImageActions.copy(src)),
     Effect.as(ThreadViewMessage.ClosedImageMenu()),
-    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.ImageActionFailed({ message: describeError(error) }))),
   ),
 )
 
@@ -1068,7 +1159,7 @@ const DownloadImage = Command.make('DownloadImage', { args: { src: Schema.String
   imageActions.pipe(
     Effect.flatMap(actions => actions.ImageActions.download({ src, name })),
     Effect.as(ThreadViewMessage.ClosedImageMenu()),
-    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.ImageActionFailed({ message: describeError(error) }))),
   ),
 )
 
@@ -1082,7 +1173,7 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
         imageActions.pipe(
           Effect.flatMap(actions => actions.ImageActions.reveal(client, uri)),
           Effect.as(ThreadViewMessage.ClosedImageMenu()),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.ImageActionFailed({ message: describeError(error) }))),
         )
     }),
   )
@@ -1216,7 +1307,7 @@ class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
       const client = yield* KernelClient
 
       return ({ host, project }) =>
-        HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` } }).pipe(
+        HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` }, readOnly: true }).pipe(
           Effect.flatMap(decodeFolderListing),
           Effect.map(listed => {
             const wanted = project.replace(/\/+$/u, '')
@@ -1545,9 +1636,11 @@ const layer = Layer.mergeAll(
   ResolveNames.layer,
   LoadPicture.layer,
   LoadEarlier.layer,
+  InvalidateMessages.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
   LoadThumb.layer,
+  CheckNamedImages.layer,
   RestoreCopied.layer,
   RefreshImage.layer,
   LoadFull.layer,
@@ -1567,8 +1660,10 @@ const layer = Layer.mergeAll(
 
 type ThreadViewServices =
   | LoadContext
+  | CheckNamedImages
   | LoadReplay
   | LoadReplayPage
+  | InvalidateMessages
   | ResolveNames
   | LoadPicture
   | LoadEarlier
@@ -1626,16 +1721,27 @@ const coveredPaths = (message: ThreadMessage): ReadonlyArray<string> => [
   ...TimelineRead.unshown(message).map(item => item.path),
 ]
 
+/** Only a text that names an image file is parsed for its paths. */
+const imagePathHint = /\.(?:png|jpe?g|webp|gif|svg|avif|bmp)\b/iu
+
+const copiesNamedPaths = (message: ThreadMessage) => ['agent', 'automation', 'service'].includes(message.author.kind)
+
 const withThumbs = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>): ThreadViewStep => {
   const uris = missingThumbs(model.thumbs, messages)
+  const texts = messages.map(message => ({ message, text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n') }))
   // Only a text that shows something in place (`![`) is parsed, so a long thread costs nothing more to open.
-  const embeds = messages.flatMap(message => {
-    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-    return text.includes('![') ? [{ text, skip: coveredPaths(message) }] : []
-  })
+  const embeds = texts.flatMap(entry => (entry.text.includes('![') ? [{ text: entry.text, skip: coveredPaths(entry.message) }] : []))
+  // A path an agent names is copied by the server on its read, so only a read can tell it is broken.
+  const named = texts.flatMap(entry =>
+    !copiesNamedPaths(entry.message) && imagePathHint.test(entry.text) ? [{ text: entry.text, skip: coveredPaths(entry.message) }] : [],
+  )
   return {
     model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
-    commands: [...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })), ...(embeds.length === 0 ? [] : [ReadEmbeds.make({ entries: embeds })])],
+    commands: [
+      ...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+      ...(embeds.length === 0 ? [] : [ReadEmbeds.make({ entries: embeds })]),
+      ...(named.length === 0 ? [] : [CheckNamedImages.make({ entries: named, threadId: model.threadId })]),
+    ],
   }
 }
 
@@ -2485,15 +2591,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : { model: { ...model, preparing: model.preparing + 1 }, commands: [RestoreCopied.make({ files, threadId: model.threadId })] }
     },
     AddedFiles: (message): ThreadViewStep => {
+      const cleared = withoutImageFailure(model)
       const read = {
-        ...model,
+        ...cleared,
         ...ImageDraft.add({
           draft: model.draft,
           pending: model.pending,
           items: message.items,
           ...(message.selection === undefined ? {} : { selection: message.selection }),
         }),
-        error: addedFilesNotice(message) ?? model.error,
+        error: addedFilesNotice(message) ?? cleared.error,
         preparing: Math.max(0, model.preparing - 1),
       }
       // A press that waited for this read goes now, with everything it read (`held`).
@@ -2506,7 +2613,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     RemovedFile: (message): ThreadViewStep =>
       only({
-        ...model,
+        ...withoutImageFailure(model),
         draft: ImageDraft.remove({ draft: model.draft, imageRef: model.pending[message.index]?.imageRef }),
         draftCaret: null,
         pending: model.pending.filter((_, at) => at !== message.index),
@@ -2613,6 +2720,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
     ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
     UnreadableImage: (message): ThreadViewStep => only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } }),
+    CheckedNamedImages: (message): ThreadViewStep => {
+      const broken = message.unreadable.filter(image => !model.thumbs[image.uri] && namingSeq(model, image.uri) === undefined)
+      return broken.length === 0
+        ? only(model)
+        : only({ ...model, unreadable: { ...model.unreadable, ...Object.fromEntries(broken.map(image => [image.uri, image.reason])) } })
+    },
     BrokeImage: (message): ThreadViewStep => {
       // Only the address a picture is drawn from now: an older one's error arrives after its refresh already landed.
       if (model.thumbs[message.uri] !== message.src && model.full[message.uri] !== message.src) return only(model)
@@ -2632,8 +2745,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ClosedImage: (): ThreadViewStep => only({ ...model, gallery: '' }),
     OpenedImageMenu: (message): ThreadViewStep => only({ ...model, imageMenu: { uri: message.uri, x: message.x, y: message.y } }),
     ClosedImageMenu: (): ThreadViewStep => only({ ...model, imageMenu: null }),
+    ImageActionFailed: (message): ThreadViewStep => only({ ...model, error: message.message, errorTag: '', imageFailure: message.message }),
     ActedOnImage: (message): ThreadViewStep => {
-      const closed = { ...model, imageMenu: null }
+      const closed = { ...withoutImageFailure(model), imageMenu: null }
       if (message.action === 'reveal')
         return revealable(message.uri)
           ? { model: closed, commands: [RevealImage.make({ uri: message.uri })] }
@@ -2656,9 +2770,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         message.event._tag === 'Snapshot'
           ? reachLine(receivedMessages(model, message.event))
           : receivedMessages(othersFrom(model, message.event), message.event)
-      return next.model.find.open
+      const settled = next.model.find.open
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
+      // Playback has no page cache. Even a no-op invalidation would emit an unrecorded InvalidatedMessages.
+      if (model.replay) return settled
+      // The thread changed: the pages this tab (or another view of it) holds are from before this event, so the next read
+      // of any of them asks the server. Nothing else drops them, which is why a render or a seek never reads them again.
+      return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId })] }
     },
     ReceivedNames: (message): ThreadViewStep => {
       // Each picture is read once per view, whatever the number of its author's messages: a hash is the picture's content.
@@ -2698,6 +2817,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
       return findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }))
     },
+    // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
+    InvalidatedMessages: (): ThreadViewStep => only(model),
     ReceivedAgentEvent: (message): ThreadViewStep => {
       const next = onAgentEvent(model, message.event)
       // A turn another person started (or this page's own, ahead of its answer): the page follows it, so Enter queues for
@@ -2838,9 +2959,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
   })
 }
 
+/** An image action's refusal is over once the images change or the person tries again: its notice goes with it. */
+const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
+  model.imageFailure === '' ? model : { ...model, imageFailure: '', error: model.error === model.imageFailure ? '' : model.error }
+
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const updated = update(model, message)
+  const edited = updated.model
+  if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
+    Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
   const next = message._tag !== 'ComposerTyped' && updated.model.composerTyped ? { ...updated, model: { ...updated.model, composerTyped: false } } : updated
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
@@ -2849,47 +2977,39 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
 }
 
 /**
- * A thread tab's live streams outlive the shell's Subscription restarts (`kept-streams.ts`, plans/17 WB5): `agent.events`
- * chunks sent while a stream restarted were lost.
+ * A thread tab's live streams outlive the shell's Subscription restarts (`StreamOptions.linger`, plans/17 WB5):
+ * `agent.events` chunks sent while a stream restarted were lost. A replay reads the recorded stream itself: nothing
+ * lingers across a restart the archive never recorded.
  */
-const liveStreams = makeKeptStreams<ThreadViewMessage>({ grace: '5 seconds' })
-
-/** A replay reads the recorded stream itself: nothing is kept across a restart the archive never recorded. */
-const readStream = (
-  replay: boolean,
-  key: string,
-  source: Stream.Stream<ThreadViewMessage, never, KernelClient>,
-): Stream.Stream<ThreadViewMessage, never, KernelClient> => (replay ? directStreams.stream(key, source) : liveStreams.stream(key, source))
+const lingerFor = (replay: boolean, key: string) => (replay ? {} : { linger: { key, duration: Duration.seconds(5) } })
 
 /**
  * `prefix` is the panel's (`subscriptions`): each panel counts its own opens, so a thread another panel showed a moment
  * ago under the same count must not hand this panel that panel's queue, whose snapshot was already read there.
  */
 const watchMessages = (threadId: string, opened: number, replay: boolean, prefix = '') =>
-  readStream(
-    replay,
-    `${prefix}messages:${threadId}:${opened}`,
-    Stream.unwrap(
-      KernelClient.use(client =>
-        // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
-        // recorded before paging stays replayable byte for byte.
-        Effect.succeed(client.stream(messagesWatch, replay ? { thread: threadId } : { thread: threadId, tail: timelinePage })),
+  Stream.unwrap(
+    KernelClient.use(client =>
+      // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
+      // recorded before paging stays replayable byte for byte.
+      Effect.succeed(
+        client.stream(
+          messagesWatch,
+          replay ? { thread: threadId } : { thread: threadId, tail: timelinePage },
+          lingerFor(replay, `${prefix}messages:${opened}`),
+        ),
       ),
-    ).pipe(
-      Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
-      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
     ),
+  ).pipe(
+    Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
+    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
-// Kept streams are queues, not broadcasts: panels sharing a thread must each receive its terminal events.
+// Each panel lingers under its own key: panels sharing a thread must each receive its terminal events.
 const watchAgent = (threadId: string, replay: boolean, prefix = '') =>
-  readStream(
-    replay,
-    `${prefix}agent:${threadId}`,
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(agentReads.of().events(client, { threadId })))).pipe(
-      Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
-      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
-    ),
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(agentReads.of().events(client, { threadId }, lingerFor(replay, `${prefix}agent`))))).pipe(
+    Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
+    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
 /**
@@ -2994,30 +3114,6 @@ const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, K
     ),
   )
 
-/**
- * The work of the CLI subagent the thread mirrors, read when it opens and again whenever it or its parent changes (a
- * subagent's step posts here; its end posts in the parent). A thread with no parent reads once and follows nothing.
- */
-const followMirroredWork = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
-  Stream.unwrap(
-    KernelClient.use(client =>
-      Effect.gen(function* () {
-        const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(Effect.map(answer => answer.facts[0]))
-        const first = yield* read
-        const received = (facts: ThreadFacts | undefined) => ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) })
-        const parent = first?.parent ?? null
-        if (parent === null) return Stream.make(received(first))
-        const changes = client.stream(threadsWatch, {}).pipe(
-          Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
-          Stream.mapEffect(() => read),
-          Stream.map(received),
-        )
-
-        return Stream.concat(Stream.make(received(first)), changes)
-      }),
-    ).pipe(Effect.orElseSucceed(() => Stream.empty)),
-  ).pipe(Stream.catch(() => Stream.empty))
-
 /** Who the thread's turns run when the page names no agent; a server without the operation leaves the seat's wording. */
 const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
@@ -3032,14 +3128,10 @@ const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, nev
  * without it the composer kept Stop and Steer after the answer landed.
  */
 const watchRun = (runId: string, replay: boolean, prefix: string) =>
-  readStream(
-    replay,
-    `${prefix}run:${runId}`,
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-      Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
-      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
-    ),
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId }, lingerFor(replay, `${prefix}run`))))).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
+    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
 /** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
@@ -3196,7 +3288,7 @@ const subscriptions = <M>(
                     .pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
-                Subscription.make(`${prefix}mirrored`, model.threadId, threadId => followMirroredWork(threadId).pipe(Stream.map(wrap))),
+                Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
               ]),
         ]),
@@ -3239,6 +3331,7 @@ const emptyModel: ThreadViewModel = {
   busy: false,
   error: '',
   errorTag: '',
+  imageFailure: '',
   me: '',
   agent: { id: '', model: '' },
   agentPicked: false,
@@ -3444,7 +3537,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
  * delivery order is the recording's rather than a fiber scheduler's.
  */
 export const Recording = {
-  /** The opening slice of a recording: a fresh view, marked so its streams are read directly (`kept-streams.ts`). */
+  /** The opening slice of a recording: a fresh view, marked so its streams are read directly, never lingering. */
   open: (
     current: ThreadViewModel,
     threadId: string,
@@ -3536,9 +3629,7 @@ const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/
 
 /** The latest message an agent, an automation or a service posted that names `uri`: the server copies the paths it names. */
 const namingSeq = (model: ThreadViewModel, uri: string) =>
-  model.messages.findLast(
-    message => ['agent', 'automation', 'service'].includes(message.author.kind) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)),
-  )?.seq
+  model.messages.findLast(message => copiesNamedPaths(message) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)))?.seq
 
 /** Reads the named images not read, being read or refused yet; an http(s) one needs no read. */
 const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadViewStep => {
@@ -3760,7 +3851,6 @@ const composerHost = css.class({ minHeight: '44px' })
 
 /** The card's field: the thread view's facts are published here, where this draw knows them. */
 const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
-  const channel = composerChannels.of(inputs.panel)
   const facts = {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
@@ -3775,9 +3865,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     preparing: model.preparing,
     busyEnter: model.busyEnter,
   }
-  // The field already holds the keystroke it reported: republishing the same draft would render the composer a
-  // second time for every key. A command's draft, a send's empty draft or any other fact still goes through.
-  if (!(model.composerTyped && sameComposerFactsBesidesDraft(channel.current(), facts))) channel.publish(facts)
+  drawComposerFacts({ panel: inputs.panel, facts, typed: model.composerTyped })
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).
   Drafts.keep(model.threadId, model.draft, model.pending)
   return h.div
@@ -4076,4 +4164,6 @@ export class ThreadViewPart {
   static readonly rows = rowsOf
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf
+  /** The timeline's chunk, fetched ahead of its first draw: a new thread's page has no timeline until its first send. */
+  static readonly preloadTimeline = () => Timeline.preload()
 }

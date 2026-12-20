@@ -678,4 +678,33 @@ const renderAsk = (
   return sub.length === 0 ? line : [line, ...sub].join('\n')
 }
 
-export const WorkstreamMarkdown = { read, parse, renderAsk }
+/** An item's lines, 1-based and inclusive: its checklist line, then its indented description. */
+const blockOf = (item: WorkItem) => ({ start: item.line, end: item.line + (item.body === undefined ? 0 : item.body.split('\n').length) })
+
+/**
+ * `text` with item `id` and its description moved right before or after item `target`, and the 1-based line it now
+ * starts on. Both must be items of `file`, the parse of `text`; every other line keeps its order.
+ */
+const moveItem = (input: {
+  readonly text: string
+  readonly file: WorkFile
+  readonly id: WorkId
+  readonly target: WorkId
+  readonly edge: 'before' | 'after'
+}): Result.Result<{ readonly text: string; readonly line: number }, string> => {
+  const moved = input.file.items.find(item => item.id === input.id)
+  const target = input.file.items.find(item => item.id === input.target)
+  if (moved === undefined || target === undefined) return Result.fail(`^${moved === undefined ? input.id : input.target} is not an item of ${input.file.path}`)
+  const lines = input.text.split('\n')
+  if (moved.id === target.id) return Result.succeed({ text: input.text, line: moved.line })
+  const from = blockOf(moved)
+  const block = lines.slice(from.start - 1, from.end)
+  const rest = [...lines.slice(0, from.start - 1), ...lines.slice(from.end)]
+  const to = blockOf(target)
+  const shift = to.start > from.end ? block.length : 0
+  const at = (input.edge === 'before' ? to.start : to.end + 1) - 1 - shift
+
+  return Result.succeed({ text: [...rest.slice(0, at), ...block, ...rest.slice(at)].join('\n'), line: at + 1 })
+}
+
+export const WorkstreamMarkdown = { read, parse, renderAsk, moveItem }

@@ -452,7 +452,7 @@ describe('thread view author names', () => {
     const again = ThreadViewPart.update(named.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }))
     assert.deepStrictEqual(
       again.commands.map(command => command.name),
-      [],
+      ['InvalidateMessages'],
     )
   })
 
@@ -531,11 +531,15 @@ describe('thread view attachments', () => {
     const first = ThreadViewPart.update(model, received({ _tag: 'Delta', message: withImage, cursor: 1 }))
     assert.deepStrictEqual(
       first.commands.map(command => command.name),
-      ['LoadThumb', 'ResolveNames'],
+      ['LoadThumb', 'ResolveNames', 'InvalidateMessages'],
       'the attachment thumbnail and the author name are asked for together',
     )
     const again = ThreadViewPart.update(first.model, received({ _tag: 'Snapshot', thread: 't1', messages: [withImage], cursor: 1 }))
-    assert.deepStrictEqual(again.commands, [], 'a thumbnail in flight is not requested twice')
+    assert.deepStrictEqual(
+      again.commands.map(command => command.name),
+      ['InvalidateMessages'],
+      'a thumbnail in flight is not requested twice',
+    )
     const loaded = send(again.model, {
       _tag: 'LoadedThumb',
       uri: withImage.parts[0]?._tag === 'AttachmentRef' ? withImage.parts[0].uri : '',

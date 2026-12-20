@@ -21,7 +21,8 @@ import { QueueConfRules } from './conf.ts'
  *
  * Locations come from landq.conf (`LANDQ_CONFIG`; `setup-lander.ts --queue`): fleet, repo, every `host` line with a
  * config= (a when=unreachable host is no lander), main_check_leads, main_check_notify, and the optional
- * main_system_workers (a test-workers.json for test:remote; else NOTRECODE_TEST_REMOTE_WORKERS from the environment).
+ * main_system_workers (a test-workers.json copied over the worktree's .notrecode/test-workers.json before each run;
+ * else whatever list that worktree already holds).
  */
 
 interface ExecResult {
@@ -47,12 +48,19 @@ const exec = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<s
         }),
       )
       const stdin = options.stdin === undefined ? Effect.void : Stream.run(Stream.encodeText(Stream.make(options.stdin)), handle.stdin)
-      const [stdout, stderr, exitCode] = yield* Effect.all(
-        [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode, stdin],
+      // A child killed by a signal fails exitCode; keep what it printed and name the signal.
+      const exit = handle.exitCode.pipe(
+        Effect.match({
+          onSuccess: exitCode => ({ code: Number(exitCode), note: '' }),
+          onFailure: error => ({ code: 127, note: `\n${error.message}${error.cause instanceof Error ? `: ${error.cause.message}` : ''}\n` }),
+        }),
+      )
+      const [stdout, stderr, settled] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), exit, stdin],
         { concurrency: 'unbounded' },
       )
 
-      return { code: Number(exitCode), stdout, stderr } satisfies ExecResult
+      return { code: settled.code, stdout, stderr: `${stderr}${settled.note}` } satisfies ExecResult
     }),
   ).pipe(Effect.orElseSucceed((): ExecResult => ({ code: 127, stdout: '', stderr: '' })))
 })
@@ -218,8 +226,16 @@ const program = Effect.gen(function* () {
       })
       ready = install.code === 0
     }
+    if (ready && workers !== '') {
+      const notrecodeDir = path.join(worktree, '.notrecode')
+      ready = yield* fs.makeDirectory(notrecodeDir, { recursive: true }).pipe(
+        Effect.andThen(fs.copyFile(workers, path.join(notrecodeDir, 'test-workers.json'))),
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      )
+    }
     if (!ready) {
-      yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (checkout or install failed in ${worktree}), known reds kept`)
+      yield* log(`main-system ${mainSha.slice(0, 12)}: INCOMPLETE (checkout, install or workers copy failed in ${worktree}), known reds kept`)
       return 1
     }
     const runLog = path.join(outDir, `system-${mainSha}.log`)

@@ -38,7 +38,7 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
       const client = yield* KernelClient
 
       const fromContract = (operation: string) =>
-        client.invokeById('operations.contracts', { ids: [operation] }).pipe(
+        client.invokeById('operations.contracts', { ids: [operation] }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ContractManifestSchema)),
           Effect.map(manifest =>
             manifest.operations.flatMap((contract): ReadonlyArray<PaletteTool> => [
@@ -100,6 +100,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('operation-form/Read
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.readPicks(client, source)),
           Effect.map(options => OperationFormMessage.PicksRead({ field, options })),
+          Effect.catch(error => Effect.succeed(OperationFormMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )

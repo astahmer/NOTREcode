@@ -1,4 +1,4 @@
-import type { TransportClient } from '@notrecode/transport/client'
+import type { StreamOptions, TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
 
 /**
@@ -12,11 +12,14 @@ import { Effect, Schema, Stream } from 'effect'
  * plugin answers, and the page's provider is where a renamed or widened contract fails to compile.
  */
 
+/** How hard a model thinks on a turn, as the models plugin names it. */
+export const ReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
+
 /** The model route a thread runs on, as Settings stores it: a model, who pays (or automatic) and a reasoning effort. */
 export const ThreadModelRoute = Schema.Struct({
   model: Schema.String,
   account: Schema.NullOr(Schema.String),
-  effort: Schema.NullOr(Schema.Literals(['low', 'medium', 'high'])),
+  effort: Schema.NullOr(ReasoningEffort),
 })
 export type ThreadModelRoute = typeof ThreadModelRoute.Type
 
@@ -194,7 +197,11 @@ export interface AgentReads {
     input: { readonly runId: string; readonly force?: boolean },
   ): Effect.Effect<{ readonly runId: string; readonly state: string }, unknown>
   /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
-  events(client: TransportClient, input: { readonly threadId?: string; readonly runId?: string }): Stream.Stream<AgentProgress, unknown>
+  events(
+    client: TransportClient,
+    input: { readonly threadId?: string; readonly runId?: string },
+    options?: Pick<StreamOptions, 'linger'>,
+  ): Stream.Stream<AgentProgress, unknown>
   /** The configured agents (`agents.list`). */
   agents(client: TransportClient, input: { readonly includeModels?: boolean }): Effect.Effect<ReadonlyArray<AgentRow>, unknown>
   /** The agent a thread's next turn runs unless the caller names one (`agents.ofThread`). */

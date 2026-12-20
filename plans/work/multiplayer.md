@@ -7,6 +7,7 @@
 > card's Send, `annotations.*` in `@guest`), M16 (Annotate on any message) and M17 (reading marks in the timeline, D54 proposed) built 2026-12-18. The web design is
 > §8, the slices from M6 on are §9, decisions §6 and §10. Research: [multiplayer-web-2026-12-06](../../research/multiplayer-web-2026-12-06.md).
 > M12 (Present / spotlight) built 2026-12-18. Resume here: §9 M15 (diff-line comments in the Review panel).
+> One-page summary of done and left: [multiplayer-overview](multiplayer-overview.md).
 
 # Multiplayer UX: presence, follow, comments, roles, conflicts (plan, 2026-12-05)
 

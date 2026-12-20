@@ -15,6 +15,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { pluginSettings } from '@notrecode/web-plugin/settings-form'
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Match, Option, Schema, Stream } from 'effect'
@@ -561,14 +562,12 @@ const fieldBase = {
   phone: { minHeight: '44px' },
 } as const
 
-const dotBase = { flex: 'none', width: '8px', height: '8px', borderRadius: 'round' } as const
-
 const dots = {
-  enabled: css.class(dotBase, { backgroundColor: 'success' }),
-  'settings-only': css.class(dotBase, { backgroundColor: 'border-strong' }),
-  disabled: css.class(dotBase, { backgroundColor: 'border-strong' }),
-  failed: css.class(dotBase, { backgroundColor: 'danger' }),
-  pending: css.class(dotBase, { backgroundColor: 'warning' }),
+  enabled: statusDot.success,
+  'settings-only': statusDot.neutral,
+  disabled: statusDot.neutral,
+  failed: statusDot.danger,
+  pending: statusDot.warning,
 }
 
 const stepMarks = {
@@ -718,7 +717,6 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
   }),
-  warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   backIcon: css.class({ transform: 'rotate(180deg)' }),
 }
 
@@ -1161,8 +1159,8 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
             h.dd.class(term === 'Exposes' || term === 'Calls' || term === 'Integrity' ? styles.mono : '').children(value),
           ]),
         ),
-      detail.missing.map(requirement => h.p.class(styles.warning).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
-      detail.diagnostics.map(line => h.p.class(styles.warning).children(line)),
+      detail.missing.map(requirement => h.p.class(inlineError).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
+      detail.diagnostics.map(line => h.p.class(inlineError).children(line)),
       versionsView(h, model, detail),
       detail.steps.length === 0
         ? []

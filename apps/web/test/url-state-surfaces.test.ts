@@ -14,7 +14,6 @@ import { DiscoverMessage, DiscoverNoDeps, discoverUrl, LoadCatalog, LoadSteps } 
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
 import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, memoryUrl, Search as SearchNotes } from '@notrecode/memory/ui/memory'
-import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@notrecode/activity/ui/activity'
 import { LoadSkills, SkillsMessage, SkillsNoDeps, skillsUrl } from '@notrecode/skills/ui/skills'
 
 /**
@@ -423,41 +422,8 @@ const skills = (): Surface => {
   }
 }
 
-/** Settings › Activity: the window its chips name. */
-const activity = (): Surface => {
-  let choose = () => {}
-  let readUrl = () => {}
-  let chosen = () => ''
-  return {
-    surface: 'Activity',
-    key: 'p.activity.since',
-    pick: '2h',
-    placement: { _tag: 'page' },
-    open: () =>
-      Effect.gen(function* () {
-        let panel = yield* Story.make(ActivityNoDeps, {})
-        panel = panel
-          .resolve(activityUrl.reading, Effect.runSync(activityUrl.read))
-          .resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-        choose = () => {
-          panel = panel.send(ActivityMessage.ClickedSince({ since: '2h' }))
-          Effect.runSync(activityUrl.write({ since: '2h' }))
-          panel = panel.resolve(activityUrl.writing, undefined).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-        }
-        readUrl = () => {
-          panel = panel.send(ActivityMessage.FilteredByUrl(Effect.runSync(activityUrl.read)))
-          panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-        }
-        chosen = () => panel.model.since
-      }),
-    choose: () => Effect.sync(choose),
-    readUrl: () => Effect.sync(readUrl),
-    chosen: () => chosen(),
-  }
-}
-
 /** One case per surface of the web app: its own control, its reload, and Back and Forward over the searches it writes. */
-const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settingsSections, plugins, discover, traces, team, memory, skills, activity]
+const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settingsSections, plugins, discover, traces, team, memory, skills]
 
 /** Whether a link naming this surface lands on it: the shell's boot state, as a reload of that link reads it. */
 const lands = (placement: Placement): boolean => {

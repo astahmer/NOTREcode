@@ -5,6 +5,7 @@ import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -312,6 +313,17 @@ const urlChanges: Stream.Stream<ShellMessage> = Stream.merge(
   ),
 )
 
+/** A press on a warning's step button, wherever a view drew it (`HintActions.buttons`): the page takes that step. */
+const hintPresses: Stream.Stream<ShellMessage> = Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
+  Stream.flatMap(event => {
+    const button = event.target instanceof Element ? event.target.closest(`[${HintActions.attribute}]`) : null
+    return Option.match(HintActions.decode(button?.getAttribute(HintActions.attribute) ?? null), {
+      onNone: () => Stream.empty,
+      onSome: action => Stream.make(ShellMessage.HintPressed({ action })),
+    })
+  }),
+)
+
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** A read now and after every settings change; a page without the config plugin reads nothing. */
@@ -514,6 +526,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         panel === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledRailUndo({ panel }))),
       ),
       Subscription.make('url', urlChanges),
+      Subscription.make('hint-presses', hintPresses),
       Subscription.make(
         'page-dialog',
         Stream.callback<ShellMessage>(queue =>
@@ -623,15 +636,21 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
         )
       }),
-      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
-      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K. The palette's
-      // own body loads with it: a lazy child that loads on the first open painted an empty dialog for the seconds a dev
-      // server (or a cold chunk) takes, which is the "palette opens empty right after a turn" a person sees.
-      Subscription.make(
-        'shell-actions',
-        Stream.fromEffect(
-          options.shellActions.load.pipe(Effect.andThen(Effect.promise(() => PaletteChild.preload())), Effect.as(ShellMessage.LoadedShellActions())),
-        ),
+      // The shell actions' chunk and the palette's body load with the first open (⌘K, its button, a command), never at
+      // boot: most loads never open the palette. Until they are in, the frame draws the body's loading shapes. They are
+      // fetched together, the tools body too, which the body would otherwise ask for only once it runs.
+      Subscription.make('shell-actions', model.palette.open, open =>
+        open
+          ? Stream.fromEffect(
+              Effect.all([options.shellActions.load, Effect.promise(() => PaletteChild.preload()), loadPaletteTools], {
+                concurrency: 'unbounded',
+                discard: true,
+              }).pipe(
+                Effect.as(ShellMessage.LoadedShellActions()),
+                Effect.catchTag('ChunkLoadFailed', error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) }))),
+              ),
+            )
+          : Stream.empty,
       ),
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>

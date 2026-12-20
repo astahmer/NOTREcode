@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
+import { Combobox } from '@effect/ui-kit'
 import * as HtmlKeyboard from '@effect/ui/html/HtmlKeyboard'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -93,7 +94,7 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   TypedSearch: { value: Schema.String },
   PickedLane: { lane: Schema.String },
   PickedRange: { range: Schema.String },
-  MovedHighlight: { by: Schema.Number },
+  HighlightedHit: { index: Schema.Number },
   PickedHit: { index: Schema.Number },
   Ignored: {},
 })
@@ -160,17 +161,8 @@ const messageOf = (event: CanvasEvent): BranchMapMessage =>
     Focused: () => BranchMapMessage.Ignored(),
   })
 
-/** The finder's keys: the arrows move through the hits, Enter picks one, Esc closes, Tab turns the lane. */
-const finderKey = (input: {
-  readonly key: string
-  readonly shift: boolean
-  readonly highlight: number
-  readonly lane: FinderLane
-}): BranchMapMessage | undefined => {
-  if (input.key === 'ArrowDown') return BranchMapMessage.MovedHighlight({ by: 1 })
-  if (input.key === 'ArrowUp') return BranchMapMessage.MovedHighlight({ by: -1 })
-  if (input.key === 'Enter') return BranchMapMessage.PickedHit({ index: input.highlight })
-  if (input.key === 'Escape') return BranchMapMessage.ClosedFinder()
+/** Tab turns the finder's lane; the combobox owns the arrows, Enter and Esc. */
+const finderKey = (input: { readonly key: string; readonly shift: boolean; readonly lane: FinderLane }): BranchMapMessage | undefined => {
   if (input.key !== 'Tab') return undefined
   const step = input.shift ? finderLanes.length - 1 : 1
   return BranchMapMessage.PickedLane({ lane: finderLanes[(finderLanes.indexOf(input.lane) + step) % finderLanes.length] ?? 'all' })
@@ -196,7 +188,6 @@ const BranchMapModel = Schema.Struct({
   search: Schema.String,
   lane: Lane,
   range: Range,
-  highlight: Schema.Number,
 })
 type BranchMapModel = typeof BranchMapModel.Type
 
@@ -420,6 +411,7 @@ const styles = {
     alignItems: 'center',
     gap: 1,
     width: '100%',
+    boxSizing: 'border-box',
     minHeight: '32px',
     paddingInline: 1.75,
     borderWidth: 0,
@@ -429,7 +421,7 @@ const styles = {
     fontSize: 'sm',
     textAlign: 'left',
     cursor: 'pointer',
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
+    '&[data-highlighted]': { backgroundColor: 'bg-active' },
     phone: { minHeight: '44px' },
   }),
   hitMain: css.class({
@@ -701,13 +693,13 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
       ),
       h.div.class(styles.drawerSection).children(
         branch.thread === null
-          ? h.p.class(styles.sub).children('No conversation holds this branch.')
+          ? h.p.class(styles.sub).children('No thread holds this branch.')
           : [
               h.p.attr('data-branch-map-thread', '').attr('data-tip', branch.thread.title).class(styles.threadTitle).children(branch.thread.title),
               Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(`${buttonClasses.primarySm} ${styles.open}`), {
                 as: 'button',
                 activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
-              }).children('Open conversation', ' ', h.kbd.class(styles.kbd).children('O')),
+              }).children('Open thread', ' ', h.kbd.class(styles.kbd).children('O')),
             ],
         branch.question === null
           ? []
@@ -766,7 +758,9 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
     )
 })
 
-const hitRow = BranchMapDef.fragment((h, model: BranchMapModel, hit: FinderHit, index: number) => {
+const hitValue = (hit: FinderHit) => `${hit._tag}:${hit.branch}:${hit._tag === 'Branch' ? '' : hit.changeId}`
+
+const hitBody = BranchMapDef.fragment((h, model: BranchMapModel, hit: FinderHit) => {
   const branch = branchesOf(model).find(each => each.id === hit.branch)
   const now = model.snapshot?.readAt ?? 0
   const revision = hit._tag === 'Branch' ? undefined : branch?.revisions.find(each => each.changeId === hit.changeId)
@@ -791,82 +785,91 @@ const hitRow = BranchMapDef.fragment((h, model: BranchMapModel, hit: FinderHit, 
             ),
           h.span.class(styles.muted).children(shortAge(revision.at, now)),
         ]
-  return h.button
-    .key(`${hit._tag}:${hit.branch}:${hit._tag === 'Branch' ? '' : hit.changeId}`)
-    .attr('type', 'button')
-    .attr('role', 'option')
-    .attr('id', `branch-map-hit-${index}`)
-    .attr('data-branch-map-hit', hit.branch)
-    .attr('aria-selected', String(index === model.highlight))
-    .attr('tabindex', '-1')
-    .class(styles.hit)
-    .on('click', BranchMapMessage.PickedHit({ index }))
-    .children(...body)
+  return body
 })
 
 const laneLabels = { all: 'All', branch: 'Branches', revision: 'Revisions', file: 'Files' } as const satisfies Record<FinderLane, string>
 const groupLabels = { branch: 'Branches', revision: 'Revisions', file: 'Files' } as const
 
+const searchRef = Html.ref('BranchMapSearch', 'input')
+
 const finder = BranchMapDef.fragment((h, model: BranchMapModel) => {
-  const { groups } = finderResults(model)
+  const { groups, hits } = finderResults(model)
+  const items = hits.map(hit => ({ value: hitValue(hit), label: hit.branch }))
+  const values = items.map(item => item.value)
   const inline = parseQuery(model.search, model.range, model.snapshot?.readAt ?? 0).inline
-  let index = 0
-  return h.div
-    .attr('data-branch-map-finder', '')
-    .attr('role', 'dialog')
-    .attr('aria-label', 'Find a branch or revision')
-    .class(styles.finder)
-    .children(
-      h.input
-        .attr('type', 'text')
-        .attr('role', 'combobox')
-        .attr('aria-expanded', 'true')
-        .attr('aria-controls', 'branch-map-hits')
-        .attr('aria-activedescendant', groups.length === 0 ? '' : `branch-map-hit-${model.highlight}`)
-        .attr('aria-label', 'Find')
-        .attr('placeholder', 'Branch, change id, commit id, title, thread…  after:3d before:2026-12-10')
-        .attr('autocomplete', 'off')
-        .attr('spellcheck', 'false')
-        .attr('autofocus', '')
-        .attr('data-branch-map-search', '')
-        .class(styles.finderInput)
-        .value(model.search)
-        .on('input', ({ value }) => BranchMapMessage.TypedSearch({ value }))
-        .on('keydown', ({ key, shift }) => finderKey({ key, shift, highlight: model.highlight, lane: model.lane }), { preventDefault: true }),
-      h.div.class(styles.finderBar).children(
-        PanelParts.segmented(h, {
-          label: 'Lane',
-          value: model.lane,
-          options: finderLanes.filter(lane => lane !== 'file').map(lane => ({ value: lane, label: laneLabels[lane] })),
-          onPick: lane => BranchMapMessage.PickedLane({ lane }),
-          marker: 'data-branch-map-lane',
-        }),
-        inline.length > 0
-          ? h.span.attr('data-branch-map-inline', '').class(panelClasses.chip).children(inline.join(' '))
-          : PanelParts.segmented(h, {
-              label: 'Time',
-              value: model.range,
-              options: finderRanges.map(range => ({ value: range.id, label: range.label })),
-              onPick: range => BranchMapMessage.PickedRange({ range }),
-              marker: 'data-branch-map-range',
-            }),
-      ),
+  return Combobox(h, {
+    key: 'branch-map-finder',
+    props: { open: true, inputValue: model.search, items, value: null, filter: 'none', inline: true, autoHighlight: true, id: 'branch-map-search' },
+    onEmit: {
+      RequestedOpen: () => undefined,
+      RequestedClose: ({ reason }) => (reason === 'escape-key' ? BranchMapMessage.ClosedFinder() : undefined),
+      Picked: ({ value }) => {
+        const index = typeof value === 'string' ? values.indexOf(value) : -1
+        return index < 0 ? undefined : BranchMapMessage.PickedHit({ index })
+      },
+      RequestedInputValue: ({ inputValue, reason }) => (reason === 'input-change' ? BranchMapMessage.TypedSearch({ value: inputValue }) : undefined),
+      // Moving through the results with the keys flies the map to each one, so a person sees where it is before picking it.
+      Highlighted: ({ index, reason }) => (reason === 'keyboard' ? BranchMapMessage.HighlightedHit({ index }) : undefined),
+      Settled: () => undefined,
+    },
+    view: combobox =>
       h.div
-        .attr('id', 'branch-map-hits')
-        .attr('role', 'listbox')
-        .class(styles.finderList)
+        .attr('data-branch-map-finder', '')
+        .attr('role', 'dialog')
+        .attr('aria-label', 'Find a branch or revision')
+        .class(styles.finder)
         .children(
+          combobox
+            .input(h.input)
+            .attr('aria-label', 'Find')
+            .attr('placeholder', 'Branch, change id, commit id, title, thread…  after:3d before:2026-12-10')
+            .attr('autocomplete', 'off')
+            .attr('spellcheck', 'false')
+            .ref(searchRef)
+            .attr('data-branch-map-search', '')
+            .class(styles.finderInput)
+            .on('keydown', ({ key, shift }) => finderKey({ key, shift, lane: model.lane }), { preventDefault: true }),
+          h.div.class(styles.finderBar).children(
+            PanelParts.segmented(h, {
+              label: 'Lane',
+              value: model.lane,
+              options: finderLanes.filter(lane => lane !== 'file').map(lane => ({ value: lane, label: laneLabels[lane] })),
+              onPick: lane => BranchMapMessage.PickedLane({ lane }),
+              marker: 'data-branch-map-lane',
+            }),
+            inline.length > 0
+              ? h.span.attr('data-branch-map-inline', '').class(panelClasses.chip).children(inline.join(' '))
+              : PanelParts.segmented(h, {
+                  label: 'Time',
+                  value: model.range,
+                  options: finderRanges.map(range => ({ value: range.id, label: range.label })),
+                  onPick: range => BranchMapMessage.PickedRange({ range }),
+                  marker: 'data-branch-map-range',
+                }),
+          ),
           groups.length === 0
             ? h.p.class(styles.empty).children('No match in this range')
-            : groups.flatMap(group => [
-                h.div
-                  .key(`group-${group.lane}`)
-                  .class(styles.group)
-                  .children(groupLabels[group.lane], group.total > group.hits.length ? `${group.hits.length} of ${group.total}` : String(group.total)),
-                ...group.hits.map(hit => hitRow(h, model, hit, index++)),
-              ]),
+            : combobox.list(h.div.class(styles.finderList)).children(
+                ...groups.flatMap(group => [
+                  h.div
+                    .key(`group-${group.lane}`)
+                    .class(styles.group)
+                    .children(
+                      h.span.children(groupLabels[group.lane]),
+                      h.span.children(group.total > group.hits.length ? `${group.hits.length} of ${group.total}` : String(group.total)),
+                    ),
+                  ...group.hits.map(hit =>
+                    combobox
+                      .item({ element: h.div, value: hitValue(hit) })
+                      .attr('data-branch-map-hit', hit.branch)
+                      .class(styles.hit)
+                      .children(...hitBody(h, model, hit)),
+                  ),
+                ]),
+              ),
         ),
-    )
+  })
 })
 
 const legend = BranchMapDef.fragment(h => {
@@ -880,7 +883,7 @@ const legend = BranchMapDef.fragment(h => {
       ...key('← → ↑ ↓', 'next branch that way'),
       ...key('Alt + arrows', 'parent, child, siblings'),
       ...key('↵', 'open details'),
-      ...key('O', 'open the conversation'),
+      ...key('O', 'open the thread'),
       ...key('N', 'next waiting on you'),
       ...key('F', 'zoom to the focused branch'),
       ...key('0', 'fit the map'),
@@ -928,7 +931,6 @@ export const BranchMapNoDeps = BranchMapDef.make({
       search: '',
       lane: 'all',
       range: 'any',
-      highlight: 0,
     }).run(branchMapUrl.load(values => BranchMapMessage.ReadUrl(values))),
   update: {
     Loaded: ($, { snapshot }) => settled($.evolve({ snapshot, error: '' })),
@@ -970,25 +972,21 @@ export const BranchMapNoDeps = BranchMapDef.make({
       const next = select($.model, id)
       return $.evolve(next).run(branchMapUrl.save({ branch: id, ...unfolded($.model, next) }))
     },
-    OpenedFinder: $ => $.evolve({ finder: true, highlight: 0, legend: false, menu: false }),
-    ClosedFinder: $ => $.evolve({ finder: false, search: '', highlight: 0 }).run(branchMapUrl.save({ search: '' })),
-    TypedSearch: ($, { value }) => $.evolve({ search: value, highlight: 0 }).run(branchMapUrl.save({ search: value }, 'replace')),
-    PickedLane: ($, { lane }) => $.evolve({ lane: laneOf(lane), highlight: 0 }).run(branchMapUrl.save({ lane: laneOf(lane) }, 'replace')),
-    PickedRange: ($, { range }) => $.evolve({ range: rangeOf(range), highlight: 0 }).run(branchMapUrl.save({ range: rangeOf(range) }, 'replace')),
+    OpenedFinder: $ => $.evolve({ finder: true, legend: false, menu: false }).run(HtmlCommand.focus(searchRef, () => BranchMapMessage.Ignored())),
+    ClosedFinder: $ => $.evolve({ finder: false, search: '' }).run(branchMapUrl.save({ search: '' })),
+    TypedSearch: ($, { value }) => $.evolve({ search: value }).run(branchMapUrl.save({ search: value }, 'replace')),
+    PickedLane: ($, { lane }) => $.evolve({ lane: laneOf(lane) }).run(branchMapUrl.save({ lane: laneOf(lane) }, 'replace')),
+    PickedRange: ($, { range }) => $.evolve({ range: rangeOf(range) }).run(branchMapUrl.save({ range: rangeOf(range) }, 'replace')),
     // Moving through the results flies the map to each one, so a person sees where it is before picking it.
-    MovedHighlight: ($, { by }) => {
-      const { hits } = finderResults($.model)
-      if (hits.length === 0) return $
-      const highlight = ($.model.highlight + by + hits.length) % hits.length
-      return $.evolve({ highlight, request: fly($.model, 'focus', hits[highlight]?.branch ?? '') })
+    HighlightedHit: ($, { index }) => {
+      const hit = finderResults($.model).hits[index]
+      return hit === undefined ? $ : $.evolve({ request: fly($.model, 'focus', hit.branch) })
     },
     PickedHit: ($, { index }) => {
       const hit = finderResults($.model).hits[index]
       if (hit === undefined) return $
       const next = select($.model, hit.branch)
-      return $.evolve({ ...next, finder: false, search: '', highlight: 0 }).run(
-        branchMapUrl.save({ branch: hit.branch, search: '', ...unfolded($.model, next) }),
-      )
+      return $.evolve({ ...next, finder: false, search: '' }).run(branchMapUrl.save({ branch: hit.branch, search: '', ...unfolded($.model, next) }))
     },
     Ignored: $ => $,
   },

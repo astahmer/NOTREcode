@@ -24,6 +24,12 @@ export interface McpServeOptions {
   /** Extra operation ids or `prefix.*` patterns to serve beyond the marked ones (`notre mcp serve --expose`). */
   readonly include?: ReadonlyArray<string>
   readonly exclude?: ReadonlyArray<string>
+  /**
+   * Operation ids or `prefix.*` patterns listed beside `tools.search`, `tools.describe` and `tools.call`, to every client:
+   * the rest stays reachable through those three, and `tools/list` stays the same for the whole session. Without it the
+   * configured `tools.surface` decides (`notre mcp serve --core`).
+   */
+  readonly core?: ReadonlyArray<string>
   /** On an `Ask` verdict: `elicit` asks the client's user when it supports elicitation (default); `deny` always returns the hint. */
   readonly approvals?: 'elicit' | 'deny'
   /**
@@ -415,7 +421,10 @@ export const registrations = (options: McpServeOptions) =>
           ),
         )
         const next = new Map(servable.flatMap(Option.toArray).map(tool => [tool.operation, tool]))
-        const surface = yield* options.kernel.invoke(toolsSurface, { channel: 'mcp', ...filtersOf() }).pipe(withInvocation(serverInvocation), Effect.option)
+        const pinned = options.core === undefined ? {} : { surface: { mode: 'progressive' as const, core: options.core, flatClients: [] } }
+        const surface = yield* options.kernel
+          .invoke(toolsSurface, { channel: 'mcp', ...filtersOf(), ...pinned })
+          .pipe(withInvocation(serverInvocation), Effect.option)
         const nextListed: typeof listed = Option.match(surface, {
           // Without `tools.surface` (an older mcp plugin generation) every client gets the flat list.
           onNone: () => ({ all: true, ids: new Set<string>(), flatClients: [] }),
@@ -518,7 +527,7 @@ const forbidden = (reason: string) =>
 export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServeOptions & { readonly path: `/${string}` }) {
   const authenticate = yield* Authenticate
   const scope = yield* Effect.scope
-  const build = (filters: Pick<McpServeOptions, 'include' | 'exclude'>) =>
+  const build = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core'>) =>
     HttpRouter.toHttpEffect(
       McpServer.layerHttp({
         ...serverInfo,
@@ -531,10 +540,10 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
   const app = yield* build({})
   const filtered = new Map<string, Effect.Success<ReturnType<typeof build>>>()
   const building = yield* Semaphore.make(1)
-  const appFor = (filters: Pick<McpServeOptions, 'include' | 'exclude'>) =>
+  const appFor = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core'>) =>
     building.withPermit(
       Effect.suspend(() => {
-        const key = JSON.stringify([filters.include ?? null, filters.exclude ?? null])
+        const key = JSON.stringify([filters.include ?? null, filters.exclude ?? null, filters.core ?? null])
         const known = filtered.get(key)
         if (known !== undefined) return Effect.succeed(known)
         return build(filters).pipe(
@@ -557,10 +566,11 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
     })
     if (Result.isFailure(checked)) return forbidden(checked.failure)
     const claim = checked.success
-    if (Option.isNone(claim) || (claim.value.include === undefined && claim.value.exclude === undefined)) return yield* app
+    if (Option.isNone(claim) || (claim.value.include === undefined && claim.value.exclude === undefined && claim.value.core === undefined)) return yield* app
     const filters = {
       ...(claim.value.include === undefined ? {} : { include: claim.value.include }),
       ...(claim.value.exclude === undefined ? {} : { exclude: claim.value.exclude }),
+      ...(claim.value.core === undefined ? {} : { core: claim.value.core }),
     }
     return yield* yield* appFor(filters)
   })

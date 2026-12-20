@@ -1,6 +1,6 @@
 # @notrecode/policies
 
-Deny policies: a call that matches a rule is refused, whatever the approval mode says. Approval modes decide whether a call may run or must ask; a policy decides it never runs. Ported from [`@dshfiles/policies`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/policies) 0.1.0 (MIT) with the [migrate-dsh-plugin](../../.agents/skills/migrate-dsh-plugin/SKILL.md) skill ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #1).
+Deny policies: a call that matches a rule is refused, whatever the approval mode says. Approval modes decide whether a call may run or must ask; a policy decides it never runs. Ported from [`@dshfiles/policies`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/policies) 0.1.0 (MIT) ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #1).
 
 ## Operations
 

@@ -17,6 +17,8 @@ export interface RemoteWorker {
   readonly slots: number
   /** How long this worker may take to join after SSH starts, in seconds; defaults to `defaultJoinTimeoutSeconds`. */
   readonly joinTimeoutSeconds?: number | undefined
+  /** The id or name this machine has on the installation's own fleet, when it differs from `workerId`: its pause there holds test runs too. */
+  readonly fleetHost?: string | undefined
 }
 
 const defaultSlots = 2
@@ -47,6 +49,7 @@ const workersFileSchema = Schema.fromJsonString(
         ssh: Schema.String,
         slots: Schema.optional(Schema.Number),
         joinTimeoutSeconds: Schema.optional(Schema.Number),
+        host: Schema.optional(Schema.String),
       }),
     ),
   }),
@@ -57,6 +60,7 @@ interface WorkerPair {
   readonly ssh: string
   readonly slots?: number | undefined
   readonly joinTimeoutSeconds?: number | undefined
+  readonly host?: string | undefined
 }
 
 /** One validated fleet member, or the reason the pair cannot be enrolled. */
@@ -89,9 +93,18 @@ const toWorker = (pair: WorkerPair, source: string) => {
       message: `${source} gives "${workerId}" a ${String(joinTimeoutSeconds)}s join timeout`,
       hint: `Give it a whole number of seconds from 1 to ${String(maxJoinTimeoutSeconds)} (default ${String(defaultJoinTimeoutSeconds)}).`,
     } satisfies RemoteWorkers
+  const fleetHost = pair.host?.trim() ?? ''
   return {
     _tag: 'Workers',
-    workers: [{ workerId, sshTarget, slots, ...(joinTimeoutSeconds === undefined ? {} : { joinTimeoutSeconds }) }],
+    workers: [
+      {
+        workerId,
+        sshTarget,
+        slots,
+        ...(joinTimeoutSeconds === undefined ? {} : { joinTimeoutSeconds }),
+        ...(fleetHost === '' ? {} : { fleetHost }),
+      },
+    ],
   } satisfies RemoteWorkers
 }
 
@@ -291,4 +304,28 @@ if (import.meta.main) {
     process.stderr.write(`${plan.note}\n`)
     process.stdout.write(plan.argv.map(word => `${word}\0`).join(''))
   }
+}
+
+/**
+ * The workers a person paused on the installation's fleet (`notre fleet pause`) take no test run either: they are left
+ * out before any enrolls, each with the line that says why and how long. A worker matches a paused host by its
+ * `fleetHost` (the file's `host`), else by its own name, against the host's id or display name.
+ */
+export const withoutPaused = (input: {
+  readonly workers: ReadonlyArray<RemoteWorker>
+  readonly paused: ReadonlyArray<{ readonly id: string; readonly name: string; readonly until: number | null }>
+  readonly now: number
+}) => {
+  const kept: Array<RemoteWorker> = []
+  const skipped: Array<{ readonly workerId: string; readonly message: string }> = []
+  for (const worker of input.workers) {
+    const key = worker.fleetHost ?? worker.workerId
+    const host = input.paused.find(each => each.id === key || (each.name !== '' && each.name === key))
+    if (host === undefined) kept.push(worker)
+    else {
+      const left = host.until === null ? 'until resumed' : `${String(Math.ceil((host.until - input.now) / 60_000))} min left`
+      skipped.push({ workerId: worker.workerId, message: `fleet host ${host.id} is paused (${left}); \`notre fleet resume ${host.id}\` lets runs in` })
+    }
+  }
+  return { kept, skipped }
 }

@@ -35,7 +35,7 @@ not. Siblings from the same review: [themes-v2](themes-v2.md), [portability](por
 | 15 | `distribution.json` is the real knob and generators read it (Flash) | ✓ | `packages/runtime/distribution.json`, `tooling/plugin-surfaces/main.ts`, `tooling/composition/distribution.ts` |
 | 16 | Startup, first paint and memory would hold under the proposed changes (all) | ⚠ | Nobody measured; §3 sets the gates |
 
-Landed today and relevant: the CLI core split plan and its C0 (Bun PTY in the release binary, `rynynvqm`); the forge
+Landed today and relevant: the CLI core split plan and its C0 (Bun PTY in the release binary, `rynynvqm`); the closure
 graph comparison (`urrvoyst`); `cli.queriesViaDaemon` (`srsutvrk`); generated built-in placements for the off-plugin guard
 (`rnrxoywv`). The animated theme contract (`qxqszpun`) is the theme half: see [themes-v2](themes-v2.md).
 
@@ -49,7 +49,7 @@ graph comparison (`urrvoyst`); `cli.queriesViaDaemon` (`srsutvrk`); generated bu
 | D4  | **`ui/` assets are embedded per distribution.** `readUiFolders` takes the manifest's package list; `--no-web` embeds none. A core-only binary (cli-core-split S7) carries none and serves a pack's `ui/` from the pack. | `PREFERRED` |
 | D5  | **Islands and decorations load from the plugin's own `ui.module`, not only the gen maps.** The page tries the bundled map first (no extra fetch for first-party code, same chunks as today), then `ui.module` for an installed plugin's `Module` source. `theme-painter.ts:70-71` stops returning "no decoration" for a module the map lacks. Shared with extensibility-gaps X3 and themes-v2 T6. | `PREFERRED` |
 | D6  | **Settings Schemas read at boot stay contract imports, but lazy where the plugin is off.** The four static settings imports in `builtins.ts` become manifest-declared `settings` loaders resolved on first read; an installation with relay, participants, presence and server-clients off evaluates none of them. | `PREFERRED` |
-| D7  | **A read boots a read profile.** `chat --follow`, `threads list`, `runs show` and other queries the forge marks read-only boot the closure the forge recorded, falling back to the full profile when the closure is unknown (the F5 rule of [composition-from-profiles §10.1](composition-from-profiles.md#101-the-composition-plan): never silently omit). `cli.queriesViaDaemon` stays the faster path when a daemon runs. | `PREFERRED` |
+| D7  | **A read boots a read profile.** `chat --follow`, `threads list`, `runs show` and other queries the plugin index marks read-only boot the closure it records, falling back to the full profile when the closure is unknown (the F5 rule of [composition-from-profiles §10.1](composition-from-profiles.md#101-the-composition-plan): never silently omit). `cli.queriesViaDaemon` stays the faster path when a daemon runs. | `PREFERRED` |
 | D8  | **Web first paint keeps the thread shell only.** Docklayout's interaction layer (drag, split, drop targets) loads on first use; the static layout of the current panels paints from the shell. Optional CSS stays in the one scanned sheet until a measurement shows its share of first paint; splitting it is `CANDIDATE`. | `PREFERRED` (layer split), `CANDIDATE` (CSS split) |
 | D9  | **The `full` distribution stays byte-for-byte equivalent at boot.** Every slice compares the full build's entry chunk, initial web chunks and boot set before and after; a slim distribution may only get faster. | `DECIDED` (owner ask: "at least on par") |
 | D10 | Storage stays mandatory at boot for now: config, profiles and generations live in SQLite. Making a pure-read command skip it is `CANDIDATE` behind D7's measurement. | `CANDIDATE` |
@@ -64,11 +64,11 @@ of slice P0.
 | ---- | ----------- | ------ | ---------- |
 | Cold CLI start | Node 82 ms, Bun 55 ms (Apple M1 Pro, 2026-11-25) | [plans/03](../03-harness.md#performance-budgets) | budget < 200 ms |
 | Warm CLI start | Bun 35.5 ms, Node 71.1 ms (M1 Pro, load 80, 2026-11-30) | plans/03 | budget < 50 ms |
-| `--version` / `--help` / `threads list --json` | 60.3 / 322.6 / 816.8 ms; peak RSS 73 / 117 / 167 MB (cachyos, 2026-12-06) | forge-graph run (deleted with the forge, composition A16) | ±10 % (load 10–18) |
+| `--version` / `--help` / `threads list --json` | 60.3 / 322.6 / 816.8 ms; peak RSS 73 / 117 / 167 MB (cachyos, 2026-12-06) | closure-graph run (`apps/cli/bench/forge-graph.ts`, deleted with composition A16) | ±10 % (load 10–18) |
 | `notre tui` first frame / bare `notre` prompt | 177 / 205 ms (emi, 2026-11-30) | plans/03 | budget < 200 ms |
 | Idle REPL phys_footprint | Node 62 MB, Bun 60 MB | plans/03 | budget Node < 80, Bun < 115 MB |
 | `notre threads list` peak phys_footprint | Node 68.2 MB (over its 65 MB budget), Bun 82.4 MB | plans/03 | must not grow |
-| CLI release bundle | 607 chunks, 12.3 MiB emitted (cachyos, 2026-12-06) | forge-graph.md | slim distribution smaller |
+| CLI release bundle | 607 chunks, 12.3 MiB emitted (cachyos, 2026-12-06) | `apps/cli/bench/forge-graph.md` (deleted with composition A16) | slim distribution smaller |
 | Release binary without web | 124 856 946 B (darwin-arm64, Bun 1.4.2) | [cli-core-split](composition-from-profiles.md#102-the-cli-core-split) S12 | slim smaller |
 | Web entry / initial chunks, gzip | 71 023 / 340 062 B gz, all chunks 4 699 147 B gz (Apple M4, this checkout, 2026-12-06, morning); budgets since raised by four landings (kit, context column, r38-perf, r38-audit) to 72 100 / 346 100 B (`apps/web/src/bundle-size.ts:906`, review 2026-12-06): the measured floor is stale, P0 re-measures it | `node apps/web/src/bundle-size.ts` | must not grow |
 | Web first render / thread open painted | 7.3–10.8 s dev entry first render; open painted 266–624 ms at 5 000 messages (`verification/bench/web-open`) | [verification/bench/web-open](../../verification/bench/web-open/README.md) | must not grow |
@@ -88,10 +88,10 @@ Each slice names the test that fails before it and passes after, and the gates i
 | P4 | Per-distribution `ui/` embedding (D4) | `apps/cli/test/build-ui-assets.test.ts`: `--no-web` build lists 0 ui files; a forged two-plugin manifest lists only theirs | binary size (smaller), panel load still works (`ui.module`) | P1 | open |
 | P5 | `themes` and the other data-only built-ins behind `load` (Flash #3) | `builtin-entries.gen.ts` boundary: no static `./builtin` import for a package whose entry is data | entry chunk ≤ today | P3 | open |
 | P6 | Lazy settings loaders (D6) | `packages/runtime/test/boot-closure.test.ts`: with relay/participants/presence/server-clients off, none of their modules is in the evaluated set | `threads list` RSS | P1 | open |
-| P7 | Read boots (D7) | `apps/cli/test/chat-follow-closure.test.ts`: `chat --follow` evaluates only the forge closure (today: the full profile) | `threads list` RSS back under 65 MB | composition F5 | open |
+| P7 | Read boots (D7) | `apps/cli/test/chat-follow-closure.test.ts`: `chat --follow` evaluates only the closure the plugin index records (today: the full profile) | `threads list` RSS back under 65 MB | composition F5 | open |
 | P8 | Web: island and decoration fallback to `ui.module` (D5) | `apps/web/test/theme-painter.test.ts`: a `Module` decoration absent from the gen map paints (today: returns false) | web entry/initial gzip unchanged | — | open |
 | P9 | Web: docklayout interaction layer on demand (D8) | `apps/web/test/bundle-budget.test.ts`: the drag/split module is not in the initial set | initial gzip down; thread switch unchanged | P0 | open (new case in existing test) |
-| P10 | Slim distributions forged end to end: `minimal` (see [solo-and-team](solo-and-team.md) M1) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/forge-slim.test.ts` | slim ≤ full on every row | P1–P4 | open |
+| P10 | Slim distributions built and booted end to end ([composition A23](composition-from-profiles.md#104-open-items-carried-over)): `minimal` (see [solo-and-team](solo-and-team.md) M1) and `core` (cli-core-split C1) built and booted in CI | `tooling/composition/test/slim-distribution.test.ts` | slim ≤ full on every row | P1–P4 | open |
 
 ## 5. Ranked build order (top 10, 2026-12-06)
 
@@ -171,4 +171,4 @@ repeated. Checked on main `wntxnksu` (2026-12-06).
 | --- | -------- | ------ |
 | D18 | **Bundle budgets are set at landing, by the landing script, from the measured build of the integrated tree.** A helper never edits a budget constant: on 2026-12-06 fifteen lines each raised `webBudgets` by ~100 B and every one conflicted with the next. The web initial budget still went 337 500 → 346 200 B gz (+2.6 %) in one day while the phone's first-interaction target was being chased; once a week the lead compares the budgets with P0's floor and opens a give-back slice when initial grew more than 2 %. | `DECIDED` (lead) |
 | D19 | **P3 (52 built-in files into their plugins) is one codemod landing with the queue idle**, not batches of ten beside feature lines: it touches every plugin's `package.json` exports and the generated entries, which is where parallel lines collide. | `DECIDED` (lead) |
-| D20 | **P0's host is cachyos** (where `forge-graph.md` was measured), and P0 runs before any other slice of this plan and of [cli-core-split](composition-from-profiles.md#102-the-cli-core-split) C0b. | `DECIDED` (lead) |
+| D20 | **P0's host is cachyos** (where the closure graph was measured), and P0 runs before any other slice of this plan and of [cli-core-split](composition-from-profiles.md#102-the-cli-core-split) C0b. | `DECIDED` (lead) |

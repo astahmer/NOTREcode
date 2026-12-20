@@ -13,6 +13,8 @@ const maxOutputBytes = 64 * 1024
  */
 const globalArgs = ['--no-pager', '--color=never']
 
+const materializesTree = (args: ReadonlyArray<string>) => (args[0] === 'workspace' && args[1] === 'add') || (args[0] === 'sparse' && args[1] === 'reset')
+
 /** What a failed `jj` command says, for a failure message that has to fit in one line. */
 export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
 
@@ -72,7 +74,7 @@ export interface JjOptions {
   readonly command?: string
   /** Extra environment on top of the host's, for example `JJ_USER` / `JJ_EMAIL` on a machine without a JJ identity. */
   readonly environment?: Readonly<Record<string, string | undefined>>
-  /** A command still running after this long is killed; default 60 s. */
+  /** Ordinary command deadline, default 60 s. A workspace checkout waits for the scoped process. */
   readonly timeoutMs?: number
 }
 
@@ -138,7 +140,7 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
       Effect.mapError((error: PlatformError.PlatformError) =>
         failure(args, -1, error.message, 'Check that `jj` is installed (`jj --version`) and that the working directory exists.'),
       ),
-      Effect.timeoutOption(Duration.millis(timeoutMs)),
+      Effect.timeoutOption(materializesTree(args) ? Duration.infinity : Duration.millis(timeoutMs)),
       Effect.flatMap(
         Option.match({
           onNone: () =>

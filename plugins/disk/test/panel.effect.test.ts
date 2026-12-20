@@ -2,9 +2,27 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
+import { SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Schema } from 'effect'
 import { diskPreview, diskUsage, type DiskUsage } from '../src/contracts.ts'
-import { AskReclaim, DiskMessage, DiskNoDeps, diskUrl, ForgetGone, LoadUsage, Preview, Reclaim } from '../src/ui/panel.ts'
+import { type LeftoverPreview, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
+import {
+  AskReclaim,
+  DiskMessage,
+  DiskNoDeps,
+  diskUrl,
+  ForgetGone,
+  LoadSafeCopies,
+  LoadUsage,
+  PressAction,
+  PreviewAll,
+  previewCopies,
+  ReadPanel,
+  Reclaim,
+  removeBatches,
+  RemoveCopies,
+} from '../src/ui/panel.ts'
+import { diskActionEvent } from '../src/ui-metadata.ts'
 
 /**
  * The Storage panel on Effect UI: two instances keep their own sort and their own breakdown toggle (writing plugins rule 7),
@@ -26,6 +44,7 @@ const thread = (id: string, title: string, unique: number, total: number) => ({
   sharedBytes: total - unique,
   roles: { checkout: total / 4, dependencies: total / 2, scratch: total / 8, artifacts: total / 8 },
   lastWriteAt: 1_700_000_000_000,
+  complete: true,
 })
 
 const usageFixture = (): DiskUsage =>
@@ -68,12 +87,22 @@ const usageFixture = (): DiskUsage =>
     roots: [],
   })
 
-/** A panel opened on the URL defaults, then answered with one snapshot. */
+/** Leftovers calls only t3's copy safe: t1 and t2 are live threads, however long ago they were written. */
+const safeCopies = [{ id: 'workspace:t3', path: '/workspaces/t3' }]
+
+/** A panel opened on the URL defaults, then answered with one snapshot and the copies Leftovers calls safe. */
 const fresh = () =>
   Effect.map(HtmlScene.make(DiskNoDeps, {}), scene => {
-    scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+    scene
+      .resolve(diskUrl.reading, diskUrl.defaults)
+      .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+      .resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+      .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: safeCopies }))
     return scene
   })
+
+/** The page event `page.disk.reclaimall` and `page.disk.rescan` send, as the panel's subscription keys it. */
+const actionKey = `@effect/ui/html/document:${JSON.stringify(diskActionEvent)}`
 
 describe('Storage on Effect UI', () => {
   it.effect('scene: ranks threads by reclaimable bytes, with the four facts one click away', () =>
@@ -95,6 +124,14 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: the threads share of the bar is the bytes only threads hold, not every copy counted in full', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      // t1 walks 8 GB but holds 1 GB alone: the other 7 GB are clones the store already counts.
+      scene.expect(Locator.attr('aria-label', '21.0 GB threads, 22.0 GB shared caches, 377.0 GB other, 40.0 GB free')).toHaveCount(1)
+    }),
+  )
+
   it.effect('two panels keep their own sort and breakdown toggle: changing one leaves the other alone', () =>
     Effect.gen(function* () {
       const first = yield* fresh()
@@ -112,7 +149,7 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
-  it.effect('reclaim all safe previews every shared store, confirms with the total, then reclaims only what the preview listed', () =>
+  it.effect('reclaim all safe previews every shared store and every safe thread copy, confirms once, then removes only what both receipts listed', () =>
     Effect.gen(function* () {
       const scene = yield* fresh()
       const receipt = Schema.decodeUnknownSync(diskPreview.output)({
@@ -139,16 +176,44 @@ describe('Storage on Effect UI', () => {
         scannedAt: 1_700_000_000_000,
         stale: false,
       })
-      scene.click(HtmlLocator.role('button', { name: 'Reclaim all safe…' }))
-      scene.resolve(Preview.make({ ids: ['cache:pnpm-store'], ask: true }), DiskMessage.Previewed({ receipt, ask: true }))
+      const copies: LeftoverPreview = {
+        action: 'remove',
+        steps: ['remove'],
+        items: [
+          { id: 'workspace:t3', title: 'Land the batch', path: '/workspaces/t3', outcome: 'will', commits: 0, files: 0, bytes: 16 * gib, note: null },
+          {
+            id: 'workspace:t9',
+            title: 'Holds work',
+            path: '/workspaces/t9',
+            outcome: 'blocked',
+            commits: 2,
+            files: 0,
+            bytes: gib,
+            note: 'It holds 2 commit(s) nothing durable keeps: land or abandon them first.',
+          },
+        ],
+        bytes: 16 * gib,
+        counts: { will: 1, blocked: 1, skipped: 0 },
+        token: 'workspace:t3:token|workspace:t9:token',
+        blocked: null,
+      }
+      scene
+        .subscription(actionKey, DiskMessage.HeardAction({ panel: 'p1', action: 'reclaim-all' }))
+        .resolve(PressAction.make({ action: 'reclaim-all' }), DiskMessage.ClickedReclaimAll())
+      scene.resolve(PreviewAll.make({ stores: ['cache:pnpm-store'], copies: ['workspace:t3'] }), DiskMessage.PreviewedAll({ receipt, copies: [copies] }))
       scene.resolve(
         AskReclaim.make({
-          title: 'Reclaim 3.0 GB?',
-          body: '1 item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.',
+          title: 'Reclaim 19.0 GB?',
+          body: '1 thread copy holding no work and 1 shared cache(s): removed permanently, each through the operation that owns it.',
           confirmLabel: 'Reclaim',
           intent: 'reclaim',
         }),
         DiskMessage.Confirmed(),
+      )
+      // The copy that holds work is not sent: only the ids the receipt said would go, held to its token.
+      scene.resolve(
+        RemoveCopies.make({ batches: [{ ids: ['workspace:t3'], token: 'workspace:t3:token|workspace:t9:token' }] }),
+        DiskMessage.RemovedCopies({ removed: 1, refused: [], freedBytes: 14 * gib }),
       )
       scene.resolve(
         Reclaim.make({ kind: 'store-prune', ids: ['cache:pnpm-store'], expectedFreeBytes: 3 * gib }),
@@ -162,8 +227,128 @@ describe('Storage on Effect UI', () => {
           },
         }),
       )
-      scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
-      scene.expect(Locator.text('Freed 3.0 GB of 3.0 GB promised.')).toHaveCount(1)
+      scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' })).resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
+      scene.expect(Locator.text('Removed 1 thread copy, freed 14.0 GB. Freed 3.0 GB of 3.0 GB promised.')).toHaveCount(1)
+      scene.expect(Locator.text('0 B reclaimable')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('reclaim all walks every safe copy in batches of 200, each removal held to its own receipt', () =>
+    Effect.gen(function* () {
+      const ids = Array.from({ length: 250 }, (_, at) => `workspace:c${String(at)}`)
+      const batches = [
+        { ids: ids.slice(0, 200), token: 'receipt-of-200' },
+        { ids: ids.slice(200), token: 'receipt-of-50' },
+      ]
+      // The scene answers only these exact calls: a preview or removal of any other id set fails the command.
+      const kernel = yield* SceneKernel.make({
+        scene: 'disk-reclaim-batches',
+        fixtures: batches.flatMap(batch => [
+          {
+            operation: leftoversPreview.id,
+            input: { action: 'remove', ids: batch.ids },
+            reply: {
+              ok: true,
+              output: {
+                action: 'remove',
+                steps: ['remove'],
+                items: batch.ids.map(id => ({ id, title: id, path: null, outcome: 'will', commits: 0, files: 0, bytes: gib, note: null })),
+                bytes: batch.ids.length * gib,
+                counts: { will: batch.ids.length, blocked: 0, skipped: 0 },
+                token: batch.token,
+                blocked: null,
+              },
+            },
+          },
+          {
+            operation: leftoversRemove.id,
+            input: { ids: batch.ids, confirm: true, expectedToken: batch.token },
+            reply: { ok: true, output: { outcomes: batch.ids.map(id => ({ id, removed: true, message: '' })) } },
+          },
+        ]),
+      })
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      scene
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: ids.map(id => ({ id, path: `/workspaces/${id}` })) }))
+      scene
+        .subscription(actionKey, DiskMessage.HeardAction({ panel: 'p1', action: 'reclaim-all' }))
+        .resolve(PressAction.make({ action: 'reclaim-all' }), DiskMessage.ClickedReclaimAll())
+      scene.resolve(
+        PreviewAll.make({ stores: [], copies: ids }),
+        DiskMessage.PreviewedAll({ receipt: null, copies: yield* previewCopies({ client: kernel.client, ids }) }),
+      )
+      scene.resolve(
+        AskReclaim.make({
+          title: 'Reclaim 250.0 GB?',
+          body: '250 thread copies holding no work: removed permanently, each through the operation that owns it.',
+          confirmLabel: 'Reclaim',
+          intent: 'reclaim',
+        }),
+        DiskMessage.Confirmed(),
+      )
+      scene.resolve(RemoveCopies.make({ batches }), yield* removeBatches({ client: kernel.client, batches }))
+      scene
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
+      scene.expect(Locator.text('Removed 250 thread copies.')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('two Storage panels: Reclaim all from one bar previews and asks in that panel only', () =>
+    Effect.gen(function* () {
+      const placed = (panel: string) =>
+        Effect.map(HtmlScene.make(DiskNoDeps, {}), scene =>
+          scene
+            .resolve(diskUrl.reading, diskUrl.defaults)
+            .resolve(ReadPanel, DiskMessage.Placed({ panel }))
+            .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
+            .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: safeCopies })),
+        )
+      const left = yield* placed('p1')
+      const right = yield* placed('p2')
+      const fromRightBar = DiskMessage.HeardAction({ panel: 'p2', action: 'reclaim-all' })
+      // Every open panel hears the page event; only the one it names starts (the end check fails on any stray command).
+      left.subscription(actionKey, fromRightBar)
+      right.subscription(actionKey, fromRightBar).resolve(PressAction.make({ action: 'reclaim-all' }), DiskMessage.ClickedReclaimAll())
+      const preview: LeftoverPreview = {
+        action: 'remove',
+        steps: ['remove'],
+        items: [{ id: 'workspace:t3', title: 'Land the batch', path: '/workspaces/t3', outcome: 'will', commits: 0, files: 0, bytes: 16 * gib, note: null }],
+        bytes: 16 * gib,
+        counts: { will: 1, blocked: 0, skipped: 0 },
+        token: 'workspace:t3:token',
+        blocked: null,
+      }
+      // The docked path keeps the confirm: nothing is removed until the person answers it.
+      right.resolve(PreviewAll.make({ stores: [], copies: ['workspace:t3'] }), DiskMessage.PreviewedAll({ receipt: null, copies: [preview] })).resolve(
+        AskReclaim.make({
+          title: 'Reclaim 16.0 GB?',
+          body: '1 thread copy holding no work: removed permanently, each through the operation that owns it.',
+          confirmLabel: 'Reclaim',
+          intent: 'reclaim',
+        }),
+        DiskMessage.Cancelled(),
+      )
+    }),
+  )
+
+  it.effect('reclaimable counts only the thread copies Leftovers calls safe, never every stale one', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      // Three stale threads (21 GB unique), one safe copy (16 GB): the total is the one Leftovers would remove.
+      scene.expect(Locator.text('16.0 GB reclaimable')).toHaveCount(1)
+      const none = yield* HtmlScene.make(DiskNoDeps, {})
+      none
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
+      none.expect(Locator.text('0 B reclaimable')).toHaveCount(1)
+      // Nothing to reclaim: the action is heard and starts nothing (the scene's end check fails on any command it issued).
+      none.subscription(actionKey, DiskMessage.HeardAction({ panel: 'p1', action: 'reclaim-all' }))
     }),
   )
 
@@ -172,10 +357,16 @@ describe('Storage on Effect UI', () => {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [], stores: [], roots: [] }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-empty')).toHaveCount(1)
       const failed = yield* HtmlScene.make(DiskNoDeps, {})
-      failed.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))
+      failed
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       failed.expect(Locator.attr('data-disk-error')).toHaveCount(1)
     }),
   )
@@ -188,7 +379,7 @@ describe('Storage on Effect UI', () => {
       for (const key of ['threads', 'stores', 'other', 'free'])
         scene.expect(Locator.attr('data-disk-swatch', key)).toHaveAttribute('class', /^\S+(?:\s+\S+){4,}$/u)
       scene.expect(Locator.attr('data-disk-reclaimable-total')).toHaveCount(1)
-      scene.expect(Locator.text('21.0 GB reclaimable')).toHaveCount(1)
+      scene.expect(Locator.text('16.0 GB reclaimable')).toHaveCount(1)
       scene.expect(Locator.attr('data-disk-cleanups')).toHaveCount(0)
     }),
   )
@@ -200,7 +391,11 @@ describe('Storage on Effect UI', () => {
         { thread: 'g1', title: 'Old spike', path: '/workspaces/g1' },
         { thread: 'g2', title: 'Older spike', path: '/workspaces/g2' },
       ]
-      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+      scene
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(1)
       scene.expect(Locator.inside(Locator.attr('data-disk-cleanup', 'gone'), Locator.text('2 stale records'))).toHaveCount(1)
       scene.click(Locator.attr('data-disk-action', 'forget')).resolve(AskReclaim, DiskMessage.ConfirmedForget())
@@ -216,7 +411,11 @@ describe('Storage on Effect UI', () => {
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       const busy = { ...thread('t9', 'Still writing', 2 * gib, 2 * gib), state: 'idle' as const, blocked: 'written 2 min ago' }
-      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [busy] }, focus: '' }))
+      scene
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [busy] }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-thread', 't9')).toHaveCount(1)
       scene.expect(Locator.text('settles 10 min after its last write')).toBeAbsent()
     }),
@@ -226,7 +425,11 @@ describe('Storage on Effect UI', () => {
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       const gone = ['1', '2', '3', '4', '5'].map(n => ({ thread: `g${n}`, title: `Spike ${n}`, path: `/workspaces/g${n}` }))
-      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+      scene
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.text('Spike 1 · Spike 2 · Spike 3 and 2 more')).toHaveCount(1)
     }),
   )
@@ -240,7 +443,11 @@ describe('Storage on Effect UI', () => {
         threads: [...usage.threads, thread('t4', 'Never ran', 0, 0), thread('t5', 'Never ran either', 0, 0)],
         scan: { ...usage.scan, errors: [{ path: '/workspaces/locked', reason: 'permission denied' }] },
       }
-      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: withEmpty, focus: '' }))
+      scene
+        .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
+        .resolve(LoadUsage, DiskMessage.Loaded({ usage: withEmpty, focus: '' }))
+        .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
       scene.expect(Locator.text('2 empty workspaces not shown')).toHaveCount(1)
       scene.click(Locator.attr('data-disk-action', 'empty'))

@@ -6,7 +6,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { makeTailscaleCli } from './cli.ts'
 import { type Machine, TailscaleUnavailable, tailscaleMachines, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } from './contracts.ts'
 import { resolveTailscaleSettings, TailscaleOptions } from './options.ts'
-import { makeServe } from './serve.ts'
+import { holdStartedServes, makeServe } from './serve.ts'
 import { decodeTailnetStatus, type Tailnet } from './status.ts'
 import { fleetCandidatesFromTailnet } from './fleet-candidates.ts'
 import { suggestMachines } from './suggest.ts'
@@ -24,6 +24,12 @@ interface DoctorFindingView {
 interface DoctorReportView {
   readonly worst: 'ok' | 'warn' | 'fail'
   readonly findings: ReadonlyArray<DoctorFindingView>
+}
+
+/** web-auth's `web.origins` answer, as much of it as this plugin reads and writes back. */
+interface OriginsView {
+  readonly origins: ReadonlyArray<{ readonly reach: 'internet' | 'tailnet' | 'lan'; readonly origin: string }>
+  readonly enable: ReadonlyArray<{ readonly reach: 'internet' | 'tailnet' | 'lan'; readonly operation: string }>
 }
 
 const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'fail' =>
@@ -96,13 +102,58 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
 
       // The `notre serve` port, read per call: a restart on another port is seen without reloading the plugin.
       const serverPort = resolveSetting({ key: 'server.port', schema: Schema.Int }).pipe(Effect.map(Option.getOrUndefined))
+      const started = yield* holdStartedServes
       const serve = makeServe({
         runCli,
         settings,
         serverPort,
         self: Effect.flatMap(tailnet, status => Effect.succeed(status.self)),
+        started: started.targets,
       })
-      yield* Effect.addFinalizer(() => serve.stopStarted)
+      yield* Effect.addFinalizer(() => started.release(serve.stopStarted))
+
+      // web-auth's `web.origins`, by id: the serve URL joins the tailnet origins when another origin took the public slot,
+      // and with no tailnet origin at all, a connected Tailscale offers `tailscale.serve.start` as the one click.
+      const servedOrigins: EachContribution = contributeEach({
+        select: operation => operation.id === 'web.origins',
+        build: () => ({
+          phase: 'finalize',
+          name: 'tailscale-serve',
+          map: (answer: OriginsView) =>
+            serve.status().pipe(
+              Effect.map((status): OriginsView => {
+                const served = status.entries.find(entry => entry.mine)?.url
+                if (served !== undefined && answer.origins.some(entry => entry.origin === served)) return answer
+                if (served !== undefined) {
+                  const before = answer.origins.filter(entry => entry.reach === 'internet')
+                  const after = answer.origins.filter(entry => entry.reach !== 'internet')
+                  return { ...answer, origins: [...before, { reach: 'tailnet', origin: served }, ...after] }
+                }
+                if (answer.origins.some(entry => entry.reach === 'tailnet')) return answer
+                return { ...answer, enable: [...answer.enable, { reach: 'tailnet', operation: tailscaleServeStart.id }] }
+              }),
+              Effect.orElseSucceed(() => answer),
+            ),
+        }),
+      })
+
+      // web-auth's `web.publicOrigin`, selected by id so this plugin loads without it: while `tailscale serve` proxies this
+      // installation, the tailnet reaches it at that https URL, so every copied page link (the pairing QR first) uses it.
+      // An origin the owner or a running tunnel already named wins.
+      const servedOrigin: EachContribution = contributeEach({
+        select: operation => operation.id === 'web.publicOrigin',
+        build: () => ({
+          phase: 'finalize',
+          name: 'tailscale-serve',
+          map: (answer: { readonly origin: string | null }) =>
+            answer.origin !== null
+              ? Effect.succeed(answer)
+              : serve.status().pipe(
+                  Effect.map(status => ({ origin: status.entries.find(entry => entry.mine)?.url ?? null })),
+                  Effect.orElseSucceed(() => answer),
+                ),
+        }),
+      })
 
       return [
         contribute(tailscaleMachines).impl({ name: 'tailscale-cli', run: () => machines }),
@@ -110,6 +161,8 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStart).impl({ name: 'tailscale-cli', run: input => serve.start(input) }),
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
+        servedOrigin,
+        servedOrigins,
         suggestMachines({ machines: Effect.map(tailnet, status => status.machines), notrePort: settings.notrePort }),
         fleetCandidatesFromTailnet(tailnet),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),

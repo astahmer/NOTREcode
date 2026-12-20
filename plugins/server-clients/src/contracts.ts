@@ -145,8 +145,12 @@ export const serverActivity = defineOperation({
   kind: 'subscription',
   exposure: ['admin'],
   description:
-    'Follow the connected clients: the current `server.clients` answer first, then one new answer per change (a session opens or closes, a call starts or ends), at most four per second. In this process only, like `server.clients`. @admin only, read-only.',
-  input: Schema.Struct({}),
+    'Follow the connected clients: the current `server.clients` answer first, then one new answer per change (a session opens or closes, a call starts or ends), at most four per second. `calls: false` skips the changes that are only calls: an answer comes when a session opens, closes or is renamed, or the running turns change. In this process only, like `server.clients`. @admin only, read-only.',
+  input: Schema.Struct({
+    calls: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'false: answer only when the sessions, their names or the running turns change, not on every call; omitted follows every call.',
+    }),
+  }),
   output: ClientsView,
   onGenerationChange: 'restart',
 })

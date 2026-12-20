@@ -16,6 +16,8 @@ describe('a CLI refusal by its text', () => {
     'quota exceeded for this account',
     'insufficient_quota',
     'Out of credits',
+    // Claude Code for a Team/Enterprise seat past its overage cap (2026-12-19: 15 children failed on it, none moved).
+    "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)",
   ])('reads %s as a spent plan', text => assert.strictEqual(refusalOf(text), 'quota'))
 
   it.each(['Invalid API key · Please run /login', 'Not logged in', 'unauthorized', 'authentication failed', '401 Unauthorized', 'login required'])(

@@ -1,16 +1,18 @@
-import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { visibleTick } from '@notrecode/web-plugin/visibility'
-import { Effect, Schema, Stream } from 'effect'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostLimitStatus,
@@ -35,14 +37,17 @@ import { HostFormat } from './format.ts'
  * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
  * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. It polls every two
- * seconds while open and not paused; the history is the server's, so a reopened panel keeps its charts.
+ * seconds while open, drawn and in use (every ten once untouched for 30 s) and not paused; the history is the server's, so a reopened panel keeps its charts.
  *
  * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
- * (read through `peers.call`) and the fleet workers, which answer no reading and say so, with what they last reported
- * and how to make them readable. The pick is in the URL, so a link opens the machine it names.
+ * (read through `peers.call`) and the fleet workers (read through the fleet coordinator). The pick is in the URL, so a
+ * link opens the machine it names.
  */
 
 const pollEvery = '2 seconds'
+/** The pace once nobody has touched the page for `idleAfter`: the charts still move, at a fifth of the reads. */
+const idlePollEvery = '10 seconds'
+const idleAfter = '30 seconds'
 const rowLimit = 200
 /** Owners listed under "NOTREcode on this machine"; the table's filter reaches the rest. */
 const ownerRows = 20
@@ -58,8 +63,11 @@ const keyOf = (target: HostTarget): string => {
   return workerKey(target.id)
 }
 
-/** What host.metrics takes for a key: nothing for this machine, the resource for a paired host; a worker is never read. */
-const hostOf = (key: string): string | null => (key === '' || key.startsWith('worker:') ? null : key)
+/** The URL key a read carries: null for this machine. */
+const hostOf = (key: string): string | null => (key === '' ? null : key)
+
+/** What host.metrics and host.processes take for a key: nothing for this machine, a paired host's resource, a worker's id. */
+const machineOf = (key: string | null) => (key === null ? {} : key.startsWith('worker:') ? { worker: key.slice('worker:'.length) } : { host: key })
 
 export const HostMessage = UiSchema.TaggedEnum({
   ReadUrl: { host: Schema.String },
@@ -72,7 +80,9 @@ export const HostMessage = UiSchema.TaggedEnum({
   PickedSort: { value: ProcessSort },
   Typed: { value: Schema.String },
   ClickedOwner: { label: Schema.String },
+  OpenedThread: { thread: Schema.String },
   ClickedPause: {},
+  Drawn: { drawn: Schema.Boolean },
   ClickedEnd: { pid: Schema.Int },
   CancelledEnd: {},
   ConfirmedEnd: { pid: Schema.Int },
@@ -92,16 +102,19 @@ type ViewInput = typeof ViewInput.Type
 const processesAsk = (input: ViewInput) => {
   const ask = { sort: input.sort, query: input.query, limit: rowLimit }
   const scoped = input.scope === null ? ask : { ...ask, scope: input.scope }
-  return input.host === null ? scoped : { ...scoped, host: input.host }
+  return { ...scoped, ...machineOf(input.host) }
 }
 
-/** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
-const read = (client: KernelClient['Service'], input: ViewInput) =>
+/**
+ * One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment.
+ * `limits: false` leaves the spawn limits out (answered as none), for a poll that already read none configured.
+ */
+const read = (client: KernelClient['Service'], input: ViewInput & { readonly limits: boolean }) =>
   Effect.all(
     [
-      client.invoke(hostMetrics, input.host === null ? {} : { host: input.host }),
+      client.invoke(hostMetrics, machineOf(input.host)),
       client.invoke(hostProcesses, processesAsk(input)),
-      input.host === null ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
+      input.host === null && input.limits ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
     ],
     { concurrency: 'unbounded' },
   ).pipe(
@@ -121,7 +134,7 @@ export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (input: ViewInput) => read(client, input)
+      return (input: ViewInput) => read(client, { ...input, limits: true })
     }),
   )
 }
@@ -200,6 +213,8 @@ const HostModel = Schema.Struct({
   sort: ProcessSort,
   query: Schema.String,
   paused: Schema.Boolean,
+  /** False while the panel waits behind a tab or is folded away: its view stays, its poll stops. */
+  drawn: Schema.Boolean,
   /** The pid whose End is being asked about on its row; 0 when none. */
   confirming: Schema.Int,
   busy: Schema.Boolean,
@@ -323,7 +338,6 @@ const styles = {
     borderBottomRightRadius: 'px',
   }),
   meter: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  meterFill: css.class({ height: '100%', backgroundColor: 'accent' }),
   meterNotrecode: css.class({ height: '100%', backgroundColor: 'success' }),
   legend: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, color: 'fg-subtle', fontSize: 'xs' }),
   swatch: css.class({ display: 'inline-block', width: '8px', height: '8px', marginRight: 0.5, borderRadius: 'px' }),
@@ -431,6 +445,19 @@ const styles = {
   ownerCount: css.class({ phone: { display: 'none' } }),
   /** A thread row is named by its title alone: no owner chip column. */
   threadRow: css.class({ gridTemplateColumns: 'minmax(0, 1fr) 64px 80px 40px', phone: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px' } }),
+  /** A By thread line: the row that filters the processes, and beside it the button that opens the thread in a tab. */
+  threadLine: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    paddingRight: 0.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    '&:first-child': { borderTopWidth: 0 },
+  }),
+  threadLineRow: css.class({ flex: 1, minWidth: 0, borderTopWidth: 0 }),
+  /** A line naming no thread keeps the button's room, so its numbers stay under the other lines'. */
+  openSlot: css.class({ visibility: 'hidden' }),
   summary: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
   surplus: css.class({
     display: 'flex',
@@ -540,15 +567,12 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
         chart:
           metrics.disk === null
             ? h.div.class(styles.meter)
-            : h.div
-                .class(styles.meter)
-                .attr('role', 'meter')
-                .attr('aria-label', 'Disk used')
-                .children(
-                  h.span
-                    .class(styles.meterFill)
-                    .style({ width: `${Math.round(((metrics.disk.totalBytes - metrics.disk.availableBytes) / Math.max(1, metrics.disk.totalBytes)) * 100)}%` }),
-                ),
+            : meterBar(h, {
+                value: Math.round(((metrics.disk.totalBytes - metrics.disk.availableBytes) / Math.max(1, metrics.disk.totalBytes)) * 100),
+                label: 'Disk used',
+                tone: 'accent',
+                size: 'md',
+              }),
       }),
       tile(h, {
         id: 'network',
@@ -588,16 +612,22 @@ const totalRow = (
   const cpu = options.rows.reduce((sum, usage) => sum + usage.cpuPercent, 0)
   const memory = options.rows.reduce((sum, usage) => sum + usage.memoryBytes, 0)
   const processes = options.rows.reduce((sum, usage) => sum + usage.processes, 0)
-  return h.div
-    .attr('data-host-total', options.id)
-    .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow))
-    .children(
-      h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
-      h.span.class(styles.totalNumber).children(HostFormat.percent(machineShare(cpu, options.cores))),
-      h.span.class(styles.totalNumber).children(HostFormat.bytes(memory)),
-      h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
-    )
+  return h.div.class(classes(styles.threadLine, styles.totalRow)).children(
+    h.div
+      .attr('data-host-total', options.id)
+      .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow, styles.threadLineRow))
+      .children(
+        h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
+        h.span.class(styles.totalNumber).children(HostFormat.percent(machineShare(cpu, options.cores))),
+        h.span.class(styles.totalNumber).children(HostFormat.bytes(memory)),
+        h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
+      ),
+    openSlot(h),
+  )
 }
+
+/** The open button's room on a line that names no thread. */
+const openSlot = (h: Html.H<HostMessage>) => h.span.attr('aria-hidden', 'true').class(classes(buttonClasses.iconSm, styles.openSlot))
 
 /** What notrecode causes: its share of the machine over time, then one row per owner; a row filters the table to it. */
 const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
@@ -635,23 +665,30 @@ const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
         ? h.p.class(panelClasses.note).children('NOTREcode runs nothing besides this page’s server here.')
         : h.div.class(styles.table).children(
             ...metrics.notrecode.slice(0, ownerRows).map(usage =>
-              h.button
+              h.div
                 .key(`${usage.owner.kind}:${usage.owner.label}:${usage.owner.thread ?? ''}`)
-                .attr('type', 'button')
-                .attr('data-owner-row', usage.owner.label)
-                .attr('aria-label', `Show the processes of ${usage.owner.label}`)
-                .class(classes(styles.usageRow, styles.ownerRow))
-                .on('click', () => HostMessage.ClickedOwner({ label: usage.owner.label }))
+                .class(styles.threadLine)
                 .children(
-                  h.span.children(ownerChip(h, usage.owner)),
-                  h.span
-                    .class(truncate)
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-owner-row', usage.owner.label)
+                    .attr('aria-label', `Show the processes of ${usage.owner.label}`)
+                    .class(classes(styles.usageRow, styles.ownerRow, styles.threadLineRow))
+                    .on('click', () => HostMessage.ClickedOwner({ label: usage.owner.label }))
                     .children(
-                      usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
+                      h.span.children(ownerChip(h, usage.owner)),
+                      h.span
+                        .class(truncate)
+                        .children(
+                          usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
+                        ),
+                      h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                      h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
+                      h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                     ),
-                  h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                  h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
-                  h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                  usage.owner.thread === null
+                    ? openSlot(h)
+                    : openThread(h, { thread: usage.owner.thread, title: titles.get(usage.owner.thread) ?? usage.owner.thread }),
                 ),
             ),
             totalRow(h, { id: 'owners', cores: metrics.host.cores, rows: metrics.notrecode, thread: false }),
@@ -673,21 +710,26 @@ const threadsView = HostDef.fragment(
         h.div.class(panelClasses.sectionHead).children(h.h2.class(panelClasses.sectionTitle).children('By thread')),
         h.div.class(styles.table).children(
           ...metrics.threads.slice(0, ownerRows).map(usage =>
-            h.button
+            h.div
               .key(usage.thread)
-              .attr('type', 'button')
-              .attr('data-thread-row', usage.thread)
-              .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
-              .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow))
-              .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
+              .class(styles.threadLine)
               .children(
-                h.span
-                  .class(truncate)
-                  .attr('data-tip', usage.thread)
-                  .children(usage.title ?? usage.thread),
-                h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
-                h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-thread-row', usage.thread)
+                  .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
+                  .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow, styles.threadLineRow))
+                  .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
+                  .children(
+                    h.span
+                      .class(truncate)
+                      .attr('data-tip', usage.thread)
+                      .children(usage.title ?? usage.thread),
+                    h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                    h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
+                    h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                  ),
+                openThread(h, { thread: usage.thread, title: usage.title ?? usage.thread }),
               ),
           ),
           totalRow(h, { id: 'threads', cores: metrics.host.cores, rows: metrics.threads, thread: true }),
@@ -708,6 +750,18 @@ const columns: ReadonlyArray<{
   { sort: 'time', label: 'CPU time', numeric: true, wide: true },
   { sort: 'pid', label: 'PID', numeric: true, wide: true },
 ]
+
+/** Opens a thread the table names in a tab beside the Host page. */
+const openThread = HostDef.fragment((h, input: { readonly thread: string; readonly title: string }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('data-open-thread', input.thread)
+    .attr('aria-label', `Open ${input.title} in a tab`)
+    .attr('data-tip', 'Open in a tab')
+    .class(buttonClasses.iconSm)
+    .on('click', () => HostMessage.OpenedThread({ thread: input.thread }))
+    .children(h.span.class(iconMasks.expand)),
+)
 
 const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
   // host.kill refuses a paired host's process: End is offered on the machine it runs on, never through the peer.
@@ -740,7 +794,15 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
             ),
           h.span
             .class(classes(styles.wide, panelClasses.chips))
-            .children(row.owner === null ? [] : [ownerChip(h, row.owner), h.span.class(classes(styles.command, truncate)).children(row.owner.thread ?? '')]),
+            .children(
+              row.owner === null
+                ? []
+                : [
+                    ownerChip(h, row.owner),
+                    h.span.class(classes(styles.command, truncate)).children(row.owner.thread ?? ''),
+                    ...(row.owner.thread === null ? [] : [openThread(h, { thread: row.owner.thread, title: row.owner.thread })]),
+                  ],
+            ),
           h.span.class(styles.number).children(HostFormat.percent(row.cpuPercent)),
           h.span.class(styles.number).children(HostFormat.bytes(row.memoryBytes)),
           h.span.class(classes(styles.number, styles.wide)).children(cpuTime(row.cpuTimeMs)),
@@ -878,21 +940,8 @@ const ask = (model: HostModel, change: Partial<ViewInput> = {}) =>
 
 const targetOf = (model: HostModel): HostTarget | undefined => model.targets?.find(target => keyOf(target) === model.target)
 
-/** Netdata's offline node: what the machine is, why nothing there answers, what it last said and the one step that fixes it. */
-const unreadableView = HostDef.fragment((h, target: Extract<HostTarget, { readonly _tag: 'Worker' }>) => {
-  const reported = [
-    target.freeDiskBytes === null ? '' : `${HostFormat.bytes(target.freeDiskBytes)} disk free`,
-    target.freeMemoryBytes === null ? '' : `${HostFormat.bytes(target.freeMemoryBytes)} memory free`,
-  ].filter(Boolean)
-  return h.div.attr('data-host-unreadable', target.id).children(
-    PanelParts.empty(h, {
-      icon: panelIcons.search,
-      title: `${target.name} is not readable from here`,
-      text: `${target.connected ? 'Connected fleet worker' : 'Fleet worker, offline'}${reported.length === 0 ? '' : ` · last reported ${reported.join(', ')}`}. It ${target.reason.replace(/^a fleet worker /u, '')}. ${target.hint}`,
-      marker: 'data-host-worker',
-    }),
-  )
-})
+/** The select reads '' as nothing picked, so this machine's URL key '' needs its own option value. */
+const localPick = 'local'
 
 const pickerView = HostDef.fragment((h, model: HostModel) => {
   const targets = model.targets ?? []
@@ -903,16 +952,49 @@ const pickerView = HostDef.fragment((h, model: HostModel) => {
       props: {
         id: 'host-target',
         label: 'Machine',
-        value: model.target,
+        value: model.target === '' ? localPick : model.target,
         options: targets.map(target => ({
-          value: keyOf(target),
-          label: target._tag === 'Worker' ? `${target.name} · fleet worker` : target._tag === 'Paired' ? `${target.name} · paired` : target.name,
+          value: target._tag === 'Local' ? localPick : keyOf(target),
+          label: `${target.name} · ${target._tag === 'Worker' ? 'fleet worker' : target._tag === 'Paired' ? 'paired' : 'this machine'}`,
         })),
       },
-      onEmit: ({ value }) => HostMessage.PickedHost({ value }),
+      onEmit: ({ value }) => HostMessage.PickedHost({ value: value === localPick ? '' : value }),
     }),
   )
 })
+
+/**
+ * The open panel's readings: every 2 s while someone uses the page, every 10 s once nobody has for 30 s, none while the
+ * page is hidden. The spawn limits are read again only while some are configured; opening the panel or any action reads them.
+ */
+export const pollReadings = (model: HostModel) =>
+  PageVisibility.activeTick({ every: pollEvery, idleEvery: idlePollEvery, idleAfter }).pipe(
+    Stream.mapEffect(() =>
+      KernelClient.use(client =>
+        read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query, limits: model.limits.length > 0 }),
+      ),
+    ),
+  )
+
+/** Whether the panel is on screen: a panel behind a tab or folded away has no box, so it stops intersecting. */
+const PanelDrawn = Mount.makeStream('HostPanelDrawn', { args: {} }, (node: Element) =>
+  Stream.callback<boolean>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        if (typeof IntersectionObserver === 'undefined') return undefined
+        const observer = new IntersectionObserver(entries => {
+          const last = entries.at(-1)
+          if (last !== undefined) Queue.offerUnsafe(queue, last.isIntersecting)
+        })
+        observer.observe(node)
+        return observer
+      }),
+      observer => Effect.sync(() => observer?.disconnect()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)
+
+export const panelDrawn = PanelDrawn({}).pipe(Mount.map(drawn => HostMessage.Drawn({ drawn })))
 
 export const HostNoDeps = HostDef.make({
   init: $ =>
@@ -929,6 +1011,7 @@ export const HostNoDeps = HostDef.make({
       sort: 'cpu',
       query: '',
       paused: false,
+      drawn: true,
       confirming: 0,
       busy: false,
     }).run(
@@ -939,16 +1022,15 @@ export const HostNoDeps = HostDef.make({
     // The opening read and every Back or Forward: a machine already shown (or already refused) is not read twice.
     ReadUrl: ($, { host }) => {
       if (host === $.model.target && ($.model.metrics !== null || $.model.error !== '')) return $
-      const next = $.evolve({ target: host, metrics: null, processes: [], limits: [], matched: 0, error: '', confirming: 0 })
-      return host.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: host }))
+      return $.evolve({ target: host, metrics: null, processes: [], limits: [], matched: 0, error: '', confirming: 0 }).run(ask({ ...$.model, target: host }))
     },
     TargetsLoaded: ($, { targets }) => $.evolve({ targets }),
     PickedHost: ($, { value }) => {
       if (value === $.model.target) return $
-      const next = $.evolve({ target: value, metrics: null, processes: [], limits: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
+      return $.evolve({ target: value, metrics: null, processes: [], limits: [], matched: 0, error: '', notice: '', confirming: 0 }).run(
         hostUrl.save({ host: value }, 'push'),
+        ask({ ...$.model, target: value }),
       )
-      return value.startsWith('worker:') ? next : next.run(ask({ ...$.model, target: value }))
     },
     Retried: $ => $.evolve({ error: '' }).run(ask($.model)),
     Loaded: ($, { metrics, processes, matched, scope, limits }) => $.evolve({ metrics, processes, limits, matched, scope, error: '' }),
@@ -959,8 +1041,10 @@ export const HostNoDeps = HostDef.make({
     },
     PickedSort: ($, { value }) => $.evolve({ sort: value }).run(ask($.model, { sort: value })),
     Typed: ($, { value }) => $.evolve({ query: value }).run(ask($.model, { query: value })),
+    OpenedThread: ($, { thread }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread, newTab: true } })),
     ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'notrecode' }).run(ask($.model, { scope: 'notrecode', query: label })),
     ClickedPause: $ => $.evolve({ paused: !$.model.paused }),
+    Drawn: ($, { drawn }) => (drawn === $.model.drawn ? $ : drawn ? $.evolve({ drawn }).run(ask($.model)) : $.evolve({ drawn })),
     ClickedEnd: ($, { pid }) => $.evolve({ confirming: pid, notice: '' }),
     CancelledEnd: $ => $.evolve({ confirming: 0 }),
     ConfirmedEnd: ($, { pid }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(EndProcess.make({ pid }))),
@@ -979,17 +1063,10 @@ export const HostNoDeps = HostDef.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
-    // A worker answers no reading, and a paired host that did not answer waits for Retry instead of asking every tick.
-    model.paused || model.target.startsWith('worker:') || (model.target !== '' && model.error !== '')
+    // A paired host or a worker that did not answer waits for Retry instead of asking every tick.
+    model.paused || !model.drawn || (model.target !== '' && model.error !== '')
       ? false
-      : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () =>
-          visibleTick(pollEvery).pipe(
-            Stream.drop(1),
-            Stream.mapEffect(() =>
-              KernelClient.use(client => read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query })),
-            ),
-          ),
-        ),
+      : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () => pollReadings(model)),
   ],
   view: (h, model) => {
     const target = targetOf(model)
@@ -998,6 +1075,7 @@ export const HostNoDeps = HostDef.make({
       .attr('id', 'host-panel')
       .attr('data-panel-page', '')
       .attr('aria-busy', String(model.metrics === null && model.error === ''))
+      .onMount(panelDrawn)
       .class(classes(panelClasses.page, phoneTargets))
       .children(
         PanelParts.header(h, {
@@ -1021,29 +1099,30 @@ export const HostNoDeps = HostDef.make({
             : PanelParts.error(h, {
                 message: `${name} is not reachable: ${model.error}`,
                 id: 'host-error',
-                recovery: 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
+                recovery:
+                  target?._tag === 'Worker'
+                    ? 'Check that the worker is connected (`notre fleet workers`), or pick This machine.'
+                    : 'Check that it is online and still shares its host readings (`notre peers list`), or pick This machine.',
                 action: { label: 'Retry', onPress: HostMessage.Retried() },
               }),
         model.notice === '' ? [] : h.p.attr('id', 'host-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
-        target?._tag === 'Worker'
-          ? unreadableView(h, target)
-          : model.metrics === null
-            ? model.error === ''
-              ? PanelParts.loading(h, { label: `Reading ${name}`, rows: 4, marker: 'data-host-loading' })
-              : []
-            : [
-                surplusView(h, model),
-                tilesView(h, model.metrics),
-                model.metrics.unavailable.length === 0
-                  ? null
-                  : h.p
-                      .attr('data-host-unavailable', '')
-                      .class(panelClasses.note)
-                      .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
-                threadsView(h, model.metrics),
-                notrecodeView(h, model.metrics),
-                processesView(h, model),
-              ],
+        model.metrics === null
+          ? model.error === ''
+            ? PanelParts.loading(h, { label: `Reading ${name}`, rows: 4, marker: 'data-host-loading' })
+            : []
+          : [
+              surplusView(h, model),
+              tilesView(h, model.metrics),
+              model.metrics.unavailable.length === 0
+                ? null
+                : h.p
+                    .attr('data-host-unavailable', '')
+                    .class(panelClasses.note)
+                    .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
+              threadsView(h, model.metrics),
+              notrecodeView(h, model.metrics),
+              processesView(h, model),
+            ],
       )
   },
 })

@@ -487,6 +487,7 @@ export const runsList = defineOperation({
     threadId: Schema.optionalKey(Schema.String),
     /** The absolute project path runs record at start; a run started before runs recorded it is left out. */
     project: Schema.optionalKey(Schema.String),
+    runIds: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1000))),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
     latestPerThread: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only each thread's most recently updated run among the ones the other filters keep; runs with no thread are left out.",
@@ -501,7 +502,7 @@ export const runsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Lifecycle and activity events of one run, of one thread’s runs and the runs they started, or of all runs, oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
+    'The events of one run, of one thread’s runs and the runs they started, or of all runs, oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String).annotate({
@@ -1261,6 +1262,20 @@ export const runsStatusLines = defineOperation({
   output: StatusLines,
 })
 
+/**
+ * Defined apart from `runs.watch` so the SDK client, which bundles `runs.watch`'s contract, carries no filter field: what
+ * `runs.watch` sends from now on, its `Lifecycle` events only.
+ */
+export const runsWatchLifecycle = defineOperation({
+  id: 'runs.watchLifecycle',
+  kind: 'subscription',
+  exposure: ['default'],
+  description: 'Each run that starts, parks or settles from now on: the `Lifecycle` events of runs.watch, for a view that re-reads runs on them.',
+  input: Schema.Struct({}),
+  output: RunEvent,
+  error: RunError,
+})
+
 export const runsElsewhereLines = defineOperation({
   id: 'runs.elsewhereLines',
   kind: 'query',
@@ -1275,6 +1290,7 @@ export const runsElsewhereLines = defineOperation({
 export const runsDrive = defineOperation({
   id: 'runs.drive',
   kind: 'mutation',
+  openEnded: true,
   version: `${runMachineId}@${runMachineVersion}`,
   description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when the user asked.',
   input: Schema.Struct({
@@ -1291,6 +1307,8 @@ export const runsDrive = defineOperation({
 export const runsBody = defineOperation({
   id: 'runs.body',
   kind: 'mutation',
+  openEnded: true,
+  outcomes: ['RunSuspended'],
   description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when the user asked.',
   seam: true,
   input: Schema.Struct({ runId: Schema.String, kind: Schema.String, input: Schema.Json }),

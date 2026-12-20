@@ -103,6 +103,30 @@ const seeTouchTarget = (page: Page, selector: string) =>
     assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
   })
 
+/** The page confirm as the accessibility tree reads it: an `aria-hidden` ancestor would hide it from a screen reader. */
+const rolesOf = (page: Page) =>
+  Effect.promise(async () => ({
+    alertdialogs: await page.getByRole('alertdialog').count(),
+    cancels: await page.getByRole('button', { name: 'Cancel', exact: true }).count(),
+  }))
+
+/** A settled confirm leaves no dialog, no Cancel and nothing Tab reaches in its frame. */
+const closedFrame = (page: Page) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => waitFor(page.getByRole('alertdialog')).toHaveCount(0))
+    const roles = yield* rolesOf(page)
+    const focusable = yield* Effect.promise(() =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll('#page-dialog-frame button, #page-dialog-frame [tabindex]')].filter(
+            element => element instanceof HTMLElement && element.checkVisibility() && !element.closest('[inert]'),
+          ).length,
+      ),
+    )
+
+    return { alertdialogs: roles.alertdialogs, cancels: roles.cancels, focusable }
+  })
+
 /** What this browser's clipboard holds: the assertion a Copy has to pass. */
 const clipboardText = (page: Page) => Effect.promise(() => page.evaluate(() => navigator.clipboard.readText()))
 
@@ -138,6 +162,17 @@ describe('Prompts panel', () => {
             assert.include(listed, 'Release notes', 'the newest prompt opens the list')
             assert.include(listed, 'Review the diff before merging.', 'a prompt saved without a title is its first line')
             yield* paths.shoot(page, `${viewport.name}-prompts-01-list.png`)
+
+            // The danger confirm reaches a screen reader as one alert dialog; Cancel settles it and leaves nothing behind.
+            yield* clickRow(page, 'Release notes', 'remove')
+            yield* seeVisible(page, '#page-dialog')
+            assert.deepStrictEqual(yield* rolesOf(page), { alertdialogs: 1, cancels: 1 }, 'the danger confirm is one alert dialog a reader reaches')
+            yield* clickOn(page, '#page-dialog-cancel')
+            assert.deepStrictEqual(
+              yield* closedFrame(page),
+              { alertdialogs: 0, cancels: 0, focusable: 0 },
+              'the closed frame adds nothing to the a11y tree or tab order',
+            )
 
             // The search is the plugin's own operation: one query, one row.
             yield* fill(page, '#prompts-search', 'release')

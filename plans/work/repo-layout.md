@@ -340,7 +340,7 @@ the lander scripts ready:
    `tooling/land/gates.ts` and `tooling/land-line/{classify,set-budgets}.sh` already carry the new budget path when the
    move is pushed, but the copies on cachyos and m1-perso do not move by themselves.
 6. Run the acceptance project once (it builds the bundle) and the moved bench README's first command for each experiment
-   family (`verification/bench/forge`, `…/tti`, `…/web-open`), because their runtime path arithmetic is not typechecked.
+   family (`verification/bench/boot`, `…/tti`, `…/web-open`), because their runtime path arithmetic is not typechecked.
 7. Push once, with the plan's §3 tree and §4 split in the same message, and tell helpers to rebase: their lines are
    small and touch disjoint files.
 

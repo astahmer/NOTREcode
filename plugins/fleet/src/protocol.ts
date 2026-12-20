@@ -1,6 +1,6 @@
 import { SealedEnvelope } from '@notrecode/drop/contracts'
 import { Schema } from 'effect'
-import { CommandResult, CollectedFile, maxRepositoryKeys, RepositoryKey, TestResult } from './contracts.ts'
+import { CommandResult, CollectedFile, HostAnswer, HostAsk, maxRepositoryKeys, RepositoryKey, TestResult } from './contracts.ts'
 import { HostReading } from './host-reading.ts'
 
 /** `executable` is present, and true, only for a file someone may run: a fixture CLI a test spawns, a script. */
@@ -36,6 +36,11 @@ export const WorkerCapabilities = Schema.Struct({
    * a run with secrets refuses instead of sending them in the clear.
    */
   sealKey: Schema.optionalKey(Schema.String),
+  /**
+   * This worker answers `ReadHost` with its machine's CPU, memory, load and processes. Absent on a worker from before
+   * host readings, which is never sent the frame: it could not decode it and would close its session.
+   */
+  readsHost: Schema.optionalKey(Schema.Boolean),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
@@ -188,6 +193,8 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('WorkspaceFailed', { requestId: Schema.String, error: Schema.Unknown }),
   /** The worker refused the frame (a stale epoch, an unlisted operation, a corrupt chunk): nothing ran. */
   Schema.TaggedStruct('WorkspaceRefused', { requestId: Schema.String, reason: WorkspaceRefusalReason, hint: Schema.String }),
+  /** The answer to a `ReadHost`: this machine as its own host monitor reads it. */
+  Schema.TaggedStruct('HostRead', { requestId: Schema.String, answer: HostAnswer }),
 ])
 export type WorkerMessage = typeof WorkerMessage.Type
 /** Frames the coordinator sends. */
@@ -298,6 +305,8 @@ export const CoordinatorMessage = Schema.Union([
   }),
   /** Drops a workspace's staged and active roots; fire-and-forget, like `Release`. */
   Schema.TaggedStruct('WorkspaceRelease', { workspaceId: Schema.String }),
+  /** Reads the worker's machine for the Host panel; sent only to a worker advertising `readsHost`. Holds no slot. */
+  Schema.TaggedStruct('ReadHost', { requestId: Schema.String, ask: HostAsk }),
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 

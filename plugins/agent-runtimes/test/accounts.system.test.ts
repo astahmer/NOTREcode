@@ -128,6 +128,28 @@ const messagesOf = (threadId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
 
 describe.concurrent('external turns run as an account', () => {
+  live('a spend-limit refusal moves the turn to another account instead of failing it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const profiles = `${dirs.home}/profiles`
+      const preference = yield* Ref.make<ReadonlyArray<string>>(['spend-limited', 'ok'])
+      const refused = yield* Ref.make<ReadonlyArray<Refused>>([])
+      yield* session(
+        { ...dirs, mode: 'claude', plugins: [accountRouter({ profiles, preference, refused })] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'spend limit' })
+          yield* post(thread.id, 'first')
+          const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+          assert.strictEqual(first.state, 'completed')
+          assert.deepStrictEqual(yield* Ref.get(refused), [{ account: 'spend-limited', reason: 'quota' }])
+          const run = yield* kernel.invoke(runsGet, { runId: first.runId })
+          assert.deepInclude(run.output, { account: 'ok' })
+        }),
+      )
+    }),
+  )
+
   live('a quota refusal before any output moves the turn to the next account, in its own profile', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

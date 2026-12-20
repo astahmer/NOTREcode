@@ -55,6 +55,7 @@ default agent's allowlist.
 | `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?`                | `pr:<repo>#<n>:<event>:<detail>`      |
 | `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                                          | `plugin:<seq>`                        |
 | `vcs.ref`   | `ref` (a jj revset naming one revision, or a git ref), `tool?` (`jj` default, `git`), `cwd?`, `every?`, `executable?` | `vcs:<ref>:<commit>`                  |
+| `guard`     | `guardId`, `to?` (`met`/`unmet`), `every?` (`1m`), `stable?` (2..10 agreeing reads, default 2)                        | `guard:<id>:r<revision>:<at>`         |
 
 `github.pr` names its events in `events?`. A `checks` event is keyed by the head it settled for
 (`pr:acme/app#12:checks:b2:passing`), so a push whose checks finish before the next poll fires it even when the result
@@ -67,13 +68,21 @@ check run's `conclusion`.
 ref another machine pushed fires once a `jj git fetch` or `git fetch` brought it in. A revset that names no revision, or
 several, fails with that reason and is observed again next interval.
 
+`guard` runs `guards.eval` (plan 32 G5) and fires when the guard flips between `met` and `unmet`, once `stable` reads in
+a row agree. An `unknown` read never fires and breaks the streak, so one failed or stray read cannot fire. The first
+settled status is a baseline that only moves the cursor: the trigger fires on a change it saw, not on the state it was
+created in. A guard that no longer exists or a guards plugin that is not loaded fails the source with that reason.
+
 ### Actions
 
 `Wake { threadId, message?, agent?, model? }` posts the (templated) message as the trigger and runs `agent.run` with the
 agent and model of the thread's last turn; a thread with an active turn joins it (the message is read at its next step:
 coalescing, PC3). `StartRun { kind, input }`, `Invoke { operation, input }`, `Signal { event, runId?, data? }` (delivers to
 a run parked in `awaitEvent`), and `Steps { steps }`: the same four actions in order, inside one fire, where a later step
-reads the earlier outputs as `{{steps.<n>.<field>}}` (0-based: `{{steps.0.runId}}`, `{{steps.1.participant}}`). Strings are
+reads the earlier outputs as `{{steps.<n>.<field>}}` (0-based: `{{steps.0.runId}}`, `{{steps.1.participant}}`). To resume a
+turn that stopped or failed (an account spend limit) without posting a message, a timer fires
+`Invoke { operation: "agent.run", input: { threadId, agent, retry: true } }`: with nothing pending, the last turn runs again
+(without `retry`, agent.run refuses with `NothingToRun`). Strings are
 templates: `{{event.summary}}`, `{{event.data.url}}`, `{{trigger.name}}`, `{{steps.<n>.<field>}}`; a string that is
 exactly one placeholder keeps the JSON type. `triggers.create` checks every `{{event.…}}` path against the payload its
 source declares (`triggers.sources`): a path the source's events do not carry is refused with the paths they do, and a

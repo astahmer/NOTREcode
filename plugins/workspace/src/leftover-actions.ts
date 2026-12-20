@@ -272,15 +272,17 @@ export class WorkspaceLeftovers {
             const name = workspace === undefined ? (target._tag === 'jj-workspace' ? target.name : '') : nameOfWorkspace(workspace)
             return heldChanges(deps.jj, project, name).pipe(
               Effect.flatMap(commits =>
-                Effect.forEach(
-                  commits,
-                  commit =>
-                    kernel.invoke(vcsAbandon, { root, revision: commit.changeId, confirm: true }).pipe(
-                      Effect.map((): ActionResult => ({ id, done: true, message: '' })),
-                      Effect.catch(error => Effect.succeed({ id, done: false, message: `Abandoning ${commit.changeId} failed: ${message(error)}` })),
+                commits.length === 0
+                  ? Effect.succeed<ReadonlyArray<ActionResult>>([{ id, done: false, message: 'It holds no change to abandon.' }])
+                  : Effect.forEach(
+                      commits,
+                      commit =>
+                        kernel.invoke(vcsAbandon, { root, revision: commit.changeId, confirm: true }).pipe(
+                          Effect.map((): ActionResult => ({ id, done: true, message: '' })),
+                          Effect.catch(error => Effect.succeed({ id, done: false, message: `Abandoning ${commit.changeId} failed: ${message(error)}` })),
+                        ),
+                      { concurrency: 1 },
                     ),
-                  { concurrency: 1 },
-                ),
               ),
               Effect.map(results => resultsFor(id, results)),
             )

@@ -8,6 +8,7 @@ import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { PanelActions } from '../src/web/shell/panel-actions.ts'
 import { PanelPlacesStore } from '../src/web/shell/panel-places.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
+import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
@@ -133,6 +134,46 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       }
     } finally {
       removeUsage()
+    }
+  })
+
+  it('an action input naming {panel} acts on the panel it is drawn for, or the focused one of its kind from the palette; any other input passes as written', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({
+      id: 'test.store',
+      title: 'Store',
+      plugin: 'test',
+      actions: [
+        { id: 'own', title: 'Rescan', command: 'page.palette.tool', input: { operation: 'store.scan', panel: '{panel}' }, primary: true },
+        { id: 'plain', title: 'Show all', command: 'page.palette.tool', input: { operation: 'store.list' } },
+      ],
+    })
+    const first = Layouts.openPanel(emptyLayout, { kind: 'test.store', params: {} })
+    const layout = Layouts.openPanel(first, { kind: 'test.store', params: {} })
+    const [left, right] = Object.values(layout.panels)
+    if (left === undefined || right === undefined) throw new Error('the layout opened two Store panels')
+    const runner = actions.find(action => action.name === 'panel.action')
+    const run = (model: ReturnType<typeof bootModel>, action: string) =>
+      runner?.run({ m: ShellMessage, model, input: { kind: 'test.store', action }, correlationId: '' })
+    const shell = bootModel()
+    try {
+      const frame = (panel: typeof left) => PanelActions.of({ registry, panel, threadId: '', run: command => command }).map(action => action.message.input)
+      assert.deepStrictEqual(frame(left), [{ operation: 'store.scan', panel: left.id }, { operation: 'store.list' }])
+      assert.deepStrictEqual(frame(right), [{ operation: 'store.scan', panel: right.id }, { operation: 'store.list' }])
+
+      const focused = ShellRead.focusedPanel(layout)?.id
+      assert.include([left.id, right.id], focused)
+      const withStores = { ...shell, panels: { ...shell.panels, layout } }
+      assert.deepStrictEqual(run(withStores, 'own'), [
+        ShellMessage.PressedCommand({ command: { id: 'page.palette.tool', input: { operation: 'store.scan', panel: focused ?? '' } } }),
+      ])
+      assert.deepStrictEqual(run(withStores, 'plain'), [
+        ShellMessage.PressedCommand({ command: { id: 'page.palette.tool', input: { operation: 'store.list' } } }),
+      ])
+      assert.isString(run(shell, 'own'), 'no Store panel is open: the palette names how to open one')
+      assert.deepStrictEqual(run(shell, 'plain'), [ShellMessage.PressedCommand({ command: { id: 'page.palette.tool', input: { operation: 'store.list' } } })])
+    } finally {
+      remove()
     }
   })
 

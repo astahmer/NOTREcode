@@ -224,12 +224,54 @@ export const webPublicOrigin = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The origin a browser on another machine reaches this server at, or null when it has none: a running public URL (tunnel.start) first, then the `web-auth.publicUrl` setting. Every copied page link (Share, invitations, login links, thread links) is built on it. Read-only.',
+    'The origin a browser on another machine reaches this server at, or null when it has none: a running public URL (tunnel.start) first, then the `web-auth.publicUrl` setting, then a running `tailscale serve` of this server. Every copied page link (Share, invitations, login links, thread links) is built on it. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     /** `https://box.tail0000.ts.net:8443`, with no trailing slash; null while only this machine can open the page. */
     origin: Schema.NullOr(Schema.String),
   }),
+})
+
+/** Where an origin reaches this server from: the internet, the owner's tailnet, or the local network. */
+export const OriginReach = Schema.Literals(['internet', 'tailnet', 'lan'])
+export type OriginReach = typeof OriginReach.Type
+
+const ReachableOrigin = Schema.Struct({
+  reach: OriginReach,
+  /** `https://box.tail0000.ts.net:8444`, `http://192.168.1.44:7340`: no trailing slash, never loopback. */
+  origin: Schema.String,
+})
+
+/**
+ * Every origin another machine opens this server at, best first: the pairing QR picks one, and `enable` names the one-click
+ * operation (`tailscale.serve.start`) a plugin offers when a kind is missing.
+ */
+export const webOrigins = defineOperation({
+  id: 'web.origins',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Every origin a phone or another machine opens this server at, best first: the public origin (a tunnel, a Tailscale serve URL, the `web-auth.publicUrl` setting), then the tailnet and local-network addresses the server binds. Never a loopback address. `enable` lists operations a plugin offers to add a missing kind, such as `tailscale.serve.start`. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    origins: Schema.Array(ReachableOrigin),
+    enable: Schema.Array(Schema.Struct({ reach: OriginReach, operation: Schema.String })),
+  }),
+})
+
+/** The pair screen's LAN choice: the press is the owner's consent to listen on the local network. */
+export const webListenOnLan = defineOperation({
+  id: 'web.listenOnLan',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Listen on the local network so a phone on the same Wi-Fi opens this server: sets `server.lan.enabled` in the installation config, then restarts `notre serve` onto the LAN address without interrupting anything. Server tokens stay required on a LAN bind. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** False when this server already listens on the LAN address. */
+    restarted: Schema.Boolean,
+  }),
+  error: WebFailure,
 })
 
 export const webLogin = defineOperation({
@@ -254,6 +296,8 @@ export const webLogin = defineOperation({
     expiresAt: Millis,
     /** What a person must fix before the link works, in their terms (an insecure origin, a missing `@ui` exposure). */
     warnings: Schema.Array(Schema.String),
+    /** The one warning above that says the link opens over plain HTTP: a page draws it with the press that fixes it. */
+    plainHttp: Schema.optionalKey(Schema.String),
   }),
   error: WebFailure,
 })
@@ -467,4 +511,6 @@ export const operations = [
   webApproveAccess,
   webDenyAccess,
   webPublicOrigin,
+  webOrigins,
+  webListenOnLan,
 ] as const

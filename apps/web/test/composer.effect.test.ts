@@ -6,7 +6,7 @@ import { Effect } from 'effect'
 import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive } from '@notrecode/threads/web/composer-component'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '@notrecode/threads/web/composer-tray-component'
-import { type ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
+import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { runControlChannels } from '@notrecode/web-plugin/run-control'
 
@@ -286,6 +286,24 @@ describe('the draft the thread view draws back', () => {
       const s = yield* opened('p-command')
       s.subscription('facts', ComposerMessage.Received({ facts: facts({ draft: 'typed by page.composer.type' }) }))
       s.expect(field).toHaveValue('typed by page.composer.type')
+    }),
+  )
+})
+
+// Owner 2026-12-18: after a long draft, a switch to another tab and back drew the field without its last words, which
+// came back seconds later, when some other fact was published.
+describe('a composer drawn again after its keystrokes', () => {
+  it.effect('starts from the last word typed, not the draft the thread view last published', () =>
+    Effect.gen(function* () {
+      const panel = 'p-remount'
+      // The thread view's draws share its Model's file list: only the draft changes between keystrokes.
+      const drawn = facts({ draft: 'the first line' })
+      drawComposerFacts({ panel, facts: drawn, typed: false })
+      drawComposerFacts({ panel, facts: { ...drawn, draft: 'the first line and the last words' }, typed: true })
+      const s = yield* HtmlScene.make(Composer, { panel })
+      s.expectMount(Mentions({}))
+      s.expectMount(ComposerScroll.keep({ threadId: 't1' }))
+      s.expect(field).toHaveValue('the first line and the last words')
     }),
   )
 })

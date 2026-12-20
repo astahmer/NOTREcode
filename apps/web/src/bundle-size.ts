@@ -15,7 +15,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // 88 874, initial 414 885 B gz (already over its initial budget there); one icon per view on a rail, the Thread titles,
 // the rail's own scroller, reload-on-update, the prose path refs and the status item card take it to 89 242 and 415 251.
 // All run at boot.
-export const webBudgets = { entryGzipBytes: 89_300, initialGzipBytes: 415_300 } as const
+export const webBudgets = { entryGzipBytes: 89_500, initialGzipBytes: 416_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

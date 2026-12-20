@@ -11,12 +11,14 @@ import {
   RestartFailures,
   notreCommandFor,
   ownerAuthorityOf,
+  ownerNamedLan,
   Runtime,
   type RuntimeShape,
   runtimePaths,
+  ServerBind,
   uiExposure,
 } from '@notrecode/runtime'
-import { webLogin, webRequestAccess } from '@notrecode/web-auth/contracts'
+import { webLogin, webOrigins, webRequestAccess } from '@notrecode/web-auth/contracts'
 import { Array, Config, ConfigProvider, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { browserOpen, type BrowserOpener } from '../browser-open.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -61,6 +63,7 @@ export interface ServeOptions {
 const ServerDocument = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   port: Schema.optionalKey(Schema.Int),
+  lan: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), host: Schema.optionalKey(Schema.String) })),
   tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 })
 
@@ -92,8 +95,8 @@ const serveTitle = (url: string) => {
 
 /**
  * The one-use login link, minted on demand (`notre web login`). A terminal, and a loopback bind without one (a launcher, an
- * editor task), get the link itself: the owner token was minted here anyway. Any other pipe or log gets the address and
- * the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
+ * editor task), get the link itself: the owner token was minted here anyway. serve.log (a service unit, a successor), any
+ * other pipe or log gets the address and the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
  */
 const minted = Effect.fn('cli minted')(function* (kernel: KernelShape) {
   const out = yield* Output
@@ -128,6 +131,23 @@ const announceEndpoints = Effect.fn('announce endpoints')(function* (options: { 
   yield* options.out.line(`ws      ${options.wsUrl}`)
 })
 
+/** The Wi-Fi origins a LAN bind the owner turned on answers at: what a phone on the same network opens. No credential. */
+const lanOriginsOf = Effect.fn('serve lan origins')(function* (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape }) {
+  if (!ownerNamedLan(options.runtime.config.server)) return []
+  const answer = yield* options.kernel.invoke(webOrigins, {}).pipe(Effect.option)
+  if (Option.isNone(answer)) return []
+
+  return answer.value.origins.flatMap(entry => (entry.reach === 'lan' ? [entry.origin] : []))
+})
+
+/** A wildcard bind answers on every interface, but a printed `0.0.0.0` opens nowhere: name the first Wi-Fi origin instead. */
+const reachableUrl = (options: { readonly url: string; readonly lanOrigins: ReadonlyArray<string> }) => {
+  const [lan] = options.lanOrigins
+  const bound = new URL(options.url)
+  if (lan === undefined || !['0.0.0.0', '[::]'].includes(bound.hostname)) return options.url
+  return options.url.replace(bound.host, new URL(lan).host)
+}
+
 /** The setup page's link, printed and opened from a terminal, in place of the app's: what `notre setup --web` serves. */
 const announceSetup = Effect.fn('serve setup announce')(function* (options: {
   readonly out: OutputShape
@@ -157,6 +177,8 @@ const announce = Effect.fn('cli announce')(function* (options: {
   readonly page: 'app' | 'setup'
   readonly open: boolean
   readonly opener: BrowserOpener
+  /** This process is a takeover's successor, whose stdout `serve-successor.ts` appends to serve.log. */
+  readonly logged: boolean
 }) {
   const settings = yield* CliSettings
   // Nobody signs in on this machine: the address is the way in, and there is no link to keep out of a log.
@@ -176,7 +198,9 @@ const announce = Effect.fn('cli announce')(function* (options: {
     if (!servedUi) yield* options.out.status(uiExposureHint)
     return
   }
-  if (!settings.json && !terminal && !loopbackUrl(options.url) && !options.open) {
+  // A service unit and a takeover's successor write stdout into serve.log: a file is no terminal, loopback or not.
+  const intoLog = options.logged || (yield* serviceUnit.current) !== undefined
+  if (!settings.json && !terminal && (intoLog || !loopbackUrl(options.url)) && !options.open) {
     yield* options.out.line(`web UI: ${shown} — sign in with: notre web login`)
     if (!servedUi) yield* options.out.status(uiExposureHint)
     return
@@ -239,17 +263,25 @@ const refusedPublicBind = (host: string) =>
  * (stored as a secret in the home, never printed), so the command works from instinct. A public bind with no tokens still
  * refuses, and names the copyable credential path instead of asking anyone to hand-edit JSON. Returns the address to bind.
  */
-export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly host: string; readonly home: string }, CliFailure, CliRequirements> =>
+export const prepareServe = (
+  options: ServeOptions,
+): Effect.Effect<{ readonly host: string; readonly explicitHost: string | undefined; readonly home: string }, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const paths = yield* runtimePaths({ project: null })
     const store = yield* ConfigStores.file({ home: paths.home })
     const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
     const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
-    const host = options.host ?? hints.server?.host ?? '127.0.0.1'
+    // A successor's `--host` is a word its predecessor forwarded, and an older build forwarded its own bind every time: the
+    // predecessor's record says whether a person gave one.
+    const explicitHost =
+      options.successor === true
+        ? Option.getOrUndefined(Option.flatMap(yield* served.recorded(paths.home), record => Option.fromUndefinedOr(record.explicitHost)))
+        : options.host
+    const host = explicitHost ?? ServerBind.host(hints.server)
     const offRefusal = LocalSignIn.off({ plugins: { builtin: hints.plugins?.builtin ?? {} } }) ? LocalSignIn.remoteBindRefusal(host) : undefined
     if (offRefusal !== undefined) return yield* cliErrors.failure(offRefusal.problem, offRefusal.hint, 'config_invalid')
-    if (Array.isReadonlyArrayNonEmpty(hints.server?.tokens ?? [])) return { host, home: paths.home }
+    if (Array.isReadonlyArrayNonEmpty(hints.server?.tokens ?? [])) return { host, explicitHost, home: paths.home }
     if (!OwnerTokens.isConnectableHost(host))
       return yield* cliErrors.failure(
         `server.tokens is empty and ${host} is neither loopback nor a tailnet address, so nobody could connect`,
@@ -263,7 +295,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
         `server: minted ${ensured.token} for ${ensured.participant.id} (stored in ${path.join(paths.home, 'secrets')}, mode 0600; never printed)`,
       )
 
-    return { host, home: paths.home }
+    return { host, explicitHost, home: paths.home }
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /**
@@ -449,8 +481,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
   const ownerLoss = Array.isReadonlyArrayEmpty(losses) ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
   const serving = Effect.fn('serve serving')(function* (exit: ServeExitArm) {
-    // Before anything starts a process: no agent, tool or container this server starts can name the unit's main pid.
-    yield* serviceUnit.keepNotifySocket
+    // Before anything starts a process: no agent, tool or container this server starts can name the unit's main pid or
+    // record the unit (`../serve-unit.ts`).
+    yield* serviceUnit.holdUnitEnvironment
     // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
     const prepared = yield* prepareServe(options)
     // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting. A
@@ -477,6 +510,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     const restart = yield* serveHandoff.restartWith({
       home: prepared.home,
       address,
+      host: prepared.explicitHost,
       ownerPipe: Option.isSome(pipeLoss),
       hot,
       profile,
@@ -542,10 +576,13 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
-          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion })
+          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion, explicitHost: prepared.explicitHost })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
-          yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
+          const lanOrigins = yield* lanOriginsOf({ kernel, runtime })
+          const shownUrl = reachableUrl({ url: running.url, lanOrigins })
+          yield* announceEndpoints({ out, url: shownUrl, wsUrl: reachableUrl({ url: running.wsUrl, lanOrigins }) })
+          if (!(yield* CliSettings).json) for (const origin of lanOrigins) yield* out.line(`lan     ${origin}`)
           // `--hot` rebuilds the page on save, so its stamp is the last full build's and says nothing.
           if (!hot) yield* staleWebBuild({ out, version: servedVersion })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
@@ -556,7 +593,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
             yield* out.status(
               `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
             )
-          yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
+          yield* announce({ kernel, runtime, url: shownUrl, out, page: options.page ?? 'app', open: options.open === true, opener, logged: takeover })
           // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
           // working under their keepers, and the next server adopts them and posts what they produced meanwhile.
           const stopWhenAsked = Effect.gen(function* () {
@@ -565,7 +602,18 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           })
           return yield* Effect.raceFirst(
             Effect.scoped(stopWhenAsked),
-            Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot, version: servedVersion })),
+            Effect.scoped(
+              serveHandoff.whenHandedOff({
+                kernel,
+                runtime,
+                url: running.url,
+                out,
+                draining,
+                hot,
+                version: servedVersion,
+                explicitHost: prepared.explicitHost,
+              }),
+            ),
           ).pipe(
             Effect.ensuring(
               Effect.gen(function* () {

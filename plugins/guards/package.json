@@ -1,0 +1,22 @@
+{
+  "name": "@notrecode/guards",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "guards"
+  }
+}

@@ -162,6 +162,25 @@ describe('web app route', () => {
     }),
   )
 
+  scenario('a file without a hash in its name revalidates to a 304 instead of downloading again', {}, ({ client, url }) =>
+    Effect.gen(function* () {
+      const first = yield* answer(client, HttpClientRequest.get(`${url}/sw.js`))
+      assert.strictEqual(first.status, 200)
+      assert.strictEqual(first.headers['cache-control'], 'no-cache')
+      const etag = first.headers['etag']
+      assert.match(etag ?? '', /^W\/"[0-9a-f]{16,}"$/u, 'a validator the browser sends back')
+
+      const again = yield* answer(client, HttpClientRequest.get(`${url}/sw.js`).pipe(HttpClientRequest.setHeader('if-none-match', etag ?? '')))
+      assert.strictEqual(again.status, 304)
+      assert.strictEqual(again.body, '')
+      assert.strictEqual(again.headers['etag'], etag)
+
+      const stale = yield* answer(client, HttpClientRequest.get(`${url}/sw.js`).pipe(HttpClientRequest.setHeader('if-none-match', 'W/"0000000000000000"')))
+      assert.strictEqual(stale.status, 200, 'another version gets the file')
+      assert.include(stale.body, 'skipWaiting')
+    }),
+  )
+
   scenario('a traversal in the path is a 404, never a file outside dist', {}, ({ client, url }) =>
     Effect.gen(function* () {
       const traversal = yield* answer(client, HttpClientRequest.get(`${url}/..%2f..%2fetc/passwd`))

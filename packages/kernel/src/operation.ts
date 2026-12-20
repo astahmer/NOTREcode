@@ -63,6 +63,18 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly idempotent?: boolean
   /**
+   * A call that lasts as long as what it carries out (a whole run's drive, a run body), not as long as a request: like a
+   * stream or a subscription, latency statistics list it apart from the calls someone waits on.
+   */
+  readonly openEnded?: boolean
+  /** Error tags that end a call as planned (a run body that pauses until a signal), so its span is not a failure. */
+  readonly outcomes?: ReadonlyArray<string>
+  /**
+   * The reads this write can change, as operation ids or `prefix.*` patterns. A client that shares reads in flight
+   * keeps every other one; absent, a write ends them all.
+   */
+  readonly invalidates?: ReadonlyArray<string>
+  /**
    * Opt-in protection of a confirmed write against a repeated submit (a double click, a retry after a lost answer): the
    * input's key for this intent (`idempotencyKeyField`), made once by the caller. The same caller repeating the same key
    * within ten minutes gets the first call's result instead of a second effect, even while the first still runs; a call

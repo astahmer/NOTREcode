@@ -1,6 +1,6 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
-import type { RenderSpec } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 
 /**
  * The lines every channel prints for `installation.updates` and `installation.fetchUpdates`: the checkout this
@@ -59,6 +59,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'plugins.outcomes',
     reason: 'subscription: the plugin history views and triggers follow install and revert outcomes as they land; plugins.history is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'installation.watch',
+    reason: 'subscription: a live view follows it to read installation.updates again; installation.updates is the exposed read',
   },
 
   { _tag: 'Tool', operation: 'plugins.forget' },

@@ -9,18 +9,19 @@ import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Config, Effect, FileSystem, Option, Schema } from 'effect'
+import { Config, Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import {
-  type HostMetrics,
+  HostMetrics,
   HostMonitorFailure,
   type HostProcess,
-  type HostProcesses,
+  HostProcesses,
   type HostProcessesInput,
   hostEndSurplus,
   hostKill,
   hostLimits,
   hostMetrics,
   hostProcesses,
+  hostStatus,
   type HostTarget,
   hostTargets,
   KillRefused,
@@ -30,18 +31,22 @@ import {
   SurplusRefused,
 } from './contracts.ts'
 import { surplusOf } from './limits.ts'
-import { processRows, makeSampler, type Reading } from './sampler.ts'
+import { listProcesses } from './process-list.ts'
+import { processRows, makeSampler } from './sampler.ts'
+import { HostStatusFeed } from './status-feed.ts'
 import { hostMonitorUi } from './ui-metadata.ts'
 
 /**
  * `host-monitor`: the host dashboard's server half. `host.metrics` and `host.processes` read this machine through one
  * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process notrecode owns.
- * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`, so
- * the fleet view reads every machine with the same two operations. Nothing here samples in the background.
+ * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`;
+ * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations. Nothing here samples in the background.
  */
 export interface HostMonitorOptions {
   /** Two reads closer than this share one reading. Default 1000. */
   readonly intervalMs?: number | undefined
+  /** How often `host.status` samples while somebody follows it; it sends a reading only when the shown words change. Default 5000. */
+  readonly statusIntervalMs?: number | undefined
   /** Points of history kept (one per reading). Default 120: four minutes at the dashboard's two seconds. */
   readonly historySize?: number | undefined
   /** The volume the Disk tile shows. Default the installation home (`NOTRECODE_HOME`, else `HOME`). */
@@ -55,29 +60,6 @@ const hostResource = /^notre:\/\/z[1-9A-HJ-NP-Za-km-z]+\/host\/[A-Za-z0-9._-]+$/
 
 const ProcessRecord = Schema.Struct({ name: Schema.String, pid: Schema.NullOr(Schema.Int), thread: Schema.NullOr(Schema.String), status: Schema.String })
 const decodeRecords = Schema.decodeUnknownOption(Schema.Array(ProcessRecord))
-
-const sorters = {
-  cpu: (left, right) => right.cpuPercent - left.cpuPercent || right.memoryBytes - left.memoryBytes,
-  memory: (left, right) => right.memoryBytes - left.memoryBytes,
-  time: (left, right) => right.cpuTimeMs - left.cpuTimeMs,
-  name: (left, right) => left.name.localeCompare(right.name),
-  pid: (left, right) => left.pid - right.pid,
-} satisfies Record<NonNullable<HostProcessesInput['sort']>, (left: HostProcess, right: HostProcess) => number>
-
-const matches = (row: HostProcess, query: string): boolean => {
-  const needle = query.trim().toLowerCase()
-  if (needle === '') return true
-  const owner = row.owner === null ? '' : `${row.owner.kind} ${row.owner.label} ${row.owner.thread ?? ''}`
-  return `${row.name} ${row.command} ${owner} ${row.pid}`.toLowerCase().includes(needle)
-}
-
-/** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`; no scope asked takes the setting's. */
-const listProcesses = (reading: Reading, input: HostProcessesInput, defaultScope: ProcessScope): HostProcesses => {
-  const scope = input.scope ?? defaultScope
-  const rows = processRows(reading).filter(row => (scope !== 'notrecode' || row.owner !== null) && matches(row, input.query ?? ''))
-  const sorted = rows.toSorted(sorters[input.sort ?? 'cpu'])
-  return { at: reading.at, scope, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
-}
 
 /** Federation's held capabilities and the fleet's roster, read by id so this plugin loads without either. */
 const HeldGrants = Schema.Array(Schema.Struct({ resource: Schema.String, operations: Schema.Array(Schema.String) }))
@@ -94,6 +76,16 @@ const Roster = Schema.Struct({
   ),
 })
 const decodeRoster = Schema.decodeUnknownOption(Roster)
+/** `fleet.readHost`'s two answers, read by shape so this plugin never imports the fleet. */
+const WorkerMetrics = Schema.TaggedStruct('Metrics', { metrics: HostMetrics })
+const WorkerProcesses = Schema.TaggedStruct('Processes', { processes: HostProcesses })
+/** What `fleet.readHost` asks a worker for, written out here for the same reason. */
+type WorkerAsk = { readonly _tag: 'Metrics' } | { readonly _tag: 'Processes'; readonly input: Pick<HostProcessesInput, 'scope' | 'sort' | 'query' | 'limit'> }
+/** What the fleet says when it cannot read a worker: its FleetFailure, as `invokeEncoded` hands it back inside OperationFailed. */
+const decodeFleetRefusal = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
+const shortName = (hostname: string) => hostname.split('.')[0] ?? hostname
+/** The tailnet's name for this machine: what workers dial and the fleet names its hosts by. */
+const decodeTailnetSelf = Schema.decodeUnknownOption(Schema.Struct({ self: Schema.Struct({ name: Schema.String }) }))
 
 /** The `<name>` a host resource ends with: what its owner called the machine when it shared it. */
 const resourceName = (resource: string) => resource.slice(resource.lastIndexOf('/') + 1)
@@ -111,7 +103,18 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
   definePlugin({
     id: 'host-monitor',
     version: '0.1.0',
-    operations: [hostMetrics, hostProcesses, hostTargets, hostKill, hostLimits, hostEndSurplus, peersHostMetrics, peersHostProcesses, harnessProcesses],
+    operations: [
+      hostMetrics,
+      hostStatus,
+      hostProcesses,
+      hostTargets,
+      hostKill,
+      hostLimits,
+      hostEndSurplus,
+      peersHostMetrics,
+      peersHostProcesses,
+      harnessProcesses,
+    ],
     setup: Effect.gen(function* () {
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -183,6 +186,34 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
           )
         })
 
+      /** One fleet worker's own reading, asked through the fleet coordinator by id so this plugin loads without the fleet. */
+      const fromWorker = <A>(worker: string, ask: WorkerAsk, answer: Schema.Decoder<A>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const raw = yield* kernel.invokeEncoded('fleet.readHost', { worker, ask }).pipe(
+            Effect.mapError(
+              error =>
+                new HostMonitorFailure({
+                  message: Option.getOrElse(
+                    Option.map(error._tag === 'OperationFailed' ? decodeFleetRefusal(error.error) : Option.none(), refusal => refusal.message),
+                    () => `${worker} did not answer: ${error._tag}`,
+                  ),
+                  hint: 'Check that the worker is connected (`notre fleet workers`) and runs the same NOTREcode version as this server.',
+                }),
+            ),
+          )
+
+          return yield* Schema.decodeUnknownEffect(answer)(raw).pipe(
+            Effect.mapError(
+              () =>
+                new HostMonitorFailure({
+                  message: `${worker} answered its host reading in a shape this version cannot read`,
+                  hint: 'Update NOTREcode on both machines to the same version.',
+                }),
+            ),
+          )
+        })
+
       const refuse = (pid: number, reason: KillRefused['reason'], message: string, hint: string) => new KillRefused({ pid, reason, message, hint })
       const surplusRefuse = (reason: SurplusRefused['reason'], message: string, hint: string) => new SurplusRefused({ reason, message, hint })
       const defaultScope = options.processScope ?? 'notrecode'
@@ -232,7 +263,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
 
       /**
        * Netdata's node filter and Grafana's instance picker: this machine, then the paired hosts this installation may read,
-       * then the fleet workers, which answer no reading. A worker that is also a paired host is read as the paired host.
+       * then the fleet workers, read through the fleet coordinator. A worker that is also a paired host is read as the paired host.
        */
       const targets = Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -254,10 +285,11 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
             connected: host.connected,
             freeDiskBytes: host.freeDiskBytes,
             freeMemoryBytes: host.freeMemoryBytes,
-            reason: 'a fleet worker runs work but boots no notrecode, so nothing there answers CPU, load or process readings',
-            hint: `Pair it to read it here: run \`notre pair\` on this machine and \`notre join <link>\` on ${host.id}.`,
           }))
-        return { targets: [{ _tag: 'Local', name: 'This machine' } satisfies HostTarget, ...paired, ...workers] }
+        const tailnet = Option.flatMap(yield* kernel.invokeEncoded('tailscale.machines', {}).pipe(Effect.option), decodeTailnetSelf)
+        const name = Option.isSome(tailnet) ? tailnet.value.self.name : shortName((yield* sampler.current).metrics.host.name)
+
+        return { targets: [{ _tag: 'Local', name } satisfies HostTarget, ...paired, ...workers] }
       })
 
       return [
@@ -266,16 +298,44 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         contribute(hostMetrics).impl({
           name: 'sample',
           run: input =>
-            input.host === undefined
-              ? Effect.flatMap(sampler.current, reading => titled(reading.metrics))
-              : remote(input.host, peersHostMetrics, { host: input.host }),
+            input.worker !== undefined
+              ? Effect.map(fromWorker(input.worker, { _tag: 'Metrics' }, WorkerMetrics), answer => answer.metrics)
+              : input.host === undefined
+                ? Effect.flatMap(sampler.current, reading => titled(reading.metrics))
+                : remote(input.host, peersHostMetrics, { host: input.host }),
+        }),
+        contribute(hostStatus).impl({
+          name: 'sample',
+          run: () =>
+            Stream.tick(Duration.millis(options.statusIntervalMs ?? 5000)).pipe(
+              Stream.mapEffect(() => sampler.current),
+              Stream.map(reading => HostStatusFeed.statusOf(reading.metrics)),
+              Stream.changesWith(HostStatusFeed.sameShown),
+            ),
         }),
         contribute(hostProcesses).impl({
           name: 'sample',
           run: input =>
-            input.host === undefined
-              ? Effect.map(sampler.current, reading => listProcesses(reading, input, defaultScope))
-              : remote(input.host, peersHostProcesses, { ...input, host: input.host }),
+            input.worker !== undefined
+              ? Effect.map(
+                  fromWorker(
+                    input.worker,
+                    {
+                      _tag: 'Processes',
+                      input: {
+                        scope: input.scope ?? defaultScope,
+                        ...(input.sort === undefined ? {} : { sort: input.sort }),
+                        ...(input.query === undefined ? {} : { query: input.query }),
+                        ...(input.limit === undefined ? {} : { limit: input.limit }),
+                      },
+                    },
+                    WorkerProcesses,
+                  ),
+                  answer => answer.processes,
+                )
+              : input.host === undefined
+                ? Effect.map(sampler.current, reading => listProcesses(reading, input, defaultScope))
+                : remote(input.host, peersHostProcesses, { ...input, host: input.host }),
         }),
         contribute(peersHostMetrics).impl({ name: 'sample', run: () => Effect.flatMap(sampler.current, reading => titled(reading.metrics)) }),
         contribute(peersHostProcesses).impl({

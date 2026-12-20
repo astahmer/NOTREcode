@@ -9,6 +9,7 @@ import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { runtimeInfo } from '@notrecode/web-plugin/runtime-info'
 import { classes, idText, inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -298,8 +299,7 @@ export class LoadRoots extends Command.Service<LoadRoots>()('vcs-history/LoadRoo
         Effect.map(answer => [{ root: answer.root, label: answer.root.split('/').at(-1) ?? answer.root }]),
         Effect.orElseSucceed(() => []),
       )
-      // Read by id: the runtime's contract module is not a page's to load for one field.
-      const serverProject = client.invokeById('runtime.info', {}).pipe(
+      const serverProject = runtimeInfo(client).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
         Effect.map(info => info.project),
         Effect.orElseSucceed(() => null),

@@ -98,7 +98,7 @@ describe('the Watchtower panel', () => {
         plugin: 'watchtower',
         id: 'new',
         title: 'Watchtower',
-        query: { operation: 'watchtower.diff', field: 'newCommits' },
+        query: { operation: 'watchtower.diff', field: 'newCommits', watch: 'watchtower.watch' },
         label: ['Watchtower · {count} new'],
         command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
       })

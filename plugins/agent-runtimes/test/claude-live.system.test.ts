@@ -18,6 +18,8 @@ import { ClaudeSessions } from '../src/claude-session.ts'
 import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
 import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
+// oxlint-disable-next-line no-restricted-imports -- a heap snapshot of this process: no Effect platform service takes one
+import { writeHeapSnapshot } from 'node:v8'
 
 /**
  * Claude Code's warm sessions (`agent-runtimes.claudeSessions`, plans/work/claude-runtime.md S8): one
@@ -200,6 +202,59 @@ describe('warm Claude Code sessions', () => {
       const started = yield* spawnsOf(spawns)
       assert.lengthOf(started, 2)
       assert.include(started[1] ?? '', '--resume warm-1', 'the new claude resumes the reaped session')
+    }),
+  )
+
+  // 2026-12-19 18:17: twelve retried turns resent a message their resumed session already held; claude completed each
+  // without a turn (resume-same-uuid.ndjson), and each run stayed running, its session answering, past every restart.
+  live('a turn resending a message its resumed session already holds settles, and its session can be reaped', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const inputs = path.join(path.dirname(dirs.home), 'inputs.log')
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: spawns, FAKE_WARM_INPUTS: inputs, FAKE_WARM_HELD: inputs })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true, claudeIdleMs: 200 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'resent' })
+          const first = yield* turn(thread.id, 'answered once')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          yield* sessionsOf(dirs.home).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* Effect.forkChild(
+            kernel.invoke(runsStart, {
+              kind: 'agent.external.claude-code',
+              runId: 'resent-run',
+              input: Schema.decodeUnknownSync(ExternalTurnInput)({
+                ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(first.input),
+                sessionId: 'warm-1',
+              }),
+              threadId: thread.id,
+            }),
+          )
+          const resent = yield* kernel
+            .invoke(runsGet, { runId: 'resent-run' })
+            .pipe(
+              Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: run => run.state !== 'queued' && run.state !== 'running' }),
+              Effect.timeout('15 seconds'),
+            )
+          assert.strictEqual(resent.state, 'failed')
+          assert.include(resent.reason ?? '', 'already holds')
+          yield* sessionsOf(dirs.home).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }),
+            Effect.timeout('15 seconds'),
+          )
+        }),
+      )
+      const started = yield* spawnsOf(spawns)
+      assert.lengthOf(started, 2)
+      assert.include(started[1] ?? '', '--resume warm-1', 'the resent turn ran on a claude that resumed the session')
     }),
   )
 
@@ -1882,6 +1937,58 @@ describe('a warm Claude Code session that outlived its server, under a server wh
       assert.strictEqual(second.state, 'completed', second.reason ?? '')
       assert.strictEqual(keepers.live, 1, `one live keeper on the thread: ${keepers.names.join(', ')}`)
       assert.lengthOf(yield* spawnsOf(setup.files.spawns), 2, 'the idle session was stopped and one claude on the new launch answered')
+    }),
+  )
+})
+
+describe('a turn on a warm Claude Code session that printed earlier turns', () => {
+  // Heap of serve 16131 (2026-12-18): a warm turn's frame kept every line its session's spool held until the turn ended,
+  // 10 MB over two live turns and growing with each session's length.
+  live("keeps none of the session's earlier lines while it runs", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const gate = path.join(path.dirname(dirs.home), 'gate')
+      const snapshot = path.join(path.dirname(dirs.home), 'turn.heapsnapshot')
+      const marker = 'earlier-line-7f3a9c'
+      yield* fs.writeFileString(gate, '')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: gate })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'spool held' })
+          const first = yield* turn(thread.id, marker)
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          yield* fs.remove(gate)
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held second turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* Effect.sync(() => writeHeapSnapshot(snapshot))
+          // The CLI's raw lines are JSON objects; the thread's own copy of the first answer is a message part, not one.
+          const heap = yield* fs.readFileString(snapshot)
+          yield* fs.remove(snapshot)
+          const rawLines = heap.split(/",\s*"/).filter(text => text.startsWith('{\\"type\\":') && text.includes(marker))
+          yield* fs.writeFileString(gate, '')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+          assert.strictEqual(settled.state, 'completed', settled.reason ?? '')
+          assert.deepStrictEqual(
+            rawLines.map(text => text.slice(0, 40)),
+            [],
+            'the running turn holds no line its session printed before it',
+          )
+        }),
+      )
     }),
   )
 })

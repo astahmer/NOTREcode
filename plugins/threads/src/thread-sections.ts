@@ -73,6 +73,33 @@ const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts 
   }
 }
 
+/** The most active subagents `threads.counts` names: a list past this is a fleet, not a glance. */
+const maxActiveSubagents = 100
+
+/**
+ * The subagents a turn works or waits on, at any depth, each with its ancestors root first: the list nests a subagent
+ * under its parent, so one whose parent is folded or not loaded drew nowhere while it ran (owner 2026-12-20). A parent
+ * archived or outside the read ends the chain at its id.
+ */
+const activeSubagents = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent' | 'state'>>) => {
+  const parents = new Map(facts.map(each => [each.thread, each.parent]))
+  const ancestorsOf = (thread: string): ReadonlyArray<string> => {
+    const chain: Array<string> = []
+    const seen = new Set([thread])
+    let parent = parents.get(thread) ?? null
+    while (parent !== null && !seen.has(parent)) {
+      chain.unshift(parent)
+      seen.add(parent)
+      parent = parents.get(parent) ?? null
+    }
+    return chain
+  }
+  return facts
+    .filter(each => each.parent !== null && (each.state === 'working' || each.state === 'waiting'))
+    .slice(0, maxActiveSubagents)
+    .map(each => ({ thread: each.thread, ancestors: ancestorsOf(each.thread) }))
+}
+
 /** The run states a run has ended in: its thread's row no longer works or waits for it. */
 const ended: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
 
@@ -99,6 +126,18 @@ const runRowState = (run: { readonly kind: string; readonly state: string }): 'w
   isTurnKind(run.kind) || run.state === 'waiting' ? rowStateOfRun(run.state) : null
 
 /**
+ * Whether a row is settled now: its facts said so when read, or its last write is older than the settle delay
+ * (`settleAfter`, null until `threads.counts` named it): a list left open across the delay, or a paired server whose
+ * answer did not say. Pinned never settles.
+ */
+const settledNow = (input: {
+  readonly facts: Pick<ThreadFacts, 'settled' | 'pinned'>
+  readonly updatedAt: number
+  readonly now: number
+  readonly settleAfter: number | null
+}): boolean => input.facts.settled || (!input.facts.pinned && input.settleAfter !== null && input.updatedAt <= input.now - input.settleAfter)
+
+/**
  * Where the thread list draws a thread, as data: `threads.counts` counts every thread with these rules and the list
  * places its loaded rows with them, so a section's count and its rows never disagree on what belongs in it.
  */
@@ -107,6 +146,8 @@ export class ThreadSections {
   static readonly sectionOf = sectionOf
   static readonly placeOf = placeOf
   static readonly count = count
+  static readonly activeSubagents = activeSubagents
   static readonly rowStateOfRun = rowStateOfRun
   static readonly runRowState = runRowState
+  static readonly settledNow = settledNow
 }

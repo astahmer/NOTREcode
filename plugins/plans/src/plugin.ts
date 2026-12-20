@@ -22,6 +22,7 @@ import {
   runsWatch,
 } from '@notrecode/runs'
 import { migrate } from '@notrecode/storage'
+import { guardsGet } from '@notrecode/guards/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -257,10 +258,35 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           return definition
         })
 
+      /** A `Guard` step names a guard that exists now: a typo would otherwise park the step only after its first round. */
+      const guardsExist = (definition: PlanDefinition) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const guardIds = definition.steps.flatMap(step => (step.condition._tag === 'Guard' ? [step.condition.guardId] : []))
+          if (guardIds.length === 0) return
+          if (Option.isNone(yield* Effect.option(kernel.operation(guardsGet.id))))
+            return yield* refused(
+              'a step waits on a guard, but the guards plugin is not loaded',
+              'Load the guards built-in, or use a `Checks` or `Judge` condition.',
+            )
+          yield* Effect.forEach(
+            guardIds,
+            guardId =>
+              kernel
+                .invoke(guardsGet, { id: guardId })
+                .pipe(
+                  Effect.mapError(error =>
+                    refused(`guard ${guardId} cannot be read: ${error._tag}`, 'Create it with guards.create, or name one notre guards list prints.'),
+                  ),
+                ),
+            { discard: true },
+          )
+        })
+
       /** Checked before anything spends: a gate without a reason, a repeated key, a step that does and waits for nothing. */
       const validated = (definition: PlanDefinition) => {
         const gate = PlanRules.refusalOf(definition)
-        return gate === null ? Effect.succeed(definition) : Effect.fail(gate)
+        return gate === null ? Effect.as(guardsExist(definition), definition) : Effect.fail(gate)
       }
 
       /**

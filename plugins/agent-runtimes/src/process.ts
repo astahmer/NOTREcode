@@ -125,6 +125,8 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
    */
   const running = new Set<string>()
   const ended: Array<string> = []
+  /** Messages the CLI completed without starting a turn: its resumed session already held them, so no result answers them. */
+  const held: Array<string> = []
   /**
    * Tasks a subagent started for itself (its own commands, `owned_by_subagent`): the subagent reads their end, so they
    * neither keep the session's turn waiting nor wake it (owner 2026-12-14: a subagent's Bash woke the parent, whose wake
@@ -221,7 +223,13 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       if (line.value.type === 'command_lifecycle') {
         const entry = tracked.get(line.value.command_uuid)
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
-        return false
+        // A resumed claude completes a message its session already holds without a turn (resume-same-uuid.ndjson, claude
+        // 2.1.332): twelve retried turns waited on it for hours (2026-12-19 18:17), their sessions held answering.
+        if (entry === undefined || line.value.state !== 'completed' || Deferred.isDoneUnsafe(entry.delivered)) return false
+        held.push(line.value.command_uuid)
+        yield* Deferred.succeed(entry.delivered, undefined)
+        yield* Deferred.succeed(entry.applied, undefined)
+        return yield* settles
       }
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
       if (wake && line.value.user_message_uuids === undefined) woken = true
@@ -241,6 +249,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
     seed,
     running: () => [...running],
     ended: () => [...ended],
+    held: () => [...held],
     /** Whether a line reports the end of a task a subagent started for itself: never the session's own turn trigger. */
     endsSubagentTask: (text: string) => {
       const line = SessionLines.decode(text)
@@ -262,6 +271,8 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
   readonly environment: Record.ReadonlyRecord<string, string | null>
+  /** The lease's `ownsHome`: notrecode made the profile, so a launch may write the CLI's config there. */
+  readonly ownsHome?: boolean
   readonly protocol: ExternalProtocol
   readonly prompt: string
   readonly sessionId: string | null
@@ -672,6 +683,15 @@ export const runExternalProcess = <E>(
           const tracker =
             session === undefined ? undefined : yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined)
           if (tracker !== undefined) subagentTaskEnd = tracker.endsSubagentTask
+          /** A settled turn whose messages the session already held was not answered: it fails with the way to ask again. */
+          const answeredOr = (exit: { readonly exitCode: number | null; readonly signal: string | null }) => {
+            const held = tracker?.held() ?? []
+            if (held.length === 0 || exit.exitCode !== 0) return exit
+            return {
+              exitCode: null,
+              signal: `the resumed session already holds message ${held.join(', ')} from an earlier turn, so ${request.binary} completed it without answering it again: send it again as a new message to ask anew`,
+            }
+          }
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
@@ -729,38 +749,47 @@ export const runExternalProcess = <E>(
             if (!answeredAll) return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
             // The session is gone: its spool served the one turn it was answering.
             yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
-            return { exitCode: 0, signal: null }
+            return answeredOr({ exitCode: 0, signal: null })
           }
           // Claude drops a user line whose uuid it already read (claude 2.1.314, incident 2026-12-12-stuck-warm): a turn
           // started again on a live session after another drive read its answer waited for a result that never came. The
           // session's spool names the messages it already took: they are not written again, and the lines that answered
           // them settle the turn (posting only what no server acknowledged).
           const tracked = session === undefined ? [] : (session.resume?.uuids ?? session.messages.map(message => message.uuid))
-          const earlier =
-            session === undefined || tracker === undefined || Option.isNone(warm)
-              ? Option.none<Spooled>()
-              : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
-          const prior = Option.match(earlier, {
-            onNone: () => [],
-            onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
-          })
-          const firstTaken = prior.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
-          // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
-          const before = wake !== undefined ? prior.filter(line => line.seq <= wake.after) : firstTaken < 0 ? prior : prior.slice(0, firstTaken)
-          tracker?.seed(before.map(line => line.text))
-          const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => SessionLines.uuidsNamed(line.text)))
-          /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
-          let readThrough: number | null = null
-          if (firstTaken >= 0 && tracker !== undefined) {
-            const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
-            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-            for (const line of prior.slice(firstTaken)) {
-              yield* keptLine({ ...line, replay: line.seq <= acked })
-              lastSeq = line.seq
-              readThrough = line.seq
-              if (yield* tracker.observe(line.text)) return { exitCode: 0, signal: null }
+          // Its own generator: this turn's frame lives as long as the turn, and would keep the whole spool (every line the
+          // session printed) alive with it (heap of serve 16131, 2026-12-18: 394 lines, 8.6 MB, under one warm turn).
+          const spoolRead = yield* Effect.gen(function* () {
+            const earlier =
+              session === undefined || tracker === undefined || Option.isNone(warm)
+                ? Option.none<Spooled>()
+                : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
+            const prior = Option.match(earlier, {
+              onNone: () => [],
+              onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
+            })
+            const firstTaken = prior.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
+            // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
+            const before = wake !== undefined ? prior.filter(line => line.seq <= wake.after) : firstTaken < 0 ? prior : prior.slice(0, firstTaken)
+            tracker?.seed(before.map(line => line.text))
+            const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => SessionLines.uuidsNamed(line.text)))
+            let readThrough: number | null = null
+            if (firstTaken >= 0 && tracker !== undefined) {
+              const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
+              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+              for (const line of prior.slice(firstTaken)) {
+                yield* keptLine({ ...line, replay: line.seq <= acked })
+                readThrough = line.seq
+                if (yield* tracker.observe(line.text)) return { taken, readThrough, answered: true }
+              }
             }
-          }
+
+            return { taken, readThrough, answered: false }
+          })
+          const taken = spoolRead.taken
+          /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
+          const readThrough = spoolRead.readThrough
+          if (readThrough !== null) lastSeq = readThrough
+          if (spoolRead.answered) return answeredOr({ exitCode: 0, signal: null })
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
@@ -913,7 +942,18 @@ export const runExternalProcess = <E>(
           if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)
             yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running() })
 
-          return { exitCode: result.exitCode, signal: result.signal }
+          return answeredOr({ exitCode: result.exitCode, signal: result.signal })
+        })
+      if (request.protocol.prepareLaunch !== undefined && request.keeper?.spooled === undefined)
+        yield* request.protocol.prepareLaunch({
+          spawner,
+          binary: request.binary,
+          extraArgs: request.extraArgs,
+          gateway: request.mcpGateway,
+          cwd: request.cwd,
+          environment,
+          extendEnv: false,
+          ownsHome: request.ownsHome === true,
         })
       const exit = request.keeper === undefined ? yield* direct : yield* kept(request.keeper)
       const unhandledLines = yield* Ref.get(unhandled)

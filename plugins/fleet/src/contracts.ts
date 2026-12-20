@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { HostMetrics, HostProcesses, HostProcessesInput } from '@notrecode/host-monitor/contracts'
+import { Schema, Struct } from 'effect'
 import { HostWeight } from './host-roster.ts'
 
 /**
@@ -261,6 +262,39 @@ export const fleetHosts = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
 
+export const fleetWatch = defineOperation({
+  id: 'fleet.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'Says when what fleet.hosts answers moved: a host joined, left, was paused, resumed, renamed, reweighted, noted, forgotten, or turned busy or idle. Carries no hosts; read fleet.hosts on each.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ at: Schema.Number }),
+})
+
+/** What a `ReadHost` asks a worker for: the machine's readings, or its processes cut the way `host.processes` cuts them. */
+export const HostAsk = Schema.Union([
+  Schema.TaggedStruct('Metrics', {}),
+  Schema.TaggedStruct('Processes', { input: Schema.Struct(Struct.pick(HostProcessesInput.fields, ['scope', 'sort', 'query', 'limit'])) }),
+])
+export type HostAsk = typeof HostAsk.Type
+
+export const HostAnswer = Schema.Union([
+  Schema.TaggedStruct('Metrics', { metrics: HostMetrics }),
+  Schema.TaggedStruct('Processes', { processes: HostProcesses }),
+])
+export type HostAnswer = typeof HostAnswer.Type
+
+export const fleetReadHost = defineOperation({
+  id: 'fleet.readHost',
+  kind: 'query',
+  description:
+    'Internal seam: one connected worker read for the Host panel, as its own host monitor samples it (the machine, or its processes cut like host.processes). Takes no slot. Read-only.',
+  input: Schema.Struct({ worker: Schema.String, ask: HostAsk }),
+  output: HostAnswer,
+  error: FleetFailure,
+})
+
 /** A machine that could join: a plugin found it (a tailnet device, a configured ssh host) and the fleet does not know it. */
 const FleetCandidate = Schema.Struct({
   /** The name it would join as (`--id`): the machine's own short name. */
@@ -471,6 +505,15 @@ export const fleetDrain = defineOperation({
   output: Schema.Struct({ workerId: Schema.String, outstanding: Schema.Number }),
 })
 
+export const fleetHandover = defineOperation({
+  id: 'fleet.handover',
+  kind: 'mutation',
+  description:
+    'Internal: releases the coordinator port so the successor `notre serve` binds it, stops placing work here, and closes each worker once the work it holds finishes (or after timeoutMs), with a close that makes it rejoin the successor. The draining `notre serve` calls it after handing over; never call it otherwise.',
+  input: Schema.Struct({ timeoutMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  output: Schema.Struct({ workers: Schema.Number }),
+})
+
 /**
  * The on-demand seam: `fleet.run` asks it for a worker carrying `labels` when none is connected. Fleet's own impl
  * answers `null` (nothing provisions); the compute plugin replaces it when its on-demand policy is on.
@@ -590,4 +633,15 @@ export const fleetExec = defineOperation({
 })
 
 /** The fleet operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
-export const operations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetDrain] as const
+export const operations = [
+  fleetEnroll,
+  fleetWorkers,
+  fleetHosts,
+  fleetHostSet,
+  fleetHostForget,
+  fleetCandidates,
+  testsPlan,
+  testsRun,
+  fleetRun,
+  fleetDrain,
+] as const

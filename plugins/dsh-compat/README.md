@@ -1,6 +1,6 @@
 # @notrecode/dsh-compat
 
-DSH host compatibility (gap rows VT14, X5, K21): notrecode loads existing DSH/Cordis plugins (`~/dev/dshfiles/plugins/@dshfiles/*`) **unmodified**. Each one runs isolated in its own process with its own copy of real Cordis; its tools become notrecode operations exposed on every channel, its settings a config Schema, its tool guards `admit` contributions, its events `events.publish`. DSH profiles and their YAML patch layers map onto notrecode's installation config. Plugins that need Cordis services notrecode does not stand in for get a clear report and a pointer to the migration skill (`.agents/skills/migrate-dsh-plugin`).
+DSH host compatibility (gap rows VT14, X5, K21): notrecode loads existing DSH/Cordis plugins (`~/dev/dshfiles/plugins/@dshfiles/*`) **unmodified**. Each one runs isolated in its own process with its own copy of real Cordis; its tools become notrecode operations exposed on every channel, its settings a config Schema, its tool guards `admit` contributions, its events `events.publish`. DSH profiles and their YAML patch layers map onto notrecode's installation config. Plugins that need Cordis services notrecode does not stand in for get a clear report and a pointer to the native port route ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md)).
 
 It is a plugin (`plugins/`, not `packages/`) because it defines operations users call; the adapter itself is the child program `src/runner.ts`, started by `@notrecode/language-host` like any stdio plugin.
 

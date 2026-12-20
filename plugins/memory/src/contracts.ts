@@ -282,7 +282,7 @@ export const memoryPropose = defineOperation({
   id: 'memory.propose',
   kind: 'mutation',
   description:
-    'Store a reviewable change set for notes (archive, rewrite, shorten, merge), each item with its reason. Changes no note: a person reviews it in the Memory panel’s Review tab and applies the items they pick with memory.apply. Use it for purify, distill or clean-up passes. Runs only when the user or agent asked.',
+    'Store a reviewable set of changes to notes (archive, rewrite, shorten, merge), each item with its reason. Changes no note: a person reviews it in the Memory panel’s Review tab and applies the items they pick with memory.apply. Use it for purify, distill or clean-up passes. Runs only when the user or agent asked.',
   input: Schema.Struct({
     title: NonEmptyText(120).annotate({ description: 'What the person sees on the proposal card.' }),
     source: Schema.optionalKey(NonEmptyText(32)).annotate({ description: 'The pass that produced it (purify, distill…); defaults to agent.' }),

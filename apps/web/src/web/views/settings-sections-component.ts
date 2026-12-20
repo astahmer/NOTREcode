@@ -5,11 +5,11 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { Schema, Stream } from 'effect'
 import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { segmented } from '../design/segmented.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
-import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
+import { SettingsOrigin } from '../url-state.ts'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
 
 /**
@@ -434,25 +434,18 @@ export const SettingsSections = SettingsSectionsDef.make({
       return sections.length === 0 ? [] : [{ ...group, sections }]
     })
     const flat = groups.flatMap(group => group.sections)
-    const originButton = (origin: Origin, label: string, count: number) =>
-      h.button
-        .key(origin)
-        .attr('type', 'button')
-        .attr('id', `settings-origin-${origin}`)
-        .attr('aria-pressed', String(facts.origin === origin))
-        .class(segmented.segment)
-        .on('click', () => SettingsSectionsMessage.ChoseOrigin({ origin }))
-        .children(label, h.span.class(segmented.count).children(String(count)))
     return h.div.class(styles.nav).children(
-      h.div
-        .attr('role', 'group')
-        .attr('aria-label', 'Which sections')
-        .class(segmented.track)
-        .children(
-          originButton('all', 'All', facts.counts.all),
-          originButton('harness', 'NOTREcode', facts.counts.harness),
-          originButton('plugins', 'Plugins', facts.counts.plugins),
-        ),
+      PanelParts.segmented(h, {
+        label: 'Which sections',
+        value: facts.origin,
+        options: [
+          { value: 'all', label: 'All', count: facts.counts.all },
+          { value: 'harness', label: 'NOTREcode', count: facts.counts.harness },
+          { value: 'plugins', label: 'Plugins', count: facts.counts.plugins },
+        ],
+        marker: 'data-settings-origin-filter',
+        onPick: origin => SettingsSectionsMessage.ChoseOrigin({ origin }),
+      }),
       // A phone has one search, above this list (VS Code's settings search): it narrows the sections by their names and
       // by the settings they hold, so a second field over the list would only repeat it.
       !facts.phone &&

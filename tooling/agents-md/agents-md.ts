@@ -737,7 +737,7 @@ interface LessonRetire {
 /**
  * Checks every lessons section the repository owns: a repo-owned skill's `SKILL.md` (the only body `skills.get` returns),
  * a vendored skill's sibling `LESSONS.md` (the copy stays byte-identical, so its lessons sit next to it), and
- * `apps/web/DESIGN.md`, where `learn-taste` writes a design rule. Duplicates are compared across the whole walk, so one
+ * `apps/web/DESIGN.md`, where a design rule lands. Duplicates are compared across the whole walk, so one
  * rule cannot live in two families. `retire` reports the entries whose `enforced-by:` check exists: a person deletes them.
  */
 export const checkLessons = Effect.fn('agents-md check lessons')(function* (input: { readonly root: string }) {

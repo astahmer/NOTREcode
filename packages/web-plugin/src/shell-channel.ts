@@ -22,6 +22,11 @@ export interface PageChannel<A> {
   readonly changes: Stream.Stream<A>
   /** Publishes the value just drawn with; an equal value again publishes nothing. */
   readonly publish: (next: A) => void
+  /**
+   * Makes `next` the value a reader takes from now on without telling the ones following: the change came from a
+   * follower, which already shows it.
+   */
+  readonly keep: (next: A) => void
 }
 
 export type ShellChannel = PageChannel<ShellSnapshot>
@@ -52,6 +57,9 @@ export const makePageChannel = <A>(initial: A, same: (left: A, right: A) => bool
       if (same(current, next)) return
       current = next
       for (const listener of listeners) listener(next)
+    },
+    keep: next => {
+      current = next
     },
   }
 }

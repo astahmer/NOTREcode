@@ -4,6 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { webGuestRevoke, webRevoke } from '@notrecode/web-auth/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import type { ConnectionRegistry, SessionRecord } from '@notrecode/transport'
 import { Clock, Duration, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
@@ -458,8 +459,6 @@ const clientActions = (options: {
         hint: 'notre web sessions lists the browser logins; revoke it there.',
       })
 
-      // The login's every socket would be refused on its next call; closing them now makes the revoke visible at once.
-      for (const record of open.registry.snapshot()) if (record.login === found.target) open.registry.disconnect(record.id)
       return { ...answer, revoked: true }
     })
 
@@ -490,6 +489,31 @@ const clientActions = (options: {
     contribute(clientsDisconnect).impl({ name: 'registry', strength: 'default', run: disconnect }),
     contribute(clientsRevoke).impl({ name: 'registry', strength: 'default', run: revoke }),
     contribute(clientsRename).impl({ name: 'registry', strength: 'default', run: rename }),
+    // A revoked login's sockets would only be refused on their next call; closing them before the revoke answers pushes
+    // the sign-out to its tabs at once, whoever revoked it (notre web revoke, Settings, clients.revoke).
+    whenLoaded(
+      contribute(webRevoke).finalize({
+        name: 'close-revoked-login',
+        map: (output, input) =>
+          Effect.sync(() => {
+            const registry = options.registry
+            if (registry !== undefined) for (const record of registry.snapshot()) if (record.login === input.id) registry.disconnect(record.id)
+            return output
+          }),
+      }),
+    ),
+    whenLoaded(
+      contribute(webGuestRevoke).finalize({
+        name: 'close-revoked-guests',
+        map: (output, input) =>
+          Effect.sync(() => {
+            const registry = options.registry
+            if (registry !== undefined)
+              for (const record of registry.snapshot()) if (record.participant.id.startsWith(`${input.prefix}:`)) registry.disconnect(record.id)
+            return output
+          }),
+      }),
+    ),
   ]
 }
 
@@ -614,30 +638,47 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
       yield* makeWriter({ settings, store, handle, queue, lastPrune }).subscribe(registry.value)
       const names = yield* makeNames(store)
 
-      const activity = Stream.unwrap(
-        Effect.gen(function* () {
-          const correlationId = (yield* CurrentInvocation).correlationId
-          const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+      const activity = (input: typeof serverActivity.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const correlationId = (yield* CurrentInvocation).correlationId
+            const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+            const sent = yield* Ref.make('')
 
-          const titled = Effect.gen(function* () {
-            const view = viewOf(registry.value, correlationId, yield* names.current)
+            const titled = Effect.gen(function* () {
+              const view = viewOf(registry.value, correlationId, yield* names.current)
 
-            return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
-          })
-          const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
-            Stream.mapEffect(() => titled),
-            // Shape, not enforce: at most four answers a second and the latest state always arrives (the registry's
-            // changes are a sliding signal, so a delayed pull skips to the newest instead of replaying a burst).
-            Stream.throttle({
-              cost: batch => batch.length,
-              units: 1,
-              duration: Duration.millis(settings.activityThrottleMillis),
-              strategy: 'shape',
-            }),
-          )
-          return Stream.concat(Stream.fromEffect(titled), updates)
-        }),
-      )
+              return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
+            })
+            // What a follower without calls draws: who is connected, under which name, and how many turns run.
+            const shapeOf = (view: ReturnType<typeof viewOf>) =>
+              JSON.stringify([view.activeTurns, view.remote, view.clients.map(client => [client.id, client.name ?? null])])
+            // A change that is only a call start or end is skipped before its titles are read.
+            const changed = Effect.gen(function* () {
+              if (input.calls !== false) return true
+              const shape = shapeOf(viewOf(registry.value, correlationId, yield* names.current))
+              const previous = yield* Ref.getAndSet(sent, shape)
+
+              return previous !== shape
+            })
+            const first = Effect.tap(titled, view => Ref.set(sent, shapeOf(view)))
+            const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
+              // The changes are a signal, not a log: keep only the newest and read the registry at most four times a
+              // second, before the shape check, so a burst of call starts and ends costs one read, not one per call.
+              // Shape, not enforce: the latest state always arrives.
+              Stream.buffer({ capacity: 1, strategy: 'sliding' }),
+              Stream.throttle({
+                cost: batch => batch.length,
+                units: 1,
+                duration: Duration.millis(settings.activityThrottleMillis),
+                strategy: 'shape',
+              }),
+              Stream.filterEffect(() => changed),
+              Stream.mapEffect(() => titled),
+            )
+            return Stream.concat(Stream.fromEffect(first), updates)
+          }),
+        )
 
       return [
         contribute(serverClients).impl({
@@ -651,7 +692,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
               return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
             }),
         }),
-        contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
+        contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
         ...clientActions({ registry: registry.value, store, names }),
         ...sessionActivity,

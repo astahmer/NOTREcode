@@ -23,6 +23,11 @@
           "kind": "unit",
           "file": "plugins/fleet/test/screen-fleet.test.ts",
           "test": "lists the worker the coordinator leased, with its platform, its slots and its lease, and offers no way to enroll or run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/worker-host-read.test.ts",
+          "test": "a connected worker answers its machine and its processes; an older worker and an unknown one are refused"
         }
       ]
     },
@@ -136,13 +141,18 @@
     {
       "id": "hosts-panel",
       "title": "See, name, weigh, pause, annotate, forget and add the fleet's machines from the web",
-      "summary": "The Fleet panel lists every host the coordinator knows with its status, resources, the threads it works on and its note; a row opens Name, Auto weight, Pause, Note and Forget (previewed first). Add a machine shows the join command with a countdown to the token's lifetime, renews it when it runs out and names a tailnet machine picked from the list. The status bar counts connected and paused hosts and opens the panel.",
+      "summary": "The Fleet panel lists this machine and every host the coordinator knows with its status, CPU, memory, load, disk and slot meters, the threads it works on and its note; a row opens Name, Auto weight, Pause, Note and Forget (previewed first). Add a machine shows the join command with a countdown to the token's lifetime, renews it when it runs out and names a tailnet machine picked from the list. The status bar counts connected and paused hosts and opens the panel.",
       "surfaces": ["web"],
       "operations": ["fleet.enroll"],
       "evidence": {
         "web": {
           "scenes": ["fleet-hosts-populated", "fleet-hosts-phone", "fleet-hosts-empty", "fleet-hosts-loading", "fleet-hosts-error"],
-          "screenshots": ["plugins/fleet/artifacts/fleet-desktop-01-hosts.png", "plugins/fleet/artifacts/fleet-phone-01-hosts.png"],
+          "screenshots": [
+            "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
+            "plugins/fleet/artifacts/fleet-phone-01-hosts.png",
+            "plugins/fleet/artifacts/fleet-desktop-04-resources.png",
+            "plugins/fleet/artifacts/fleet-phone-04-resources.png"
+          ],
           "recordings": []
         }
       },
@@ -151,6 +161,11 @@
           "kind": "scene",
           "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
           "test": "lists each host with its status, resources, work and note, and says when none joined"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "reads each connected host and this machine, and draws their CPU, memory, load, disk and slots as meters"
         },
         {
           "kind": "scene",
@@ -171,6 +186,11 @@
           "kind": "screenshot",
           "desktop": "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
           "phone": "plugins/fleet/artifacts/fleet-phone-01-hosts.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet-watch.test.ts",
+          "test": "says when a person pauses or resumes a host"
         }
       ]
     }

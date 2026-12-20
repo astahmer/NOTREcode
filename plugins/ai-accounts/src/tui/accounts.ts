@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 
 const AuthStatus = Schema.Struct({
   account: Schema.String,
-  state: Schema.Literals(['authenticated', 'unauthenticated', 'unknown']),
+  state: Schema.Literals(['authenticated', 'unverified', 'unauthenticated', 'unknown']),
   method: Schema.NullOr(Schema.String),
   detail: Schema.String,
   checkedAt: Schema.Int,
@@ -63,6 +63,7 @@ const authOf = (auth: Schema.Schema.Type<typeof AuthStatus> | null) => {
   if (auth === null) return { glyph: '?', text: 'status not checked' }
   if (auth.state === 'authenticated') return { glyph: '✓', text: 'signed in' }
   if (auth.state === 'unauthenticated') return { glyph: '✗', text: 'signed out' }
+  if (auth.state === 'unverified') return { glyph: '?', text: 'key unverified' }
   return { glyph: '?', text: 'status unknown' }
 }
 

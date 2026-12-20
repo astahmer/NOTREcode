@@ -180,7 +180,7 @@ export const refNodes = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<M
   return pieces
 }
 
-/** Inline code, `**strong**` and safe links, a bare http(s) address included; everything else stays text, so a payload in the answer stays text. */
+/** Inline code, `**strong**`, `*emphasis*` and safe links, a bare http(s) address included; everything else stays text, so a payload in the answer stays text. */
 const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | undefined, links = true): View.Children<Msg> =>
   text
     .split(InlineRefs.inline)
@@ -199,6 +199,8 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
         return opened ?? refs.token({ _tag: 'Token', scheme: 'code', value: text }) ?? [code]
       }
       if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong.children(...inline(h, piece.slice(2, -2), refs, links))]
+      if (piece.length > 2 && /^([*_])[^*_\s][^\n]*\1$/u.test(piece) && !piece.startsWith('**'))
+        return [h.em.children(...inline(h, piece.slice(1, -1), refs, links))]
       const embedded = links ? InlineRefs.embed.exec(piece) : null
       if (embedded !== null) {
         const alt = embedded[1] ?? ''
@@ -396,7 +398,7 @@ export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string, refs?: Markdo
 }
 
 /**
- * One line of Markdown as phrasing content (inline code and `**strong**`, no links): a title drawn inside a button or a
+ * One line of Markdown as phrasing content (inline code, `**strong**` and `*emphasis*`, no links): a title drawn inside a button or a
  * row, where a block or a nested link would not belong.
  */
 export const InlineMarkdown = <Msg>(h: Html.H<Msg>, text: string): View.Children<Msg> => inline(h, text, undefined, false)

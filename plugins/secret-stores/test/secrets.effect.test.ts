@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import packageJson from '../package.json' with { type: 'json' }
@@ -216,10 +218,14 @@ describe('Settings › Secrets', () => {
   it.effect('scene: Add for a provider… opens the form named after its variable', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.click(Locator.attr('data-secrets-add-menu'))
+      s.childEmit(Menu, 'secrets-add', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'secrets-add' }))
         .resolve(LoadProviders, SecretsMessage.ProvidersLoaded({ providers: [{ id: 'openai', label: 'OpenAI', keyVariable: 'OPENAI_API_KEY' }] }))
-        .click(Locator.attr('data-secrets-add-provider'))
-        .click(Locator.attr('data-secrets-provider-option', 'openai'))
+        .expect(Locator.attr('data-secrets-add-provider'))
+        .toHaveText('Add for a provider…')
+        .childEmit(Menu, 'secrets-add', MenuEvents.Picked({ value: 'provider' }))
+        .expect(Locator.attr('data-secrets-provider-option', 'openai'))
+        .toHaveText('OpenAIOPENAI_API_KEY')
+        .childEmit(Menu, 'secrets-add', MenuEvents.Picked({ value: 'OPENAI_API_KEY' }))
         .expect(Locator.attr('data-secret-name'))
         .toHaveValue('OPENAI_API_KEY')
     }),
@@ -228,12 +234,9 @@ describe('Settings › Secrets', () => {
   it.effect('scene: a paired server lists its own keys, and copy, edit, delete and Add stay on this machine', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.click(Locator.attr('data-secrets-host', ''))
-        .click(Locator.attr('data-secrets-host-option', 'build-box'))
+      s.childEmit(SelectField, 'secrets-host', SelectFieldEvents.Changed({ value: 'build-box' }))
         .resolve(ReadSecrets, SecretsMessage.Loaded({ entries: [anthropic], problems: [], now }))
         .resolve(LoadProjects, SecretsMessage.ProjectsLoaded({ projects: [], current: '' }))
-        .expect(Locator.attr('data-secrets-host', 'build-box'))
-        .toExist()
         .expect(inRow('ANTHROPIC_API_KEY', Locator.attr('data-secret-copy', 'ANTHROPIC_API_KEY')))
         .toBeDisabled()
         .expect(Locator.attr('data-secret-reveal'))

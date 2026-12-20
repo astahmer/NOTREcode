@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { migrate } from '@notrecode/storage'
-import { Clock, Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { catalog } from './catalog.ts'
@@ -19,6 +19,7 @@ import {
   type Source,
   type SourceScan,
   UnknownSource,
+  type WatchtowerChange,
   watchtowerDiff,
   watchtowerFeaturemap,
   watchtowerOperations,
@@ -26,6 +27,7 @@ import {
   watchtowerRuns,
   watchtowerScan,
   watchtowerSources,
+  watchtowerWatch,
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { Extractors } from './extract.ts'
@@ -66,6 +68,8 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
       const http = yield* Effect.serviceOption(HttpClient.HttpClient)
       yield* migrate({ plugin: 'watchtower', migrations })
       const store = makeStore(sql)
+      const changes = yield* PubSub.unbounded<WatchtowerChange>()
+      const changed = (change: WatchtowerChange['change'], at: number) => PubSub.publish(changes, { change, at })
 
       const userHome = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '/')
       const explicitHome = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_HOME')))
@@ -146,6 +150,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
             concurrency: 4,
           })
           yield* store.saveScan({ id, at, snapshots })
+          yield* changed('scan', at)
 
           return { scanId: id, at, sources: snapshots.map(snapshot => toSourceScan(snapshot, previous.get(snapshot.sourceId))) } satisfies ScanResult
         }).pipe(Effect.withSpan('watchtower scan'))
@@ -216,6 +221,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
                   ),
                 )
           yield* store.saveReport({ id, at: map.at, scanId: map.scanId, featuremap: map, markdown })
+          yield* changed('report', map.at)
 
           return { reportId: id, at: map.at, markdown, written }
         }).pipe(Effect.withSpan('watchtower report'))
@@ -269,6 +275,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
                             }
                           const text = parts.value.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
                           yield* store.setSummary({ scanId: result.scanId, sourceId: sourceScan.sourceId, summary: text })
+                          yield* changed('summary', result.at)
 
                           return { ...sourceScan, summary: text }
                         }),
@@ -314,6 +321,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
         contribute(watchtowerReport).impl({ name: 'markdown', run: report }),
         contribute(watchtowerDiff).impl({ name: 'snapshots', run: () => diff }),
         contribute(watchtowerRuns).impl({ name: 'sqlite', run: input => store.runs(input.limit ?? 50) }),
+        contribute(watchtowerWatch).impl({ name: 'pubsub', run: () => Stream.fromPubSub(changes) }),
         // The panel and the status-bar chip (`plans/work/plugin-ui.md`): a kernel without the layout plugin skips them.
         contributeUi({ plugin: 'watchtower', entries: [watchtowerPanel, watchtowerStatus] }),
         ...summary,

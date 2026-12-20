@@ -24,6 +24,7 @@ import {
   GoalNotFound,
   GoalRouteMissing,
   type GoalReason,
+  type GoalVerdict,
   goalsBlock,
   goalsComplete,
   goalsContinue,
@@ -40,11 +41,12 @@ import {
   maxRoundsCap,
   operations,
 } from './contracts.ts'
+import { probeDoneWhen } from './done-when.ts'
 import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
 import { makeStore, migrations, type StoredGoal } from './store.ts'
-import { goalCommands, goalRowItem, goalsPanel, goalStatusItem } from './ui-metadata.ts'
+import { goalCard, goalCommands, goalRowItem, goalsPanel, goalStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The plugin configuration (`plugins.builtin.goals.config`). Every field is optional; the defaults follow DSH. */
@@ -62,6 +64,10 @@ export const GoalsOptions = Schema.Struct({
    * deferred round when it sees progress, `off` never asks. Default `off`, because it spends model tokens on every stall.
    */
   stallAdvice: Schema.optionalKey(Schema.Literals(GoalRules.stallAdviceModes)),
+  /** Reruns of a `Checks` condition whose checks timed out or errored before it counts as failed. Default 1. */
+  checkRetries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
+  /** Also rerun checks that failed outright (a known flaky suite). Default false: a red check is a red goal. */
+  retryFailedChecks: Schema.optionalKey(Schema.Boolean),
 })
 export type GoalsOptions = typeof GoalsOptions.Type
 
@@ -70,7 +76,7 @@ export type GoalsOptions = typeof GoalsOptions.Type
  * the shell loads when the panel is first opened, the open thread's goal chip and its `/goal-*` commands, which the web
  * and the TUI both read. Guarded by `whenLoaded`, so a kernel without the layout plugin still loads this one.
  */
-const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowItem, goalStatusItem, ...goalCommands] })
+const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowItem, goalStatusItem, goalCard, ...goalCommands] })
 
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'
@@ -104,6 +110,16 @@ const ownerOf = (participant: Participant): string =>
 
 const isPerson = (participant: Participant) => participant.kind === 'human'
 
+/** A probe's history line: its verdict, the receipt it read and the checks that passed only on a retry. */
+const probeDetail = (verdict: GoalVerdict) =>
+  [
+    `${verdict.status}${verdict.receiptId === null ? '' : ` (receipt ${verdict.receiptId})`}`,
+    verdict.flaky.length === 0 ? '' : `flaky, passed on retry: ${verdict.flaky.join(', ')}`,
+    verdict.residual.slice(0, 400),
+  ]
+    .filter(part => part !== '')
+    .join('; ')
+
 /**
  * Goals per thread as durable state, continued by a trigger: `goals.create` stores the goal and one `goal.turns`
  * trigger whose action (`goals.continue`) runs each time a turn of the thread ends. That action counts the round,
@@ -120,6 +136,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const blockedAfter = settings.blockedAfterRounds ?? 3
       const stallRounds = settings.stallRounds ?? 3
       const stallAdvice = settings.stallAdvice ?? 'off'
+      const probeSettings = { retries: settings.checkRetries ?? 1, retryFailed: settings.retryFailedChecks ?? false }
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'goals', migrations })
       const store = makeStore(sql)
@@ -258,6 +275,13 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           Effect.orElseSucceed(() => Option.none()),
         )
 
+      const finish = (stored: StoredGoal, input: { readonly evidence: string; readonly by: string }) =>
+        commit(
+          { ...stored, goal: { ...stored.goal, phase: 'complete', reason: null, evidence: input.evidence.slice(0, 4_000) } },
+          { kind: 'completed', by: input.by, detail: input.evidence.slice(0, 500) },
+          goal => setTrigger(goal, false),
+        )
+
       const continueGoal = (input: typeof goalsContinue.input.Type) =>
         lock
           .withPermit(
@@ -311,6 +335,21 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     return outcome('paused', 'a guard refused the round', runId)
                   }
                 }
+              }
+
+              // The conditions are probed before anything spends or stops: a goal they already prove ends here, with no turn.
+              if (stored.goal.doneWhen !== undefined) {
+                const probed = yield* probeDoneWhen({ goal: stored.goal, memo: stored.judgeMemo, ...probeSettings })
+                stored = { ...stored, judgeMemo: probed.memo, goal: { ...stored.goal, verdict: probed.verdict } }
+                if (GoalRules.nextAction({ verdict: probed.verdict.status, rounds: stored.goal.rounds, maxRounds: stored.goal.maxRounds }) === 'complete') {
+                  yield* finish({ ...stored, lastRunId: input.runId ?? stored.lastRunId }, { evidence: `done-when met: ${probeDetail(probed.verdict)}`, by })
+                  return outcome('complete', 'its done-when conditions passed', input.runId)
+                }
+                stored = yield* commit(stored, { kind: 'probed', by, detail: probeDetail(probed.verdict) })
+              }
+
+              if (input.runId !== null) {
+                const runId = input.runId
                 const reportedThisRound = stored.blockRound === stored.goal.rounds
                 if (stored.roundRunId === runId) {
                   const produced = yield* kernel.invoke(goalsProgress, { goalId: stored.goal.id, threadId: stored.goal.threadId, runId })
@@ -319,6 +358,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     idleRounds: stored.goal.idleRounds,
                     output: produced,
                     threshold: stallRounds,
+                    claimRefused: stored.claimRound === stored.goal.rounds,
                   })
                   stored = {
                     ...stored,
@@ -360,7 +400,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 } else stored = { ...stored, lastRunId: runId, goal: { ...stored.goal, idleRounds: 0 } }
               }
 
-              if (stored.goal.rounds >= stored.goal.maxRounds) {
+              if (GoalRules.nextAction({ verdict: null, rounds: stored.goal.rounds, maxRounds: stored.goal.maxRounds }) === 'round-limit') {
                 yield* settle(stored, {
                   phase: 'blocked',
                   reason: { code: 'round-limit', message: `all ${stored.goal.maxRounds} rounds ran without the goal complete` },
@@ -381,6 +421,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                         round,
                         maxRounds: stored.goal.maxRounds,
                         blockedAfterRounds: blockedAfter,
+                        residual:
+                          stored.goal.verdict === undefined || stored.goal.verdict.status === 'met'
+                            ? undefined
+                            : { status: stored.goal.verdict.status, residual: stored.goal.verdict.residual },
                       }),
                     },
                     { _tag: 'Extension', kind: GoalRules.roundPartKind, data: { goalId: stored.goal.id, round, maxRounds: stored.goal.maxRounds } },
@@ -501,11 +545,15 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     createdBy: invocation.participant.id,
                     createdAt: at,
                     updatedAt: at,
+                    ...(input.doneWhen === undefined ? {} : { doneWhen: input.doneWhen }),
+                    ...(input.node === undefined ? {} : { node: input.node }),
                   },
                   lastRunId: null,
                   roundRunId: null,
                   fingerprint: null,
                   blockRound: null,
+                  judgeMemo: null,
+                  claimRound: null,
                 },
                 { kind: 'created', by: invocation.participant.id, detail: input.objective.slice(0, 500) },
               )
@@ -539,15 +587,38 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               return yield* refused(`goal ${stored.goal.id} is at revision ${stored.goal.revision}, not ${input.revision}`, 'Read it again with goals.get.')
             if (input.maxRounds !== undefined && input.maxRounds < stored.goal.rounds)
               return yield* refused(`${stored.goal.rounds} rounds already ran`, `Set maxRounds to at least ${stored.goal.rounds}.`)
+            const { doneWhen: _doneWhen, node: _node, verdict: _verdict, ...plain } = stored.goal
+            const doneWhen = input.doneWhen === undefined ? stored.goal.doneWhen : (input.doneWhen ?? undefined)
+            const node = input.node === undefined ? stored.goal.node : (input.node ?? undefined)
+            // New conditions make the last verdict and the judge's memo about other conditions: both are dropped.
+            const conditionsChanged = input.doneWhen !== undefined
+            const verdict = conditionsChanged ? undefined : stored.goal.verdict
             const next = yield* commit(
               {
                 ...stored,
-                goal: { ...stored.goal, objective: input.objective ?? stored.goal.objective, maxRounds: input.maxRounds ?? stored.goal.maxRounds },
+                judgeMemo: conditionsChanged ? null : stored.judgeMemo,
+                goal: {
+                  ...plain,
+                  objective: input.objective ?? stored.goal.objective,
+                  maxRounds: input.maxRounds ?? stored.goal.maxRounds,
+                  ...(doneWhen === undefined ? {} : { doneWhen }),
+                  ...(node === undefined ? {} : { node }),
+                  ...(verdict === undefined ? {} : { verdict }),
+                },
               },
               {
                 kind: 'edited',
                 by: invocation.participant.id,
-                detail: [input.objective === undefined ? '' : 'objective', input.maxRounds === undefined ? '' : `maxRounds ${input.maxRounds}`]
+                detail: [
+                  input.objective === undefined ? '' : 'objective',
+                  input.maxRounds === undefined ? '' : `maxRounds ${input.maxRounds}`,
+                  input.doneWhen === undefined
+                    ? ''
+                    : input.doneWhen === null
+                      ? 'doneWhen removed'
+                      : `doneWhen ${input.doneWhen.map(condition => condition._tag).join('+')}`,
+                  input.node === undefined ? '' : `node ${input.node ?? 'removed'}`,
+                ]
                   .filter(part => part !== '')
                   .join(', '),
               },
@@ -638,13 +709,24 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
                 'Tell the user what you verified and ask them to complete or resume the goal (notre goals complete / resume).',
               )
-            const next = yield* commit(
-              { ...stored, goal: { ...stored.goal, phase: 'complete', reason: null, evidence: input.evidence } },
-              { kind: 'completed', by: invocation.participant.id, detail: input.evidence.slice(0, 500) },
-              goal => setTrigger(goal, false),
+            if (isPerson(invocation.participant) || stored.goal.doneWhen === undefined)
+              return (yield* finish(stored, { evidence: input.evidence, by: invocation.participant.id })).goal
+            // An agent's word does not complete a goal with conditions: the engine checks them, and a refusal counts as idle.
+            const probed = yield* probeDoneWhen({ goal: stored.goal, memo: stored.judgeMemo, ...probeSettings })
+            const checked: StoredGoal = { ...stored, judgeMemo: probed.memo, goal: { ...stored.goal, verdict: probed.verdict } }
+            if (probed.verdict.status === 'met')
+              return (yield* finish(checked, { evidence: `${input.evidence}\n\ndone-when met: ${probeDetail(probed.verdict)}`, by: invocation.participant.id }))
+                .goal
+            yield* commit(
+              { ...checked, claimRound: stored.goal.rounds },
+              { kind: 'claim-refused', by: invocation.participant.id, detail: probeDetail(probed.verdict) },
             )
-
-            return next.goal
+            return yield* refused(
+              `goal ${stored.goal.id} is not done: its done-when conditions are ${probed.verdict.status}: ${probed.verdict.residual.slice(0, 1_500)}`,
+              probed.verdict.status === 'unmet'
+                ? 'Fix what is still failing; the goal completes on its own once its conditions pass, checked before every round.'
+                : 'The conditions could not be checked; tell the user what blocks them (goals_block) instead of claiming done.',
+            )
           }),
         )
 

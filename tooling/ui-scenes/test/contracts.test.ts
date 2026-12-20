@@ -72,6 +72,21 @@ describe('scene declaration', () => {
     assert.include(message, 'health.list is answered twice')
   })
 
+  it('accepts one operation answered once per input', () => {
+    const keyed = scene('health-phone', {
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [
+        { operation: 'health.list', input: { includeRecovered: true }, reply: { ok: true, output: { entries: [] } } },
+        { operation: 'health.list', reply: { ok: true, output: { entries: [] } } },
+      ],
+    })
+    assert.deepStrictEqual(
+      defineScenes(full([keyed])).scenes.map(each => each.id),
+      full([keyed]).scenes.map(each => each.id),
+    )
+  })
+
   it('refuses a declaration missing an entry state, and says which', () => {
     const message = refusalOf(declaration([scene('health-empty', { state: 'empty' }), scene('health-populated', { state: 'populated' })]))
     assert.include(message, 'no loading, error scene')

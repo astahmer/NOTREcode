@@ -83,7 +83,7 @@ export const slotBudget = (slot: string) => (slot === shellSlots.threadHeader ||
  */
 const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
-  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId', workSurface: true })
+  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId' })
   registry.registerKind({
     id: shellKinds.settings,
     title: 'Settings',
@@ -105,7 +105,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   registry.registerKind({
     id: shellKinds.railOrganize,
     title: 'Organize rail',
-    icon: iconMasks.sidebar,
+    icon: iconMasks.pencil,
     multiple: false,
     paletteLabel: 'Organize rail…',
     opensIn: 'main',

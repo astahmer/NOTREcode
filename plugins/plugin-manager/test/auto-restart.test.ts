@@ -1,13 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { autoRestartOnFor, followLand, type LandingReading, restartsAfter, watchLands, restartWhenIdle } from '../src/auto-restart.ts'
+import { autoRestartOnFor, followLand, LandPolicy, type LandingReading, watchLands, restartWhenIdle } from '../src/auto-restart.ts'
 import type { UpdateApplied } from '../src/contracts.ts'
 
 const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
   from: 'a1b2c3d4',
   to: 'yxvllqnt',
   count: 2,
+  files: ['packages/kernel/src/kernel.ts'],
   ran: ['node apps/cli/build.ts --no-binaries'],
   problem: null,
   next: [],
@@ -31,9 +32,25 @@ const applied = (input: Partial<UpdateApplied>): UpdateApplied => ({
 
 describe('auto-restart after an update', () => {
   it('restarts only after an update that moved the checkout and built', () => {
-    assert.isTrue(restartsAfter(applied({})))
-    assert.isFalse(restartsAfter(applied({ problem: 'node apps/cli/build.ts --no-binaries exited with 1' })))
-    assert.isFalse(restartsAfter(applied({ to: 'a1b2c3d4' })))
+    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({}), hot: false }))
+    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ problem: 'node apps/cli/build.ts --no-binaries exited with 1' }), hot: false }))
+    assert.isFalse(LandPolicy.restartsAfter({ applied: applied({ to: 'a1b2c3d4' }), hot: false }))
+  })
+
+  it('never restarts for a land that changed no code the server runs', () => {
+    const docs = applied({ files: ['plans/31-deferred.md', 'plugins/runs/README.md', 'plugins/runs/test/runs.test.ts', 'verification/bench/x.ts'] })
+    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: false }))
+    assert.isFalse(LandPolicy.restartsAfter({ applied: docs, hot: true }))
+    assert.isTrue(LandPolicy.restartsAfter({ applied: applied({ files: null }), hot: true }), 'unlisted files count as touching everything')
+  })
+
+  it('leaves a plugin or web land to a --hot server, and restarts a bundle or a core land', () => {
+    const plugins = applied({ files: ['plugins/runs/src/runs-plugin.ts', 'apps/web/src/web/shell/root.ts', 'plans/x.md'] })
+    assert.equal(LandPolicy.reach({ files: plugins.files, hot: true }), 'in-place')
+    assert.isFalse(LandPolicy.restartsAfter({ applied: plugins, hot: true }))
+    assert.isTrue(LandPolicy.restartsAfter({ applied: plugins, hot: false }))
+    for (const core of ['packages/kernel/src/kernel.ts', 'apps/cli/src/main.ts', 'pnpm-lock.yaml', 'plugins/runs/package.json'])
+      assert.equal(LandPolicy.reach({ files: ['plugins/runs/src/runs-plugin.ts', core], hot: true }), 'restart', core)
   })
 
   it.effect('idle waits until no run is driving, then restarts once', () =>
@@ -63,11 +80,129 @@ describe('auto-restart after an update', () => {
     }),
   )
 
+  // Owner 2026-12-19: "restart only when agents aren't working or at most once an hour".
+  it.effect('coalesce restarts at once when nothing drives, otherwise waits for quiet or the deadline', () =>
+    Effect.gen(function* () {
+      const restarts = yield* Ref.make(0)
+      const restart = Ref.update(restarts, n => n + 1)
+      yield* restartWhenIdle({ mode: 'coalesce', driving: Effect.succeed([]), restart, checkEvery: '5 seconds', latestAt: 3_600_000 })
+      assert.strictEqual(yield* Ref.get(restarts), 1, 'idle server: no wait')
+
+      const busy = yield* Effect.forkChild(
+        restartWhenIdle({ mode: 'coalesce', driving: Effect.succeed(['run-1']), restart, checkEvery: '5 seconds', latestAt: 3_600_000 }),
+      )
+      yield* TestClock.adjust('59 minutes')
+      assert.strictEqual(yield* Ref.get(restarts), 1, 'runs drive and the hour is not over')
+      yield* TestClock.adjust('1 minute')
+      yield* Fiber.join(busy)
+      assert.strictEqual(yield* Ref.get(restarts), 2, 'the hour since the last restart is over')
+
+      const unreadable = yield* Effect.forkChild(
+        restartWhenIdle({ mode: 'coalesce', driving: Effect.fail('down'), restart, checkEvery: '5 seconds', latestAt: 7_200_000 }),
+      )
+      yield* TestClock.adjust('30 minutes')
+      assert.strictEqual(yield* Ref.get(restarts), 2, 'an unreadable runs list is busy')
+      yield* TestClock.adjust('30 minutes')
+      yield* Fiber.join(unreadable)
+      assert.strictEqual(yield* Ref.get(restarts), 3)
+    }),
+  )
+
+  it.effect('never restarts before earliestAt, even when nothing drives or the coalesce deadline passed', () =>
+    Effect.gen(function* () {
+      const restarts = yield* Ref.make(0)
+      const restart = Ref.update(restarts, n => n + 1)
+      const idle = yield* Effect.forkChild(
+        restartWhenIdle({ mode: 'coalesce', driving: Effect.succeed([]), restart, checkEvery: '5 seconds', earliestAt: 90_000, latestAt: 0 }),
+      )
+      yield* TestClock.adjust('89 seconds')
+      assert.strictEqual(yield* Ref.get(restarts), 0, 'the batch window is still open')
+      yield* TestClock.adjust('1 second')
+      yield* Fiber.join(idle)
+      assert.strictEqual(yield* Ref.get(restarts), 1)
+    }),
+  )
+
+  it('opens the restart window after the batch and the minimum uptime, and closes it the longest wait after the oldest pending land', () => {
+    const minute = 60_000
+    const policy = { batchSeconds: 90, minimumUptimeMinutes: 10, longestWaitMinutes: 20 }
+    assert.deepStrictEqual(LandPolicy.restartWindow({ ...policy, startedAt: 0, oldestLandAt: minute, newestLandAt: minute }), {
+      earliestAt: 10 * minute,
+      latestAt: 21 * minute,
+    })
+    assert.deepStrictEqual(LandPolicy.restartWindow({ ...policy, startedAt: 0, oldestLandAt: 60 * minute, newestLandAt: 75 * minute }), {
+      earliestAt: 76.5 * minute,
+      latestAt: 80 * minute,
+    })
+    assert.deepStrictEqual(
+      LandPolicy.restartWindow({ ...policy, startedAt: 0, oldestLandAt: 60 * minute, newestLandAt: 79.5 * minute }),
+      { earliestAt: 80 * minute, latestAt: 80 * minute },
+      'a train of lands never pushes the restart past the longest wait',
+    )
+    assert.deepStrictEqual(
+      LandPolicy.restartWindow({
+        batchSeconds: 0,
+        minimumUptimeMinutes: 0,
+        longestWaitMinutes: 60,
+        startedAt: 0,
+        oldestLandAt: 5 * minute,
+        newestLandAt: 5 * minute,
+      }),
+      { earliestAt: 5 * minute, latestAt: 65 * minute },
+      'unset, a land restarts as before',
+    )
+  })
+
+  it('paces an unconfigured installation at a 5 minute batch, 30 minutes of uptime and a 60 minute longest wait', () => {
+    assert.deepStrictEqual(LandPolicy.pacing({}), { batchSeconds: 300, minimumUptimeMinutes: 30, longestWaitMinutes: 60 })
+    assert.deepStrictEqual(
+      LandPolicy.pacing({ batchSeconds: 90, minimumUptimeMinutes: 10, coalesceMinutes: 20 }),
+      { batchSeconds: 90, minimumUptimeMinutes: 10, longestWaitMinutes: 20 },
+      'a configured profile wins',
+    )
+    assert.deepStrictEqual(
+      LandPolicy.pacing({ batchSeconds: 0, minimumUptimeMinutes: 0 }),
+      { batchSeconds: 0, minimumUptimeMinutes: 0, longestWaitMinutes: 60 },
+      'zero turns a wait off',
+    )
+  })
+
   it.effect('immediately restarts with runs still driving', () =>
     Effect.gen(function* () {
       const restarts = yield* Ref.make(0)
       yield* restartWhenIdle({ mode: 'immediately', driving: Effect.succeed(['run-1']), restart: Ref.update(restarts, n => n + 1), checkEvery: '5 seconds' })
       assert.strictEqual(yield* Ref.get(restarts), 1)
+    }),
+  )
+})
+
+// 2026-12-19 05:44: an edit set coalesce and built a new generation, while runs pinned the old one (immediately) open:
+// the old generation's loop still updated onto a land and restarted the server under the driving runs.
+describe('auto-restart from a retired generation', () => {
+  it.effect('neither follows a land nor restarts, also when it retires while waiting', () =>
+    Effect.gen(function* () {
+      const fetches = yield* Ref.make(0)
+      const restarts = yield* Ref.make(0)
+      const restart = Ref.update(restarts, n => n + 1)
+      const retired = Effect.succeed(false)
+      yield* followLand({
+        current: retired,
+        fetch: Ref.update(fetches, n => n + 1).pipe(Effect.as(applied({}).status)),
+        apply: Effect.succeed(applied({})),
+        restart: () => restart,
+      })
+      yield* restartWhenIdle({ mode: 'immediately', current: retired, driving: Effect.succeed([]), restart, checkEvery: '5 seconds' })
+
+      const live = yield* Ref.make(true)
+      const fiber = yield* Effect.forkChild(
+        restartWhenIdle({ mode: 'idle', current: Ref.get(live), driving: Effect.succeed(['run-1']), restart, checkEvery: '5 seconds' }),
+      )
+      yield* TestClock.adjust('1 minute')
+      yield* Ref.set(live, false)
+      yield* TestClock.adjust('5 seconds')
+      yield* Fiber.join(fiber)
+      assert.strictEqual(yield* Ref.get(fetches), 0)
+      assert.strictEqual(yield* Ref.get(restarts), 0)
     }),
   )
 })

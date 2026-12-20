@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { BrowserHost, HtmlCommand } from '@effect/ui/html'
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { BrowserHost } from '@effect/ui/html'
+import { Dialog, DialogEvents } from '@effect/ui-kit'
+import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
@@ -19,7 +20,7 @@ import { appeared } from './fixtures/appeared.ts'
 
 const group = (title: string) => Locator.attr('data-shortcut-group', title)
 const row = (binding: string) => Locator.attr('data-shortcut', binding)
-const close = () => HtmlLocator.role('button', { name: 'Close' })
+const close = () => Locator.attr('id', 'shortcuts-close')
 const search = () => Locator.attr('id', 'shortcuts-search')
 
 /** The handler literals the sheet's rows rest on: a changed key in any of them fails the drift case below. */
@@ -76,8 +77,6 @@ describe('the shortcut sheet', () => {
   it.effect('scene: every group and binding the shell answers is listed, the modifier named for the platform', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
-      // A wide screen's sheet opens with the caret in its filter.
-      s.resolve(HtmlCommand.Focus, { found: true })
       const palette = yield* Effect.promise(() => Promise.resolve(globalThis.navigator?.platform ?? ''))
       const mod = /mac|iphone|ipad/iu.test(palette) ? '⌘' : 'Ctrl'
       s.expect(Locator.attr('id', 'shortcuts-title'))
@@ -118,8 +117,6 @@ describe('the shortcut sheet', () => {
   it.effect('scene: the filter narrows the groups, and a query that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
-      // A wide screen's sheet opens with the caret in its filter.
-      s.resolve(HtmlCommand.Focus, { found: true })
       // `steer` is in one action only: the filter narrows to the group that carries it.
       s.fire(search(), 'input', { value: 'steer' })
         .expect(group('Composer'))
@@ -147,12 +144,14 @@ describe('the shortcut sheet', () => {
   it.effect('scene: Close and Escape both tell the shell the sheet is closed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Shortcuts, {})
-      // A wide screen's sheet opens with the caret in its filter.
-      s.resolve(HtmlCommand.Focus, { found: true })
-      s.click(close()).emitted(ShortcutsEvents.Closed())
-      s.fire(Locator.attr('id', 'shortcuts'), 'keydown', { key: 'Escape' }).emitted(ShortcutsEvents.Closed())
+      s.expect(close()).toExist()
+      s.childEmit(Dialog, 'shortcuts-dialog', DialogEvents.RequestedClose({ reason: 'close-press' })).emitted(ShortcutsEvents.Closed())
+      s.childEmit(Dialog, 'shortcuts-dialog', DialogEvents.RequestedClose({ reason: 'escape-key' })).emitted(ShortcutsEvents.Closed())
       // The backdrop closes it too, as every dialog in the app does.
-      s.click(Locator.attr('data-shortcuts-backdrop', '')).emitted(ShortcutsEvents.Closed())
+      s.expect(Locator.attr('data-shortcuts-backdrop', ''))
+        .toExist()
+        .childEmit(Dialog, 'shortcuts-dialog', DialogEvents.RequestedClose({ reason: 'outside-press' }))
+        .emitted(ShortcutsEvents.Closed())
       s.fire(search(), 'input', { value: 'enter' }).expect(Locator.attr('data-shortcut', 'Enter')).toExist()
     }),
   )
@@ -174,7 +173,7 @@ describe('the shortcut sheet', () => {
         return Effect.sync(() => document.removeEventListener('focusin', check))
       })
       yield* BrowserHost.mountEffect(Shortcuts, {}, host, { head: false })
-      yield* appeared(host, '#shortcuts')
+      yield* appeared(host, '[data-shortcuts-sheet]')
       yield* focusedSearch
       assert.strictEqual(document.activeElement?.id, 'shortcuts-search', 'a modal sheet holds the focus, in its filter')
     }).pipe(Effect.scoped),
@@ -194,14 +193,16 @@ describe('the shortcut sheet', () => {
           return Effect.sync(() => document.removeEventListener('focusin', check))
         })
       yield* BrowserHost.mountEffect(Shortcuts, {}, host, { head: false })
-      yield* appeared(host, '#shortcuts')
+      yield* appeared(host, '[data-shortcuts-sheet]')
       yield* focusedOn('shortcuts-search')
-      // Tab from the last stop lands on the end guard; Shift+Tab from the first lands on the start guard.
-      host.querySelector<HTMLElement>('[data-focus-guard="end"]')?.focus()
+      const tab = (shiftKey: boolean) =>
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }))
+      // The filter is the last stop: Tab from it wraps to Close, the first; Shift+Tab from Close wraps back to the filter.
+      tab(false)
       yield* focusedOn('shortcuts-close')
-      host.querySelector<HTMLElement>('[data-focus-guard="start"]')?.focus()
+      tab(true)
       yield* focusedOn('shortcuts-search')
-      assert.isTrue(host.querySelector('#shortcuts')?.contains(document.activeElement), 'focus stays inside the sheet')
+      assert.isTrue(host.querySelector('[data-shortcuts-sheet]')?.contains(document.activeElement), 'focus stays inside the sheet')
     }).pipe(Effect.scoped),
   )
 

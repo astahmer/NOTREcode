@@ -219,6 +219,16 @@ describe('M3 static diff', () => {
     assert.strictEqual(StaticDiff.renderFindings('lint', []), '')
   })
 
+  it.effect('a stored knip finding keeps its symbol, so the same capture against its own record passes', () =>
+    Effect.gen(function* () {
+      const scan = StaticDiff.scanOf('lint', yield* load('lint-all-captured.txt'))
+      const diagnostics = StaticDiff.renderFindings('lint', scan.fingerprints).split('\n')
+      const decision = StaticDiff.decide({ step: 'lint', candidate: scan, base: StaticDiff.baseFromRecord({ step: 'lint', sha: 'e5637780', diagnostics }) })
+
+      assert.deepStrictEqual([decision.decision, decision.why], ['pass', '0 new, 0 resolved, 4 same'])
+    }).pipe(Effect.provide(layer)),
+  )
+
   it.effect('the captured outputs parse: one real capture per step, with the shapes the gate prints', () =>
     Effect.gen(function* () {
       const lintGate = yield* load('lint-all-captured.txt')

@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
+import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import { renderCardSlot } from '../src/ui-metadata.ts'
 import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, RenderCardMessage, RenderCardNoDeps } from '../src/ui/render-card.ts'
@@ -13,6 +14,9 @@ import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, Rende
  * through the diagrams plugin's `markdown.code:mermaid` item (its source while no plugin draws it), nothing for any other
  * artifact. Two cards are two tool calls: opening one full screen leaves the other inline (writing plugins, rule 7).
  */
+
+/** The inline page frame fits its page, up to 360 px. */
+const inlineFrame = FitFrame({ label: 'plan.html', min: 48, max: 360 })
 
 const page = (source: string) => RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false } })
 const diagram = RenderCardMessage.Loaded({ card: { kind: 'mermaid', title: 'Diagram', source: 'graph TD; A-->B', truncated: false } })
@@ -40,6 +44,7 @@ describe('the page and diagram card on Effect UI', () => {
       s.expect(Locator.attr('data-artifact-card', 'loading'))
         .toExist()
         .resolve(LoadCard, page('<h1>Release notes</h1><script>fetch("https://example.com")</script>'))
+        .expectMount(inlineFrame)
         .expect(Locator.attr('data-artifact-card', 'html'))
         .toExist()
         .expect(Locator.text('plan.html'))
@@ -109,8 +114,8 @@ describe('the page and diagram card on Effect UI', () => {
     Effect.gen(function* () {
       const one = yield* HtmlScene.make(RenderCardNoDeps, {})
       const two = yield* HtmlScene.make(RenderCardNoDeps, {})
-      one.resolve(LoadCard, page('<h1>One</h1>'))
-      two.resolve(LoadCard, page('<h1>Two</h1>'))
+      one.resolve(LoadCard, page('<h1>One</h1>')).expectMount(inlineFrame)
+      two.resolve(LoadCard, page('<h1>Two</h1>')).expectMount(inlineFrame)
       one
         .click(Locator.attr('data-artifact-open-fullscreen'))
         .expect(Locator.attr('data-artifact-fullscreen'))
@@ -124,6 +129,7 @@ describe('the page and diagram card on Effect UI', () => {
         .toHaveAttribute('srcdoc', /<h1>Two<\/h1>/)
       one
         .click(Locator.attr('data-artifact-close-fullscreen'))
+        .expectMount(inlineFrame)
         .expect(Locator.attr('data-artifact-fullscreen'))
         .toBeAbsent()
         .expect(Locator.attr('srcdoc'))

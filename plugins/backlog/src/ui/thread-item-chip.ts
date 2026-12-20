@@ -56,7 +56,7 @@ export class Load extends Command.Service<Load>()('backlog-thread-item-chip/Load
       return () =>
         threadId === ''
           ? Effect.succeed(Message.Failed())
-          : client.invoke(backlogList, { limit: 1000 }).pipe(
+          : client.invoke(backlogList, { thread: threadId }).pipe(
               Effect.match({
                 onSuccess: board => Message.Loaded({ items: ThreadItems.of(board.items, threadId) }),
                 onFailure: () => Message.Failed(),

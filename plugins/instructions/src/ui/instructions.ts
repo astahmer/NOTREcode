@@ -8,6 +8,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { runtimeInfo } from '@notrecode/web-plugin/runtime-info'
 import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
@@ -53,7 +54,7 @@ export class LoadInfo extends Command.Service<LoadInfo>()('instructions-island/L
 
       return () =>
         Effect.gen(function* () {
-          const raw = yield* client.invokeById('runtime.info', {})
+          const raw = yield* runtimeInfo(client)
           const { project } = yield* Schema.decodeUnknownEffect(RuntimeInfoProject)(raw)
           if (project === null) return InstructionsMessage.Loaded({ project: null, workspaceRoot: '', documents: [] })
           const resolved = yield* client.invoke(instructionsResolve, { cwd: project })

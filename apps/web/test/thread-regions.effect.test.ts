@@ -25,7 +25,7 @@ const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
@@ -37,6 +37,12 @@ const regions = {
   'thread.replay': ['core:scrubber'],
   'thread.context': ['core:context'],
 } as const
+
+/** A new thread's page until its first send: the timeline and the run's card are a thread's, so it neither draws nor loads them. */
+const draftBody = ['core:landing', 'core:onboarding']
+
+/** One region's core items in the panel of `threadId`: `''` is a new thread's page. */
+const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => (threadId === '' && name === 'thread.body' ? draftBody : regions[name])
 
 /** One of the panel's regions, as this file names them. */
 type Region = keyof typeof regions
@@ -84,7 +90,7 @@ const conform = (root: Element, threadId: string) => {
         assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${name} is an item: <${item.tagName.toLowerCase()}> is not`)
       }
     }
-    assert.deepStrictEqual(itemsOf(root, threadId, name), regions[name])
+    assert.deepStrictEqual(itemsOf(root, threadId, name), expectedOf(threadId, name))
   }
 }
 
@@ -125,12 +131,12 @@ describe('the thread panel’s regions as slots', () => {
       assert.strictEqual(inside(page.element, '', 'thread.header', 'core:title', '#thread-title')?.textContent, '')
       assert.isNotNull(inside(page.element, '', 'thread.header', 'core:run-state', '#run-state'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:onboarding', '#onboarding-island'))
-      assert.isNotNull(inside(page.element, '', 'thread.body', 'core:timeline', '[data-timeline-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.body', 'core:run-control', '[data-run-control-island]'))
+      assert.isNull(page.element.querySelector('[data-thread-panel=""] [data-timeline-island], [data-thread-panel=""] [data-run-control-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer', 'core:composer', '[data-composer-island]'))
       // The card's control row: two regions inside the card, DSH's start and end groups.
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '[data-context-island="plus"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:plan', '[data-context-island="plan"]'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:quota', '[data-context-island="quota"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:send', '#send'))
 
@@ -157,7 +163,7 @@ describe('the thread panel’s regions as slots', () => {
         assert.deepStrictEqual(itemsOf(page.element, threadId, 'thread.header'), ordered)
         // A thread that exists draws no start bar: it never moves.
         for (const name of untouched.filter(region => threadId === '' || region !== 'thread.start'))
-          assert.deepStrictEqual(itemsOf(page.element, threadId, name), regions[name])
+          assert.deepStrictEqual(itemsOf(page.element, threadId, name), expectedOf(threadId, name))
       }
 
       yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-item="core:send"] button')
@@ -219,6 +225,8 @@ describe('the thread panel’s region items as data', () => {
       // The end group leaves 200 to the models plugin's seat and 300 to the tool running now, between More and the
       // context ring: the core items keep their places around them.
       ['thread.composer.end', [100, 400, 500]],
+      // The auto-retry chip sits between plan mode and the folder chip, closer to plan.
+      ['thread.composer.start', [100, 200, 250, 300]],
       ['thread.composer.dock', [100, 400, 500]],
       // Replay sits between the run state and the trail.
       ['thread.header', [200, 300, 500, 600, 650, 660, 700]],

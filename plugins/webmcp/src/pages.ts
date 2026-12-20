@@ -1,7 +1,8 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
-import { Clock, Deferred, type Duration, Effect, Schema } from 'effect'
+import { makeRelay, type Relay } from '@notrecode/ui-control/relay'
+import { Clock, type Duration, Effect, Schema, Stream } from 'effect'
 import {
   type PagePairing,
   PageUnavailable,
@@ -10,6 +11,7 @@ import {
   pageToolsOp,
   type TabDispatch,
   type TabResult,
+  webmcpOffers,
   webmcpPage,
   webmcpPairings,
   webmcpTab,
@@ -18,9 +20,9 @@ import {
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * A paired tab polls at least every 12 s while it is open, and each poll renews its pairing (owner round 13): the
- * pairing lasts as long as the tab, with no countdown. One nobody polled for this long was abandoned (the tab closed,
- * the machine slept) and expires on the server.
+ * A paired tab follows `webmcp.offers` while it is open, and an open follow holds its pairing (owner round 13): the
+ * pairing lasts as long as the tab, with no countdown and no idle request. One nobody followed for this long was
+ * abandoned (the tab closed, the machine slept) and expires on the server.
  */
 const abandonedMillis = 5 * 60_000
 const maxTabs = 32
@@ -87,13 +89,11 @@ const currentSession = Effect.fn('current session')(function* (operation: string
   return { session, authority }
 })
 
-interface Pending {
-  readonly ticket: string
+/** What a caller asked the tab, and the session and operation its authority is checked against again at each step. */
+interface TabRequest {
   readonly dispatch: TabDispatch
   readonly operation: string
   readonly caller: CallerSessionShape
-  readonly gate: Deferred.Deferred<TabResult, PageUnavailable>
-  claimed: boolean
 }
 
 interface Tab {
@@ -102,13 +102,17 @@ interface Tab {
   readonly generation: number
   readonly openedAt: number
   readonly auto: boolean
-  /** Renewed by every request of the tab's own connection; past it the pairing was abandoned. */
+  /** Renewed by every request of the tab's own connection; past it, with no follow open, the pairing was abandoned. */
   expiresAt: number
+  /** The `webmcp.offers` follows open on it: while one is, the pairing is held. */
+  followers: number
   readonly session: CallerSessionShape
   readonly authority: Authority
-  signal: Deferred.Deferred<void>
-  pending: Pending | undefined
+  /** The one request in flight, pushed to the tab's `webmcp.offers` follow. */
+  readonly relay: Relay<TabRequest, TabResult, PageUnavailable>
 }
+
+const lapsed = (tab: Tab, now: number) => tab.followers === 0 && tab.expiresAt <= now
 
 export const makePageChannel = () => {
   const tabs = new Map<string, Tab>()
@@ -118,7 +122,7 @@ export const makePageChannel = () => {
       const now = yield* Clock.currentTimeMillis
       const kernel = yield* Kernel
       const generation = yield* kernel.generation
-      if (tab === undefined || tab.expiresAt <= now || tab.generation !== generation.id || tabs.get(id) !== tab)
+      if (tab === undefined || lapsed(tab, now) || tab.generation !== generation.id || tabs.get(id) !== tab)
         return yield* unavailable('This tab pairing is missing, revoked, expired or from an earlier kernel generation.')
 
       return tab
@@ -162,36 +166,37 @@ export const makePageChannel = () => {
     readonly dispatch: TabDispatch
     readonly within?: Duration.Input
   }) =>
+    options.tab.relay.send({
+      ticket: WallClock.randomId(),
+      request: { dispatch: options.dispatch, operation: options.operation, caller: options.caller },
+      within: options.within ?? '10 seconds',
+      busy: unavailable('The paired tab already has a call in flight. Retry when it finishes.'),
+      late: unavailable('The paired tab did not answer in time. Check that it is open and not suspended.'),
+    })
+
+  const browserSession = (operation: string) =>
     Effect.gen(function* () {
-      const tab = options.tab
-      const gate = yield* Deferred.make<TabResult, PageUnavailable>()
-      const pending: Pending = {
-        ticket: WallClock.randomId(),
-        dispatch: options.dispatch,
-        operation: options.operation,
-        caller: options.caller,
-        gate,
-        claimed: false,
-      }
-      if (tab.pending !== undefined) return yield* unavailable('The paired tab already has a call in flight. Retry when it finishes.')
-      tab.pending = pending
-      yield* Deferred.succeed(tab.signal, undefined)
-      return yield* Deferred.await(gate).pipe(
-        Effect.timeout(options.within ?? '10 seconds'),
-        Effect.catchTag('TimeoutError', () => unavailable('The paired tab did not answer in time. Check that it is open and not suspended.')),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (tab.pending === pending) tab.pending = undefined
-          }),
-        ),
-      )
+      const caller = yield* currentSession(operation)
+      if (caller.session.connection === undefined || caller.authority.participant.kind !== 'human' || caller.authority.participant.onBehalfOf !== undefined)
+        return yield* unavailable('Only the browser’s authenticated human connection can manage its pairing.')
+
+      return caller
+    })
+
+  /** The pairing the caller's own connection opened, renewed by this request. */
+  const ownTab = (options: { readonly pairing: string; readonly caller: Effect.Success<ReturnType<typeof browserSession>> }) =>
+    Effect.gen(function* () {
+      const tab = yield* lookup(options.pairing)
+      if (tab.session.connection !== options.caller.session.connection || !sameAuthority(tab.authority, options.caller.authority))
+        return yield* unavailable('That pairing belongs to a different browser connection or its credential changed.')
+      tab.expiresAt = (yield* Clock.currentTimeMillis) + abandonedMillis
+
+      return tab
     })
 
   const tab = (input: typeof webmcpTab.input.Type): Effect.Effect<typeof webmcpTab.output.Type, PageUnavailable, Kernel> =>
     Effect.gen(function* () {
-      const caller = yield* currentSession(webmcpTab.id)
-      if (caller.session.connection === undefined || caller.authority.participant.kind !== 'human' || caller.authority.participant.onBehalfOf !== undefined)
-        return yield* unavailable('Only the browser’s authenticated human connection can manage its pairing.')
+      const caller = yield* browserSession(webmcpTab.id)
       if (input._tag === 'Open') {
         const policy = yield* configOf(input)
         // A pairing nobody clicked for: only the owner's own tab on a loopback origin and bind, with `webmcp.autoPair` on.
@@ -203,10 +208,9 @@ export const makePageChannel = () => {
         const generation = yield* kernel.generation
         const now = yield* Clock.currentTimeMillis
         for (const [id, tab] of tabs) {
-          if (tab.generation !== generation.id || tab.expiresAt <= now || tab.session.connection === caller.session.connection) tabs.delete(id)
+          if (tab.generation !== generation.id || lapsed(tab, now) || tab.session.connection === caller.session.connection) tabs.delete(id)
         }
         if (tabs.size >= maxTabs) return yield* unavailable('Too many paired tabs. Revoke one of the existing tab pairings or wait for it to expire.')
-        const signal = yield* Deferred.make<void>()
         const id = WallClock.randomId()
         tabs.set(id, {
           id,
@@ -214,52 +218,57 @@ export const makePageChannel = () => {
           openedAt: now,
           auto: input.auto === true,
           expiresAt: now + abandonedMillis,
+          followers: 0,
           generation: generation.id,
           session: caller.session,
           authority: caller.authority,
-          signal,
-          pending: undefined,
+          relay: makeRelay(),
         })
         return { _tag: 'Opened', pairing: id, participant: caller.authority.participant.id }
       }
-      const tab = yield* lookup(input.pairing)
-      if (tab.session.connection !== caller.session.connection || !sameAuthority(tab.authority, caller.authority))
-        return yield* unavailable('That pairing belongs to a different browser connection or its credential changed.')
-      tab.expiresAt = (yield* Clock.currentTimeMillis) + abandonedMillis
+      const tab = yield* ownTab({ pairing: input.pairing, caller })
       if (input._tag === 'Close') {
         tabs.delete(tab.id)
-        yield* Deferred.succeed(tab.signal, undefined)
-        if (tab.pending !== undefined) yield* Deferred.fail(tab.pending.gate, unavailable('The user revoked the tab pairing.'))
+        yield* tab.relay.end(unavailable('The user revoked the tab pairing.'))
         return { _tag: 'Done' }
       }
       yield* configOf(tab)
-      if (input._tag === 'Poll') {
-        if (tab.pending === undefined) {
-          const signal = yield* Deferred.make<void>()
-          if (tab.pending === undefined) {
-            tab.signal = signal
-            // No request within the window is the normal idle path, not an error to report.
-            yield* Deferred.await(signal).pipe(Effect.timeoutOption('12 seconds'))
-          }
-        }
-        yield* lookup(tab.id)
-        return tab.pending === undefined || tab.pending.claimed ? { _tag: 'Idle' } : { _tag: 'Offered', ticket: tab.pending.ticket }
-      }
-      const pending = tab.pending
-      if (pending === undefined || pending.ticket !== input.ticket)
-        return yield* unavailable('The request ticket is missing, expired or belongs to another tab.')
-      yield* checked({ tab, caller: pending.caller, channel: pending.operation })
-      if (tab.pending !== pending) return yield* unavailable('The caller cancelled this request.')
+      const parked = tab.relay.request(input.ticket)
+      if (parked === undefined) return yield* unavailable('The request ticket is missing, expired or belongs to another tab.')
+      yield* checked({ tab, caller: parked.request.caller, channel: parked.request.operation })
+      if (tab.relay.request(input.ticket) !== parked) return yield* unavailable('The caller cancelled this request.')
       if (input._tag === 'Claim') {
-        if (pending.claimed) return yield* unavailable('This request ticket was already claimed.')
-        pending.claimed = true
-        return { _tag: 'Claimed', dispatch: pending.dispatch }
+        if (!tab.relay.claim(parked)) return yield* unavailable('This request ticket was already claimed.')
+        return { _tag: 'Claimed', dispatch: parked.request.dispatch }
       }
-      if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.result)))
+      if (!(yield* tab.relay.finish({ request: parked, answer: input.result })))
         return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
 
       return { _tag: 'Done' }
     })
+
+  /**
+   * `webmcp.offers`: each request ticket once, as `send` signals it, with no request while the tab is idle. A generation
+   * swap does not end it here: the shell drops the follow when the new generation's plugins load and says why
+   * (`pluginsLoaded` in `apps/web/src/web/shell/shell-update.ts`), and any call meanwhile fails the stale pairing's `lookup`.
+   */
+  const offers = (input: typeof webmcpOffers.input.Type): Stream.Stream<typeof webmcpOffers.output.Type, PageUnavailable, Kernel> =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const caller = yield* browserSession(webmcpOffers.id)
+        const tab = yield* ownTab({ pairing: input.pairing, caller })
+        yield* configOf(tab)
+        tab.followers += 1
+        yield* Effect.addFinalizer(() =>
+          Effect.gen(function* () {
+            tab.followers -= 1
+            tab.expiresAt = (yield* Clock.currentTimeMillis) + abandonedMillis
+          }),
+        )
+
+        return tab.relay.offers(Effect.asVoid(lookup(tab.id))).pipe(Stream.map(ticket => ({ ticket })))
+      }),
+    )
 
   /** The live tabs the caller's own principal paired, oldest first; never another person's. */
   const ownTabs = (authority: Authority) =>
@@ -268,7 +277,7 @@ export const makePageChannel = () => {
       const generation = yield* (yield* Kernel).generation
 
       return [...tabs.values()]
-        .filter(tab => tab.generation === generation.id && tab.expiresAt > now && samePrincipal(tab.authority, authority))
+        .filter(tab => tab.generation === generation.id && !lapsed(tab, now) && samePrincipal(tab.authority, authority))
         .toSorted((left, right) => left.openedAt - right.openedAt)
     })
 
@@ -397,5 +406,5 @@ export const makePageChannel = () => {
 
       return { page, tool: input.tool, text, structuredContent: value }
     })
-  return { tab, pairings, tools, call }
+  return { tab, offers, pairings, tools, call }
 }

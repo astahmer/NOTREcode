@@ -2,7 +2,7 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AccountSlug } from './account-slug.ts'
-import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota } from './contracts.ts'
+import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota, type QuotaReadingSpan, QuotaWindow } from './contracts.ts'
 
 /**
  * Whether an id is one the old default derivation made, rather than one a person typed: a DSH import slug
@@ -146,6 +146,21 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '013-ai-accounts-expected-identity',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN expected_identity TEXT`),
   },
+  {
+    // Every quota reading, so a drained account shows when it moved (`accounts.quotaHistory`): equal readings in a row
+    // stretch one span instead of adding a row each minute.
+    id: '014-ai-accounts-quota-readings',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE ai_accounts_quota_readings (
+        account_id TEXT NOT NULL REFERENCES ai_accounts (id) ON DELETE CASCADE,
+        first_at INTEGER NOT NULL,
+        last_at INTEGER NOT NULL,
+        windows TEXT NOT NULL,
+        PRIMARY KEY (account_id, first_at)
+      ) WITHOUT ROWID`,
+    ),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -209,6 +224,10 @@ const decodeAuth = Schema.decodeUnknownEffect(Schema.fromJsonString(AuthStatus))
 const decodeQuota = Schema.decodeUnknownEffect(Schema.fromJsonString(Quota))
 const encodeAuth = Schema.encodeEffect(Schema.fromJsonString(AuthStatus))
 const encodeQuota = Schema.encodeEffect(Schema.fromJsonString(Quota))
+
+const encodeWindows = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(QuotaWindow)))
+
+const decodeWindows = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(QuotaWindow)))
 const decodeLabels = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))
 
 export interface StoredAccount {
@@ -260,16 +279,33 @@ const nullable = <A, E>(value: string | null, decode: (value: string) => Effect.
   value === null ? Effect.succeed(null) : Effect.orElseSucceed(decode(value), () => null)
 
 /**
+ * What a new reading tells a view: `state` when it says something the last one did not, `checked` when only its time
+ * moved (a re-read that found the account as it was, which every minute's refresh of a stale reading mostly is).
+ */
+const readingChange = <A extends { readonly checkedAt: number }, E>(input: {
+  readonly before: A | null
+  readonly after: A
+  readonly encode: (reading: A) => Effect.Effect<string, E>
+}): Effect.Effect<AccountChange['change'], E> =>
+  input.before === null
+    ? Effect.succeed('state')
+    : Effect.map(Effect.all([input.encode({ ...input.before, checkedAt: 0 }), input.encode({ ...input.after, checkedAt: 0 })]), ([before, after]) =>
+        before === after ? 'checked' : 'state',
+      )
+
+/**
  * The accounts table and the per-account routing state, over the `SqlClient` the entry point provides. Every write that
- * lands is published on `changed` (`accounts.watch`), so every view of the accounts reads them again at once instead of
- * on its next poll.
+ * changes an account is published on `changed` (`accounts.watch`), so every view of the accounts reads them again at once
+ * instead of on its next poll; a write that changes nothing (the same route, the same exhaustion) is not, and a reading
+ * that only moved its time is published as `checked`.
  */
 export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly changed: PubSub.PubSub<AccountChange> }) => {
   const sql = options.sql
+  const publish = (account: string, change: AccountChange['change']) => PubSub.publish(options.changed, { account, change })
   const announce =
     (account: string, change: AccountChange['change']) =>
     <A, E, R>(write: Effect.Effect<A, E, R>) =>
-      Effect.tap(write, () => PubSub.publish(options.changed, { account, change }))
+      Effect.tap(write, () => publish(account, change))
   const rows = (query: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
     Effect.flatMap(query, found => Effect.forEach(found, row => Effect.flatMap(Schema.decodeUnknownEffect(AccountRow)(row), fromRow)))
 
@@ -310,8 +346,16 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       announce(id, 'updated'),
     )
 
-  const update = (id: string, change: { readonly displayName: string; readonly allowExtraUsage: boolean; readonly models: ReadonlyArray<string> | null }) =>
-    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)} WHERE id = ${id}`.pipe(
+  const update = (
+    id: string,
+    change: {
+      readonly displayName: string
+      readonly allowExtraUsage: boolean
+      readonly models: ReadonlyArray<string> | null
+      readonly labels: ReadonlyArray<string>
+    },
+  ) =>
+    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),
@@ -412,24 +456,66 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const state = (id: string) => Effect.map(states([id]), found => found.get(id) ?? emptyState)
 
   const saveAuth = (status: AuthStatus) =>
-    Effect.flatMap(encodeAuth(status), json => sql`UPDATE ai_accounts_state SET auth = ${json} WHERE account_id = ${status.account}`).pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const before = (yield* state(status.account)).auth
+      yield* sql`UPDATE ai_accounts_state SET auth = ${yield* encodeAuth(status)} WHERE account_id = ${status.account}`
+      return yield* readingChange({ before, after: status, encode: encodeAuth })
+    }).pipe(
       Effect.mapError(storeFailure('record the auth status')),
-      announce(status.account, 'state'),
+      Effect.flatMap(change => publish(status.account, change)),
+      Effect.asVoid,
     )
 
+  /** Stretches the account's last reading span when the windows read the same, else opens a new one. */
+  const keepReading = (quota: Quota) =>
+    Effect.gen(function* () {
+      if (quota.state !== 'known' || quota.windows.length === 0) return
+      const windows = yield* encodeWindows(quota.windows)
+      const [last] = yield* sql<{ readonly first_at: number; readonly windows: string }>`SELECT first_at, windows FROM ai_accounts_quota_readings
+        WHERE account_id = ${quota.account} ORDER BY first_at DESC LIMIT 1`
+      if (last !== undefined && last.windows === windows && last.first_at <= quota.checkedAt) {
+        yield* sql`UPDATE ai_accounts_quota_readings SET last_at = MAX(last_at, ${quota.checkedAt}) WHERE account_id = ${quota.account} AND first_at = ${last.first_at}`
+        return
+      }
+      yield* sql`INSERT INTO ai_accounts_quota_readings (account_id, first_at, last_at, windows) VALUES (${quota.account}, ${quota.checkedAt}, ${quota.checkedAt}, ${windows})
+        ON CONFLICT (account_id, first_at) DO UPDATE SET last_at = excluded.last_at, windows = excluded.windows`
+    })
+
+  /** The reading in force at `from`, then every span that started inside `[from, to)`, oldest first. */
+  const quotaHistory = (query: { readonly account: string; readonly from: number; readonly to: number }) =>
+    Effect.gen(function* () {
+      const rows = yield* sql<{ readonly first_at: number; readonly last_at: number; readonly windows: string }>`SELECT first_at, last_at, windows
+        FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at < ${query.to}
+          AND first_at >= COALESCE((SELECT MAX(first_at) FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at <= ${query.from}), 0)
+        ORDER BY first_at ASC`
+      return yield* Effect.forEach(rows, row =>
+        Effect.map(decodeWindows(row.windows), (windows): QuotaReadingSpan => ({ firstAt: row.first_at, lastAt: row.last_at, windows })),
+      )
+    }).pipe(Effect.mapError(storeFailure('read the quota history')))
+
   const saveQuota = (quota: Quota) =>
-    Effect.flatMap(encodeQuota(quota), json => sql`UPDATE ai_accounts_state SET quota = ${json} WHERE account_id = ${quota.account}`).pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const before = (yield* state(quota.account)).quota
+      yield* sql`UPDATE ai_accounts_state SET quota = ${yield* encodeQuota(quota)} WHERE account_id = ${quota.account}`
+      yield* keepReading(quota)
+      return yield* readingChange({ before, after: quota, encode: encodeQuota })
+    }).pipe(
       Effect.mapError(storeFailure('record the quota')),
-      announce(quota.account, 'state'),
+      Effect.flatMap(change => publish(quota.account, change)),
+      Effect.asVoid,
     )
 
   const markExhausted = (id: string, until: number | null, reason: string | null) =>
-    sql`UPDATE ai_accounts_state SET exhausted_until = ${until}, exhausted_reason = ${reason} WHERE account_id = ${id}`.pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const before = yield* state(id)
+      if (before.exhaustedUntil === until && before.exhaustedReason === reason) return false
+      yield* sql`UPDATE ai_accounts_state SET exhausted_until = ${until}, exhausted_reason = ${reason} WHERE account_id = ${id}`
+
+      return true
+    }).pipe(
       Effect.mapError(storeFailure('record the exhaustion')),
-      announce(id, 'state'),
+      Effect.flatMap(changed => (changed ? publish(id, 'state') : Effect.void)),
+      Effect.asVoid,
     )
 
   const touch = (id: string, at: number) =>
@@ -441,12 +527,23 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.mapError(storeFailure('read the thread account')),
     )
 
+  // Every turn routes again: a thread kept on its account, or held by a person's pin, changes nothing a view shows.
   const stick = (thread: string, kind: string, account: string) =>
-    sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id) VALUES (${thread}, ${kind}, ${account})
-      ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id WHERE ai_accounts_sticky.pinned = 0`.pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const held = (yield* sql<{
+        readonly account_id: string
+        readonly pinned: number
+      }>`SELECT account_id, pinned FROM ai_accounts_sticky WHERE thread_id = ${thread} AND kind = ${kind}`)[0]
+      if (held !== undefined && (held.pinned === 1 || held.account_id === account)) return false
+      yield* sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id) VALUES (${thread}, ${kind}, ${account})
+        ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id WHERE ai_accounts_sticky.pinned = 0`
+
+      return true
+    }).pipe(
+      sql.withTransaction,
       Effect.mapError(storeFailure('record the thread account')),
-      announce(account, 'state'),
+      Effect.flatMap(changed => (changed ? publish(account, 'state') : Effect.void)),
+      Effect.asVoid,
     )
 
   /** The account each of `threads` was last routed to, one row per thread and kind. */
@@ -501,6 +598,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     state,
     saveAuth,
     saveQuota,
+    quotaHistory,
     markExhausted,
     touch,
     sticky,

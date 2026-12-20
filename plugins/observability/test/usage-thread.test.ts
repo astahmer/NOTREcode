@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, awaitTimer, runKind, runsPlugin, runsStart, runsTimeline, runsWatch, RunStates } from '@notrecode/runs'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { usageThread, usageThreadRoutes, usageThreadTiming } from '../src/usage-contracts.ts'
 import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
 import { asBuilder } from './fixtures.ts'
@@ -92,6 +92,18 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
       const kernel = yield* makeKernel([usagePlugin])
       yield* kernel.invoke(usageRecord, call({ thread: 'th-1', inputTokens: 3, cachedTokens: 2 }))
       assert.strictEqual((yield* kernel.invoke(usageThread, { threadId: 'th-1' })).cacheHit, 66.67)
+    }).pipe(Effect.provide(store())),
+  )
+
+  // prompt-cache study 2026-12-18: a Claude Code turn records one row for all its requests, so steps read as turns.
+  it.effect("counts a CLI turn's model requests as steps, not its one row", () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', modelCalls: 9 }))
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1' }))
+      assert.strictEqual((yield* kernel.invoke(usageThread, { threadId: 'th-1' })).steps, 10)
+      const [group] = (yield* kernel.invoke(usageReport, { groupBy: 'thread', thread: 'th-1' })).groups
+      assert.deepInclude(group, { calls: 2, modelCalls: 10 })
     }).pipe(Effect.provide(store())),
   )
 

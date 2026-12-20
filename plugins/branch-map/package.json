@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/integration-queue": "workspace:*",

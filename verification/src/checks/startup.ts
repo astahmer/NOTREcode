@@ -251,7 +251,7 @@ export const startupBudgetCheck: Check = {
       const binary = path.join(dist, 'notre-bun-bytecode')
       const artifacts: Array<Artifact> = [
         // The bundle runs the way its shebang does: the young-generation cap is where its idle footprint comes from.
-        { runtime: 'node', command: [node, '--max-semi-space-size=2', path.join(dist, 'notre.mjs')] },
+        { runtime: 'node', command: [node, '--max-semi-space-size=2', '--heap-growing-percent=50', '--memory-saver-mode', path.join(dist, 'notre.mjs')] },
       ]
       if (yield* fs.exists(binary).pipe(Effect.orElseSucceed(() => false))) artifacts.push({ runtime: 'bun', command: [binary] })
 

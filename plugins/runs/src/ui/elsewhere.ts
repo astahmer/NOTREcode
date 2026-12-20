@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { type DescribedError, explainError } from '@notrecode/web-plugin/errors'
+import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
@@ -144,17 +145,6 @@ export const unmet = (explained: DescribedError): string =>
       ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
       : explained.text
 
-/** The state dot of a row (Tailscale's machine list): green runs, grey idles, red does not answer, hollow is unknown. */
-const dot = {
-  display: 'inline-block',
-  flex: 'none',
-  width: '8px',
-  height: '8px',
-  borderRadius: 'round',
-  borderWidth: '1.5px',
-  borderStyle: 'solid',
-} as const
-
 const styles = {
   summary: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
   searchBox: css.class({ display: 'flex', flex: '1 1 200px', minWidth: 0, maxWidth: '320px', '& > input': { maxWidth: 'none' } }),
@@ -183,19 +173,16 @@ const styles = {
   title: css.class({ fontWeight: 'medium', fontSize: 'sm', overflowWrap: 'anywhere' }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   facts: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
-  running: css.class(dot, { backgroundColor: 'success', borderColor: 'success' }),
-  idle: css.class(dot, { backgroundColor: 'fg-subtle', borderColor: 'fg-subtle' }),
-  unreachable: css.class(dot, { backgroundColor: 'danger', borderColor: 'danger' }),
-  unknown: css.class(dot, { backgroundColor: 'transparent', borderColor: 'fg-subtle' }),
 }
 
+/** Green runs, grey idles, red does not answer, hollow is unknown. */
 const dots = new Map([
-  ['running', styles.running],
-  ['idle', styles.idle],
-  ['unreachable', styles.unreachable],
+  ['running', statusDot.success],
+  ['idle', statusDot.neutral],
+  ['unreachable', statusDot.danger],
 ])
 
-const dotOf = (state: string): string => dots.get(state) ?? styles.unknown
+const dotOf = (state: string): string => dots.get(state) ?? statusDot.unknown
 
 const ElsewhereModel = Schema.Struct({
   rows: Schema.Array(ElsewhereRow),

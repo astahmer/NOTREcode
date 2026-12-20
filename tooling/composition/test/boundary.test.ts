@@ -193,7 +193,7 @@ describe('composition boundary', () => {
               .map(entry => `${entry.from}:${entry.line} ${entry.specifier}`),
           ),
           [],
-          'import it from @notrecode/runtime-contracts/<helper>: kebab, cli-naming, render and schema-fields are CLI presentation, not a plugin’s runtime code',
+          'import it from @notrecode/runtime-contracts/<helper> (cli-naming is exposure-presentation): kebab, cli-naming, render and schema-fields are CLI presentation, not a plugin’s runtime code',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,

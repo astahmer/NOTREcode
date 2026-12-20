@@ -2,7 +2,7 @@
 readme: plugins/side-chat/README.md
 ---
 
-A child conversation about the current thread: it reads that thread's transcript as read-only context, answers in its own thread, and never posts into the parent unless one answer is copied over. It opens in the web side panel (the right dock) and as the TUI's `/side` screen.
+A side thread about the current thread: it reads that thread's transcript as read-only context, answers in its own thread, and never posts into the parent unless one answer is copied over. It opens in the web side panel (the right dock) and as the TUI's `/side` screen.
 
 ## Use cases
 

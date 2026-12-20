@@ -1,5 +1,6 @@
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlCommand } from '@effect/ui/html'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -18,6 +19,7 @@ import {
   LoadBoard,
   LoadItem,
   MoveItem,
+  ReconcileBoard,
   SelectTitle,
   StartItem,
   SuggestTitle,
@@ -100,6 +102,7 @@ const loadedOf = (scene: string) => {
 }
 
 const board = Locator.attr('id', 'backlog')
+const itemMenuOpened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-item-more' })
 
 /** One card, by the item it draws. */
 const cardAt = (id: string) => Locator.attr('id', `backlog-card-${id}`)
@@ -376,6 +379,20 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect("the header's More menu reconciles with the trackers", () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      scene
+        .resolve(LoadBoard, loaded({ items: [] }))
+        .childEmit(Menu, 'overflow', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-more' }))
+        .expect(Locator.attr('id', 'backlog-reconcile'))
+        .toHaveText('Reconcile with trackers')
+        .childEmit(Menu, 'overflow', MenuEvents.Picked({ value: 'reconcile' }))
+        .expectExact(ReconcileBoard.make())
+        .resolve(ReconcileBoard, loaded({ items: [] }))
+    }),
+  )
+
   it.effect("the item menu's Generate title fills the rename field with the routes' suggestion; with no route it is disabled and names the setting", () =>
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'the board header still says Kanban after the rename', status: 'todo' })
@@ -385,23 +402,19 @@ describe('the backlog board on Effect UI', () => {
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
-        .click(Locator.attr('id', 'backlog-item-more'))
+        .childEmit(Menu, 'item-menu', itemMenuOpened)
         .expect(Locator.attr('id', 'backlog-item-generate-title'))
         .toHaveAttribute('aria-disabled', 'true')
         .expect(Locator.attr('id', 'backlog-item-generate-title'))
         .toHaveAttribute('data-tip', 'Pick a model under Settings › Plugins › Backlog › Title routes')
-        .click(Locator.attr('id', 'backlog-item-generate-title'))
-        .expectIgnored()
       const on = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       on.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: true }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
-        .click(Locator.attr('id', 'backlog-item-more'))
-        .click(Locator.attr('id', 'backlog-item-generate-title'))
+        .childEmit(Menu, 'item-menu', itemMenuOpened)
+        .childEmit(Menu, 'item-menu', MenuEvents.Picked({ value: 'generate-title' }))
         .expectExact(SuggestTitle.make({ id: 'x2ct' }))
-        .expect(Locator.attr('id', 'backlog-item-menu'))
-        .toBeAbsent()
         .resolve(SuggestTitle, BacklogMessage.TitleSuggested({ id: 'x2ct', title: 'Rename the board header' }))
         .expectMount(SelectTitle({}))
         .expect(Locator.attr('id', 'backlog-sheet-title-field'))
@@ -419,8 +432,8 @@ describe('the backlog board on Effect UI', () => {
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
-        .click(Locator.attr('id', 'backlog-item-more'))
-        .click(Locator.attr('id', 'backlog-item-rename'))
+        .childEmit(Menu, 'item-menu', itemMenuOpened)
+        .childEmit(Menu, 'item-menu', MenuEvents.Picked({ value: 'rename' }))
         .expectMount(SelectTitle({}))
         .expect(Locator.attr('id', 'backlog-sheet-title-field'))
         .toHaveValue(shown.title)
@@ -589,7 +602,7 @@ describe('the board as Linear does it', () => {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
       s.resolve(boardUrl.reading, { ...boardUrl.defaults, layout: 'list', q: 'Second' })
         .resolve(LoadBoard, loaded({ columns: [todo, doing], items: [...three] }))
-        .expect(Locator.attr('id', 'backlog-layout-list'))
+        .expect(Locator.attr('data-backlog-layout', 'list'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('id', 'backlog-search'))
         .toHaveValue('Second')
@@ -602,12 +615,12 @@ describe('the board as Linear does it', () => {
       picked
         .resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
         .keepPending(boardUrl.reading)
-        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
         .expectMount(PluginComposer.Completion({}))
         .resolve(boardUrl.reading, boardUrl.defaults)
-        .expect(Locator.attr('id', 'backlog-layout-feed'))
+        .expect(Locator.attr('data-backlog-layout', 'feed'))
         .toHaveAttribute('aria-pressed', 'true')
       const linked = yield* HtmlScene.make(BacklogNoDeps, {})
       linked
@@ -616,7 +629,7 @@ describe('the board as Linear does it', () => {
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
         .expectMount(PluginComposer.Completion({}))
-        .expect(Locator.attr('id', 'backlog-layout-feed'))
+        .expect(Locator.attr('data-backlog-layout', 'feed'))
         .toHaveAttribute('aria-pressed', 'true')
     }),
   )
@@ -628,7 +641,7 @@ describe('the board as Linear does it', () => {
       s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [three[0], shown, three[2]].flatMap(each => (each === undefined ? [] : [each])) }))
         .keydown(board, 'b', { meta: true })
         .resolve(boardUrl.writing, undefined)
-        .expect(Locator.attr('id', 'backlog-layout-list'))
+        .expect(Locator.attr('data-backlog-layout', 'list'))
         .toHaveAttribute('aria-pressed', 'true')
         .keydown(cardAt('b2'), ' ')
         .expectExact(LoadItem.make({ id: 'b2' }))
@@ -649,7 +662,7 @@ describe('the board as Linear does it', () => {
       const dump = '- bug: login fails !1\n- idea: dark board'
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: three }))
-        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [] }))
@@ -742,12 +755,27 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
     }),
   )
 
+  it.effect("the sheet's sub-items heading carries a progress bar with how many are done", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+        .click(Locator.attr('id', 'backlog-card-p1'))
+        .expectExact(LoadItem.make({ id: 'p1' }))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: { ...detail(parent), children: ['c1', 'c2'] } }))
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.inside(Locator.attr('id', 'backlog-sheet'), HtmlLocator.role('progressbar', { name: '1 of 2 sub-items done' })))
+        .toHaveAttribute('aria-valuenow', '1')
+        .expect(Locator.inside(Locator.attr('id', 'backlog-sheet'), HtmlLocator.role('progressbar', { name: '1 of 2 sub-items done' })))
+        .toHaveAttribute('aria-valuemax', '2')
+    }),
+  )
+
   it.effect('the feed shows what triage would do inline: Accept applies it, Dismiss turns it down', () =>
     Effect.gen(function* () {
       const bug = item({ id: 'b9', title: 'login fails on **Safari**', status: 'inbox', priority: 'high', tags: ['bug'], body: 'Repro: open `/login`' })
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       s.resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
-        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .expectExact(SuggestTriage.make())
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'accepted', reason: 'a high bug' }] }))
@@ -769,7 +797,7 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
       const dismissing = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       dismissing
         .resolve(LoadBoard, loaded({ columns: [inbox, todo, done], items: [bug] }))
-        .click(Locator.attr('id', 'backlog-layout-feed'))
+        .click(Locator.attr('data-backlog-layout', 'feed'))
         .resolve(boardUrl.writing, undefined)
         .resolve(SuggestTriage, BacklogMessage.Suggested({ entries: [{ id: 'b9', outcome: 'duplicate', reason: 'possible duplicate of b:k3f9' }] }))
         .expectMount(PluginComposer.Completion({}))

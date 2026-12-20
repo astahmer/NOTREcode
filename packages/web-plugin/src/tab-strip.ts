@@ -2,7 +2,8 @@ import { css } from '@notrecode/design/css'
 
 /**
  * A view's own tab row (Usage's Overview/Quota/Requests, Memory's views): words on a hairline, the selected tab
- * underlined in the accent. `list` goes on the `role=tablist`, `tab` on each `role=tab` with `aria-selected`.
+ * underlined in the accent. `list` goes on the `role=tablist`, `tab` on each `role=tab` with `aria-selected`, `count` on
+ * the number a tab may carry after its label (Unread 4).
  */
 export const tabStrip = {
   list: css.class({
@@ -37,4 +38,5 @@ export const tabStrip = {
     '&[aria-selected="true"]': { borderBottomColor: 'accent', color: 'fg' },
     phone: { minHeight: '44px' },
   }),
+  count: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
 }

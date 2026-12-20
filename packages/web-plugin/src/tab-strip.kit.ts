@@ -5,6 +5,7 @@ import { KitAction, type KitEntry } from './kit.ts'
 import { tabStrip } from './tab-strip.ts'
 
 const views = ['Overview', 'Quota', 'Requests']
+const requestCount = 128
 const TabMessage = UiSchema.TaggedEnum({ Chose: { view: Schema.String } })
 
 const TabDemo = Html.component({
@@ -30,7 +31,7 @@ const TabDemo = Html.component({
             .attr('aria-selected', String(model.view === view))
             .class(tabStrip.tab)
             .on('click', TabMessage.Chose({ view }))
-            .children(view),
+            .children(view, view === 'Requests' && h.span.class(tabStrip.count).children(String(requestCount))),
         ),
       ),
 })
@@ -46,6 +47,7 @@ export const tabStripKit: KitEntry = {
   props: [
     { name: 'tabStrip.list', type: 'class', description: 'On the role=tablist row.' },
     { name: 'tabStrip.tab', type: 'class', description: 'On each role=tab button; aria-selected="true" underlines it.' },
+    { name: 'tabStrip.count', type: 'class', description: 'On a span after the label holding how many rows the tab holds.' },
   ],
   usage:
     "h.div.attr('role', 'tablist').class(tabStrip.list).children(views.map(view => h.button.attr('role', 'tab').attr('aria-selected', String(selected === view)).class(tabStrip.tab)))",

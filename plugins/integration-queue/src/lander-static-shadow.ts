@@ -1,6 +1,6 @@
 /**
  * M3's static shadow in the lander (one-landing-path P16): which red static steps the comparison is asked about, and
- * how its answer is logged beside the gate's own. The shadow never changes a verdict.
+ * how its answer is logged beside the gate's own. land-git.sh excuses a step it answers pass for.
  */
 
 const lineColumns = 140

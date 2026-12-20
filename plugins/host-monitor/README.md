@@ -14,7 +14,7 @@ temperatures, disk I/O and per-process network need per-platform tools the sampl
 | ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `host.metrics`         | query    | CPU, load against the cores, memory used (macOS: app + wired + compressed, as Activity Monitor), the home volume, network rates, the history, and notrecode's usage per owner, heaviest first. |
 | `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: notrecode`, `sort`, `query`, `limit`.                                             |
-| `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with why it cannot be read.                                                     |
+| `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with what it last reported.                                                     |
 | `host.kill`            | mutation | SIGTERM to one process notrecode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
 | `host.limits`          | query    | The processes plugin's per-command limits against this machine's attributed processes: running count and the older `surplus` past `max`. Read-only.                                            |
 | `host.endSurplus`      | mutation | SIGTERM to the killable surplus past one limit (or every limit), re-reading ownership first; person-only, `confirm: true`.                                                                     |
@@ -27,9 +27,13 @@ operations. This plugin adds both peer operations to `peers.operations` when fed
 
 The panel's header picks the machine (Grafana's instance picker, Netdata's node filter) from `host.targets`, and the pick
 is in the URL (`p.host-monitor.host`). A paired host that does not answer shows "not reachable" with its error and
-Retry, and polling stops until Retry. A fleet worker boots no kernel, so nothing there answers a reading: the panel says
-so, with the free disk and memory it last reported and the pairing step that makes it readable. End is offered only on
-this machine.
+Retry, and polling stops until Retry. `worker` on the two readings names a connected fleet worker: the call goes
+through fleet's `fleet.readHost`, and the worker samples its own machine over the channel it already holds, without
+pairing. A worker that does not answer shows its error, how to check it and Retry. End is offered only on this machine.
+
+The panel reads every 2 s while it is on screen and in use, every 10 s once nobody touched the page for 30 s (the next
+input reads at once), and not at all while the page is hidden or the panel sits behind another tab. `host.limits` is
+read with the poll only while limits are configured.
 
 ## Owners
 

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
+import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
@@ -14,15 +15,15 @@ import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 /**
  * Owner 2026-12-18: the group menu listed every registered kind as a "New …" row, screens long, its few actions lost.
  * It now offers the views the new tab and the rail + offer (`PanelOffers`), under one search field, as VS Code's quick
- * open and the rail + do: the picker itself, a view needing a named value and a thread view that is no work surface stay
- * out, and a work surface shows only while a thread is focused. New thread leads, as on the launcher.
+ * open and the rail + do: the picker itself, a view needing a named value and a view of one thread (it opens from its
+ * thread) stay out. New thread leads, as on the launcher.
  */
 const registryWith = () => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   registry.registerKind({ id: 'new-tab', title: 'New tab', newTab: true })
   registry.registerKind({ id: 'plugin-detail', title: 'Plugin', needs: ['plugin'] })
-  registry.registerKind({ id: 'files', title: 'Files', params: ['threadId'], workSurface: true })
+  registry.registerKind({ id: 'files', title: 'Files', params: ['threadId'] })
   registry.registerKind({ id: 'thread-usage', title: 'Thread usage', params: ['threadId'] })
   registry.registerKind({ id: 'inbox', title: 'Inbox' })
   registry.registerKind({ id: 'usage', title: 'Usage' })
@@ -42,17 +43,19 @@ const opened = (focusedThreadId?: string) =>
     return s
       .resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
       .click(Locator.attr('data-wb-menu', 'g1'))
-      .mounted(LayoutMenus.place)
       .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+      .mounted(LayoutMenus.keys)
       .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
   })
 
 describe('the group menu’s views', () => {
-  it.effect('leads with New thread, then offers only the views a menu of views offers, a work surface only on a focused thread', () =>
+  it.effect('leads with New thread, then offers only the views a menu of views offers, never a view of one thread', () =>
     Effect.gen(function* () {
       const bare = yield* opened()
       bare
-        .expect(kind('counter'))
+        .expect(Locator.attr('data-wb-menu', 'g1'))
+        .toHaveAttribute('aria-controls', 'wb-group-g1')
+        .expect(Locator.inside(Locator.attr('data-wb-menu-popover', 'wb-group-g1'), kind('counter')))
         .toExist()
         .expect(kind('new-tab'))
         .toBeAbsent()
@@ -65,7 +68,7 @@ describe('the group menu’s views', () => {
         .expect(kind('files'))
         .toBeAbsent()
       const focused = yield* opened('t1')
-      focused.expect(kind('files')).toHaveText('Thread files')
+      focused.expect(kind('files')).toBeAbsent()
     }),
   )
 
@@ -95,6 +98,25 @@ describe('the group menu’s views', () => {
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(Locator.attr('data-tip', 'Inbox'))
         .toExist()
+    }),
+  )
+
+  it.effect('backs out of the naming form on Escape, the menu kept open, and closes the menu on the next Escape', () =>
+    Effect.gen(function* () {
+      const escape = PopoverEvents.RequestedClose({ reason: 'escape-key' })
+      const s = yield* opened()
+      s.click(Locator.attr('data-wb-preset-new'))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(Locator.attr('data-wb-preset-name', 'new'))
+        .toExist()
+        .childEmit(Popover, 'wb-group-g1', escape)
+        .expect(Locator.attr('data-wb-preset-name', 'new'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-preset-new'))
+        .toExist()
+        .childEmit(Popover, 'wb-group-g1', escape)
+        .expect(Locator.attr('data-wb-preset-new'))
+        .toBeAbsent()
     }),
   )
 })

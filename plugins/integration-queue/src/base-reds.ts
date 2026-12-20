@@ -1,4 +1,5 @@
 import { Array, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { LanderGit } from './lander-git.ts'
 
 /**
  * Is a red test file in a gate already red on the base it was staged on? The lander asks main-check's record first
@@ -142,4 +143,44 @@ export const readBaseRecord = Effect.fn('base-reds read')(function* (input: {
     }),
     treeGuards: new Set([...input.treeGuards, ...Option.getOrElse(guards, () => [])]),
   } satisfies BaseRecord
+})
+
+/** Where the record's commit stands against the base, and what changed in between when it is an ancestor. */
+const positionOf = Effect.fn('base-reds position')(function* (input: { readonly repo: string; readonly record: Option.Option<string>; readonly base: string }) {
+  const unrelated = { position: 'unrelated' as const, changed: [] }
+  if (Option.isNone(input.record)) return unrelated
+  const record = input.record.value
+  const base = yield* LanderGit.git(input.repo, ['rev-parse', '--verify', `${input.base}^{commit}`])
+  if (Option.isNone(base)) return unrelated
+  if (record === base.value) return { position: 'base' as const, changed: [] }
+  if (Option.isNone(yield* LanderGit.git(input.repo, ['merge-base', '--is-ancestor', record, base.value]))) return unrelated
+  const changed = yield* LanderGit.git(input.repo, ['diff', '--no-renames', '--name-only', record, base.value])
+
+  return Option.match(changed, {
+    onNone: () => unrelated,
+    onSome: text => ({ position: 'ancestor' as const, changed: Array.filter(text.split('\n'), line => line !== '') }),
+  })
+})
+
+/**
+ * One `<green|red|unknown> <file>` line per red test file of a gate, in order. The record's commit is the map's `sha`;
+ * `repo` is the clone that knows both commits, `ownGuards` the gated tree's own tree guards.
+ */
+export const answerOnBase = Effect.fn('base-reds answer')(function* (input: {
+  readonly mapDir: string
+  readonly base: string
+  readonly repo: string
+  readonly ownGuards: ReadonlyArray<string>
+  readonly files: ReadonlyArray<string>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const recordSha = Option.filter(
+    Option.map(yield* Effect.option(fs.readFileString(path.join(input.mapDir, 'sha'))), text => text.trim()),
+    text => /^[0-9a-f]{40,64}$/u.test(text),
+  )
+  const where = yield* positionOf({ repo: input.repo, record: recordSha, base: input.base })
+  const record = yield* readBaseRecord({ mapDir: input.mapDir, position: where.position, changed: where.changed, treeGuards: input.ownGuards })
+
+  return answerFiles({ record, files: input.files }).map(([answer, file]) => `${answer} ${file}`)
 })

@@ -99,6 +99,19 @@ export const threadAutomationsCard = {
 } satisfies UiContribution
 
 /**
+ * The Automations card's body (`context.card:triggers.automations`, owner 2026-12-18): Active, All and Past runs tabs,
+ * and a hover card per automation, in place of the card's generic rows (`ui/automations-card.ts`).
+ */
+export const threadAutomationsCardBody = {
+  _tag: 'SlotItem',
+  plugin: 'triggers',
+  slot: 'context.card:triggers.automations',
+  id: 'triggers.automations.body',
+  title: 'Automations',
+  source: { _tag: 'Island', module: '@notrecode/triggers/ui/automations-card' },
+} satisfies UiContribution
+
+/**
  * Where a thread shows its automations (owner 2026-12-17: "we need both"), `threadAutomations` in `TriggersConfig`: the
  * folded line above the composer, the context column's card, both, or neither. With both, the card stays out of a narrow
  * pane's one-line strip, which sat right under the folded line and repeated its count (council 2026-12-17, 3/3).
@@ -106,8 +119,8 @@ export const threadAutomationsCard = {
 export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => {
   if (placement === 'none') return []
   if (placement === 'banner') return [threadRemindersItem]
-  if (placement === 'card') return [threadAutomationsCard]
-  return [threadRemindersItem, { ...threadAutomationsCard, strip: false }]
+  if (placement === 'card') return [threadAutomationsCard, threadAutomationsCardBody]
+  return [threadRemindersItem, { ...threadAutomationsCard, strip: false }, threadAutomationsCardBody]
 }
 
 /**

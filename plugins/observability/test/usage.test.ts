@@ -116,8 +116,30 @@ describe.each(stores)('usage on the %s store', (_, store) => {
 
       const byParticipant = yield* kernel.invoke(usageReport, { groupBy: 'participant' })
       assert.deepStrictEqual(byParticipant.groups, [
-        { key: 'a', calls: 2, inputTokens: 20, outputTokens: 8, cachedTokens: 4, cacheWriteTokens: 0, reasoningTokens: 0, costMicros: 110, estimatedCalls: 1 },
-        { key: 'b', calls: 1, inputTokens: 10, outputTokens: 4, cachedTokens: 2, cacheWriteTokens: 0, reasoningTokens: 0, costMicros: 1, estimatedCalls: 0 },
+        {
+          key: 'a',
+          calls: 2,
+          modelCalls: 2,
+          inputTokens: 20,
+          outputTokens: 8,
+          cachedTokens: 4,
+          cacheWriteTokens: 0,
+          reasoningTokens: 0,
+          costMicros: 110,
+          estimatedCalls: 1,
+        },
+        {
+          key: 'b',
+          calls: 1,
+          modelCalls: 1,
+          inputTokens: 10,
+          outputTokens: 4,
+          cachedTokens: 2,
+          cacheWriteTokens: 0,
+          reasoningTokens: 0,
+          costMicros: 1,
+          estimatedCalls: 0,
+        },
       ])
       const byThread = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
       assert.deepStrictEqual(

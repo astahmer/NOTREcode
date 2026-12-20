@@ -6,7 +6,7 @@ description: Researches how other projects solve a need, compares them with NOTR
 # Adopt from a reference
 
 A reference shows how someone else solved a problem; it does not authorize a change. Research first, then plan only
-what fits. For an approved whole-plugin port, use `migrate-dsh-plugin`.
+what fits. An approved whole-plugin port from DSH follows [plans/22-dsh-ports.md](../../../plans/22-dsh-ports.md).
 
 Research workflow adapted from [dshfiles’ plugin-research-plan](https://github.com/astahmer/dshfiles/blob/86f27c2a33fa64e4ecbfd283756e22bf8681b2d4/.agents/skills/plugin-research-plan/SKILL.md) (MIT).
 

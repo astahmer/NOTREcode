@@ -37,9 +37,20 @@ const claude = prompt => {
     process.exitCode = 1
     return
   }
-  // A profile named `amnesiac` holds no session at all: a resume fails before any output, as Claude Code's does.
-  if (profile.endsWith('/amnesiac') && flag('--resume') !== null) {
-    process.stderr.write(`No conversation found with session ID: ${flag('--resume')}\n`)
+  // A profile named `spend-limited` answers like a Team seat past its overage cap: no rate-limit event, the text as a
+  // `<synthetic>` assistant message (what Claude Code prints for an API error, 2026-12-19), then the failed result.
+  if (profile.endsWith('/spend-limited')) {
+    const spent =
+      "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)"
+    write({ type: 'system', subtype: 'init', session_id: 'sess-spend', model: 'claude-sonnet-4-5' })
+    write({
+      type: 'assistant',
+      session_id: 'sess-spend',
+      parent_tool_use_id: null,
+      message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: spent }] },
+      error: 'rate_limit',
+    })
+    write({ type: 'result', subtype: 'success', is_error: true, result: spent, session_id: 'sess-spend' })
     process.exitCode = 1
     return
   }
@@ -162,6 +173,22 @@ const codex = () => {
   write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}${echoes()}` } })
   // A prompt asking for it exits cleanly before its `turn.completed` line, as a CLI whose answer never came does.
   if (prompt?.includes('stop-early') === true) return
+  // A turn that spent and then failed (recorded, codex-cli 0.179 at its usage limit): `turn.failed` carries no usage, the
+  // session's rollout in `$CODEX_HOME/sessions` holds its running total.
+  if (prompt?.includes('fails-after-spending') === true) {
+    const fs = process.getBuiltinModule('fs')
+    const day = `${process.env.CODEX_HOME}/sessions/2026/12/19`
+    fs.mkdirSync(day, { recursive: true })
+    const total = { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 60, reasoning_output_tokens: 7, total_tokens: 5060 }
+    const lines = [
+      { type: 'session_meta', payload: { id: resumed } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total, input_tokens: 1000 } } } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: total, last_token_usage: total } } },
+    ]
+    fs.writeFileSync(`${day}/rollout-2026-12-19T17-23-00-${resumed}.jsonl`, lines.map(line => `${JSON.stringify(line)}\n`).join(''))
+    write({ type: 'turn.failed', error: { message: 'stream disconnected before completion' } })
+    return
+  }
   // `turn.completed.usage` is the whole session's so far (recorded, codex-cli 0.174 `exec resume`): a resumed turn reports
   // the first turn's spend again plus its own.
   const turns = flag('resume') === null ? 1 : 2
@@ -174,6 +201,13 @@ const codex = () => {
 if (mode === 'codex') {
   codex()
   process.exit(0)
+}
+
+// A profile named `amnesiac` holds no session at all: Claude Code fails the resume at startup, before it reads stdin, and
+// exits. Checked here rather than per prompt, since a turn with `--permission-prompt-tool stdio` keeps stdin open.
+if (profile.endsWith('/amnesiac') && flag('--resume') !== null) {
+  process.stderr.write(`No conversation found with session ID: ${flag('--resume')}\n`)
+  process.exit(1)
 }
 
 if (mode === 'hang') {

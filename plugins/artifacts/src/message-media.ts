@@ -1,6 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -68,6 +68,14 @@ const decodeInlineImage = (value: Schema.Json) =>
 
 const isRecord = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** What a part says that may name a file: a text, a tool call's input, a tool's output. */
+const searchedText = (part: MessagePart) => {
+  if (part._tag === 'Text') return part.text
+  if (part._tag === 'ToolCall') return JSON.stringify(part.input)
+  if (part._tag === 'ToolResult') return JSON.stringify(part.output)
+  return ''
+}
+
 const isShown = (mediaType: string) => (mediaType.startsWith('image/') && mediaType !== 'image/svg+xml') || mediaType.startsWith('video/')
 
 export const namedMedia = Effect.fn('artifacts named media setup')(function* (options: {
@@ -89,16 +97,69 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
     return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : undefined
   }
 
-  /** The file a named path really is, when the agent may have it copied; otherwise why not, in the reader's words. */
-  const locate = (named: string): Effect.Effect<{ readonly file: string } | { readonly refused: string }, never, Kernel> =>
+  const isFile = (file: string) =>
+    fs.stat(file).pipe(
+      Effect.map(info => info.type === 'File'),
+      Effect.orElseSucceed(() => false),
+    )
+
+  /**
+   * The existing files the thread's tool calls, tool results and texts name by a path ending in `/<relative>`: where a
+   * file the run wrote or read under a bare or shorter name really is. Newest 500 messages; each file once.
+   */
+  const mentionedAs = (relative: string, root: string | undefined, thread: string) =>
     Effect.gen(function* () {
+      const page = yield* invoke(messagesList, { thread, order: 'desc', limit: 500 }).pipe(Effect.orElseSucceed(() => ({ messages: [] })))
+      const ending = new RegExp(`(?<![\\w./~@+-])((?:~|[\\w./@+-]*)/${relative.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')})(?![\\w.-])`, 'gu')
+      const written = new Set(
+        page.messages.flatMap(message =>
+          message.parts.flatMap(part => {
+            return [...searchedText(part).replaceAll('\\n', '\n').matchAll(ending)].map(match => match[1] ?? '')
+          }),
+        ),
+      )
+      const files = yield* Effect.forEach([...written], each => {
+        const absolute = expand(each)
+        const file = path.isAbsolute(absolute) ? path.normalize(absolute) : root === undefined ? undefined : path.resolve(root, absolute)
+        if (file === undefined) return Effect.succeed([])
+        return Effect.flatMap(isFile(file), exists =>
+          exists ? Effect.map(fs.realPath(file).pipe(Effect.orElseSucceed(() => file)), real => [real]) : Effect.succeed([]),
+        )
+      })
+
+      return [...new Set(files.flat())]
+    })
+
+  /**
+   * The file a named path really is, when the agent may have it copied; otherwise why not, in the reader's words. Read in
+   * the thread's own scope: the poster's call (an MCP agent, a page) may name no thread, and `workspace.root` would then
+   * answer the server's checkout.
+   */
+  const locate = (named: string, thread: string): Effect.Effect<{ readonly file: string } | { readonly refused: string }, never, Kernel> =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread } })
       const placed = expand(named)
-      const resolved = yield* resolve(placed, 'read').pipe(Effect.option)
-      if (Option.isSome(resolved)) return { file: resolved.value.absolute }
+      const resolved = yield* resolve(placed, 'read').pipe(inThread, Effect.option)
+      if (Option.isSome(resolved) && (yield* isFile(resolved.value.absolute))) return { file: resolved.value.absolute }
       const root = yield* invoke(workspaceRoot, {}).pipe(
         Effect.map(answer => answer.root),
         Effect.orElseSucceed(() => undefined),
+        inThread,
       )
+      if (!path.isAbsolute(placed)) {
+        const found = yield* mentionedAs(path.normalize(placed).replace(/^\.\//u, ''), root, thread).pipe(inThread)
+        if (found.length > 1)
+          return {
+            refused: `${named} names ${found.length} files this thread wrote or read: ${found.map(file => (root === undefined ? file : (inside(root, file) ?? file))).join(', ')}. Name the one you mean by its path.`,
+          }
+        const only = found[0]
+        if (only !== undefined) {
+          const mentioned = yield* resolve(only, 'read').pipe(inThread, Effect.option)
+          if (Option.isSome(mentioned)) return { file: mentioned.value.absolute }
+          return yield* locate(only, thread)
+        }
+      }
       const absolute = path.isAbsolute(placed) ? path.normalize(placed) : root === undefined ? undefined : path.resolve(root, placed)
       if (absolute === undefined) return { refused: `${named} is relative and this thread has no workspace to read it in: name it by its absolute path.` }
       const real = yield* fs.realPath(absolute).pipe(Effect.option)
@@ -144,7 +205,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
   /** One named path: its copy as a part, or why it stays a path. */
   const copy = (named: string, placed: string, thread: string): Effect.Effect<Extract<MessagePart, { _tag: 'AttachmentRef' }> | Unshown, never, Kernel> =>
     Effect.gen(function* () {
-      const located = yield* locate(placed)
+      const located = yield* locate(placed, thread)
       if ('refused' in located) return { path: named, reason: located.refused }
       const loaded = yield* read(named, located.file)
       if ('refused' in loaded) return { path: named, reason: loaded.refused }

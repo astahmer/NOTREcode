@@ -21,32 +21,46 @@ const stringSize = (text: string): number => {
 
 const omitted = -1
 
+/** Characters `String(value)` writes for a finite number, counted without making the string when it is a plain integer. */
+const numberSize = (value: number): number => {
+  if (!Number.isInteger(value) || Math.abs(value) >= 1e21) return String(value).length
+  let digits = 1
+  for (let rest = Math.abs(value); rest >= 10; rest = Math.floor(rest / 10)) digits += 1
+  return value < 0 ? digits + 1 : digits
+}
+
+/**
+ * Walks without allocating: indexed loops, `for…in` over own keys (the keys and order `Object.entries` gives), the
+ * array index turned into a key only for a `toJSON` that asks, and the ancestors kept on one reused stack.
+ */
 // oxlint-disable-next-line antislop/no-unknown-parameters -- sizes any value `JSON.stringify` takes: a traced answer is any operation's output
-const sizeOf = (key: string, inArray: boolean, raw: unknown, ancestors: Set<object>): number => {
+const sizeOf = (key: string | number, inArray: boolean, raw: unknown, ancestors: Array<object>): number => {
   let value = raw
-  if (typeof value === 'object' && value !== null && 'toJSON' in value && typeof value.toJSON === 'function') value = value.toJSON(key)
+  if (typeof value === 'object' && value !== null && 'toJSON' in value && typeof value.toJSON === 'function') value = value.toJSON(String(key))
   if (value instanceof Number || value instanceof String || value instanceof Boolean) value = value.valueOf()
   if (value === null) return 4
   if (typeof value === 'string') return stringSize(value)
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value).length : 4
+  if (typeof value === 'number') return Number.isFinite(value) ? numberSize(value) : 4
   if (typeof value === 'boolean') return value ? 4 : 5
   if (typeof value === 'bigint') throw new TypeError('a bigint has no JSON form')
   if (typeof value !== 'object') return inArray ? 4 : omitted
-  if (ancestors.has(value)) throw new TypeError('a cyclic value has no JSON form')
-  ancestors.add(value)
+  if (ancestors.includes(value)) throw new TypeError('a cyclic value has no JSON form')
+  ancestors.push(value)
   let bytes = 2
   if (Array.isArray(value)) {
-    for (const [index, item] of value.entries()) bytes += (index > 0 ? 1 : 0) + sizeOf(String(index), true, item, ancestors)
+    for (let index = 0; index < value.length; index += 1) bytes += (index > 0 ? 1 : 0) + sizeOf(index, true, value[index], ancestors)
   } else {
     let members = 0
-    for (const [name, member] of Object.entries(value)) {
-      const size = sizeOf(name, false, member, ancestors)
+    for (const name in value) {
+      if (!Object.hasOwn(value, name)) continue
+      // oxlint-disable-next-line antislop/no-reflect-get -- reads a member of any object `JSON.stringify` takes, by the key `for…in` just gave
+      const size = sizeOf(name, false, Reflect.get(value, name), ancestors)
       if (size === omitted) continue
       bytes += (members > 0 ? 1 : 0) + stringSize(name) + 1 + size
       members += 1
     }
   }
-  ancestors.delete(value)
+  ancestors.pop()
   return bytes
 }
 
@@ -57,6 +71,6 @@ const sizeOf = (key: string, inArray: boolean, raw: unknown, ancestors: Set<obje
  */
 // oxlint-disable-next-line antislop/no-unknown-parameters -- sizes any value `JSON.stringify` takes: a traced answer is any operation's output
 export const jsonByteSize = (value: unknown): number => {
-  const size = sizeOf('', false, value, new Set())
+  const size = sizeOf('', false, value, [])
   return size === omitted ? 0 : size
 }

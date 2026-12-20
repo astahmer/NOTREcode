@@ -1,4 +1,9 @@
-import { agentExternalAccount, type ExternalAccountLease, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
+import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  type ExternalAccountLease,
+  ExternalAccountUnavailable,
+} from '@notrecode/agent-runtime-contracts/accounts'
 import type { ExternalRuntimeOptions } from '@notrecode/agent-runtime-contracts/runtime-options'
 import type { EventBus } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
@@ -27,12 +32,16 @@ const ListedAccount = Schema.Struct({
     enabled: Schema.Boolean,
     priority: Schema.Number,
   }),
+  auth: Schema.optionalKey(Schema.NullOr(Schema.Struct({ state: Schema.String, detail: Schema.String }))),
 })
 const Listing = Schema.Array(ListedAccount)
 const decodeListing = Schema.decodeUnknownOption(Listing)
 
 /** The account plugin's list operation: a read-only contract, invoked by id so this package needs no dependency on it. */
 const accountsListId = 'accounts.list'
+
+/** The account plugin's refusal record, by id for the same reason: routing then skips the key the provider refused. */
+const accountsMarkRefusedId = 'accounts.markRefused'
 
 /** The installation's own description, for the private CLI home a turn runs in. */
 const runtimeInfoId = 'runtime.info'
@@ -141,11 +150,19 @@ const leaseOf = Effect.fn('lease of')(function* (
       `the api account ${ids.join(', ')} lives on another host: this runtime requires the account's local profile home`,
       "Run the turn on this machine: a key is set in the child's environment here, so an account on a fleet worker would need its key there. Add a local account with `notre accounts add --id commandcode-local --kind api --provider commandcode --secret secret:COMMAND_CODE_API_KEY`.",
     )
-  const usable = local.filter(view => !input.exclude.includes(view.account.id)).sort((a, b) => a.account.priority - b.account.priority)
-  if (usable.length === 0)
+  const untried = local.filter(view => !input.exclude.includes(view.account.id))
+  if (untried.length === 0)
     return yield* refuse(
       `the api account ${local.map(view => view.account.id).join(', ')} already ran or was refused for this turn`,
       'Add another Command Code account, or wait for the refused one to recover and retry agent.run.',
+    )
+  const usable = untried.filter(view => view.auth?.state !== 'unauthenticated').sort((a, b) => a.account.priority - b.account.priority)
+  const refused = untried[0]
+  // Worded without "signed out": a refused key is not fixed by a sign-in, so the turn must fail rather than wait for one.
+  if (usable.length === 0 && refused !== undefined)
+    return yield* refuse(
+      `the api account ${untried.map(view => view.account.id).join(', ')} for commandcode cannot run: ${refused.auth?.detail ?? 'no reason recorded'}`,
+      `Store a new Command Code key (\`cmd login\` or Command Code Studio) under the account's secret, then run accounts.clearRefusal for ${refused.account.id}.`,
     )
   // A local account with no key cannot run: say so rather than start a CLI that would sign in with whatever it finds.
   const keyedAccount = usable.find(view => view.account.secret !== null)
@@ -169,7 +186,7 @@ const leaseOf = Effect.fn('lease of')(function* (
 const commandcodeAccountPlugin: Plugin<FileSystem.FileSystem | Path.Path> = definePlugin({
   id: `agent-runtimes-${commandcodeAgentId}-accounts`,
   version: '0.1.0',
-  operations: [agentExternalAccount],
+  operations: [agentExternalAccount, agentExternalAccountFailed],
   setup: Effect.gen(function* () {
     // Read in the plugin's own scope: a contribution's run gets the kernel, not the platform services.
     const fs = yield* FileSystem.FileSystem
@@ -185,6 +202,28 @@ const commandcodeAccountPlugin: Plugin<FileSystem.FileSystem | Path.Path> = defi
             const kernel = yield* Kernel
             return yield* leaseOf({ fs, path }, kernel, input)
           }),
+      }),
+      contribute(agentExternalAccountFailed).impl({
+        name: 'commandcode-api-account-failed',
+        strength: 'normal',
+        match: { keys: [commandcodeAgentId] },
+        run: input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invokeEncoded(accountsMarkRefusedId, { account: input.account, refusal: input.reason, message: input.message.slice(0, 500) })
+
+            return { retry: true }
+          }).pipe(
+            Effect.catch(error =>
+              Effect.as(
+                Effect.logWarning('could not record the refused Command Code account; not retrying another one', {
+                  account: input.account,
+                  error: tagOf(error),
+                }),
+                { retry: false },
+              ),
+            ),
+          ),
       }),
     ]
   }),

@@ -3,8 +3,6 @@
   "offenders": {
     "apps/web/test/account-status.system.test.ts": 1,
     "apps/web/test/accounts.system.test.ts": 2,
-    "apps/web/test/activity-triggers-url.system.test.ts": 2,
-    "apps/web/test/activity-widths.system.test.ts": 1,
     "apps/web/test/add-machine-suggestions.system.test.ts": 1,
     "apps/web/test/agent-presets.system.test.ts": 3,
     "apps/web/test/agent-toolkit.system.test.ts": 1,
@@ -288,6 +286,7 @@
     "apps/web/test/traces-list-r35.system.test.ts": 1,
     "apps/web/test/traces-phone.system.test.ts": 1,
     "apps/web/test/traces.system.test.ts": 1,
+    "apps/web/test/triggers-url.system.test.ts": 1,
     "apps/web/test/turn-land.system.test.ts": 1,
     "apps/web/test/turn-rail.system.test.ts": 2,
     "apps/web/test/turn-subagents-claude.system.test.ts": 1,

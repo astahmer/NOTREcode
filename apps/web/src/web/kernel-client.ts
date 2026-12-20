@@ -1,5 +1,7 @@
 import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { followReads } from '@notrecode/web-plugin/followed-reads'
+import { followSettingReads } from './web-settings.ts'
 import { type Effect as EffectType, Effect, Layer, type Option, Predicate, Stream } from 'effect'
 
 export { KernelClient } from '@notrecode/web-plugin/client'
@@ -54,6 +56,12 @@ const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
     client.stream(operation, input, options).pipe(Stream.catchIf(contractDrift, () => Stream.fromEffectDrain(offerReload).pipe(Stream.concat(Stream.never)))),
 })
 
+/**
+ * The plugins' catalogs, which only a new kernel generation changes: each island reads them from one answer.
+ * `plugins.catalog` is not one: its sources are other servers, read again on a Refresh within one generation.
+ */
+const pageCatalogs = ['ui.contributions', 'ui.operations', 'plugins.list', 'tools.list']
+
 /** The transport URL and token come from meta tags the dev entry injects; the browser socket is provided by the entry. */
 export const kernelClientLayer = (options: {
   readonly url: string
@@ -70,5 +78,11 @@ export const kernelClientLayer = (options: {
       // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
       // 2026-12-04 #11).
       heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
-    }).pipe(Effect.map(client => KernelClient.of(holdingDriftedWatches(client)))),
+      // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
+      catalogs: pageCatalogs,
+    }).pipe(
+      Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
+      Effect.tap(followSettingReads),
+      Effect.map(KernelClient.of),
+    ),
   )

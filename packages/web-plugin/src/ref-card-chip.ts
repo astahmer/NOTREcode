@@ -6,9 +6,10 @@ import { hoverCard } from './hover-card.ts'
 import { chipStyles } from './reference-chip.ts'
 
 /**
- * A resolved id in running text (a land, an ask, a trigger) as GitHub keeps `#123` and Linear `ENG-42`: a state glyph and
- * the id as it was written, so the text neither reflows nor changes what a copy holds. Resting on it or focusing it opens
- * the shared hover card (a head, then label/value facts); a click or Enter opens the panel that owns it.
+ * A resolved id in running text (a land, an ask, a trigger) as Linear draws an issue mention: a state glyph and its name
+ * (`label`), the id moving to the hover card, as the run and thread chips do. Without a `label` the chip keeps the id as
+ * written, as GitHub keeps `#123`. Resting on it or focusing it opens the shared hover card (a head, then label/value
+ * facts); a click or Enter opens the panel that owns it.
  */
 
 export interface RefFact {
@@ -22,6 +23,7 @@ const styles = {
   glyph: css.class({ flex: 'none' }),
   danger: css.class({ color: 'danger-ink' }),
   head: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  id: css.class({ paddingInline: 1, paddingBottom: 0.5, fontSize: 'xs', color: 'fg-muted' }),
 }
 
 export const refCardChip = <M>(
@@ -32,6 +34,8 @@ export const refCardChip = <M>(
     /** The chip's data attribute (`data-ask-chip`), set to `id`; the card gets the same name with `-card`. */
     readonly attr: string
     readonly id: string
+    /** What the chip reads (the trigger's name, the ask's title); the id then heads the hover card. Defaults to the id. */
+    readonly label?: string
     readonly state: string
     readonly glyph: string
     readonly glyphClass?: string
@@ -64,7 +68,9 @@ export const refCardChip = <M>(
               .class(classes(styles.glyph, input.glyphClass ?? false))
               .attr('aria-hidden', 'true')
               .children(input.glyph),
-            h.span.class(classes(chipStyles.label, idText)).children(input.id),
+            input.label === undefined
+              ? h.span.class(classes(chipStyles.label, idText)).children(input.id)
+              : h.span.class(chipStyles.label).children(input.label),
           ),
         card.portal(h.div)?.children(
           card.positioner(h.div.class(hoverCard.positioner)).children(
@@ -73,6 +79,7 @@ export const refCardChip = <M>(
               .attr(`${input.attr}-card`, input.id)
               .children(
                 h.div.class(hoverCard.head).children(h.span.class(classes(hoverCard.title, styles.head)).children(input.title)),
+                input.label !== undefined && h.div.class(classes(styles.id, idText)).attr('data-ref-id', '').children(input.id),
                 ...input.facts.map(fact =>
                   h.div
                     .class(hoverCard.fact)

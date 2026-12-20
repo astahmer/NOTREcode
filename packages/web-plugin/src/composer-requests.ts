@@ -13,13 +13,25 @@ export type ComposerRequest =
   | { readonly _tag: 'Ran'; readonly threadId: string; readonly operation: string }
 
 const listeners = new Set<(request: ComposerRequest) => void>()
+const menus = new Map<string, () => void>()
+/** The menu a `+` asked for while its composer's chunk was still loading: it opens once that menu binds. */
+let unservedMenu: string | undefined
 
-/** Sends a request to every view listening now; one nobody listens to is dropped, as a click on nothing is. */
+/**
+ * Sends a request to every view listening now; one nobody listens to is dropped, as a click on nothing is. A `+` is the
+ * exception: it shows before its menu's lazy chunk binds, so its press waits for that menu instead of being lost.
+ */
 export const composerRequest = (request: ComposerRequest) => {
+  if (request._tag === 'OpenCommands') {
+    const open = menus.get(request.menuId)
+    unservedMenu = open === undefined ? request.menuId : undefined
+    open?.()
+    return
+  }
   for (const listener of listeners) listener(request)
 }
 
-/** Every request from now on, for as long as the stream runs. */
+/** Every request from now on, for as long as the stream runs; a `+` press goes to `composerMenuOpens` instead. */
 export const composerRequests: Stream.Stream<ComposerRequest> = Stream.callback<ComposerRequest>(queue =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -30,3 +42,20 @@ export const composerRequests: Stream.Stream<ComposerRequest> = Stream.callback<
     listener => Effect.sync(() => listeners.delete(listener)),
   ),
 )
+
+/** Each `+` press for the menu `menuId`, including the one pressed before this menu bound. */
+export const composerMenuOpens = (menuId: string): Stream.Stream<void> =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const open = () => Queue.offerUnsafe(queue, undefined)
+        menus.set(menuId, open)
+        if (unservedMenu === menuId) {
+          unservedMenu = undefined
+          open()
+        }
+        return open
+      }),
+      open => Effect.sync(() => (menus.get(menuId) === open ? menus.delete(menuId) : undefined)),
+    ),
+  )

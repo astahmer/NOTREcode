@@ -1,5 +1,5 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import type { RenderLine } from '@notrecode/runtime-contracts/render'
+import type { RenderLine } from '@notrecode/runtime-contracts/exposure-presentation'
 import {
   envelopesCreate,
   envelopesGet,

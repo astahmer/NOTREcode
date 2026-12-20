@@ -20,7 +20,11 @@ export const panelKit: KitEntry = {
   keywords: ['header', 'toolbar', 'filter', 'list', 'row', 'card', 'empty state', 'error state', 'skeleton', 'chips'],
   props: [
     { name: 'PanelParts.header', type: '(h, { title, count?, subtitle?, actions?, level? })', description: 'The header; count omitted while unknown.' },
-    { name: 'PanelParts.segmented', type: '(h, { label, value, options, onPick })', description: 'A segmented filter.' },
+    {
+      name: 'PanelParts.segmented',
+      type: '(h, { label, value, options, onPick, marker?, choice? })',
+      description: 'A segmented filter or choice; see the segmented entry.',
+    },
     { name: 'PanelParts.empty', type: '(h, { icon?, title, text?, action? })', description: 'Nothing to list, with the one action.' },
     { name: 'PanelParts.error', type: '(h, { message, recovery?, action? })', description: 'A failed read and how to recover.' },
     { name: 'PanelParts.loading', type: '(h, { label, rows? })', description: 'Skeleton rows while reading.' },

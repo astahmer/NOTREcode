@@ -4,6 +4,6 @@
     "apps/chat-bridge-worker": 1,
     "apps/cli": 67,
     "apps/tui": 64,
-    "apps/web": 104
+    "apps/web": 102
   }
 }

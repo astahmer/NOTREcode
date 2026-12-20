@@ -11,6 +11,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { copyText } from '@notrecode/web-plugin/clipboard'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -66,7 +68,7 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
   LoadedDiff: { thread: Schema.String, patch: Schema.String, truncated: Schema.Boolean },
   ClickedDiff: { thread: Schema.String },
   ClickedRemove: { thread: Schema.String, path: Schema.String },
-  ToggledMenu: { thread: Schema.String },
+  OpenedMenu: { thread: Schema.String },
   ClosedMenu: {},
   ClickedCopyPath: { path: Schema.String },
   Copied: { message: Schema.String },
@@ -424,38 +426,6 @@ const styles = {
   }),
   /** The row's diff, under it across every column. */
   detail: css.class({ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
-  menu: css.class({
-    gridColumn: '1 / -1',
-    justifySelf: 'end',
-    display: 'flex',
-    flexDirection: 'column',
-    minWidth: '180px',
-    margin: 0,
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'control',
-    phone: { justifySelf: 'stretch' },
-  }),
-  menuItem: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    minHeight: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg',
-    fontFamily: 'sans',
-    fontSize: 'sm',
-    textAlign: 'left',
-    cursor: 'pointer',
-    phone: { minHeight: '44px' },
-    _hover: { backgroundColor: 'bg-hover' },
-  }),
   menuDanger: css.class({ color: 'danger-ink', _hover: { backgroundColor: 'danger-subtle' } }),
   patch: css.class({
     margin: 0,
@@ -583,27 +553,62 @@ const countsView = WorkspacesDef.fragment((h, project: LandingProject) =>
     ),
 )
 
-/** The row's one overflow: Open thread, Diff, Copy path, then the destructive Remove last. */
-const rowMenu = WorkspacesDef.fragment((h, row: LandingRow) => {
-  const escape = ({ key }: { readonly key: string }) => (key === 'Escape' ? WorkspacesMessage.ClosedMenu() : undefined)
-  const item = (action: string, label: string, onPress: typeof WorkspacesMessage.Type, danger = false) =>
-    Button(h, { props: { type: 'button' }, onPress })
-      .attr('role', 'menuitem')
-      .attr('data-action', action)
-      .class(classes(styles.menuItem, danger && styles.menuDanger))
-      .on('keydown', escape)
-      .children(label)
-  return h.div
-    .attr('data-menu-items', '')
-    .attr('role', 'menu')
-    .attr('aria-label', `Actions for ${nameOf(row)}`)
-    .class(styles.menu)
-    .children(
-      item('open-thread', 'Open thread', WorkspacesMessage.ClickedOpenThread({ thread: row.thread })),
-      item('diff', 'Show diff', WorkspacesMessage.ClickedDiff({ thread: row.thread })),
-      item('copy-path', 'Copy path', WorkspacesMessage.ClickedCopyPath({ path: row.path })).attr('data-tip', row.path),
-      item('remove', 'Remove workspace…', WorkspacesMessage.ClickedRemove({ thread: row.thread, path: row.path }), true),
-    )
+const rowActions = [
+  { value: 'open-thread', label: 'Open thread' },
+  { value: 'diff', label: 'Show diff' },
+  { value: 'copy-path', label: 'Copy path' },
+  { value: 'remove', label: 'Remove workspace…' },
+]
+
+const pickedAction = (row: LandingRow, action: string) => {
+  if (action === 'open-thread') return WorkspacesMessage.ClickedOpenThread({ thread: row.thread })
+  if (action === 'diff') return WorkspacesMessage.ClickedDiff({ thread: row.thread })
+  if (action === 'copy-path') return WorkspacesMessage.ClickedCopyPath({ path: row.path })
+  return WorkspacesMessage.ClickedRemove({ thread: row.thread, path: row.path })
+}
+
+/** The row's `⋯`: Open thread, Diff, Copy path, then the destructive Remove last. */
+const rowMenu = WorkspacesDef.fragment((h, row: LandingRow, open: boolean) => {
+  const name = nameOf(row)
+  return Menu(h, {
+    key: `row-menu-${row.thread}`,
+    props: { open, id: `workspace-row-menu-${row.thread}`, items: rowActions, side: 'bottom', align: 'end' },
+    onEmit: {
+      Picked: ({ value }) => pickedAction(row, value),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => WorkspacesMessage.OpenedMenu({ thread: row.thread }),
+      RequestedClose: () => WorkspacesMessage.ClosedMenu(),
+    },
+    view: (menu: MenuParts) =>
+      h.span.children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('data-action', 'menu')
+          .attr('aria-label', `More actions for ${name}`)
+          .class(classes(buttonClasses.iconSm, phoneTargets))
+          .ref(menuRef(row.thread))
+          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+        menu.positioner(h.div.class(headerChip.positioner)).children(
+          menu
+            .popup(h.div.class(headerChip.popup))
+            .attr('data-menu-items', open ? '' : undefined)
+            .attr('aria-label', `Actions for ${name}`)
+            .children(
+              ...rowActions.map(action =>
+                menu
+                  .item({ element: h.div, value: action.value })
+                  .attr('data-action', action.value)
+                  .attr('data-tip', action.value === 'copy-path' ? row.path : undefined)
+                  .class(classes(headerChip.entry, action.value === 'remove' && styles.menuDanger))
+                  .children(action.label),
+              ),
+            ),
+        ),
+      ),
+  })
 })
 
 const diffView = WorkspacesDef.fragment((h, model: WorkspacesModel) =>
@@ -639,7 +644,6 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
   const thread = row.thread
   const menuOpen = model.menu === thread
   const name = nameOf(row)
-  const closesOnEscape = (key: string) => (key === 'Escape' && menuOpen ? WorkspacesMessage.ClosedMenu() : undefined)
   const landable = row.state === 'ready' || row.state === 'stale'
   return h.li
     .key(thread)
@@ -647,7 +651,6 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
     .attr('data-workspace', thread)
     .attr('data-state', row.state)
     .attr('data-menu', menuOpen ? 'true' : 'false')
-    .on('keydown', ({ key }) => closesOnEscape(key))
     .children(
       h.div.class(styles.thread).children(
         h.div.class(styles.titleLine).children(
@@ -691,16 +694,8 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
               .attr('data-action', 'review')
               .class(classes(buttonClasses.ghostSm, phoneTargets))
               .children('Review'),
-        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ToggledMenu({ thread }) })
-          .attr('data-action', 'menu')
-          .attr('aria-label', `More actions for ${name}`)
-          .attr('aria-haspopup', 'menu')
-          .attr('aria-expanded', menuOpen ? 'true' : 'false')
-          .class(classes(buttonClasses.iconSm, phoneTargets))
-          .ref(menuRef(thread))
-          .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+        rowMenu(h, row, menuOpen),
       ),
-      menuOpen ? rowMenu(h, row) : [],
       model.diffOf === thread ? diffView(h, model) : [],
     )
 })
@@ -901,7 +896,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
           danger: true,
         }),
       ),
-    ToggledMenu: ($, { thread }) => $.evolve({ menu: $.model.menu === thread ? '' : thread }),
+    OpenedMenu: ($, { thread }) => $.evolve({ menu: thread }),
     ClosedMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
     ClickedCopyPath: ($, { path }) => $.evolve({ menu: '' }).run(CopyPath.make({ path })),
     Copied: ($, { message }) => $.evolve({ notice: message }),

@@ -1,4 +1,3 @@
-import { runsList } from '@notrecode/runs/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip } from './ui-metadata.ts'
 import {
@@ -29,6 +28,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
 import { entries as accountsRows } from './exposures.ts'
+import { guardHookContributions, guardHookExposures } from './codex-guard-hook.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import { accountsImportFrom } from './import-contracts.ts'
 import { importFromDsh, importFromExposure } from './import-dsh.ts'
@@ -61,7 +61,7 @@ import {
   NoAccountAvailable,
   type Skipped,
   accountsWorking,
-  AccountStoreFailure,
+  accountsQuotaHistory,
   accountsThread,
   AccountKind,
   accountsUseForThread,
@@ -75,12 +75,14 @@ import {
   accountsModelSettingsUpdate,
   accountsRecovery,
   accountsClearRefusal,
+  guardHookOperations,
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
-import { type CatalogReading, type CliKind, codexCachedReading, codexModelsCacheFile, readCatalog } from './cli-catalog.ts'
+import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
+import { workingChanges, workingNow } from './working.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
@@ -146,6 +148,7 @@ const defaultAgents = {
   opencode: 'opencode',
   copilot: 'copilot',
   vibe: 'vibe',
+  antigravity: 'antigravity',
 } satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
 
@@ -207,6 +210,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     version: '0.1.0',
     operations: [
       ...accountsOperations,
+      ...guardHookOperations,
       accountsImportFrom,
       ...accountPanelOperations,
       ...provisionOperations,
@@ -388,17 +392,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ),
       )
 
-      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
       /** Before a local Claude turn, the profile trusts the folders the person trusts in their own Claude. */
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
           ? carryClaudeTrust(account.profileDir).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
           : Effect.void
 
-      const leaseFor = (account: Account, host: string): ExternalAccountLease =>
+      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
+      const leaseFor = (account: Account, host: string): Effect.Effect<ExternalAccountLease> =>
         host === localHost
-          ? { account: account.id, environment: accounts.leaseEnvironmentOf(account) }
-          : { account: account.id, environment: accounts.leaseEnvironmentOf(account), host }
+          ? Effect.map(accounts.ownsProfile(account), ownsHome => ({ account: account.id, environment: accounts.leaseEnvironmentOf(account), ownsHome }))
+          : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host })
 
       interface StrictLeaseInput {
         readonly threadId: string
@@ -483,7 +487,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
             accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false }).pipe(
               Effect.tap(selection => prepareLease(selection.account, host)),
-              Effect.map((selection): StrictAnswer => ({ _tag: 'Lease', lease: leaseFor(selection.account, host) })),
+              Effect.flatMap(selection => leaseFor(selection.account, host)),
+              Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
               Effect.catch(error =>
                 error._tag === 'NoAccountAvailable'
                   ? Effect.succeed(noStrictAnswer(error.skipped, null))
@@ -669,6 +674,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // models to pick; `cli.<kind>.models` replaces the list whole, and either stays `configured` until a read answers.
           configured: override?.models ?? maintainedModelIds[kind],
           configuredAliases: kind === 'claude' ? maintainedAliases.claude : {},
+          extraModels: override?.extraModels ?? [],
         }
       }
       const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
@@ -676,18 +682,31 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        * One profile's catalog, re-read when its record is older than the TTL. A profile that lives on a worker is not
        * read here: a remote read would spend that machine's time without the owner asking.
        */
-      const catalogOf = (account: Account, read = true): Effect.Effect<CatalogReading, never, Kernel> =>
+      const catalogOf = (account: Account, read = true): Effect.Effect<CatalogReading, never, Kernel> => {
+        const kind = account.kind
+        if (!isCliKind(kind) || account.profileDir === null || account.host !== localHost)
+          return Effect.succeed({ ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' })
+        // The installation's additions follow whatever answered, and are never recorded as what the CLI listed.
+        return Effect.map(profileCatalogOf({ account, kind, profileDir: account.profileDir, read }), reading =>
+          withExtraModels({ reading, extraModels: cliOf(kind).extraModels, kind }),
+        )
+      }
+      const profileCatalogOf = (input: {
+        readonly account: Account
+        readonly kind: CliKind
+        readonly profileDir: string
+        readonly read: boolean
+      }): Effect.Effect<CatalogReading, never, Kernel> =>
         Effect.gen(function* () {
-          if (!isCliKind(account.kind) || account.profileDir === null || account.host !== localHost)
-            return { ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' }
-          const kind = account.kind
+          const { account, kind, profileDir, read } = input
           const key = `${kind}:${account.id}`
           const lastRead = (yield* Ref.get(catalogs))[key]
-          // Codex refreshes its own cache on every run: a newer fetch there beats this plugin's last read, with no process.
+          // Codex and Vibe refresh their own cache when they run: a newer fetch there beats this plugin's last read, with no
+          // process, and a CLI with no catalog read of its own answers from its cache however old.
+          const cache = profileModelCacheOf(kind)
           const cached =
-            kind === 'codex'
-              ? Option.flatMap(yield* Effect.option(fs.readFileString(path.join(account.profileDir, codexModelsCacheFile))), codexCachedReading)
-              : Option.none()
+            cache === undefined ? Option.none() : Option.flatMap(yield* Effect.option(fs.readFileString(path.join(profileDir, cache.file))), cache.parse)
+          if (cache?.alone === true && Option.isSome(cached)) return cached.value.reading
           const recorded = Option.isSome(cached) && (lastRead === undefined || cached.value.at > lastRead.at) ? cached.value : lastRead
           const now = yield* Clock.currentTimeMillis
           if (recorded !== undefined && now - recorded.at < catalogTtl) return recorded.reading
@@ -714,6 +733,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             configured: cli.configured,
             configuredAliases: cli.configuredAliases,
             environment: accounts.environmentOf(account),
+            directory: profileDir,
             runner: localRunner,
             timeout: catalogTimeout,
           })
@@ -731,6 +751,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         vibe: 'mistral',
         opencode: '',
         copilot: null,
+        antigravity: null,
         api: '',
       } satisfies Readonly<Record<AccountKind, string | null>>
       /** Whether `id` is an operation of this kernel: the models plugin is optional next to ai-accounts. */
@@ -809,15 +830,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // order. Merged, a favourite on any account leads, then the best place any account gives the model.
           for (const { view, reading, offered } of read)
             offered.forEach(({ id, favorite }, position) => {
+              const listed = reading.state === 'discovered' && !(reading.extra ?? []).includes(id)
               const known = merged.get(id) ?? {
-                source: reading.state === 'discovered' ? ('discovered' as const) : ('configured' as const),
+                source: listed ? ('discovered' as const) : ('configured' as const),
                 accounts: [],
                 available: false,
                 favorite: false,
                 position,
               }
               merged.set(id, {
-                source: known.source === 'discovered' || reading.state === 'discovered' ? 'discovered' : 'configured',
+                source: known.source === 'discovered' || listed ? 'discovered' : 'configured',
                 accounts: [...known.accounts, view.account.id],
                 available: known.available || usable(view),
                 favorite: known.favorite || favorite,
@@ -864,7 +886,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           match: { keys: [agent] },
           run: () => {
             const override = decoded.cli?.[kind]
-            return Effect.succeed(override === undefined ? null : { binary: override.binary, args: override.args ?? [] })
+            // A model list alone leaves the runtime on its own CLI: only a binary or leading args change what it starts.
+            return Effect.succeed(
+              override === undefined || (override.binary === undefined && override.args === undefined)
+                ? null
+                : { binary: override.binary ?? drivers[kind].binary, args: override.args ?? [] },
+            )
           },
         }),
         contribute(agentExternalAccount).impl({
@@ -891,7 +918,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                * eligible, so an unread account is never silently dropped for a model nobody checked.
                */
               const unlisted =
-                input.model === undefined
+                input.model === undefined || cliOf(kind).extraModels.includes(input.model)
                   ? []
                   : Object.entries(yield* Ref.get(catalogs))
                       // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
@@ -911,7 +938,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 accounts.refreshInBackground({ kind, host }).pipe(
                   Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false })),
                   Effect.tap(selection => prepareLease(selection.account, host)),
-                  Effect.map((selection): ExternalAccountLease => leaseFor(selection.account, host)),
+                  Effect.flatMap(selection => leaseFor(selection.account, host)),
                   Effect.result,
                 )
               const local = yield* leaseAt(localHost)
@@ -987,7 +1014,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           match: { keys: [agent] },
           run: input =>
             accounts.markRefused({ account: input.account, refusal: input.reason, message: input.message.slice(0, 500) }).pipe(
-              Effect.as({ retry: true }),
+              // A per-model quota spends one group of models, not the account: the turn fails with the CLI's own message.
+              Effect.as({ retry: input.reason !== 'quota' || drivers[kind].quotaPerModel !== true }),
               Effect.catch(error =>
                 Effect.as(Effect.logWarning('could not record the refused account; not retrying another one', { account: input.account, error: error._tag }), {
                   retry: false,
@@ -1053,7 +1081,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmappedModels,
         unmappedCli,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
-        contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.fromPubSub(store.changes) }),
+        contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.merge(Stream.fromPubSub(store.changes), workingChanges(store)) }),
         threadFactsContribution,
         contribute(accountsThread).impl({
           name: 'sqlite',
@@ -1078,29 +1106,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
             }),
         }),
+        contribute(accountsQuotaHistory).impl({
+          name: 'sqlite',
+          run: input => Effect.map(store.quotaHistory(input), readings => ({ readings })),
+        }),
         contribute(accountsWorking).impl({
           name: 'sqlite',
-          run: () =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              // A kernel without runs has nothing going: every account works for no thread.
-              if (Option.isNone(yield* Effect.option(kernel.operation(runsList.id)))) return []
-              const active = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
-              const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
-              const byAccount = new Map<string, Set<string>>()
-              for (const row of yield* store.routed(threads)) byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? new Set()).add(row.thread_id))
-
-              return [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))
-            }).pipe(
-              Effect.mapError(error =>
-                error._tag === 'AccountStoreFailure'
-                  ? error
-                  : new AccountStoreFailure({
-                      message: `read the running turns: ${error._tag}`,
-                      hint: 'Check `notre runs list`, then open the status bar again.',
-                    }),
-              ),
-            ),
+          run: () => Effect.map(workingNow(store), byAccount => [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))),
         }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
@@ -1127,6 +1139,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
         contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
+        ...guardHookContributions(store),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
@@ -1196,7 +1209,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               }),
           }),
         ),
-        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
+        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, ...guardHookExposures, importFromExposure] })),
         // The harness catalog's accounts rows, next to their operations since wave 6c: marked `harnessDefault` so
         // `mcp.defaultExposures: false` still drops them.
         whenLoaded(exposeTools({ name: 'ai-accounts-catalog', defaults: true, entries: accountsRows })),

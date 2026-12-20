@@ -7,10 +7,11 @@ import { RuntimeDefaults } from '@notrecode/runtime-contracts/services'
 import { Effect, Layer, Option, type Types } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin } from './approvals.ts'
 import type { ToolsConfig } from './builtin.ts'
-import { anyPathOperations, ApprovalMode, approvalOperations, shellMutations, toolOperations } from './contracts.ts'
+import { anyPathOperations, ApprovalMode, approvalOperations, shellGuardOperations, shellMutations, toolOperations } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { processEnvironment, toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
 import { ShellJobs } from './shell.ts'
+import { shellGuardContribution } from './shell-guard.ts'
 import { Workspace } from './workspace.ts'
 
 /**
@@ -39,12 +40,13 @@ export const toolsPlugins = (config: ToolsConfig) => {
   const tools = definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...shellGuardOperations],
     setup: Effect.gen(function* () {
       const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
       // No project, nothing to resolve in: the file and shell tools stay off (their operations stay declared and the
       // agent's tool list leaves them out), but the environment an external CLI agent starts from still exists.
-      if (project === null) return [processEnvironment()]
+      // The spawn guard a launched Claude Code or Codex session's shell hook claims through needs no project either.
+      if (project === null) return [processEnvironment(), yield* shellGuardContribution()]
       const participant = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.participant
       const settings: ToolsCoreOptions = {
         readRoots: config.readRoots,

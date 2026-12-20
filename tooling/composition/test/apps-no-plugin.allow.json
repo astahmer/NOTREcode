@@ -40,7 +40,7 @@
     "apps/web/src/web/shell/fleet-link.ts": 1,
     "apps/web/src/web/shell/layout-store.ts": 1,
     "apps/web/src/web/shell/page-registry.ts": 2,
-    "apps/web/src/web/shell/page-views.ts": 3,
+    "apps/web/src/web/shell/page-views.ts": 5,
     "apps/web/src/web/shell/panel-places.ts": 1,
     "apps/web/src/web/shell/plugin-contributions.ts": 2,
     "apps/web/src/web/shell/plugin-island.ts": 1,
@@ -49,9 +49,9 @@
     "apps/web/src/web/shell/root.ts": 1,
     "apps/web/src/web/shell/settings-sections-part.ts": 1,
     "apps/web/src/web/shell/shell-layout.ts": 1,
-    "apps/web/src/web/shell/shell-model.ts": 3,
+    "apps/web/src/web/shell/shell-model.ts": 2,
     "apps/web/src/web/shell/shell-subscriptions.ts": 7,
-    "apps/web/src/web/shell/shell-update.ts": 10,
+    "apps/web/src/web/shell/shell-update.ts": 8,
     "apps/web/src/web/shell/shell-view.ts": 12,
     "apps/web/src/web/shell/status-items.ts": 1,
     "apps/web/src/web/shell/tab-menu.ts": 3,
@@ -66,8 +66,6 @@
     "apps/web/src/web/views/palette-rows.ts": 2,
     "apps/web/src/web/views/palette-scopes.ts": 2,
     "apps/web/src/web/views/palette-tools-body.ts": 2,
-    "apps/web/src/web/views/queue-component.ts": 3,
-    "apps/web/src/web/views/thread-context-component.ts": 3,
     "apps/web/src/web/web-settings.ts": 1
   }
 }

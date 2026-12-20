@@ -221,8 +221,7 @@ const rewindNotice = (result: RewindResult): string => {
       `Files restored in ${result.files.workspacePath}: ${result.files.restored} put back, ${result.files.removed} removed${result.files.conflicted ? ' (conflicted: resolve them in the workspace)' : ''}.`,
     )
   }
-  if (result.conversation !== null)
-    parts.push(`Conversation forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId}.`)
+  if (result.conversation !== null) parts.push(`Thread forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId}.`)
   return parts.join(' ')
 }
 
@@ -319,7 +318,7 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
       $.evolve({ pending: checkpointId, notice: '' }).run(
         AskConfirm.make({
           title: 'Rewind to this checkpoint?',
-          body: 'The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.',
+          body: 'The files are restored and the thread continues in a fork; messages after this checkpoint stay in this thread.',
           confirmLabel: 'Rewind',
           danger: true,
         }),

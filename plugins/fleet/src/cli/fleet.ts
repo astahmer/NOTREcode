@@ -1,8 +1,8 @@
 import { type CliFailure, defineCliCommand, failure, Output, render, Server } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { TableLayout } from '@notrecode/runtime-contracts/render'
-import { Effect, Schema, Terminal } from 'effect'
-import { fleetEnroll, fleetWorkers, type WorkerSummary } from '../contracts.ts'
+import { Clock, Effect, Schema, Terminal } from 'effect'
+import { type FleetHost, fleetEnroll, fleetHosts, fleetHostSet, fleetWorkers, type WorkerSummary } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -143,4 +143,96 @@ export const fleetWorkersCommand = defineCliCommand({
   args: noFields,
   flags: Schema.Struct({}),
   run: workers,
+})
+
+/** A host's state as one cell: `paused · 59 min left`, `paused until resumed`, or its status, as the panel words it. */
+const hostState = (host: FleetHost, now: number) => {
+  if (!host.paused) return host.status
+  if (host.pausedUntil === null) return 'paused until resumed'
+  return `paused · ${Math.max(1, Math.ceil((host.pausedUntil - now) / 60_000))} min left`
+}
+
+const hostTable = (hosts: ReadonlyArray<FleetHost>, now: number) => ({
+  columns: ['host', 'state', 'slots', 'busy', 'weight', 'note'],
+  rows: hosts.map(host => [
+    host.name === '' ? host.id : `${host.name} (${host.id})`,
+    hostState(host, now),
+    `${host.slots}`,
+    `${host.outstanding}`,
+    `×${host.weight}`,
+    host.note === '' ? '-' : host.note,
+  ]),
+})
+
+/** Every machine the coordinator knows, connected or not, with its pause: what `notre fleet pause` and `resume` act on. */
+const hosts = Effect.fn('fleet hosts')(function* () {
+  const server = yield* Server
+  const out = yield* Output
+  const known = yield* onFleet(server.invoke(fleetHosts, {}))
+  yield* render(
+    known,
+    known.hosts.length === 0
+      ? Effect.forEach(
+          presentation.emptyState({
+            subject: 'no hosts known',
+            scope: 'to this coordinator',
+            next: { command: 'notre fleet enroll', why: 'prints the join command for the other machine' },
+          }),
+          line => out.line(line),
+        )
+      : Effect.gen(function* () {
+          const width = yield* terminalWidth
+          const now = yield* Clock.currentTimeMillis
+          const table = TableLayout.lines({ table: hostTable(known.hosts, now), after: [], width })
+          yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
+          const paused = known.hosts.filter(host => host.paused).length
+          yield* out.status(
+            `${TextKit.plural({ count: known.hosts.length, one: 'host' })} · ${known.hosts.filter(host => host.connected).length} connected · ${paused} paused`,
+          )
+        }),
+  )
+})
+
+/** Pauses one host: placement skips it from now on, and the work it already holds finishes there. */
+const pause = Effect.fn('fleet pause')(function* (options: { readonly host: string; readonly minutes: number }) {
+  const server = yield* Server
+  const out = yield* Output
+  const host = yield* onFleet(server.invoke(fleetHostSet, { host: options.host, pauseMinutes: options.minutes }))
+  const now = yield* Clock.currentTimeMillis
+  yield* render(host, out.line(`${host.id}: ${hostState(host, now)}; work it holds finishes, \`notre fleet resume ${host.id}\` lets new work in`))
+})
+
+/** Ends a host's pause now, so placement considers it again. */
+const resume = Effect.fn('fleet resume')(function* (options: { readonly host: string }) {
+  const server = yield* Server
+  const out = yield* Output
+  const host = yield* onFleet(server.invoke(fleetHostSet, { host: options.host, resume: true }))
+  const now = yield* Clock.currentTimeMillis
+  yield* render(host, out.line(`${host.id}: ${hostState(host, now)}`))
+})
+
+const hostArg = Schema.Struct({ host: Schema.String.annotate({ description: 'The host id `notre fleet hosts` lists.' }) })
+
+export const fleetHostsCommand = defineCliCommand({
+  args: noFields,
+  flags: Schema.Struct({}),
+  run: hosts,
+})
+
+export const fleetPauseCommand = defineCliCommand({
+  args: hostArg,
+  flags: Schema.Struct({
+    minutes: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 * 24 * 60 })).annotate({
+        description: 'Resume on its own after this many minutes (at most 7 days). Default: 0, paused until `notre fleet resume`.',
+      }),
+    ),
+  }),
+  run: ({ args, flags }) => pause({ host: args.host, minutes: flags.minutes ?? 0 }),
+})
+
+export const fleetResumeCommand = defineCliCommand({
+  args: hostArg,
+  flags: Schema.Struct({}),
+  run: ({ args }) => resume({ host: args.host }),
 })

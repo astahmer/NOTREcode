@@ -198,14 +198,22 @@ const serveIndex = Effect.fn('index serve')(function* (request: HttpServerReques
   })
 })
 
+/** `If-None-Match` lists one or more validators (RFC 9110 §13.1.2): any of them naming this file's is a match. */
+const matchesEtag = (request: HttpServerRequest.HttpServerRequest, etag: string): boolean =>
+  (request.headers['if-none-match'] ?? '').split(',').some(tag => tag.trim() === etag)
+
 const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) {
+  // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever. The rest (the
+  // view tables, the manifest, the worker, the icons) keeps its name across builds, so the browser revalidates it and an
+  // unchanged file costs a 304 instead of its bytes.
+  const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
+  // One weak validator for both encodings: the gzip and the decoded bytes are the same file.
+  const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl, etag: asset.etag, vary: 'accept-encoding' }
+  if (matchesEtag(request, asset.etag)) return HttpServerResponse.empty({ status: 304, headers: cachedHeaders })
   const gzipped = acceptsGzip(request)
   const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
+  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip' } : cachedHeaders
 
-  // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever.
-  const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-  const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl }
-  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip', vary: 'accept-encoding' } : cachedHeaders
   return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
 })
 

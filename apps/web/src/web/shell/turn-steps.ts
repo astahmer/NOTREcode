@@ -3,7 +3,7 @@ import { type RunEvent, RunStates, runsGet, runsWatch } from '@notrecode/runs/co
 import { webServerTurns } from '@notrecode/web-app/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageTurns, type TurnStep } from '@notrecode/web-plugin/page-sources'
-import { Effect, Stream } from 'effect'
+import { Effect, Result, Stream } from 'effect'
 
 /** A fleet row sees only agent events, not the paired server's cancelled run lifecycle. */
 const ended = (event: AgentEvent) => event._tag === 'TurnFinished' || event._tag === 'Interrupted'
@@ -11,14 +11,8 @@ const ended = (event: AgentEvent) => event._tag === 'TurnFinished' || event._tag
 /** What one `agent.events` step says a thread is doing: a turn that ended is idle again, one parked on an approval waits. */
 const stateOf = (event: AgentEvent): TurnStep['state'] => (ended(event) ? null : event._tag === 'ApprovalNeeded' ? 'waiting' : 'running')
 
-/**
- * Whether a step changes the thread list itself: a thread is created before its run starts, so the first step of a turn
- * lists it while it runs; a finished turn also moves its age and order. Other steps change nothing the list shows.
- */
-const refreshes = (event: AgentEvent): boolean => ended(event) || (event._tag === 'StepStarted' && event.step === 1)
-
 /** One `agent.events` step as the thread list reads it. */
-const turnStepOf = (event: AgentEvent): TurnStep => ({ threadId: event.threadId, state: stateOf(event), refresh: refreshes(event) })
+const turnStepOf = (event: AgentEvent): TurnStep => ({ threadId: event.threadId, state: stateOf(event) })
 
 /**
  * The step a run's lifecycle is for a run whose thread this page knows. A run that ended leaves its row idle and reads the facts
@@ -30,13 +24,40 @@ const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | 
   const threadId = threadOf(entry.runId)
   const event = entry.event
   if (threadId === undefined || event._tag !== 'Lifecycle') return undefined
-  if (RunStates.isTerminal(event.state)) return { threadId, state: null, refresh: true }
+  if (RunStates.isTerminal(event.state)) return { threadId, state: null }
   // A run parked on work that still goes on (a CLI session's background tasks, a timer) works; an answer moves any run.
   // The same reading as `ThreadSections.rowStateOfRun` (what `threads.facts` makes of these states), so the counts agree;
   // spelled here because an app reaches a plugin only through the kernel (composition guard G1).
   if (event.state !== 'waiting' && event.answered === undefined) return undefined
-  return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' ? 'waiting' : 'running', refresh: false }
+  return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' ? 'waiting' : 'running' }
 }
+
+/** A row's step and the run it came from. */
+interface RunStep {
+  readonly runId: string
+  readonly step: TurnStep
+}
+
+/**
+ * The steps as the rows take them: a run that ends clears its row only when no other run on that thread moved it since.
+ * A CLI session's background run that ends mid-turn would otherwise drop a working lead to Idle until its next step.
+ */
+const heldSteps = <E, R>(steps: Stream.Stream<RunStep, E, R>): Stream.Stream<TurnStep, E, R> =>
+  Stream.suspend(() => {
+    const movedBy = new Map<string, string>()
+    return steps.pipe(
+      Stream.filterMap(entry => {
+        const threadId = entry.step.threadId
+        if (entry.step.state !== null) {
+          movedBy.set(threadId, entry.runId)
+          return Result.succeed(entry.step)
+        }
+        if ((movedBy.get(threadId) ?? entry.runId) !== entry.runId) return Result.failVoid
+        movedBy.delete(threadId)
+        return Result.succeed(entry.step)
+      }),
+    )
+  })
 
 /** Whether a lifecycle change moves a row: the run ended, or someone answered its approval. */
 const movesRow = (entry: RunEvent): boolean =>
@@ -51,7 +72,7 @@ const lifecycleSteps = <E, R>(options: {
   readonly entries: Stream.Stream<RunEvent, E, R>
   readonly threads: Map<string, string>
   readonly threadOf: (runId: string) => Effect.Effect<string | null>
-}): Stream.Stream<TurnStep, E, R> =>
+}): Stream.Stream<RunStep, E, R> =>
   options.entries.pipe(
     Stream.mapEffect(entry =>
       options.threads.has(entry.runId) || !movesRow(entry)
@@ -63,8 +84,10 @@ const lifecycleSteps = <E, R>(options: {
             }),
           ),
     ),
-    Stream.map(entry => lifecycleStepOf(entry, runId => options.threads.get(runId))),
-    Stream.filter((step): step is TurnStep => step !== undefined),
+    Stream.filterMap(entry => {
+      const step = lifecycleStepOf(entry, runId => options.threads.get(runId))
+      return step === undefined ? Result.failVoid : Result.succeed({ runId: entry.runId, step })
+    }),
   )
 
 /** How the page reads a turn's steps and its run's lifecycle as the thread list's rows. */
@@ -72,6 +95,7 @@ export class TurnSteps {
   static readonly ofEvent = turnStepOf
   static readonly ofLifecycle = lifecycleStepOf
   static readonly ofLifecycles = lifecycleSteps
+  static readonly held = heldSteps
 }
 
 /**
@@ -87,7 +111,7 @@ export const turnSteps = Stream.unwrap(
         Stream.filter(isAgentProgress),
         Stream.map(delivery => {
           threads.set(delivery.event.runId, delivery.event.threadId)
-          return turnStepOf(delivery.event)
+          return { runId: delivery.event.runId, step: turnStepOf(delivery.event) }
         }),
       )
       const answers = lifecycleSteps({
@@ -100,10 +124,10 @@ export const turnSteps = Stream.unwrap(
           ),
       })
       const fleet = client.stream(webServerTurns, {}).pipe(
-        Stream.map(turnStepOf),
+        Stream.map(event => ({ runId: event.runId, step: turnStepOf(event) })),
         Stream.catch(() => Stream.empty),
       )
-      return Stream.merge(Stream.merge(Stream.merge(turns, answers), pageTurns.answeredHere), fleet)
+      return Stream.merge(heldSteps(Stream.merge(Stream.merge(turns, answers), fleet)), pageTurns.answeredHere)
     }),
   ),
 )

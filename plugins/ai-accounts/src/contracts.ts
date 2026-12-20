@@ -8,7 +8,7 @@ export const Millis = Count.annotate({ description: 'Epoch milliseconds, from th
 const Percent = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
 
 /** A subscription CLI (`claude`, `codex`, `opencode`, `copilot`, `vibe`) or an API key (`api`). */
-export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api'] as const
+export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity', 'api'] as const
 export const AccountKind = Schema.Literals(accountKinds)
 export type AccountKind = typeof AccountKind.Type
 
@@ -22,7 +22,7 @@ export const localHost = 'local'
 const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/))
 
 const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)).annotate({ format: secretReferenceFormat })
-const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
+export const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
 
 export const Account = Schema.Struct({
   id: AccountId,
@@ -38,6 +38,7 @@ export const Account = Schema.Struct({
   enabled: Schema.Boolean,
   /** Lower runs first under the `priority` strategy and breaks ties under the others. */
   priority: Schema.Int,
+  /** `council` keeps the account for councils: routing skips it unless a request asks for that label. */
   labels: Schema.Array(Label),
   /** API-key accounts: the only `<provider>/<model>` ids routing may send to this account; absent = every model. */
   models: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -52,7 +53,8 @@ export const Account = Schema.Struct({
 })
 export type Account = typeof Account.Type
 
-export const AuthState = Schema.Literals(['authenticated', 'unauthenticated', 'unknown'])
+/** `unverified`: an API key's secret resolves, and no provider answer has confirmed or refused it yet. */
+export const AuthState = Schema.Literals(['authenticated', 'unverified', 'unauthenticated', 'unknown'])
 export type AuthState = typeof AuthState.Type
 
 /** The account a CLI reports as signed in: an email, an organization, or a provider login (a GitHub login). */
@@ -72,6 +74,11 @@ export const AuthStatus = Schema.Struct({
   identity: Schema.optionalKey(Identity),
   /** Why, in words, with the next step when it is not authenticated. */
   detail: Schema.String,
+  /**
+   * What the provider itself answered about an API key (a usage read it accepted, a turn it refused): a status check that
+   * only sees the secret resolve keeps this reading, until accounts.clearRefusal lifts a refusal.
+   */
+  providerAnswer: Schema.optionalKey(Schema.Literals(['accepted', 'refused'])),
   /** The subscription plan the CLI's status names (`max`, `team`); absent when it names none. */
   plan: Schema.optional(Schema.String),
   checkedAt: Millis,
@@ -132,6 +139,11 @@ export const AccountView = Schema.Struct({
   auth: Schema.NullOr(AuthStatus),
   /** The last quota read, or null before the first one. */
   quota: Schema.NullOr(Quota),
+  /**
+   * When `accounts.refresh` would next re-read this account through its CLI (a past time: due now); null while it reads
+   * nothing (turned off, or spent with no known end). A view refreshes then instead of on a timer.
+   */
+  readDueAt: Schema.NullOr(Millis),
 })
 export type AccountView = typeof AccountView.Type
 
@@ -397,6 +409,25 @@ export const accountsObserveRateLimits = defineOperation({
   error: AccountsError,
 })
 
+/** One quota reading held over a span: equal readings in a row are one span, from the first to the last time it was read. */
+export const QuotaReadingSpan = Schema.Struct({ firstAt: Millis, lastAt: Millis, windows: Schema.Array(QuotaWindow) })
+export type QuotaReadingSpan = typeof QuotaReadingSpan.Type
+
+export const accountsQuotaHistory = defineOperation({
+  id: 'accounts.quotaHistory',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "One account's recorded quota readings over a window, oldest first: each distinct reading with the first and last time it was read, starting with the one in force when the window opens. Only readings with windows are kept. Reads only stored state; no CLI runs.",
+  input: Schema.Struct({
+    account: AccountId,
+    from: Millis.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
+    to: Millis.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+  }),
+  output: Schema.Struct({ readings: Schema.Array(QuotaReadingSpan) }),
+  error: AccountsError,
+})
+
 export const accountsRefresh = defineOperation({
   id: 'accounts.refresh',
   kind: 'query',
@@ -472,7 +503,7 @@ export const accountsSelect = defineOperation({
 })
 
 export const DetectedLogin = Schema.Struct({
-  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']),
+  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']),
   /** The CLI's default profile directory (or what was found instead of it). */
   profileDir: Schema.String,
   /** False when what was found cannot back an account (the `gh copilot` extension). */
@@ -510,7 +541,7 @@ export const accountsAdopt = defineOperation({
   exposure: ['admin'],
   description:
     "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
-  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))) }),
+  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']))) }),
   output: Schema.Struct({
     adopted: Schema.Array(Account),
     skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })),
@@ -635,10 +666,13 @@ export const accountsUseForThread = defineOperation({
   error: AccountsError,
 })
 
-/** One write to the accounts store: what changed, on which account. */
+/**
+ * One change to an account: its row (`added`, `updated`, `removed`), what it reads or where it routes (`state`), a
+ * reading that only moved its time (`checked`), or the threads it works for (`working`, a run started or ended under it).
+ */
 export const AccountChange = Schema.Struct({
   account: Schema.String,
-  change: Schema.Literals(['added', 'updated', 'removed', 'state']),
+  change: Schema.Literals(['added', 'updated', 'removed', 'state', 'checked', 'working']),
 })
 export type AccountChange = typeof AccountChange.Type
 
@@ -647,7 +681,7 @@ export const accountsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Every write to the stored accounts, as it is written (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading): what a live view follows to read `accounts.list` again. Read-only.',
+    'Every change to an account, as it happens (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading, a reading that only moved its time, the threads it works for): what a live view follows to read `accounts.list` or `accounts.working` again. A write that changes nothing is not sent. Read-only.',
   input: Schema.Struct({}),
   output: AccountChange,
 })
@@ -655,6 +689,7 @@ export const accountsWatch = defineOperation({
 export const accountsOperations = [
   accountsList,
   accountsWatch,
+  accountsQuotaHistory,
   accountsWorking,
   accountsThread,
   accountsUseForThread,

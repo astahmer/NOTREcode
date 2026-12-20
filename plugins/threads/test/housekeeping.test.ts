@@ -201,7 +201,7 @@ describe('auto-archive housekeeping', () => {
       assert.isTrue(Option.isNone(yield* Queue.poll(archived)))
       const state = yield* kernel.invoke(threadsHousekeeping, {})
       assert.isFalse(state.enabled)
-      assert.strictEqual(state.settleAfterHours, 24, 'the read still reports the defaults the sweeper would use')
+      assert.strictEqual(state.settleAfterHours, 6, 'the read still reports the defaults the sweeper would use')
       assert.strictEqual(state.archiveAfterDays, 7)
     }).pipe(Effect.provide(database)),
   )

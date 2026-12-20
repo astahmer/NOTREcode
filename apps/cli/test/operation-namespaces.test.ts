@@ -136,8 +136,8 @@ describe('operation ids are namespaced by the plugin that owns them', () => {
           "name the operation after its plugin (`<plugin>.<verb>`), or declare its namespace as `<namespace>.*` in the entry's manifest `capabilities.operations`",
         )
       }),
-    // Imports every built-in's contracts once, without running a setup.
-    30_000,
+    // Imports every built-in's contracts once, without running a setup: past 30 s on a lander under load.
+    60_000,
   )
 
   it.effect(
@@ -161,6 +161,6 @@ describe('operation ids are namespaced by the plugin that owns them', () => {
           'a namespace several plugins claim is a clash unless `sharedNamespaces` lists it with a reason; a listed one nobody shares any more is removed',
         )
       }),
-    30_000,
+    60_000,
   )
 })

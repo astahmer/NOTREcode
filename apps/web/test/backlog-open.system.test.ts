@@ -159,7 +159,7 @@ describe('a backlog item opens without moving the board', () => {
           yield* Effect.promise(() => desktop.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
 
           // The feed's box is the same composer.
-          yield* Effect.promise(() => desktop.locator('#backlog-layout-feed').click())
+          yield* Effect.promise(() => desktop.locator('[data-backlog-layout="feed"]').click())
           yield* waitFor(desktop, 'notre-composer-editor#backlog-dump')
           yield* Effect.promise(() => desktop.locator('notre-composer-editor#backlog-dump').click())
           yield* Effect.promise(() => desktop.keyboard.type('bug: login fails on Safari !1 #web'))

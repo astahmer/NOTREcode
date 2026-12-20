@@ -259,4 +259,15 @@ export const budgetsResume = defineOperation({
   error: BudgetsError,
 })
 
-export const operations = [budgetsList, budgetsGet, budgetsStatus, budgetsSet, budgetsRemove, budgetsOverride, budgetsResume] as const
+export const budgetsWatch = defineOperation({
+  id: 'budgets.watch',
+  kind: 'subscription',
+  exposure: ['default'],
+  description:
+    'Once on subscribing, then each time a budget is set, removed, overridden or resumed, each time a counted model call or a quota reading moves what `budgets.status` draws (a percent, a state, a held run or an override), and every 5 min for a window that rolls over, with when it was seen: what a live view follows to read `budgets.status` again. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ at: Schema.Number }),
+  error: BudgetsError,
+})
+
+export const operations = [budgetsList, budgetsGet, budgetsStatus, budgetsWatch, budgetsSet, budgetsRemove, budgetsOverride, budgetsResume] as const

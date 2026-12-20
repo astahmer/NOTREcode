@@ -1,7 +1,7 @@
 $ notre host targets (one scratch home, this Mac: no paired host, no fleet)
 $ notre host targets
 Local   This machine
-next: notre host metrics --host <host>
+next: notre host metrics --host <host> or --worker <id>
 $ notre host targets --json
 {
   "targets": [

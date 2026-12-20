@@ -57,7 +57,7 @@ describe('Settings › Budgets, a budget is three questions and one sentence', (
         // The unit belongs to the field: a dollar amount asks for dollars, and never for micro-dollars.
         .expect(Locator.attr('id', 'budget-unit'))
         .toHaveText('$')
-      s.click(inForm(Locator.attr('data-choice', 'metric-tokens')))
+      s.click(inForm(Locator.attr('data-choice-metric', 'tokens')))
       s.expect(Locator.attr('id', 'budget-sentence'))
         .toHaveText(/Use at most 25 tokens each month for the installation/iu)
         .expect(Locator.attr('id', 'budget-unit'))

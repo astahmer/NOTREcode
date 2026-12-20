@@ -5,6 +5,7 @@ export {
   FleetFailure,
   fleetAwaitWorker,
   fleetDrain,
+  fleetHandover,
   fleetEnroll,
   fleetRun,
   fleetWorkers,
@@ -12,6 +13,7 @@ export {
   testsRun,
 } from './contracts.ts'
 export { type Coordinator, makeCoordinator } from './coordinator.ts'
+export { HostRoster } from './host-roster.ts'
 export { fleetOperationIds, fleetPlugin } from './plugin.ts'
 
 export { SnapshotFailed, takeSnapshot } from './snapshot.ts'

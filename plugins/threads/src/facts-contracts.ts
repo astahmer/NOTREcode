@@ -87,6 +87,11 @@ export const ThreadCounts = Schema.Struct({
   /** Threads blocked on the caller: a turn waiting for an approval or a question waiting for an answer (Discord's mentions). */
   attention: Schema.Number,
   /**
+   * The settle delay in milliseconds (`threads.settleAfterHours`): the list settles a row whose last write is older
+   * between two reads, also a paired server's row its own server did not say settled.
+   */
+  settleAfter: Schema.Number,
+  /**
    * Each section's rows over every unarchived thread, placed by the list's own rules (`thread-sections.ts`): subagents
    * nested under their parent and empty drafts are in no section.
    */
@@ -98,6 +103,11 @@ export const ThreadCounts = Schema.Struct({
     idle: Schema.Number,
     done: Schema.Number,
   }),
+  /**
+   * The subagents a turn works or waits on, at any depth, with their ancestors root first (at most 100): the list draws
+   * them under Active, where a folded or unloaded parent hid them.
+   */
+  activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
 })
 
 export const threadsCounts = defineOperation({
@@ -105,7 +115,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none). `project` counts that project's threads only. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only. Read-only.",
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }),
     open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
@@ -113,6 +123,20 @@ export const threadsCounts = defineOperation({
     }),
   }),
   output: ThreadCounts,
+  error: ReadError,
+})
+
+/** Puts the caller's place at the end of every thread they have unread (the Unread preset's Mark all read); others' places stay. */
+export const threadsMarkAllRead = defineOperation({
+  id: 'threads.markAllRead',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only. Runs only when the user asked.",
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` marks the threads with no project." }),
+  }),
+  output: Schema.Struct({ marked: Schema.Number }),
   error: ReadError,
 })
 

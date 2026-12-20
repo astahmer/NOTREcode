@@ -3,6 +3,7 @@ import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
 import type { KernelClient } from '@notrecode/web-plugin/client'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { maxBytes, type Pending } from './attachments.ts'
 
@@ -111,6 +112,18 @@ export const loadImage = Effect.fn('image load')(function* (
         .pipe(Effect.flatMap(stored => loadImage(client, { uri: stored.uri, threadId: input.threadId, size: input.size }))),
     ),
   )
+})
+
+/** The paths of `paths` a read would refuse, each with the refusal said as the hover card says it, in one call. */
+export const checkImages = Effect.fn('images check')(function* (
+  client: KernelClient['Service'],
+  input: { readonly paths: ReadonlyArray<string>; readonly threadId: string },
+) {
+  const checked = yield* attachmentReads
+    .of()
+    .checkImages(client, input.threadId === '' ? { paths: input.paths } : { paths: input.paths, thread: input.threadId })
+
+  return checked.images.flatMap(image => (image.problem === null ? [] : [{ uri: image.path, reason: describeError(image.problem) }]))
 })
 
 /**

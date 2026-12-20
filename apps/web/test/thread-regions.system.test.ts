@@ -34,7 +34,7 @@ const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder'],
   'thread.composer.end': ['core:more', 'models.picker', 'core:context', 'core:send'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
   'thread.composer.meter': [],

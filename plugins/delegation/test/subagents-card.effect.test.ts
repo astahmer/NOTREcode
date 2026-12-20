@@ -2,6 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Effect } from 'effect'
 import type { ThreadSubagent } from '../src/contracts.ts'
 import { subagentsCardBody } from '../src/ui-metadata.ts'
@@ -41,11 +42,12 @@ const row = (id: string, over: Partial<ThreadSubagent> = {}): ThreadSubagent => 
   ...over,
 })
 
-const loaded = (rows: ReadonlyArray<ThreadSubagent>, finished: number, now = 10_000) =>
+/** The card keeps each thread's tab for the page's life, so each test reads its own thread. */
+const loaded = (threadId: string, rows: ReadonlyArray<ThreadSubagent>, finished: number, now = 10_000) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(SubagentsCardNoDeps, {})
-    s.expectHas(RecallCard.make()).resolve(RecallCard, SubagentsCardMessage.Missed({ threadId: 'parent' }))
-    s.expectHas(LoadCard.make()).resolve(LoadCard, SubagentsCardMessage.Loaded({ threadId: 'parent', rows: [...rows], finished, now }))
+    s.expectHas(RecallCard.make()).resolve(RecallCard, SubagentsCardMessage.Missed({ threadId }))
+    s.expectHas(LoadCard.make()).resolve(LoadCard, SubagentsCardMessage.Loaded({ threadId, rows: [...rows], finished, now }))
 
     return s
   })
@@ -85,10 +87,14 @@ describe('the Subagents card body', () => {
 
   it.effect('lists the active subagents, the name whole on its line, the live step then the model under it, and opens one in its thread', () =>
     Effect.gen(function* () {
-      const s = yield* loaded([row('a', { name: 'Split agent turns' }), row('b', { name: 'Settled', state: 'finished', mark: 'passed', result: 'done' })], 1)
+      const s = yield* loaded(
+        'lists',
+        [row('a', { name: 'Split agent turns' }), row('b', { name: 'Settled', state: 'finished', mark: 'passed', result: 'done' })],
+        1,
+      )
       s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-active', '1')
       s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-finished', '1')
-      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(2)
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(1)
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-name'))).toHaveText('Split agent turns')
       // The dot says it runs: the second line is the step alone, then the model (owner 2026-12-17: "Running · Ru…").
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-outcome'))).toHaveText('Run pnpm test')
@@ -109,8 +115,10 @@ describe('the Subagents card body', () => {
       const settled = Array.from({ length: 25 }, (_, index) =>
         row(`done-${String(index + 1)}`, { state: 'finished', mark: 'passed', result: 'done', finishedAt: 5_000, since: null }),
       )
-      const s = yield* loaded([row('a'), row('b'), ...settled], 25)
+      const s = yield* loaded('window', [row('a'), row('b'), ...settled], 25)
       s.expect(Locator.attr('data-part', 'subagents-finished-count')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(2)
+      s.childEmit(cardTabsChild.component, 'subagents-tabs', cardTabsChild.selected('all'))
       s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(8)
       s.expect(Locator.attr('data-subagent', 'a')).toHaveAttribute('data-state', 'running')
       s.expect(Locator.attr('data-subagent', 'done-6')).toHaveAttribute('data-state', 'passed')
@@ -124,9 +132,40 @@ describe('the Subagents card body', () => {
     }),
   )
 
+  // Owner 2026-12-18: the noise hides by default. Running first, All for the settled ones, the failures counted in red.
+  it.effect('shows the running ones under Running, everything under All with its failures counted, and None running once all settled', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded('tabs', [row('a'), row('b', { state: 'failed', mark: 'failed' }), row('c', { state: 'failed', mark: 'failed' })], 2)
+      s.expect(Locator.attr('data-card-tab', 'running')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-card-tab', 'running')).toHaveText('Running1')
+      s.expect(Locator.attr('data-card-tab', 'all')).toHaveText('All3✗2')
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(1)
+      s.childEmit(cardTabsChild.component, 'subagents-tabs', cardTabsChild.selected('all'))
+      s.expect(Locator.attr('data-card-tab', 'all')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(3)
+      s.childEmit(cardTabsChild.component, 'subagents-tabs', cardTabsChild.selected('running'))
+      const settled = yield* loaded('tabs', [row('a', { state: 'finished', mark: 'passed' })], 1)
+      settled.expect(Locator.attr('data-card-tab', 'running')).toHaveAttribute('aria-selected', 'true')
+      settled.expect(Locator.attr('data-part', 'subagents-none')).toHaveText('None running')
+    }),
+  )
+
+  it.effect('opens on All when nothing runs at the first read, and keeps the tab a person picked for the thread on the next mount', () =>
+    Effect.gen(function* () {
+      const settled = yield* loaded('settled', [row('a', { state: 'finished', mark: 'passed' })], 1)
+      settled.expect(Locator.attr('data-card-tab', 'all')).toHaveAttribute('aria-selected', 'true')
+      settled.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(1)
+
+      const picked = yield* loaded('picked', [row('a')], 0)
+      picked.childEmit(cardTabsChild.component, 'subagents-tabs', cardTabsChild.selected('all'))
+      const again = yield* loaded('picked', [row('a')], 0)
+      again.expect(Locator.attr('data-card-tab', 'all')).toHaveAttribute('aria-selected', 'true')
+    }),
+  )
+
   it.effect('a CLI row opens the call that started it', () =>
     Effect.gen(function* () {
-      const cli = yield* loaded([row('cli', { source: 'cli', name: 'Map the plugin', threadId: null, callId: 'toolu_1', openThreadId: 'parent' })], 0)
+      const cli = yield* loaded('cli', [row('cli', { source: 'cli', name: 'Map the plugin', threadId: null, callId: 'toolu_1', openThreadId: 'parent' })], 0)
       cli
         .click(Locator.inside(Locator.attr('data-subagent', 'cli'), Locator.attr('data-part', 'subagent-open')))
         .emitted(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }))

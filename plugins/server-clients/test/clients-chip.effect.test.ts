@@ -1,10 +1,10 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import type { ClientSession, ClientsView } from '../src/contracts.ts'
-import { ClientsChipMessage, ClientsChipNoDeps, PollClients, RenameSelf, SelectRenameField } from '../src/ui/clients-chip.ts'
+import { ClientsChipMessage, ClientsChipNoDeps, RenameSelf, RetryLater, SelectRenameField } from '../src/ui/clients-chip.ts'
 
 /**
  * The status-bar chip (`statusbar.items`): "2 remote clients · 1 turn running" while someone else is connected or a turn
@@ -82,27 +82,28 @@ const list = Locator.attr('data-server-clients-list', '')
 const row = (id: string) => Locator.attr('data-server-client', id)
 const pressed = PopoverEvents.RequestedOpen({ triggerId: 'server-clients-chip', reason: 'trigger-press' })
 
-/** The chip after one answer with the popover open. Polls stay pending, so scenes start without the end check. */
+/** The chip after one answer of `server.activity` with the popover open. */
 const opened = () =>
   HtmlScene.start(ClientsChipNoDeps, {})
-    .resolve(PollClients, ClientsChipMessage.Seen({ view: busy, now }))
+    .subscription('activity', ClientsChipMessage.Seen({ view: busy, now }))
     .childEmit(Popover, 'server-clients-list', pressed)
 
 describe('the connected-clients chip', () => {
-  it('asks at once, stays hidden with nothing remote or running, and keeps asking', () => {
+  it('follows server.activity with no timer, and stays hidden with nothing remote or running', () => {
     const s = HtmlScene.start(ClientsChipNoDeps, {})
-    s.expectHas(PollClients.make({ delayMillis: 0 }))
-    s.resolve(PollClients, ClientsChipMessage.Seen({ view: view({ clients: [session({ id: 'page', remote: false, remoteAddress: '127.0.0.1' })] }), now }))
+    // An idle page asks nothing: the follow sends an answer only when a session or a call opens or closes.
+    s.expectNone()
+    assert.include(s.subscriptions, 'activity')
+    s.subscription('activity', ClientsChipMessage.Seen({ view: view({ clients: [session({ id: 'page', remote: false, remoteAddress: '127.0.0.1' })] }), now }))
     s.expect(hidden).toExist()
     s.expect(chip).toBeAbsent()
-    s.expectHas(PollClients.make({ delayMillis: 10_000 }))
+    s.expectNone()
   })
 
   it('says "2 remote clients · 1 turn running" and names every session on its tip', () => {
     const s = HtmlScene.start(ClientsChipNoDeps, {})
-    s.resolve(PollClients, ClientsChipMessage.Seen({ view: busy, now }))
+    s.subscription('activity', ClientsChipMessage.Seen({ view: busy, now }))
     s.expect(chip).toHaveText('2 remote clients · 1 turn running')
-    s.expectHas(PollClients.make({ delayMillis: 3_000 }))
     s.expect(Locator.attr('id', 'server-clients-chip')).toHaveAttribute(
       'data-tip',
       'NOTREcode web on mac-studio, notre on worker-a, NOTREcode web on 127.0.0.1',
@@ -120,6 +121,9 @@ describe('the connected-clients chip', () => {
     // What a session does, in words: never the operation names its calls carry.
     s.expect(Locator.text('agent.run')).toBeAbsent()
     s.expect(Locator.inside(row('page'), Locator.text('This page'))).toExist()
+    // Open, the list shows each session's calls; closed, the chip follows sessions and turns only.
+    assert.include(s.subscriptions, 'activity-calls')
+    assert.notInclude(s.subscriptions, 'activity')
   })
 
   it('opens a thread from its row and the Clients panel from the foot, closing the list each time', () => {
@@ -140,23 +144,27 @@ describe('the connected-clients chip', () => {
     s.expect(list).toBeAbsent()
   })
 
-  it('hides for good, with no timer, when the token may not ask or no server runs here', () => {
+  it('hides for good, following nothing, when the token may not ask or no server runs here', () => {
     const refused = HtmlScene.start(ClientsChipNoDeps, {})
-    refused.resolve(PollClients, ClientsChipMessage.Failed({ denied: true }))
+    refused.subscription('activity', ClientsChipMessage.Failed({ denied: true }))
     refused.expect(Locator.attr('role', 'status')).toHaveAttribute('data-server-clients', 'hidden')
     refused.expectNone()
+    assert.deepStrictEqual(refused.subscriptions, [])
 
     const idle = HtmlScene.start(ClientsChipNoDeps, {})
-    idle.resolve(PollClients, ClientsChipMessage.Seen({ view: view({ serving: false, hint: 'No server runs in this process' }), now }))
+    idle.subscription('activity', ClientsChipMessage.Seen({ view: view({ serving: false, hint: 'No server runs in this process' }), now }))
     idle.expect(Locator.attr('role', 'status')).toHaveAttribute('data-server-clients', 'hidden')
     idle.expectNone()
+    assert.deepStrictEqual(idle.subscriptions, [])
   })
 
-  it('asks again slowly after any other failure', () => {
+  it('follows again after a pause when the follow fails for any other reason', () => {
     const s = HtmlScene.start(ClientsChipNoDeps, {})
-    s.resolve(PollClients, ClientsChipMessage.Failed({ denied: false }))
+    s.subscription('activity', ClientsChipMessage.Failed({ denied: false }))
     s.expect(hidden).toExist()
-    s.expectHas(PollClients.make({ delayMillis: 15_000 }))
+    assert.deepStrictEqual(s.subscriptions, [])
+    s.resolve(RetryLater, ClientsChipMessage.Retried())
+    assert.include(s.subscriptions, 'activity')
   })
 
   it('renames the row of this page in place: Escape leaves it, Enter keeps the new name on the server', () => {

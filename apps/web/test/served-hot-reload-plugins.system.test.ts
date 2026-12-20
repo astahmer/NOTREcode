@@ -105,7 +105,7 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
     )
 
     it.effect(
-      'a built-in edit whose setup throws keeps the version serving and says so in health.list; the next good save loads',
+      'a built-in edit whose setup throws, or whose imported file throws as it evaluates, keeps the version serving and says so in health.list; the next good save loads',
       () =>
         Effect.gen(function* () {
           const plugin = yield* checkoutFile(launcherPlugin)
@@ -148,6 +148,30 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
             Effect.map(reported, entries => entries.length === 0),
             '20 seconds',
             served.failure('the health entry to be answered'),
+          )
+
+          // Breaker finding B8 (plans/work/true-hmr.md): a file the plugin imports lazily evaluates only in the apply, where
+          // its throw was a defect. It ended the watch of every built-in, silently, and no later save was ever served.
+          yield* metadata.write(
+            `${metadata.original}\nif (globalThis.process.env['NOTRECODE_TEST_HOT_NONCE'] === ${JSON.stringify(served.nonce)}) throw new Error('hot probe evaluation')\n`,
+          )
+          yield* eventually(
+            Effect.map(reported, entries => entries.length > 0),
+            '20 seconds',
+            served.failure('health.list to report the import that failed to evaluate'),
+          )
+          assert.include((yield* reported)[0]?.problem ?? '', 'hot probe evaluation', 'the entry names the error')
+          const afterBroken = 'Choose a view, after a broken import.'
+          yield* metadata.write(metadata.original.replace(launcherDescription, afterBroken))
+          yield* eventually(
+            contributionsSay(served.call, afterBroken).pipe(Effect.orElseSucceed(() => false)),
+            '20 seconds',
+            served.failure('the save after the broken import to be served'),
+          )
+          yield* eventually(
+            Effect.map(reported, entries => entries.length === 0),
+            '20 seconds',
+            served.failure('the evaluation entry to be answered'),
           )
         }).pipe(Effect.scoped),
       300_000,

@@ -58,7 +58,12 @@
         {
           "kind": "unit",
           "file": "plugins/disk/test/panel.effect.test.ts",
-          "test": "reclaim all safe previews every shared store, confirms with the total, then reclaims only what the preview listed"
+          "test": "reclaim all safe previews every shared store and every safe thread copy, confirms once, then removes only what both receipts listed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/panel.effect.test.ts",
+          "test": "two Storage panels: Reclaim all from one bar previews and asks in that panel only"
         },
         {
           "kind": "unit",

@@ -3,8 +3,9 @@ import type { FleetHost } from '../src/contracts.ts'
 
 /**
  * The Fleet panel (`plugins/fleet/src/ui/hosts-panel.ts`): no machine joined yet, the roster still being read, a server
- * that hosts no coordinator, and three hosts — one busy on a thread, one a person paused and annotated, one named before
- * it ever joined — on a desktop and on a phone.
+ * that hosts no coordinator, and this machine above three hosts — one busy on a thread, one a person paused and
+ * annotated, one named before it ever joined — each connected one with its own CPU, memory, load, disk and slot meters,
+ * on a desktop and on a phone.
  */
 
 const at = 1_796_490_000_000
@@ -77,6 +78,52 @@ const candidates = {
     },
   },
 }
+interface Reading {
+  readonly name: string
+  readonly platform: string
+  readonly cores: number
+  readonly cpuPercent: number
+  readonly load: number
+  readonly usedMemory: number
+  readonly totalMemory: number
+  readonly freeDisk: number
+  readonly totalDisk: number
+}
+
+// One `host.metrics` answer per machine: the input picks it, so every row shows its own reading.
+const reading = (input: { readonly worker?: string }, machine: Reading) => ({
+  operation: 'host.metrics',
+  input,
+  reply: {
+    ok: true as const,
+    output: {
+      host: { name: machine.name, platform: machine.platform, cores: machine.cores },
+      at,
+      cpuPercent: machine.cpuPercent,
+      load: { one: machine.load, five: machine.load, fifteen: machine.load },
+      memory: { totalBytes: machine.totalMemory * gib, usedBytes: machine.usedMemory * gib },
+      disk: { path: '/home', totalBytes: machine.totalDisk * gib, availableBytes: machine.freeDisk * gib },
+      network: { receivedPerSecond: 0, sentPerSecond: 0 },
+      history: [],
+      notrecode: [],
+      threads: [],
+      unavailable: [],
+    },
+  },
+})
+
+const readings = [
+  reading({}, { name: 'studio', platform: 'darwin', cores: 12, cpuPercent: 38, load: 4.2, usedMemory: 22, totalMemory: 36, freeDisk: 310, totalDisk: 994 }),
+  reading(
+    { worker: 'linux-tower' },
+    { name: 'linux-tower', platform: 'linux', cores: 16, cpuPercent: 93, load: 15.1, usedMemory: 40, totalMemory: 64, freeDisk: 220, totalDisk: 1863 },
+  ),
+  reading(
+    { worker: 'mac-mini' },
+    { name: 'mac-mini', platform: 'darwin', cores: 10, cpuPercent: 7, load: 0.8, usedMemory: 9, totalMemory: 16, freeDisk: 6, totalDisk: 228 },
+  ),
+]
+
 const thread = { operation: 'threads.get', reply: { ok: true as const, output: { title: 'Shard the web system tests' } } }
 
 export default defineScenes({
@@ -99,11 +146,11 @@ export default defineScenes({
     },
     {
       id: 'fleet-hosts-populated',
-      label: 'A busy host on a thread, a paused one with a note, and one named before it joined',
+      label: 'This machine, a busy host on a thread, a paused one with a note, and one named before it joined',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [hosts(roster), thread],
+      fixtures: [hosts(roster), thread, ...readings],
     },
-    { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), thread] },
+    { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), thread, ...readings] },
   ],
 })

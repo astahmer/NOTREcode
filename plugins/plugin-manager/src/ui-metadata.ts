@@ -105,6 +105,7 @@ export const pluginPanel = {
  * behind, Check for updates and Update…, read through `installation.updates`. Its rail item counts those revisions, as
  * the inbox's counts its rows: one declaration, the badges every rail item, tab and launcher row already draw. With none
  * to fetch, it counts in green the revisions the checkout holds that the server does not run yet: a restart runs them.
+ * It reads again on each `installation.watch` event, never on a timer.
  */
 export const updatePanel = {
   _tag: 'PanelKind',
@@ -115,7 +116,7 @@ export const updatePanel = {
   icon: 'download',
   multiple: false,
   description: 'The revisions the NOTREcode checkout is behind its remote branch, Check for updates and Update.',
-  badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' } },
+  badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' }, watch: 'installation.watch' },
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
 } satisfies UiContribution
 

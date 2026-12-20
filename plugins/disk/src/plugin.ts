@@ -13,6 +13,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { migrate } from '@notrecode/storage'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
@@ -40,10 +41,12 @@ import {
   diskUsage,
 } from './contracts.ts'
 import { diskExposureEntries } from './exposures.ts'
+import { safeCopiesOf } from './safe-copies.ts'
 import { diskUi } from './ui-metadata.ts'
 import { previewPrune } from './preview.ts'
 import { makeDiskStore, migrations, type DiskSnapshot } from './store.ts'
 import { walkRoots, type DiskRootUsage } from './walk.ts'
+import { probeClones, withClones } from './clone-probe.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface DiskPluginOptions extends DiskConfig {
@@ -300,12 +303,24 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const warningArmed = yield* Ref.make(true)
       const watcherStarted = yield* Ref.make(false)
 
-      /** What an idle reclaim would free, for the notice's one actionable number. */
-      const idleReclaimable = (snapshot: DiskSnapshot | undefined): number => {
-        if (snapshot === undefined) return 0
-        const idle = new Set(snapshot.threads.filter(thread => thread.state === 'idle' || thread.state === 'stale').map(thread => thread.rootId))
-        return snapshot.roots.filter(usage => idle.has(usage.root.id)).reduce((sum, usage) => sum + usage.uniqueBytes, 0)
-      }
+      /** The thread copies Leftovers calls safe, by path: the Storage panel's reclaimable set; none without Leftovers. */
+      const safePaths = () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'] })
+
+          return new Set(safeCopiesOf(listed.items).map(copy => copy.path))
+        }).pipe(Effect.orElseSucceed(() => new Set<string>()))
+
+      /** The snapshot's threads whose copy is safe to reclaim, and the bytes removing them frees. */
+      const reclaimable = (snapshot: DiskSnapshot | undefined) =>
+        Effect.gen(function* () {
+          if (snapshot === undefined) return { threads: [], bytes: 0 }
+          const safe = yield* safePaths()
+          const threads = snapshot.threads.filter(thread => safe.has(thread.path))
+
+          return { threads, bytes: threads.reduce((sum, thread) => sum + thread.uniqueBytes, 0) }
+        })
 
       /**
        * One crossing, one notice: publish when free space falls under the floor while armed, then disarm; resolve the same
@@ -321,7 +336,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const dedupeKey = `disk.lowSpace:${volumeValue.path}`
           if (low && armed) {
             yield* Ref.set(warningArmed, false)
-            const reclaimable = idleReclaimable(snapshot)
+            const reclaimableBytes = (yield* reclaimable(snapshot)).bytes
             yield* NotificationKinds.publish({
               kind: lowSpaceKind,
               payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
@@ -331,8 +346,8 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
               title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
               body:
-                reclaimable > 0
-                  ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimable)} is reclaimable from idle threads; open Storage to see the receipt.`
+                reclaimableBytes > 0
+                  ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimableBytes)} is reclaimable from thread copies that hold no work; open Storage to see the receipt.`
                   : `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. Open Storage to see what takes the space.`,
               groupKey: dedupeKey,
               dedupeKey,
@@ -411,6 +426,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             sharedBytes: usage.sharedBytes,
             roles: usage.roles,
             lastWriteAt: usage.lastWriteMs,
+            complete: usage.complete,
           }))
         return withLiveness(threads, rows, now)
       }
@@ -441,7 +457,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const text = yield* run('stat', ['-f', '-c', '%T', home])
 
           const type = text?.trim().toLowerCase() ?? ''
-          return type.includes('btrfs') || type.includes('apfs') || type.includes('overlay')
+          return type.includes('btrfs') || type.includes('xfs') || type.includes('apfs') || type.includes('overlay')
             ? {
                 accuracy: 'estimated' as const,
                 uncertainty: `the filesystem ${type} can share bytes between copies (reflinks), which a walk cannot see; unique sizes are an upper bound`,
@@ -454,24 +470,34 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const startedAt = WallClock.currentTimeMillis()
           yield* Ref.set(scanState, { state: 'running', startedAt })
           const [roots, rows, titles, caches] = yield* Effect.all([resolveRoots(), processes(), titleMap(), knownCaches()], { concurrency: 'unbounded' })
-          const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles }).pipe(
+          const walkAccuracy = yield* accuracyOf()
+          const clones = walkAccuracy.accuracy === 'estimated'
+          const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles, deferDependencies: clones }).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path),
           )
+          // A volume that clones: ask the filesystem which blocks each root alone holds, so unique bytes are what a removal frees.
+          const probed = clones
+            ? yield* probeClones({ paths: walk.roots.map(usage => usage.root.path) }).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              )
+            : new Map()
+          const measuredRoots = walk.roots.map(usage => withClones(usage, probed))
+          const everyRootProbed = walk.roots.length > 0 && walk.roots.every(usage => (probed.get(usage.root.path)?.unknownBytes ?? 1) === 0)
+          const accuracy = everyRootProbed ? { accuracy: 'exact' as const, uncertainty: null } : walkAccuracy
           const now = WallClock.currentTimeMillis()
-          const accuracy = yield* accuracyOf()
           const snapshot: DiskSnapshot = {
             at: now,
-            elapsedMs: walk.elapsedMs,
+            elapsedMs: now - startedAt,
             files: walk.files,
             dirs: walk.dirs,
-            truncated: walk.truncated,
+            truncated: measuredRoots.some(usage => !usage.complete),
             accuracy: accuracy.accuracy,
             uncertainty: accuracy.uncertainty,
-            roots: walk.roots,
-            threads: buildThreads(walk.roots, titles, rows, now),
-            stores: storesOf(walk.roots, caches.stores),
-            unattributed: unattributedOf(walk.roots),
+            roots: measuredRoots,
+            threads: buildThreads(measuredRoots, titles, rows, now),
+            stores: storesOf(measuredRoots, caches.stores),
+            unattributed: unattributedOf(measuredRoots),
             errors: walk.errors,
           }
           yield* store.save(snapshot, walk.links)
@@ -690,6 +716,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (snapshot === undefined) return { state: 'unknown' as const, by: null, pid: null }
           const thread = snapshot.threads.find(row => row.path === at)
           if (thread === undefined) return { state: 'idle' as const, by: null, pid: null }
+          if (!thread.complete) return { state: 'unknown' as const, by: null, pid: null }
           const wroteRecently = thread.lastWriteAt !== null && WallClock.currentTimeMillis() - thread.lastWriteAt < settings.liveWriteMs
           if (wroteRecently)
             return {
@@ -706,17 +733,15 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const snapshot = yield* store.load()
 
           const floor = floorOf(volumeValue)
-          const idle = (snapshot?.threads ?? []).filter(thread => thread.state === 'idle' || thread.state === 'stale')
-          const reclaimableIdleBytes = (snapshot?.roots ?? [])
-            .filter(usageRow => idle.some(thread => thread.rootId === usageRow.root.id))
-            .reduce((sum, usageRow) => sum + usageRow.uniqueBytes, 0)
+          const safe = yield* reclaimable(snapshot)
           const fits = volumeValue.availableBytes - needBytes > floor
-          const candidate = idle.toSorted((left, right) => right.uniqueBytes - left.uniqueBytes)[0]
+          const candidate = safe.threads.toSorted((left, right) => right.uniqueBytes - left.uniqueBytes)[0]
+
           return {
             fits,
             availableBytes: volumeValue.availableBytes,
             floorBytes: floor,
-            reclaimableIdleBytes,
+            reclaimableBytes: safe.bytes,
             suggestion:
               fits || candidate === undefined
                 ? null
@@ -773,6 +798,35 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         contribute(diskHeadroom).impl({ name: 'volume', strength: 'default', run: input => headroom(input.needBytes) }),
         contribute(diskRootAssign).impl({ name: 'config', strength: 'default', run: input => assignRoot(input) }),
         contributeUi({ plugin: 'disk', entries: diskUi }),
+        whenLoaded(
+          contribute(leftoversRemove).around({
+            name: 'disk-freed',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                const before = yield* volume().pipe(Effect.option)
+                const result = yield* next(input)
+                const after = yield* volume().pipe(Effect.option)
+                if (Option.isNone(before) || Option.isNone(after)) return result
+                const removedThreads = new Set(
+                  result.outcomes.flatMap(outcome => (outcome.removed && outcome.id.startsWith('workspace:') ? [outcome.id.slice('workspace:'.length)] : [])),
+                )
+                const snapshot = yield* store.load()
+                const promisedBytes = (snapshot?.threads ?? [])
+                  .filter(thread => removedThreads.has(thread.thread))
+                  .reduce((sum, thread) => sum + thread.uniqueBytes, 0)
+                const freedBytes = Math.max(0, after.value.availableBytes - before.value.availableBytes)
+                yield* store.appendLedger({
+                  at: WallClock.currentTimeMillis(),
+                  kind: 'workspace-remove',
+                  items: removedThreads.size,
+                  promisedBytes,
+                  freedBytes,
+                })
+
+                return { ...result, freedBytes }
+              }).pipe(Effect.withSpan('disk freed measure')),
+          }),
+        ),
         whenLoaded(exposeTools({ name: 'disk', entries: diskExposureEntries })),
       ]
     }),

@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
-import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Html } from '@effect/ui/html'
+import { Dialog } from '@effect/ui-kit'
 import { Schema } from 'effect'
 
 import { css } from '@notrecode/design/css'
@@ -19,9 +19,6 @@ import { closeGlyph, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 const ShortcutsMessage = UiSchema.TaggedEnum({
   Searched: { value: Schema.String },
   ClickedClose: {},
-  Focused: {},
-  /** Tab ran off one end of the sheet onto its guard: the focus wraps to the other end. */
-  Wrapped: { to: Schema.Literals(['first', 'last']) },
 })
 type ShortcutsMessage = typeof ShortcutsMessage.Type
 
@@ -31,10 +28,6 @@ export const ShortcutsEvents = UiSchema.TaggedEnum({ Closed: {} })
 const ShortcutsModel = Schema.Struct({ query: Schema.String })
 
 const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matches ?? false
-
-const SheetDialog = Html.ref('ShortcutsDialog', 'section')
-const SheetSearch = Html.ref('ShortcutsSearch', 'input')
-const SheetClose = Html.ref('ShortcutsClose', 'button')
 
 // A sequence reads as the two keys in turn: "G then N", never "G+N", which would name a chord nobody presses.
 const keysLabel = (shortcut: Shortcut, apple: boolean): string => WebKeys.bindingLabel(bindingOf(shortcut), apple)
@@ -53,8 +46,10 @@ const visibleGroups = (query: string, apple: boolean): ReadonlyArray<ShortcutGro
   })
 
 const styles = {
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   panel: css.class({
-    position: 'absolute',
+    position: 'fixed',
+    boxSizing: 'border-box',
     top: '10vh',
     right: 0,
     left: 0,
@@ -113,8 +108,6 @@ const styles = {
   command: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', userSelect: 'all', overflowWrap: 'anywhere' }),
   commandSeparator: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs' }),
   dropped: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
-  // A focus guard: a Tab stop with no size, so Tab off either end of the sheet lands on it and wraps, never on the page.
-  guard: css.class({ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', opacity: 0, outline: 'none' }),
   keys: css.class({
     display: 'inline-block',
     paddingBlock: 0.25,
@@ -193,84 +186,65 @@ const groupView = (h: Html.Tags<ShortcutsMessage>, group: ShortcutGroup, apple: 
 
 /** The sheet on Effect UI: static data, so it needs no connection and provides no Layer. */
 export const Shortcuts = ShortcutsDef.make({
-  // A modal sheet holds the focus (Raycast's and VS Code's help: the filter is focused). A touch screen focuses the dialog
-  // itself so the phone keyboard stays closed, the rule Settings follows; the shell gives the focus back as it closes.
-  init: $ =>
-    $.set({ query: '' }).run(
-      touchScreen() ? HtmlCommand.focus(SheetDialog, () => ShortcutsMessage.Focused()) : HtmlCommand.focus(SheetSearch, () => ShortcutsMessage.Focused()),
-    ),
+  init: $ => $.set({ query: '' }),
   update: {
     Searched: ($, { value }) => $.set({ query: value }),
     ClickedClose: $ => $.emit(ShortcutsEvents.Closed()),
-    Focused: $ => $,
-    Wrapped: ($, { to }) =>
-      $.run(
-        to === 'first' ? HtmlCommand.focus(SheetClose, () => ShortcutsMessage.Focused()) : HtmlCommand.focus(SheetSearch, () => ShortcutsMessage.Focused()),
-      ),
   },
   view: (h, model) => {
     const apple = WebKeys.appleKeyboard()
     const groups = visibleGroups(model.query, apple)
     // A plugin's key the page keeps, or two plugins claim, binds nothing: the sheet says which, so nobody presses it in vain.
     const dropped = WebKeys.contributed(pageRegistry.pageCommands()).clashes
-    return h.div
-      .attr('id', 'shortcuts-layer')
-      .class(overlayStyles.layer)
-      .children(
-        h.div
-          .attr('aria-hidden', 'true')
-          .attr('data-shortcuts-backdrop', '')
-          .class(overlayStyles.dimmedBackdrop)
-          .on('click', () => ShortcutsMessage.ClickedClose()),
-        h.section
-          .attr('id', 'shortcuts')
-          .attr('role', 'dialog')
-          .attr('aria-modal', 'true')
-          .attr('aria-labelledby', 'shortcuts-title')
-          .attr('tabindex', '-1')
-          .class(styles.panel)
-          .ref(SheetDialog)
-          // Escape closes the sheet from inside it too; the shell's own binding closes it from anywhere.
-          .on('keydown', ({ key }) => (key === 'Escape' ? ShortcutsMessage.ClickedClose() : undefined))
-          .children(
-            // The focus guards Radix and react-focus-lock put at a modal's two ends: Shift+Tab from the first stop lands
-            // on the start guard and goes to the last stop, Tab from the last lands on the end guard and goes to Close.
-            h.span
-              .attr('tabindex', '0')
-              .attr('data-focus-guard', 'start')
-              .class(styles.guard)
-              .on('focus', () => ShortcutsMessage.Wrapped({ to: 'last' })),
-            h.header.class(styles.head).children(
-              h.h2.attr('id', 'shortcuts-title').class(styles.title).children('Keyboard shortcuts'),
-              Button(h, { props: { type: 'button' }, onPress: ShortcutsMessage.ClickedClose() })
-                .attr('id', 'shortcuts-close')
-                .attr('aria-label', 'Close')
-                .ref(SheetClose)
-                .class(dialogClasses.close)
-                .children(closeGlyph(h)),
+    // The kit dialog holds the focus and wraps Tab (Raycast's and VS Code's help: the filter is focused). Opened by touch,
+    // it focuses the dialog itself so the phone keyboard stays closed; the shell gives the focus back as it closes.
+    const filter = h.input
+      .attr('id', 'shortcuts-search')
+      .attr('type', 'search')
+      .attr('aria-label', 'Filter shortcuts')
+      .attr('placeholder', 'Filter shortcuts')
+      .class(styles.search)
+      .value(model.query)
+      .on('input', ({ value }) => ShortcutsMessage.Searched({ value }))
+    return Dialog(h, {
+      key: 'shortcuts-dialog',
+      props: { open: true, finalFocus: false },
+      onEmit: { RequestedOpen: () => undefined, RequestedClose: () => ShortcutsMessage.ClickedClose(), Settled: () => undefined },
+      view: dialog =>
+        h.div.attr('id', 'shortcuts-layer').children(
+          dialog.portal(h.dialog.attr('role', 'presentation'))?.children(
+            dialog.backdrop(h.div.attr('data-shortcuts-backdrop', '').class(styles.backdrop)),
+            dialog.viewport(h.div.class(overlayStyles.layer)).children(
+              dialog
+                .popup(
+                  h.div
+                    .attr('data-shortcuts-sheet', '')
+                    .attr('role', 'dialog')
+                    .attr('aria-modal', 'true')
+                    .attr('aria-labelledby', 'shortcuts-title')
+                    .class(styles.panel),
+                )
+                .children(
+                  h.header
+                    .class(styles.head)
+                    .children(
+                      h.h2.attr('id', 'shortcuts-title').class(styles.title).children('Keyboard shortcuts'),
+                      dialog
+                        .close(h.button.attr('type', 'button').attr('id', 'shortcuts-close').attr('aria-label', 'Close').class(dialogClasses.close))
+                        .children(closeGlyph(h)),
+                    ),
+                  touchScreen() ? filter : dialog.initialFocus(filter),
+                  groups.length === 0
+                    ? h.p.attr('id', 'shortcuts-empty').class(overlayStyles.empty).children('No shortcut matches.')
+                    : h.div
+                        .attr('id', 'shortcuts-groups')
+                        .class(styles.groups)
+                        .children(...groups.map(group => groupView(h, group, apple))),
+                  ...dropped.map(clash => h.p.key(clash.keys).attr('data-shortcut-dropped', clash.keys).class(styles.dropped).children(clash.message)),
+                ),
             ),
-            h.input
-              .attr('id', 'shortcuts-search')
-              .ref(SheetSearch)
-              .attr('type', 'search')
-              .attr('aria-label', 'Filter shortcuts')
-              .attr('placeholder', 'Filter shortcuts')
-              .class(styles.search)
-              .value(model.query)
-              .on('input', ({ value }) => ShortcutsMessage.Searched({ value })),
-            groups.length === 0
-              ? h.p.attr('id', 'shortcuts-empty').class(overlayStyles.empty).children('No shortcut matches.')
-              : h.div
-                  .attr('id', 'shortcuts-groups')
-                  .class(styles.groups)
-                  .children(...groups.map(group => groupView(h, group, apple))),
-            ...dropped.map(clash => h.p.key(clash.keys).attr('data-shortcut-dropped', clash.keys).class(styles.dropped).children(clash.message)),
-            h.span
-              .attr('tabindex', '0')
-              .attr('data-focus-guard', 'end')
-              .class(styles.guard)
-              .on('focus', () => ShortcutsMessage.Wrapped({ to: 'first' })),
           ),
-      )
+        ),
+    })
   },
 })

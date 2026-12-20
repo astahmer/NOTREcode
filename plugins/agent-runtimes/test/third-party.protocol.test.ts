@@ -151,7 +151,7 @@ describe('a protocol this repository does not ship', () => {
     Effect.sync(() => {
       const registry = protocolRegistry(builtinProtocols)
       assert.isTrue(Option.isNone(registry.of('fake-cli')))
-      assert.deepStrictEqual(registry.known(), ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe', 'pi'])
+      assert.deepStrictEqual(registry.known(), ['claude-code', 'codex', 'codex-app-server', 'opencode', 'copilot', 'vibe', 'pi', 'antigravity'])
       assert.isTrue(Option.isSome(protocolRegistry([...builtinProtocols, fakeProtocol]).of('fake-cli')))
     }),
   )

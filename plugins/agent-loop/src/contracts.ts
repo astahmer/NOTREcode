@@ -165,6 +165,10 @@ export class TurnRouteLost extends Schema.TaggedError<TurnRouteLost>()('TurnRout
 
 export class NothingToRun extends Schema.TaggedError<NothingToRun>()('NothingToRun', { thread: Schema.String, hint: Schema.String }) {}
 
+/** The way out of `NothingToRun` from agent.run: new input, or the last turn again. */
+export const nothingToRunHint =
+  'Post a message with messages.send (or agent.steer), then call agent.run; to run the last turn again (one that stopped or failed), call agent.run with retry: true.'
+
 export class AgentRunNotFound extends Schema.TaggedError<AgentRunNotFound>()('AgentRunNotFound', { runId: Schema.String, hint: Schema.String }) {}
 
 /** A dependency (runs, threads, models) failed; `message` names it and `hint` says what to do. */
@@ -195,7 +199,7 @@ export const agentRun = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session.",
+    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash), e.g. from a trigger's Invoke action.",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -236,6 +240,10 @@ export const agentRun = defineOperation({
     freshSession: Schema.optionalKey(Schema.Literal(true)).annotate({
       description:
         'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn instead of resuming the one the thread stored; the next run resumes the new one. The native loop ignores it. Ignored when the call joins an active turn.',
+    }),
+    retry: Schema.optionalKey(Schema.Literal(true)).annotate({
+      description:
+        'Run the last turn again when nothing is pending, instead of refusing with NothingToRun; an external CLI resumes its session with the latest input. A thread with no input is still refused.',
     }),
     message: Schema.optionalKey(Schema.Struct({ parts: Schema.Array(MessagePart) })).annotate({
       description:

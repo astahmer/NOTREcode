@@ -54,12 +54,12 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
  * The chips a read answered with: every account drawn, the ones turned off included, unless a test asks for the `known`
  * bar (`ai-accounts.statusBar`).
  */
-const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], bar: 'known' | 'all' = 'all') =>
-  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar, off: 'show' })
+const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], bar: 'known' | 'all' = 'all', dueAt: number | null = null) =>
+  AccountStatusMessage.Loaded({ chips, now, dueAt, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar, off: 'show' })
 
 /** A read with no answer for `ai-accounts.statusBar`: the bar keeps its own default, `known`. */
 const readWithoutSetting = (chips: ReadonlyArray<QuotaChip>) =>
-  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden: [], shortNames: true }, edits: 0 })
+  AccountStatusMessage.Loaded({ chips, now, dueAt: null, thread: '', prefs: { order: [], pinned: [], hidden: [], shortNames: true }, edits: 0 })
 
 const claude = chip({
   id: 'claude-work',
@@ -146,6 +146,44 @@ describe('the status bar account chips', () => {
         .resolve(LoadAccounts, loaded([]))
         .expect(Locator.attr('data-account-chip', 'codex-default'))
         .toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-19, :7340: accounts.list took 15 to 40 s while a quota reading moved every few seconds, and each change
+  // restarted the read, so 24 of 27 reads were cancelled before they answered.
+  it.effect('story: a change while the chips are being read waits for that answer, then reads once more', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.resolve(RefreshAccounts, loaded([chip()]))
+      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      s.send(AccountStatusMessage.Refreshed())
+        .expectHas(LoadAccounts.make({ edits: 0 }))
+        .keepPending(LoadAccounts)
+      s.send(AccountStatusMessage.Refreshed())
+      s.send(AccountStatusMessage.Refreshed())
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.expectHas(LoadAccounts.make({ edits: 0 }))
+      s.resolve(LoadAccounts, loaded([chip({ working: 1 })]))
+      assert.strictEqual(s.model.chips[0]?.working, 1)
+    }),
+  )
+
+  // Idle 5 min on 0f3a73ee: 7 accounts.refresh, 4 of them re-reading nothing yet sending the whole list back.
+  it.effect('scene: a minute tick asks accounts.refresh only once the server says a reading is due', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      const dueAt = now + 4 * 60_000
+      s.resolve(RefreshAccounts, loaded([chip()], [], 'all', dueAt))
+        .subscription('tick', AccountStatusMessage.Ticked({ now: now + 60_000 }))
+        .expectNone()
+        .subscription('shown', AccountStatusMessage.Ticked({ now: dueAt - 1 }))
+        .expectNone()
+        .subscription('tick', AccountStatusMessage.Ticked({ now: dueAt }))
+        .expectHas(RefreshAccounts.make({ edits: 0 }))
+        .resolve(RefreshAccounts, loaded([chip()]))
+        .subscription('tick', AccountStatusMessage.Ticked({ now: dueAt + 60 * 60_000 }))
+        .expectNone()
     }),
   )
 
@@ -279,7 +317,9 @@ describe('the status bar account chips', () => {
       s.expect(Locator.attr('data-account-provider', 'all'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-account-provider', 'claude'))
-        .toExist()
+        .toHaveAttribute('aria-label', 'Claude')
+        .expect(Locator.attr('data-account-provider', 'claude'))
+        .toHaveAttribute('data-tip', 'Claude')
         .expect(Locator.attr('data-account-card', 'claude-work'))
         .toExist()
         .click(Locator.attr('data-account-provider', 'codex'))
@@ -343,6 +383,7 @@ describe('the status bar account chips', () => {
       pick('pin').expectHas(SavePrefs.make({ prefs: { order: [], pinned: ['codex-default'], hidden: [], shortNames: false } }))
       s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
       s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
+      s.resolve(LoadAccounts, loaded([chip()]))
       s.resolve(LoadAccounts, loaded([chip()]))
       assert.deepStrictEqual(s.model.prefs, { order: [], pinned: ['codex-default'], hidden: [], shortNames: false })
     }),
@@ -483,6 +524,7 @@ describe('the status bar account chips', () => {
       const pinned = AccountStatusMessage.Loaded({
         chips: [off, out, low, mine],
         now,
+        dueAt: null,
         thread: '',
         prefs: { order: [], pinned: ['codex-off'], hidden: [], shortNames: true },
         edits: 0,
@@ -505,6 +547,7 @@ describe('the status bar account chips', () => {
       const pinned = AccountStatusMessage.Loaded({
         chips: [off, out, low, mine],
         now,
+        dueAt: null,
         thread: '',
         prefs: { order: [], pinned: ['codex-off'], hidden: [], shortNames: true },
         edits: 0,

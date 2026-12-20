@@ -1,14 +1,15 @@
 import { Component, Subscription } from '@effect/ui'
+import { DragPreviews } from '@notrecode/web-plugin/drag-preview'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { Layer, Stream } from 'effect'
 import { AccountNames } from '../account-names.ts'
-import { type AccountView, accountsWatch } from '../contracts.ts'
+import type { AccountView } from '../contracts.ts'
+import { accountChanges } from './account-changes.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
 import { AccountList } from './panel-list.ts'
@@ -16,6 +17,7 @@ import { modelsTab } from './panel-models.ts'
 import {
   accountsUrl,
   ChangeSettings,
+  GuardHook,
   LoadAccounts,
   LoadRules,
   LoadSettings,
@@ -51,6 +53,8 @@ const initial: PanelModel = {
   query: '',
   tab: 'models',
   settings: null,
+  guardHook: null,
+  guardPending: '',
   modelQuery: '',
   expanded: false,
   addingModel: false,
@@ -60,6 +64,7 @@ const initial: PanelModel = {
   nameDraft: '',
   recoveryOpen: false,
   menu: null,
+  drag: DragPreviews.idle,
   rules: [],
   busy: false,
   checking: '',
@@ -72,6 +77,7 @@ const selection = (target: string, showDetail: boolean) => ({
   selected: target,
   showDetail,
   tab: 'models' as const,
+  guardHook: null,
   modelQuery: '',
   expanded: false,
   addingModel: false,
@@ -107,6 +113,7 @@ const menuEntries = (model: PanelModel): ReadonlyArray<{ readonly value: string;
   return [
     { value: 'rename', label: 'Rename account' },
     { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', disabled: model.checking !== '' },
+    { value: 'usage', label: 'Show usage' },
     ...(target === 'header'
       ? [{ value: 'catalog', label: 'Refresh model catalog' }]
       : [
@@ -143,13 +150,17 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
+    // An answer for an account no longer open is dropped: the open one asks again when its Settings shows.
+    LoadedGuardHook: ($, { answer }) =>
+      $.evolve(answer.account === accountOf($.model.selected) ? { guardHook: answer, guardPending: '' } : { guardPending: '' }),
+    PressedGuardHook: ($, { account, action }) => $.evolve({ guardPending: action, error: '' }).run(GuardHook.make({ account, action })),
     PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
     Changed: ($, { notice }) => {
       const next = $.evolve({ busy: false, notice, error: '' })
       return $.model.tab === 'usage' ? next.run(LoadAccounts.make(), LoadRules.make()) : next.run(LoadAccounts.make())
     },
     StoreChanged: $ => $.run(LoadAccounts.make()),
-    Failed: ($, { message }) => $.evolve({ busy: false, checking: '', error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, checking: '', guardPending: '', error: message }),
     Selected: ($, { target }) => {
       const next = $.evolve({ ...selection(target, true), menu: null })
       const account = accountOf(target)
@@ -159,7 +170,15 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     ReadUrl: ($, { q }) => $.evolve({ query: q }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(accountsUrl.save({ q: value })),
     TypedModelQuery: ($, { value }) => $.evolve({ modelQuery: value }),
-    PickedTab: ($, { tab }) => (tab === 'usage' ? $.evolve({ tab }).run(LoadRules.make()) : $.evolve({ tab })),
+    PickedTab: ($, { tab }) => {
+      const next = $.evolve({ tab })
+      if (tab === 'usage') return next.run(LoadRules.make())
+      const account = $.model.accounts.find(view => `account:${view.account.id}` === $.model.selected)?.account
+      // Asking Codex starts its app-server for a moment: only when the Shell guard section is about to show.
+      if (tab !== 'settings' || account?.kind !== 'codex') return next
+
+      return next.evolve({ guardPending: 'status' }).run(GuardHook.make({ account: account.id, action: 'status' }))
+    },
     OpenedMenu: ($, { target, x, y }) => $.evolve({ menu: { target, x, y } }),
     ClosedMenu: $ => $.evolve({ menu: null }),
     PickedMenu: ($, { value }) => {
@@ -182,6 +201,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         return closed
           .evolve({ ...selection(`account:${account}`, true), renaming: true, nameDraft: view.account.displayName })
           .run(LoadSettings.make({ account }))
+      if (value === 'usage') return closed.emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
       if (value === 'catalog') return closed.run(LoadSettings.make({ account }))
       if (value === 'remove') return closed.run(RemoveAccount.make({ account, name: view.account.displayName }))
       if (value === 'earlier' || value === 'later')
@@ -219,7 +239,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
     PressedCheck: ($, { account }) => $.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
     PressedAdopt: ($, { kind }) => $.evolve({ busy: true, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Adopt', kind } })),
+    DroppedAccount: ($, { account, before }) =>
+      $.evolve({ busy: true, drag: DragPreviews.idle }).run(WriteAccount.make({ write: { _tag: 'Place', account, before } })),
     PressedMove: ($, { account, direction }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction } })),
+    DraggedAccount: ($, { account }) => $.evolve({ drag: DragPreviews.started(account) }),
+    DraggedOver: ($, { account, edge }) => $.evolve({ drag: DragPreviews.pointed($.model.drag, { id: account, edge }) }),
+    DragLeft: ($, { account }) => $.evolve({ drag: DragPreviews.left($.model.drag, account) }),
+    DragEnded: $ => $.evolve({ drag: DragPreviews.idle }),
     PressedAddAccount: $ => $.evolve({ adding: true }),
     ClosedAddAccount: ($, { added }) => {
       const closed = $.evolve({ adding: false })
@@ -230,7 +256,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
   },
   subscriptions: () => [
     Subscription.make('accountsUrl', accountsUrl.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values)))),
-    Subscription.make('changes', changeSignals({ watch: [accountsWatch.id] }).pipe(Stream.map(() => PanelMessage.StoreChanged()))),
+    Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => PanelMessage.StoreChanged()))),
   ],
   view: (h, model) => {
     const shownAccounts = model.accounts.filter(view => matches(view, model.query))
@@ -259,6 +285,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             onOpen: account => PanelMessage.Selected({ target: `account:${account}` }),
             onToggle: (account, enabled) => PanelMessage.ToggledShown({ account, enabled }),
             onMenu: (account, at) => PanelMessage.OpenedMenu({ target: `account:${account}`, x: at.x, y: at.y }),
+            onPlace: (account, before) => PanelMessage.DroppedAccount({ account, before }),
+            onStep: (account, direction) => PanelMessage.PressedMove({ account, direction }),
+            drag: model.drag,
+            onDrag: account => PanelMessage.DraggedAccount({ account }),
+            onDragOver: (account, edge) => PanelMessage.DraggedOver({ account, edge }),
+            onDragLeave: account => PanelMessage.DragLeft({ account }),
+            onDragEnd: PanelMessage.DragEnded(),
           })
     const detailBody = () => {
       if (selectedAccount !== undefined) {

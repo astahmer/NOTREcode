@@ -8,6 +8,7 @@ import { Cause, Deferred, Effect, Option, Queue, Record, Ref, Schema, type Scope
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
+import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 import { codexToolViews } from './tool-views.ts'
@@ -752,6 +753,16 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
             : ask(asked)
   const turn = Effect.scoped(
     Effect.gen(function* () {
+      yield* ensureCodexHookTrust({
+        spawner,
+        binary: request.binary,
+        extraArgs: request.extraArgs,
+        gateway: request.mcpGateway,
+        cwd: request.cwd,
+        environment: Record.map(request.environment, value => value ?? undefined),
+        extendEnv: true,
+        ownsHome: request.ownsHome === true,
+      })
       const server = yield* codexAppServerThread({
         spawner,
         binary: request.binary,

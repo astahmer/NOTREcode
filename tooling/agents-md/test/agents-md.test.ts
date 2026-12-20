@@ -10,7 +10,7 @@ const sample = `# x
 Load the matching skill before the work it covers:
 
 1. \`adopt-from-reference\` — borrowing.
-2. \`unslop\`, \`break-ui\` — web UI.
+2. \`unslop\`, \`mobile-native\` — web UI.
 
 Shared skills (\`focused-validation\`) live in ~/.agents/skills.
 
@@ -65,7 +65,7 @@ describe('AGENTS.md checks', () => {
   )
 
   it('the skills index is the backticked names opening each list item of the Skills section, prose excluded', () => {
-    assert.deepStrictEqual(AgentsMd.skillIndex(sample), ['adopt-from-reference', 'unslop', 'break-ui'])
+    assert.deepStrictEqual(AgentsMd.skillIndex(sample), ['adopt-from-reference', 'unslop', 'mobile-native'])
     assert.deepStrictEqual(AgentsMd.skillIndex('# no skills section\n'), [])
   })
 
@@ -288,7 +288,7 @@ describe('AGENTS.md checks', () => {
       const path = yield* Path.Path
       const root = path.resolve(import.meta.dirname, '../../..')
       const check = yield* checkSkills({ root })
-      assert.isAtLeast(check.files.length, 25, 'the check must read every skill, not pass on an empty directory')
+      assert.isAtLeast(check.files.length, 20, 'the check must read every skill, not pass on an empty directory')
       assert.deepStrictEqual(
         check.problems,
         [],
@@ -367,7 +367,7 @@ describe('AGENTS.md checks', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(import.meta.dirname, '../../..')
-        // DESIGN.md holds learn-taste's rules, and a vendored skill's sibling LESSONS.md holds the lessons it may not edit:
+        // DESIGN.md holds the design rules, and a vendored skill's sibling LESSONS.md holds the lessons it may not edit:
         // both are read by the skills that route that work, so a dead link in either is as stale as one in AGENTS.md.
         const files = ['AGENTS.md', 'PRINCIPLES.md', 'apps/web/DESIGN.md']
         for (const entry of yield* fs.readDirectory(path.join(root, '.agents/skills'), { recursive: true })) {
@@ -387,7 +387,7 @@ describe('AGENTS.md checks', () => {
         assert.deepStrictEqual(indexed.toSorted(), snapshots.toSorted(), 'Index every archived working plan exactly once.')
         // A walk that found nothing (a renamed directory, a broken filter) must fail rather than pass vacuously.
         assert.isAtLeast(files.length, 60, 'the check must walk AGENTS.md, PRINCIPLES.md, DESIGN.md, every skill and every plan')
-        assert.include(files, 'apps/web/DESIGN.md', 'the walk reads DESIGN.md, where learn-taste writes a rule')
+        assert.include(files, 'apps/web/DESIGN.md', 'the walk reads DESIGN.md, where design rules land')
         const check = yield* checkLinks({ root, files: [...new Set(files)].toSorted() })
         assert.isAtLeast(check.links, 700, 'the check must read the links, not only the file names')
         assert.deepStrictEqual(

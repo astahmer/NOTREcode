@@ -54,8 +54,8 @@ const Answer = Schema.Union([
 export type TuiAnswer = typeof Answer.Type
 
 /**
- * The private control plane of one `notre tui`: it opens a lease on the connection that runs it, polls that lease for what
- * an agent asked, claims one request at a time and answers it. Only that exact connection may do any of it, and the lease
+ * The private control plane of one `notre tui`: it opens a lease on the connection that runs it, claims one request at a
+ * time of the ones `tui.offers` pushes, and answers it. Only that exact connection may do any of it, and the lease
  * ends with the connection, a revocation, the expiry or a new plugin generation. Never contributed to the tool or CLI
  * catalog: pairing is how a terminal becomes reachable, not a command a person runs.
  */
@@ -64,21 +64,33 @@ export const tuiPairOp = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, poll, claim, finish or revoke its pairing, and only a person’s own terminal pairs. Runs only when the user pairs a terminal.',
+    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, claim, finish or revoke its pairing, and only a person’s own terminal pairs. Runs only when the user pairs a terminal.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', {}),
     Schema.TaggedStruct('Close', { pairing: PairingId }),
-    Schema.TaggedStruct('Poll', { pairing: PairingId }),
     Schema.TaggedStruct('Claim', { pairing: PairingId, ticket: Identifier }),
     Schema.TaggedStruct('Finish', { pairing: PairingId, ticket: Identifier, answer: Answer }),
   ]),
   output: Schema.Union([
     Schema.TaggedStruct('Opened', { pairing: PairingId, expiresAt: Schema.Number, participant: Schema.String }),
-    Schema.TaggedStruct('Offered', { ticket: Identifier }),
     Schema.TaggedStruct('Claimed', { dispatch: Dispatch }),
-    Schema.TaggedStruct('Idle', {}),
     Schema.TaggedStruct('Done', {}),
   ]),
+  error: TuiUnavailable,
+})
+
+/**
+ * The requests waiting for one paired terminal, pushed as they arrive: the terminal claims each ticket with `tui.pair`, so
+ * an idle terminal sends nothing. It ends when the lease is revoked or expires, and fails once the lease is gone.
+ */
+export const tuiOffersOp = defineOperation({
+  id: 'tui.offers',
+  kind: 'subscription',
+  exposure: ['admin'],
+  description:
+    'Follows the requests waiting for one terminal pairing on the authenticated connection that opened it: each element is a ticket the terminal claims with `tui.pair`. Only that exact connection can follow it. Read-only.',
+  input: Schema.Struct({ pairing: PairingId }),
+  output: Schema.Struct({ ticket: Identifier }),
   error: TuiUnavailable,
 })
 
@@ -125,7 +137,8 @@ export const TuiMcpOptions = Schema.Struct({
 export type TuiMcpOptions = typeof TuiMcpOptions.Type
 
 export type TuiPairOp = typeof tuiPairOp
+export type TuiOffersOp = typeof tuiOffersOp
 export type TuiToolsOp = typeof tuiToolsOp
 export type TuiCallOp = typeof tuiCallOp
 
-export const operations = [tuiPairOp, tuiToolsOp, tuiCallOp] as const
+export const operations = [tuiPairOp, tuiOffersOp, tuiToolsOp, tuiCallOp] as const

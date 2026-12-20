@@ -440,7 +440,7 @@
         {
           "kind": "system",
           "file": "plugins/workspace/test/start.system.test.ts",
-          "test": "a folder no workspace can come from archives the thread it created and says why"
+          "test": "a failed workspace start returns the repository problem and keeps the new thread visible"
         },
         {
           "kind": "unit",

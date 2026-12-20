@@ -1,3 +1,4 @@
+import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -5,7 +6,6 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { reviewsThreadDiff } from '../thread-diff.ts'
 import { diffColors } from './diff-colors.ts'
@@ -88,8 +88,7 @@ export const DiffStatNoDeps = Def.make({
     model.thread === ''
       ? false
       : Subscription.make('answers', model.thread, (threadId: string) =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-            Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+          threadChanged({ thread: threadId, changes: event => event._tag === 'Delta' && event.message.author.kind !== 'human' }).pipe(
             Stream.map(() => Message.Retried()),
             Stream.catchCause(() => Stream.empty),
           ),

@@ -1,5 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { type DragPreview, type DropEdge, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
+import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
 import { QuotaSummary } from '../quota-summary.ts'
@@ -79,11 +81,14 @@ const styles = {
     minHeight: '48px',
     paddingBlock: 0.75,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    cursor: 'grab',
     _hover: { backgroundColor: 'bg-hover' },
+    _active: { cursor: 'grabbing' },
     '&[data-disabled] [data-dim]': { opacity: 0.5 },
     // A phone stacks the windows under the name: two lines, never a sideways scroll.
     paneCompact: { rowGap: 0.75 },
   }),
+  nameCell: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   // The name opens the account: the row's one link-like target, so the switch and the menu stay their own controls.
   open: css.class({
     display: 'flex',
@@ -127,6 +132,17 @@ const styles = {
     '&[data-health="limited"]': { color: 'danger-ink' },
     '&[data-health="down"]': { color: 'danger-ink' },
     phone: { fontSize: '2xs' },
+    // A narrow pane gives the name the space: the words fold to a dot in their tone, kept as its label and title.
+    paneCompact: {
+      '&:not(:empty)': {
+        width: '8px',
+        height: '8px',
+        overflow: 'hidden',
+        borderRadius: 'full',
+        backgroundColor: 'currentColor',
+        textIndent: '100%',
+      },
+    },
   }),
   tools: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, gridColumn: '-2' }),
   menu: css.class({
@@ -149,7 +165,7 @@ const styles = {
 }
 
 /** The kinds in DSH's order, so a group stays where it was when an account of another provider is added. */
-const kindOrder: ReadonlyArray<AccountKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api']
+const kindOrder: ReadonlyArray<AccountKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity', 'api']
 
 const kindNames = {
   claude: 'Claude',
@@ -157,6 +173,7 @@ const kindNames = {
   opencode: 'OpenCode',
   copilot: 'GitHub Copilot',
   vibe: 'Mistral',
+  antigravity: 'Google Antigravity',
   api: 'API keys',
 } satisfies Record<AccountKind, string>
 
@@ -183,10 +200,32 @@ interface ListInput<M> {
   readonly onOpen: (account: string) => M
   readonly onToggle: (account: string, enabled: boolean) => M
   readonly onMenu: (account: string, at: { readonly x: number; readonly y: number }) => M
+  /** Put `account` in front of `before` in its kind, or at the end when `before` is null: a drop. */
+  readonly onPlace: (account: string, before: string | null) => M
+  /** One place earlier or later in its kind: Alt+↑/↓. */
+  readonly onStep: (account: string, direction: 'earlier' | 'later') => M
+  /** The account a row drag carries, or empty. */
+  readonly drag: DragPreview
+  readonly onDrag: (account: string) => M
+  readonly onDragOver: (account: string, edge: DropEdge) => M
+  readonly onDragLeave: (account: string) => M
+  readonly onDragEnd: M
 }
 
-const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<QuotaWindow>, width: number, input: ListInput<M>) => {
+/** What a dragged row carries, per kind: a row drops only among the accounts of its own kind. */
+const dragTypeOf = (kind: AccountKind) => `application/x-notrecode-account-${kind}`
+
+const row = <M>(
+  h: Html.Tags<M>,
+  view: AccountView,
+  peers: ReadonlyArray<AccountView>,
+  columns: ReadonlyArray<QuotaWindow>,
+  width: number,
+  input: ListInput<M>,
+) => {
   const account = view.account
+  const dragType = dragTypeOf(account.kind)
+  const at = peers.findIndex(peer => peer.account.id === account.id)
   const status = AccountParts.accountStatus(view)
   const windows = view.quota?.windows ?? []
   const plan = view.quota?.plan ?? view.auth?.plan
@@ -224,11 +263,14 @@ const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<Quota
                 .attr('data-dim', '')
                 .children(QuotaWindowView.cell(h, { window, now: input.now }))
         })
+  const tip = (status.health === 'down' ? status.detail : undefined) ?? (stateWords === '' ? undefined : stateWords)
   const state = h.span
     .class(styles.state)
     .attr('data-health', account.enabled ? status.health : 'off')
     .attr('data-part', 'account-state')
-    .attr('data-tip', status.health === 'down' ? (status.detail ?? undefined) : undefined)
+    .attr('data-tip', tip)
+    .attr('role', stateWords === '' ? undefined : 'img')
+    .attr('aria-label', stateWords === '' ? undefined : stateWords)
     .children(stateWords)
   const tools = h.div.class(styles.tools).children(
     switchControl(h, {
@@ -252,16 +294,43 @@ const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<Quota
   )
   return h.li
     .key(account.id)
-    .class(styles.rowGrid, styles.row)
+    .class(styles.rowGrid, styles.row, dragPreviewRow)
     .attr('data-account-row', account.id)
     .attr('data-disabled', account.enabled ? undefined : '')
+    .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+    .attr('data-dragging', DragPreviews.draggingAttr(input.drag, account.id))
+    .attr('data-drop-edge', DragPreviews.dropEdgeAttr(input.drag, account.id))
+    .draggable({ [dragType]: account.id }, { effectAllowed: 'move' })
+    .on('dragstart', () => input.onDrag(account.id))
+    .on('dragend', () => input.onDragEnd)
+    .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+    .on('dragover', ({ y, height }) => input.onDragOver(account.id, DragPreviews.edgeAt({ y, height })))
+    .on('dragleave', () => input.onDragLeave(account.id))
+    .on('drop', ({ data, y, height }) => {
+      // The landing queue's halves: the upper half drops in front of this row, the lower half behind it.
+      const dragged = data[dragType] ?? ''
+      if (dragged === '' || dragged === account.id) return undefined
+      const rest = peers.filter(peer => peer.account.id !== dragged)
+      const behind = rest[rest.findIndex(peer => peer.account.id === account.id) + 1]?.account.id ?? null
+      return input.onPlace(dragged, DragPreviews.edgeAt({ y, height }) === 'before' ? account.id : behind)
+    })
+    .on(
+      'keydown',
+      ({ key, alt, editable }) => {
+        if (!alt || editable) return undefined
+        if (key === 'ArrowUp' && at > 0) return input.onStep(account.id, 'earlier')
+        if (key === 'ArrowDown' && at < peers.length - 1) return input.onStep(account.id, 'later')
+        return undefined
+      },
+      { preventDefault: true },
+    )
     .style({
       '--account-columns': template(width),
       '--account-windows': compactTemplate(windows.length === 0 ? 0 : columns.length),
       '--account-span': `2 / span ${width}`,
     })
     .children(
-      name,
+      h.div.class(styles.nameCell).children(h.span.class(gripGlyph, grabHandle).attr('data-account-grip', account.id).attr('aria-hidden', 'true'), name),
       h.div
         .class(styles.windows)
         .attr('data-part', 'account-windows')
@@ -302,7 +371,7 @@ const list = <M>(h: Html.Tags<M>, input: ListInput<M>) => {
                   ),
                 ...columns.map(column => h.span.key(column.id).class(styles.headLabel).children(QuotaWindowView.labelOf(column))),
               ),
-            h.ul.class(styles.rows).children(...views.map(view => row(h, view, columns, width, input))),
+            h.ul.class(styles.rows).children(...views.map(view => row(h, view, views, columns, width, input))),
           )
       }),
     )

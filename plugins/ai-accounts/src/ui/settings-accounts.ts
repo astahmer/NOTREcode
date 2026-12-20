@@ -11,7 +11,6 @@ import {
   accountsLogin,
   accountsQuota,
   accountsStatus,
-  accountsWatch,
   DetectedLogin,
   LoginInstructions,
 } from '../contracts.ts'
@@ -29,7 +28,7 @@ import { inlineError, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { accountChanges } from './account-changes.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
@@ -39,7 +38,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * (`plans/onboarding.md`, chunk I).
  */
 
-const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'])
 type CliKind = typeof CliKind.Type
 
 /** The env reference an API-key account resolves: the value stays in the server's environment, never here. */
@@ -97,20 +96,6 @@ const styles = {
   foundName: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'sm', fontWeight: 'medium' }),
   staying: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, paddingBlock: 0.5 }),
   toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }),
-  disclosure: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: '28px',
-    paddingInline: 0.75,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
   name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '480px' }),
@@ -203,7 +188,7 @@ const readAccounts = (client: Kernel) =>
       client.invoke(accountsImportFrom, { source: 'dsh' }).pipe(Effect.orElseSucceed(() => null)),
     ])
     const instructions = yield* Effect.forEach(
-      accounts.filter(view => view.auth?.state !== 'authenticated'),
+      accounts.filter(view => view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified'),
       view => client.invoke(accountsLogin, { account: view.account.id }),
       { concurrency: 'unbounded' },
     )
@@ -409,7 +394,7 @@ export const AccountsNoDeps = AccountsDef.make({
     Imported: $ => $.evolve({ busy: false, unticked: [], error: '' }).emit(AccountsEvents.Changed()).run(LoadAccounts.make()),
     StoreChanged: $ => $.run(LoadAccounts.make()),
   },
-  subscriptions: () => [Subscription.make('changes', changeSignals({ watch: [accountsWatch.id] }).pipe(Stream.map(() => AccountsMessage.StoreChanged())))],
+  subscriptions: () => [Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => AccountsMessage.StoreChanged())))],
   view: (h, model) => {
     const scope = h.props.scope ?? 'accounts'
     const id = (name: string) => `${scope}-${name}`
@@ -486,7 +471,7 @@ export const AccountsNoDeps = AccountsDef.make({
               .attr('id', id(`details-${account.id}`))
               .attr('aria-expanded', String(open))
               .attr('aria-controls', id(`details-body-${account.id}`))
-              .class(signIn ? buttonClasses.secondarySm : styles.disclosure)
+              .class(signIn ? buttonClasses.secondarySm : AccountParts.disclosure)
               .on('click', () => AccountsMessage.ToggledDetails({ account: account.id }))
               .children(signIn ? 'Sign in' : 'Details'),
           ],

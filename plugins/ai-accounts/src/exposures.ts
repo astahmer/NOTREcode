@@ -53,6 +53,21 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'accounts.quotaHistory',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'readings',
+          lines: ['{firstAt|time} → {lastAt|time}', { each: 'windows', lines: ['  {label}: {usedPercent}% used[[ · resets {resetsAt|time}]]'] }],
+          empty: 'no quota reading recorded in this window.',
+        },
+      ],
+    },
+  },
+
   { _tag: 'Tool', operation: 'accounts.enable' },
 
   { _tag: 'Tool', operation: 'accounts.disable' },

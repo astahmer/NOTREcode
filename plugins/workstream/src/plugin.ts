@@ -13,7 +13,7 @@ import { SyncReconcile } from '@notrecode/outside-sync/reconcile'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Array, Clock, Effect, FileSystem, Option, Path, Schedule, Schema, Semaphore } from 'effect'
+import { Array, Clock, Effect, FileSystem, Option, Path, Result, Schedule, Schema, Semaphore } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
@@ -23,6 +23,7 @@ import {
   workstreamAsksExport,
   workstreamAsksClose,
   workstreamAsksDecide,
+  workstreamItemsMove,
   workstreamAsksGet,
   workstreamAsksList,
   workstreamAsksMerge,
@@ -288,6 +289,11 @@ const exposures = exposeTools({
           { each: 'ask.questions', lines: [{ when: 'decision', lines: ['  decided: {decision.option} on {decision.date} by {decision.by}'] }] },
         ],
       },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamItemsMove.id,
+      render: { _tag: 'Text', lines: ['moved to {path}:{line}'] },
     },
     {
       _tag: 'Tool',
@@ -1466,6 +1472,36 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
             }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks close')),
+        }),
+        contribute(workstreamItemsMove).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const root = yield* rootOf(input.root)
+              const sources = yield* WorkstreamRepo.workingFiles({ root, roots })
+              const files = workFiles(sources)
+              const holderOf = (id: string) => files.find(file => file.items.some(item => item.id === id))
+              const unknown = [input.id, input.target].find(id => holderOf(id) === undefined)
+              if (unknown !== undefined)
+                return yield* new WorkstreamFailure({
+                  message: `no item ^${unknown} in the work files under ${roots.join(', ')}`,
+                  hint: 'Read the board again (`notre workstream board`); the item may have been closed or moved.',
+                })
+              const file = holderOf(input.id)
+              const source = sources.find(each => each.path === file?.path)
+              if (file === undefined || source === undefined || holderOf(input.target)?.path !== file.path)
+                return yield* new WorkstreamFailure({
+                  message: `^${input.id} and ^${input.target} are not in the same plan`,
+                  hint: 'An item reorders only among its own plan’s items; move it to the other plan’s file by hand first.',
+                })
+              const moved = WorkstreamMarkdown.moveItem({ text: source.text, file, id: input.id, target: input.target, edge: input.edge })
+              if (Result.isFailure(moved)) return yield* new WorkstreamFailure({ message: moved.failure, hint: 'Read the board again and retry.' })
+              const path = yield* Path.Path
+              yield* writeAskFile(path.resolve(root, file.path), moved.success.text)
+
+              return { path: file.path, line: moved.success.line }
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream items move')),
         }),
         contribute(workstreamAsksDecide).impl({
           name: 'jj',

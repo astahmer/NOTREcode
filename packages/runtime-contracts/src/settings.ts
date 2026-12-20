@@ -101,6 +101,15 @@ export const runtimeSettings: RuntimeSettingTable = {
   'trust.reaskOnChange': live,
   'server.host': reconnect,
   'server.port': reconnect,
+  // `notre serve` picks its bind address when it starts: the pair screen's LAN choice restarts it (`web.listenOnLan`).
+  'server.lan.enabled': {
+    apply: 'restart',
+    restart: { reason: '`notre serve` chooses the address it binds when it starts', hint: 'Run `notre serve --restart`.' },
+  },
+  'server.lan.host': {
+    apply: 'restart',
+    restart: { reason: '`notre serve` chooses the address it binds when it starts', hint: 'Run `notre serve --restart`.' },
+  },
   'server.tokens': live,
   'server.expose': live,
   // Read by `notre serve --restart` on each run, so a longer boot wait applies to the next restart.

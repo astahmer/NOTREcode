@@ -60,6 +60,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import { JjBase } from './base.ts'
+import { checkout } from './checkout.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -71,7 +72,7 @@ import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
 import { gitVcsBackend } from './vcs-git.ts'
-import { jjVcsBackend } from './vcs-jj.ts'
+import { jjUnpushed, jjVcsBackend } from './vcs-jj.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -156,7 +157,8 @@ const missingDirectory = (workspace: Workspace) =>
 const isGit = (repo: WorkspaceRepo) => repo.vcs === 'git'
 
 /** The name a repository's JJ workspace (or git branch) gets, so `remove` can find it again without another column. */
-const repoWorkspaceName = (workspace: Workspace, repo: WorkspaceRepo) => (workspace.repos.length === 0 ? workspace.name : `${workspace.name}-${repo.name}`)
+const repoWorkspaceName = (workspace: Pick<Workspace, 'name' | 'repos'>, repo: WorkspaceRepo) =>
+  workspace.repos.length === 0 ? workspace.name : `${workspace.name}-${repo.name}`
 
 const clipPatch = (output: string, maxBytes: number) => {
   // The JJ runner keeps the last 64 KiB of a larger output: drop the partial file at its head.
@@ -373,7 +375,7 @@ export const workspaceContributions = ({
   const exactChangedFiles = (repo: WorkspaceRepo, from: string): Effect.Effect<ReadonlyArray<WorkspacePathChange>, JjCommandFailed | GitCommandFailed> =>
     vcsOf(repo.vcs).exactChangedFiles({ cwd: repo.path }, from)
 
-  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their content already reached the base. */
+  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their content already reached the base; a jj revision a remote bookmark reaches is pushed, not pending. */
   const pendingRevisions = (
     workspace: Workspace,
   ): Effect.Effect<ReadonlyArray<{ readonly repo: WorkspaceRepo; readonly revisions: ReadonlyArray<Revision> }>, JjCommandFailed | GitCommandFailed> =>
@@ -383,7 +385,8 @@ export const workspaceContributions = ({
       workspaceRepos(workspace).filter(repo => repo.role !== 'submodule'),
       repo =>
         Effect.gen(function* () {
-          const revisions = (yield* revisionsOf(repo)).filter(revision => !revision.empty)
+          const unlanded = (yield* revisionsOf(repo)).filter(revision => !revision.empty)
+          const revisions = isGit(repo) ? unlanded : yield* jjUnpushed(jj, { cwd: repo.path, revisions: unlanded })
           if (revisions.length === 0) return { repo, revisions }
           // The land queue rewrites what it lands: content already in the base is landed work under new commit ids.
           const landed = yield* vcsOf(repo.vcs).reachedBase({ cwd: repo.path, base: repo.base }, { ignoreWorkingCopy: true })
@@ -569,8 +572,7 @@ export const workspaceContributions = ({
       )
     })
 
-  /** Discards a workspace whose provisioning failed: forget each repository in its VCS, delete the folder, drop the records. */
-  const discard = (workspace: Workspace, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<void> =>
+  const discardCheckouts = (workspace: Pick<Workspace, 'name' | 'path' | 'repos'>, created: ReadonlyArray<WorkspaceRepo>) =>
     Effect.gen(function* () {
       for (const repo of created.toReversed()) {
         if (repo.role === 'submodule') continue
@@ -578,10 +580,15 @@ export const workspaceContributions = ({
           yield* git.worktreeRemove({ project: repo.project, path: repo.path }).pipe(Effect.ignore)
           yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
         } else {
-          yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project }).pipe(Effect.ignore)
+          yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project, ignoreWorkingCopy: true }).pipe(Effect.ignore)
         }
       }
       yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.ignore)
+    })
+
+  const discard = (workspace: Workspace, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      yield* discardCheckouts(workspace, created)
       yield* store.remove(workspace.thread).pipe(Effect.ignore)
       yield* recipes.remove(workspace.thread).pipe(Effect.ignore)
     })
@@ -675,31 +682,12 @@ export const workspaceContributions = ({
   /** Creates every worktree of a project: JJ workspaces and git worktrees on the thread's branch, submodules nested. */
   const createRepos = (thread: string, root: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean) => {
     const created: Array<WorkspaceRepo> = []
-    const record = (): Workspace => ({
-      thread,
-      project: root,
-      name: workspaceName(thread),
-      path: root,
-      base: planned[0]?.base ?? base,
-      vcs: multi ? 'multi' : (planned[0]?.repo.vcs ?? 'jj'),
-      createdAt: 0,
-      repos: created,
-    })
-    // A repository created before a later failure is forgotten again, so a failed create leaves no half workspace.
-    const cleanup = () =>
-      Effect.gen(function* () {
-        yield* Effect.forEach(
-          created.toReversed(),
-          repo =>
-            repo.vcs === 'git'
-              ? git.worktreeRemove({ project: repo.project, path: repo.path }).pipe(Effect.ignore)
-              : jj.text(['workspace', 'forget', `${workspaceName(thread)}${multi ? `-${repo.name}` : ''}`], { cwd: repo.project }).pipe(Effect.ignore),
-          { concurrency: 1, discard: true },
-        )
-        yield* fs.remove(root, { recursive: true, force: true }).pipe(Effect.ignore)
-      })
-    const create = Effect.gen(function* () {
-      yield* fs.makeDirectory(multi ? root : path.dirname(root), { recursive: true }).pipe(Effect.mapError(ioFailure(root)))
+    const branch = workspaceName(thread)
+    const cleanup = () => discardCheckouts({ name: branch, path: root, repos: multi ? created : [] }, created)
+    return Effect.gen(function* () {
+      yield* fs.makeDirectory(path.dirname(root), { recursive: true }).pipe(Effect.mapError(ioFailure(root)))
+      // Only a directory reserved by this attempt may be removed on failure.
+      yield* fs.makeDirectory(root).pipe(Effect.mapError(ioFailure(root)))
       yield* Effect.forEach(
         planned,
         plannedRepo =>
@@ -716,19 +704,28 @@ export const workspaceContributions = ({
                 yield* git.worktreeAdd({ project: repo.project, path: directory, branch: workspaceName(thread), base: from })
               }
             } else {
-              const name = multi ? `${workspaceName(thread)}-${repo.name}` : workspaceName(thread)
+              const name = multi ? `${branch}-${repo.name}` : branch
               const resolved = yield* JjBase.resolve(jj, { project: repo.project, requested, pluginBase: base })
               from = resolved.base
-              yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', resolved.revision], { cwd: repo.project })
+              // JJ can publish the name before it finishes writing the tree.
+              yield* checkout({ jj, spawner, project: repo.project, directory, name, revision: resolved.revision }).pipe(
+                Effect.interruptible,
+                Effect.onError(() =>
+                  Effect.gen(function* () {
+                    const read = { cwd: repo.project, ignoreWorkingCopy: true }
+                    const registered = yield* jj.text(['workspace', 'root', '--name', name], read)
+                    if (registered === (yield* fs.realPath(directory))) yield* jj.text(['workspace', 'forget', name], read)
+                  }).pipe(Effect.ignore),
+                ),
+              )
             }
             created.push({ name: repo.name, project: repo.project, path: directory, vcs: repo.vcs, base: from, role: repo.role })
           }),
         { concurrency: 1 },
-      )
+      ).pipe(Effect.onError(cleanup))
 
-      return { created, record, cleanup }
+      return { created, cleanup }
     })
-    return create
   }
 
   /** Revisions a thread's workspace holds above its base were never landed: auto-archive would hide them. */
@@ -933,16 +930,18 @@ export const workspaceContributions = ({
             Effect.gen(function* () {
               yield* clearStrayWorkspaces(input.thread, planned, multi)
               const made = yield* createRepos(input.thread, root, planned, multi)
-              const workspace = yield* store.insert({
-                thread: input.thread,
-                project: multi ? project.root : target.project,
-                name,
-                path: multi ? root : (made.created[0]?.path ?? root),
-                base: made.created[0]?.base ?? requestedBase,
-                vcs: multi ? 'multi' : (made.created[0]?.vcs ?? 'jj'),
-                createdAt: yield* Clock.currentTimeMillis,
-                repos: multi ? made.created : [],
-              })
+              const workspace = yield* store
+                .insert({
+                  thread: input.thread,
+                  project: multi ? project.root : target.project,
+                  name,
+                  path: multi ? root : (made.created[0]?.path ?? root),
+                  base: made.created[0]?.base ?? requestedBase,
+                  vcs: multi ? 'multi' : (made.created[0]?.vcs ?? 'jj'),
+                  createdAt: yield* Clock.currentTimeMillis,
+                  repos: multi ? made.created : [],
+                })
+                .pipe(Effect.onError(made.cleanup))
               yield* restore(provision(workspace, plan, made.created)).pipe(Effect.onInterrupt(() => discard(workspace, made.created)))
 
               return workspace
@@ -1767,11 +1766,14 @@ export const workspaceContributions = ({
               if (yield* directoryExists(repo.path)) yield* git.worktreeRemove({ project: repo.project, path: repo.path })
               yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
             } else {
-              yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project })
+              // A copy made from another thread's copy records that copy as its project; once it is removed, the store is still reached from this checkout.
+              const cwd = (yield* directoryExists(repo.project)) ? repo.project : exists ? repo.path : null
+              if (cwd === null) continue
+              yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd })
               // jj adds a workspace as a git worktree of its store: one whose folder is already gone stays registered there,
               // and the next `jj workspace add` at that path fails ("a missing but already registered worktree").
               if (!exists)
-                yield* jj.text(['git', 'root'], { cwd: repo.project }).pipe(
+                yield* jj.text(['git', 'root'], { cwd }).pipe(
                   Effect.flatMap(gitDir => git.text(['--git-dir', gitDir.trim(), 'worktree', 'prune'], { cwd: repo.project })),
                   Effect.catch(error =>
                     Effect.logWarning('a gone workspace stayed registered as a git worktree', { path: workspace.path, error: error.message }),

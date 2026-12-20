@@ -628,7 +628,15 @@ const subscriptions = <M>(
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel),
   ...(model.threadView.threadId === ''
-    ? []
+    ? // The first words typed on a new thread fetch what its first send draws, so the turn never waits on its code.
+      model.threadView.draft === ''
+      ? []
+      : [
+          Subscription.make(
+            `${panel}/first-turn-chunks`,
+            Stream.fromEffect(Effect.promise(() => Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()]))).pipe(Stream.drain),
+          ),
+        ]
     : [
         Subscription.make(
           `${panel}/turn-scope/${model.threadView.threadId}`,
@@ -1150,7 +1158,7 @@ const styles = {
     paddingBottom: 1,
     paddingInline: 1,
     // A phone-wide pane keeps every control inside the card's rounded edge, 4 px off the border.
-    '@container (inline-size < 480px)': { paddingInline: 0.5 },
+    '@container (inline-size < 480px)': { paddingInline: 0.5, paddingTop: 0, paddingBottom: 0.5 },
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
   // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the
@@ -1358,7 +1366,7 @@ const contextView = <M>(
   h: Html.H<M>,
   inputs: {
     readonly panel: string
-    readonly part: 'meter' | 'plan' | 'plus'
+    readonly part: 'meter' | 'plan' | 'plus' | 'quota'
     readonly wrap: (message: ThreadPanelMessage) => M
   },
 ) =>
@@ -1713,6 +1721,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                               {
                                                 'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
                                                 'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                                                'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
                                                 // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
                                                 'core:folder': () =>
                                                   model.threadView.threadId === ''
@@ -2042,8 +2051,8 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           scope: '[data-thread-panel]',
           track: null,
           anchor: 'centre',
-          label: 'Conversation width',
-          tip: 'Drag to resize the conversation; double-click to reset',
+          label: 'Message column width',
+          tip: 'Drag to resize the message column; double-click to reset',
         },
         onEmit: event => inputs.wrap(ThreadPanelMessage.ResizedColumn({ width: event.width })),
       }),

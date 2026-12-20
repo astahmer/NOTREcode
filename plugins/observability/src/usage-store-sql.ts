@@ -87,6 +87,14 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE UNIQUE INDEX usage_entries_by_source ON usage_entries (source, source_id) WHERE source IS NOT NULL`
     }),
   },
+  {
+    id: '010_usage_model_calls',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows already written stood for one request each, but a CLI turn's row: 1 is what most meant, and the rest is unknown.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN model_calls INTEGER NOT NULL DEFAULT 1`
+    }),
+  },
 ]
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
@@ -102,6 +110,7 @@ const EntryRow = Schema.Struct({
   cachedTokens: Schema.Number,
   cacheWriteTokens: Schema.Number,
   reasoningTokens: Schema.Number,
+  modelCalls: Schema.Number,
   costMicros: Schema.Number,
   measured: Schema.Number,
   purpose: Schema.NullOr(UsagePurpose),
@@ -124,6 +133,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
     cachedTokens: row.cachedTokens,
     cacheWriteTokens: row.cacheWriteTokens,
     reasoningTokens: row.reasoningTokens,
+    ...(row.modelCalls === 1 ? {} : { modelCalls: row.modelCalls }),
     costMicros: row.costMicros,
     measured: row.measured === 1,
     purpose: row.purpose,
@@ -137,7 +147,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
 }
 
 const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
-  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", cost_micros AS "costMicros", measured, purpose, outcome,
+  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", model_calls AS "modelCalls", cost_micros AS "costMicros", measured, purpose, outcome,
   duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at`
 
 /** One slot as SQL sums it: `current` is 0 or 1. */
@@ -237,6 +247,18 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     yield* migrate({ plugin: 'observability', migrations })
 
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
+    // Only the filters a query sets: `(? IS NULL OR thread = ?)` cannot use an index and scanned every entry.
+    const filterOf = (query: UsageQuery) =>
+      sql.and([
+        ...(query.from === undefined ? [] : [sql`at >= ${query.from}`]),
+        ...(query.to === undefined ? [] : [sql`at < ${query.to}`]),
+        ...(query.participant === undefined ? [] : [sql`participant = ${query.participant}`]),
+        ...(query.thread === undefined ? [] : [sql`thread = ${query.thread}`]),
+        ...(query.model === undefined ? [] : [sql`model = ${query.model}`]),
+        ...(query.provider === undefined ? [] : [sql`provider = ${query.provider}`]),
+        ...(query.account === undefined ? [] : [sql`account = ${query.account}`]),
+        ...(query.project === undefined ? [] : [sql`project = ${query.project}`]),
+      ])
     const findGroups = SqlSchema.findAll({
       Request: UsageQuery,
       Result: UsageGroup,
@@ -244,6 +266,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         const column = groupExpression(query.groupBy)
         return sql`SELECT ${column} AS "key",
             COUNT(*) AS "calls",
+            SUM(model_calls) AS "modelCalls",
             SUM(input_tokens) AS "inputTokens",
             SUM(output_tokens) AS "outputTokens",
             SUM(cached_tokens) AS "cachedTokens",
@@ -252,14 +275,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(cost_micros) AS "costMicros",
             SUM(1 - measured) AS "estimatedCalls"
           FROM usage_entries
-          WHERE (${query.from ?? null} IS NULL OR at >= ${query.from ?? null})
-            AND (${query.to ?? null} IS NULL OR at < ${query.to ?? null})
-            AND (${query.participant ?? null} IS NULL OR participant = ${query.participant ?? null})
-            AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
-            AND (${query.model ?? null} IS NULL OR model = ${query.model ?? null})
-            AND (${query.provider ?? null} IS NULL OR provider = ${query.provider ?? null})
-            AND (${query.account ?? null} IS NULL OR account = ${query.account ?? null})
-            AND (${query.project ?? null} IS NULL OR project = ${query.project ?? null})
+          WHERE ${filterOf(query)}
           GROUP BY ${column}
           ORDER BY ${column}`
       },
@@ -294,6 +310,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         AND (${query.to ?? null} IS NULL OR at < ${query.to ?? null})
         AND (${query.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${query.purpose ?? null})
         AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
+        AND (${query.account ?? null} IS NULL OR account = ${query.account ?? null})
         AND (${search} = '' OR LOWER(model) LIKE ${like} ESCAPE '\\' OR LOWER(provider) LIKE ${like} ESCAPE '\\'
           OR LOWER(COALESCE(account, '')) LIKE ${like} ESCAPE '\\' OR LOWER(COALESCE(project, '')) LIKE ${like} ESCAPE '\\')`
     }
@@ -303,7 +320,9 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ORDER BY at DESC, id DESC LIMIT ${query.limit ?? defaultRequestsLimit} OFFSET ${query.offset ?? 0}`.pipe(Effect.flatMap(decodeRows))
     const countOutcomes = (query: UsageRequestsQuery) =>
       sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries WHERE ${requestFilter(query)} GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
-    const purposeIs = (purpose: UsagePurpose | undefined) => sql`(${purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${purpose ?? null})`
+    const narrowedBy = (read: UsageDashboardRead) =>
+      sql`(${read.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${read.purpose ?? null})
+        AND (${read.account ?? null} IS NULL OR account = ${read.account ?? null})`
     // The slot start on the reader's clock; `%` keeps the dividend's sign, so the remainder is taken twice to floor.
     const findSlots = (read: UsageDashboardRead) => {
       const local = sql`(at + ${read.offset})`
@@ -312,7 +331,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(outcome = 'failed') AS "failures", SUM(1 - measured) AS "estimatedCalls", SUM(input_tokens) AS "inputTokens",
             SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(output_tokens) AS "outputTokens",
             SUM(cost_micros) AS "costMicros"
-          FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${purposeIs(read.purpose)}
+          FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${narrowedBy(read)}
           GROUP BY 1, 2, model, provider, account, project, purpose, thread`.pipe(
         Effect.flatMap(decodeSlots),
         Effect.map(rows => rows.map(slotOf)),
@@ -325,7 +344,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ),
           answered AS (
             SELECT bars.start AS start, ttft_ms, duration_ms FROM bars JOIN usage_entries ON at >= bars.lo AND at < bars.hi
-            WHERE outcome = 'succeeded' AND ${purposeIs(read.purpose)}
+            WHERE outcome = 'succeeded' AND ${narrowedBy(read)}
           ),
           ranked AS (
             SELECT start, 'ttft' AS metric, ttft_ms AS value, ROW_NUMBER() OVER (PARTITION BY start ORDER BY ttft_ms) AS rank,
@@ -355,10 +374,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           Effect.mapError(toStoreError),
         ),
       append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, measured,
+        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
             purpose, outcome, duration_ms, ttft_ms, reason, at)
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
-            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
+            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
             ${entry.ttftMs}, ${entry.reason}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
       importEntries: input =>
         Effect.gen(function* () {

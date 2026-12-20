@@ -8,10 +8,14 @@ It is the versioned form of the lead thread's fleet scripts (`land-one.sh`, `lan
 `launch-pending.sh`, `relay-*.sh`): the logic is here and the machine names, paths, caps and ssh targets are in the
 owner's config file. Nothing in this directory names a machine or a personal path, and no secret is read.
 
-`sweep-remote.ts` is the host-side cleanup pass (orphaned worktrees and scratch `notre serve`), deployed as
-`~/fleet/bin/sweep-remote.ts` and run with `node`. A `notre serve` is reaped only when its `NOTRECODE_HOME` sits under a scratch root
+`sweep-remote.ts` is the host-side cleanup pass (orphaned worktrees and scratch `notre serve`), run with `node` on
+each host. A `notre serve` is reaped only when its `NOTRECODE_HOME` sits under a scratch root
 (`SWEEP_SCRATCH`) and never on a `SWEEP_KEEP` port; `SWEEP_DRY=1 SWEEP_MIN=0` prints the decision for the live process
 table. 2026-12-07: without that allowlist the pass killed the live notre-live server on :7351 an hour after its restart.
+
+`sweep-hosts.ts --host <ssh target>...` runs that pass on each host from the host's own `fleet/wt/_lander-main` checkout
+(so nothing is copied to `~/fleet/bin`); a launchd agent in nixfiles runs it on the lead. It prints `<host> ok` or
+`<host> FAILED …` and exits 1 when a host failed.
 
 It does **not** land and does **not** start agents. Landing is `node --run land -- <workspace> <tests…>`, which already
 proves each step; starting a session is your own agent command, because a Vibe/Claude/Codex launch line carries flags,

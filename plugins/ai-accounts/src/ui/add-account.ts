@@ -8,6 +8,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Redacted, Schema } from 'effect'
 import { accountsAdd, accountsEnable, accountsLogin, accountsRemove } from '../contracts.ts'
@@ -26,11 +27,11 @@ import { AccountParts } from './parts.ts'
  * status bar's + all open this one dialog.
  */
 
-const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'])
 type CliKind = typeof CliKind.Type
 
 /** DSH's order: the subscriptions first, then the providers only an API key reaches. */
-const cliKinds: ReadonlyArray<CliKind> = ['codex', 'claude', 'copilot', 'vibe', 'opencode']
+const cliKinds: ReadonlyArray<CliKind> = ['codex', 'claude', 'copilot', 'vibe', 'antigravity', 'opencode']
 
 /** The API-key provider each subscription also offers in its second mode; Copilot has none. */
 const keyProviders = new Map<CliKind, string>([
@@ -49,6 +50,7 @@ const cliNames = {
   opencode: 'OpenCode CLI',
   copilot: 'Copilot CLI',
   vibe: 'Vibe CLI',
+  antigravity: 'Antigravity CLI',
 } satisfies Record<CliKind, string>
 
 const subscriptionHints = {
@@ -57,6 +59,7 @@ const subscriptionHints = {
   opencode: 'Use your OpenCode Go plan through the OpenCode CLI. No API key needed.',
   copilot: 'Use your GitHub Copilot plan through the Copilot CLI.',
   vibe: 'Use your Le Chat or Vibe plan through the Vibe CLI. No API key needed.',
+  antigravity: 'Use your Google Antigravity plan through the agy CLI. No API key needed.',
 } satisfies Record<CliKind, string>
 
 /** The card picked: a subscription CLI (with its API-key twin, if any) or a provider only a key reaches. */
@@ -323,30 +326,6 @@ const styles = {
     fontSize: 'md',
     phone: { minHeight: '44px' },
   }),
-  segments: css.class({
-    display: 'grid',
-    gridAutoColumns: 'minmax(0, 1fr)',
-    gridAutoFlow: 'column',
-    padding: 0.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-  }),
-  segment: css.class({
-    minHeight: '32px',
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-checked="true"]': { backgroundColor: 'bg-muted', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
   fold: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -588,24 +567,17 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
       const modes =
         kind === null || !keyProviders.has(kind)
           ? null
-          : h.div
-              .class(styles.segments)
-              .attr('role', 'radiogroup')
-              .attr('aria-label', 'Connect with')
-              .attr('data-add-modes', '')
-              .children(
-                ...(['subscription', 'key'] as const).map(mode =>
-                  h.button
-                    .key(mode)
-                    .attr('type', 'button')
-                    .attr('role', 'radio')
-                    .attr('aria-checked', String(model.mode === mode))
-                    .attr('data-add-mode', mode)
-                    .class(styles.segment)
-                    .on('click', AddAccountMessage.PickedMode({ mode }))
-                    .children(mode === 'subscription' ? `${AccountParts.kindLabels[kind]} account` : 'API key'),
-                ),
-              )
+          : PanelParts.segmented(h, {
+              label: 'Connect with',
+              value: model.mode,
+              options: [
+                { value: 'subscription', label: `${AccountParts.kindLabels[kind]} account` },
+                { value: 'key', label: 'API key' },
+              ],
+              marker: 'data-add-mode',
+              choice: true,
+              onPick: mode => AddAccountMessage.PickedMode({ mode }),
+            })
       const subscription = (cli: CliKind) => [
         fold({ name: 'more', label: 'More options', open: model.moreOpen, onToggle: AddAccountMessage.ToggledMore() }),
         model.moreOpen

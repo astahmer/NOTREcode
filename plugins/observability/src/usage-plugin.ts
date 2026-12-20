@@ -11,6 +11,7 @@ import {
   type ThreadUsage,
   usageDashboard,
   usageImport,
+  usageQuotaRises,
   usageRequests,
   usageThread,
   usageThreadRoutes,
@@ -18,6 +19,7 @@ import {
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
+import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
@@ -195,7 +197,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
     }
   return {
     turns: options.turns,
-    steps: usage.calls,
+    steps: usage.modelCalls,
     tokens: usage.inputTokens + usage.outputTokens,
     // Two decimals: at 99 % a whole percent hides the difference between a 1 % and a 0.1 % miss (owner 2026-12-11).
     cacheHit: usage.inputTokens === 0 ? null : Math.round((usage.cachedTokens / usage.inputTokens) * 10_000) / 100,
@@ -228,7 +230,7 @@ const threadTiming = (
 export const usagePlugin = definePlugin({
   id: 'usage',
   version: '1.0.0',
-  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, usageImport],
+  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, usageQuotaRises, usageImport],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
 
@@ -250,6 +252,7 @@ export const usagePlugin = definePlugin({
               cachedTokens: input.cachedTokens,
               cacheWriteTokens: input.cacheWriteTokens ?? 0,
               reasoningTokens: input.reasoningTokens ?? 0,
+              ...(input.modelCalls === undefined || input.modelCalls === 1 ? {} : { modelCalls: input.modelCalls }),
               costMicros: input.costMicros,
               measured: input.measured,
               purpose: input.purpose ?? 'other',
@@ -381,6 +384,23 @@ export const usagePlugin = definePlugin({
           )
 
           return { routes: routesOf({ calls, changes, turns }) }
+        }),
+      }),
+      contribute(usageQuotaRises).impl({
+        name: 'store',
+        run: Effect.fn('usage quota rises read')(function* (input) {
+          const kernel = yield* Kernel
+          // The readings are ai-accounts': without it the quota is unknown, never an empty history.
+          const history = yield* kernel.invokeEncoded('accounts.quotaHistory', { account: input.account, from: input.from, to: input.to }).pipe(
+            Effect.flatMap(decodeQuotaHistory),
+            Effect.map(found => found.readings),
+            Effect.orElseSucceed(() => null),
+          )
+          if (history === null) return { readings: null, rises: [] }
+          const rises = yield* quotaRises({ store, account: input.account, readings: history })
+          yield* Effect.annotateCurrentSpan({ 'usage.readings': history.length, 'usage.rises': rises.length })
+
+          return { readings: history, rises }
         }),
       }),
       contribute(usageImport).impl({

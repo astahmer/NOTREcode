@@ -4,6 +4,7 @@ import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalRemember } from './approval.ts'
 import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
+import { StoredView } from './run-machine.ts'
 import { CompensationState, RunState, StoppedBy } from './run-schemas.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
@@ -194,19 +195,36 @@ const RunRow = Schema.Struct({
 })
 export type RunRow = typeof RunRow.Type
 
-/** The columns a run's list summary reads: a list never decodes the pinned plugins or the output, most of a row's bytes. */
-const RunSummaryRow = Schema.Struct({
+/**
+ * The columns a run's list summary reads: a list never decodes the pinned plugins, the output or the input, most of a
+ * row's bytes, and decodes every row's lifecycle in the one pass over the list (a sync decode per row is a fiber each).
+ */
+const summaryFields = {
   run_id: RunRow.fields.run_id,
   kind: RunRow.fields.kind,
   thread_id: RunRow.fields.thread_id,
-  input: RunRow.fields.input,
-  snapshot: RunRow.fields.snapshot,
+  snapshot: StoredView,
   created_at: RunRow.fields.created_at,
   updated_at: RunRow.fields.updated_at,
   parent_run_id: RunRow.fields.parent_run_id,
   compensation: RunRow.fields.compensation,
   compensation_error: RunRow.fields.compensation_error,
   timeout_millis: RunRow.fields.timeout_millis,
+}
+
+/** What a summary shows of a run's input, read in SQL: a turn's agent and model, and the fleet worker it is bound to. */
+const inputFacts = {
+  agent_id: `CASE WHEN json_type(input, '$.agent') = 'text' THEN json_extract(input, '$.agent') END`,
+  agent_model: `CASE WHEN json_type(input, '$.model') = 'text' THEN json_extract(input, '$.model')
+    WHEN json_type(input, '$.selectedModel') = 'text' THEN json_extract(input, '$.selectedModel') END`,
+  host: `CASE WHEN json_type(input, '$.execution.workerId') = 'text' THEN json_extract(input, '$.execution.workerId') END`,
+}
+
+const RunSummaryRow = Schema.Struct({
+  ...summaryFields,
+  agent_id: Schema.NullOr(Schema.String),
+  agent_model: Schema.NullOr(Schema.String),
+  host: Schema.NullOr(Schema.String),
 })
 export type RunSummaryRow = typeof RunSummaryRow.Type
 
@@ -217,6 +235,7 @@ interface RunFilter {
   readonly threadId?: string | undefined
   /** Only runs that recorded this project. */
   readonly project?: string | undefined
+  readonly runIds?: ReadonlyArray<string> | undefined
   /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
   readonly scope?: ProjectScope | undefined
   /** Only each thread's most recently updated run of the ones kept; runs with no thread are left out. */
@@ -246,6 +265,8 @@ const SignalPayload = Schema.Struct({
   as: Schema.optionalKey(StoppedBy.fields.as),
   /** The surface that caller came in through, for a cancel or pause (`StoppedBy.via`). */
   via: Schema.optionalKey(StoppedBy.fields.via),
+  /** The thread that caller acted in, for a cancel or pause (`StoppedBy.thread`). */
+  thread: Schema.optionalKey(StoppedBy.fields.thread),
   reason: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(Schema.Json),
   /** An approve that reaches past its call (`runs.approve { remember }`). */
@@ -327,7 +348,9 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
   const sql = yield* SqlClient.SqlClient
   const now = Clock.currentTimeMillis
 
-  const summaryColumns = sql.literal(Object.keys(RunSummaryRow.fields).join(', '))
+  const summaryColumns = sql.literal(
+    [...Object.keys(summaryFields), ...Object.entries(inputFacts).map(([column, expression]) => `${expression} AS ${column}`)].join(', '),
+  )
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
@@ -335,12 +358,13 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
       ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
+      ...(filter.runIds === undefined ? [] : [sql.in('run_id', filter.runIds)]),
       ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
       ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
     ])
     return filter.latestPerThread === true
-      ? sql`SELECT ${columns} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
-          WHERE thread_rank = 1 ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+      ? sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
+          WHERE thread_rank = 1) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
       : sql`SELECT ${columns} FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
   }
   const query =

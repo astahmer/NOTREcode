@@ -20,6 +20,7 @@ describe('the Host panel scenes', () => {
       'host-monitor-loading',
       'host-monitor-phone',
       'host-monitor-populated',
+      'host-monitor-worker',
     ])
   })
 

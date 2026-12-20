@@ -53,6 +53,24 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'usage.quotaRises',
+    render: {
+      _tag: 'Table',
+      rows: 'rises',
+      columns: [
+        { label: 'WINDOW', value: '{label}' },
+        { label: 'FROM', value: '{from|time}' },
+        { label: 'TO', value: '{to|time}' },
+        { label: 'USED', value: '{fromPercent}% → {toPercent}%' },
+        { label: 'REQUESTS', value: '{requests}' },
+        { label: 'TOKENS', value: '{tokens}' },
+      ],
+      empty: 'no quota window rose in this window.',
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'usage.requests',
     render: {
       _tag: 'Table',

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type RenderSpec, renderOutput } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Schema } from 'effect'
 import { entries } from '../src/exposures.ts'
 

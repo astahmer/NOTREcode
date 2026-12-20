@@ -65,5 +65,15 @@ export const promptInstall: Effect.Effect<string> = Effect.gen(function* () {
 /** Registers the service worker; a page served over plain HTTP from a LAN address is not a secure context and has none. */
 export const registerServiceWorker = () => {
   if (!('navigator' in globalThis) || !('serviceWorker' in navigator) || !globalThis.isSecureContext) return
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => console.warn('notrecode: the offline shell is unavailable', error))
+  // The build names the worker's cache (`public/sw.js`): a new build is a new worker that drops the old build's chunks.
+  const build = document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? undefined
+  const register = () =>
+    navigator.serviceWorker
+      .register(build === undefined ? '/sw.js' : `/sw.js?build=${encodeURIComponent(build)}`, { scope: '/' })
+      .catch((error: unknown) => console.warn('notrecode: the offline shell is unavailable', error))
+  // A worker that installs during boot claims the page and routes every boot chunk through its cache: it registers
+  // once the page has loaded and the main thread is idle, so it never competes with the first paint.
+  const whenIdle = () => ('requestIdleCallback' in globalThis ? requestIdleCallback(register, { timeout: 5000 }) : setTimeout(register, 1000))
+  if (document.readyState === 'complete') whenIdle()
+  else globalThis.addEventListener('load', whenIdle, { once: true })
 }

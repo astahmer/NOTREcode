@@ -2,13 +2,15 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import type { UsageDashboard } from '../usage-contracts.ts'
-import { quotaColumns, quotaRows, requestsColumns, toolsColumns } from './usage-columns.ts'
+import { quotaColumns, quotaRows, requestsColumns, skillsColumns, toolsColumns } from './usage-columns.ts'
 import { UsageFormat } from './usage-format.ts'
-import { type OperationRow, type QuotaAccount, UsageMessage, type UsageModel, type UsageMsg, UsageUrl } from './usage-model.ts'
+import { type OperationRow, type QuotaAccount, type SkillRow, UsageMessage, type UsageModel, type UsageMsg, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
 import { type SortColumn, type TableSort, UsageSort } from './usage-sort.ts'
 
@@ -16,7 +18,8 @@ import { type SortColumn, type TableSort, UsageSort } from './usage-sort.ts'
 
 const styles = {
   bar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  dates: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'sm' }),
+  dates: css.class({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minWidth: 0, color: 'fg-subtle', fontSize: 'sm' }),
+  amount: css.class({ width: '9ch' }),
   date: css.class({
     boxSizing: 'border-box',
     height: '32px',
@@ -92,6 +95,9 @@ const styles = {
   }),
   sub: css.class({ display: 'block', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   cellText: css.class({ maxWidth: '20ch', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  callerCell: css.class({ whiteSpace: 'nowrap', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  caller: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }),
+  callerIcon: css.class({ flex: 'none' }),
   status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, whiteSpace: 'nowrap' }),
   dot: css.class({ width: '8px', height: '8px', borderRadius: 'full', flex: 'none', backgroundColor: 'currentColor' }),
   ok: css.class({ color: 'success-ink' }),
@@ -111,8 +117,6 @@ const styles = {
   }),
   meterTrack: css.class({ display: 'block', height: '6px', minWidth: '48px', borderRadius: 'sm', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   meterFill: css.class({ display: 'block', height: '100%', borderRadius: 'sm', backgroundColor: 'accent' }),
-  meterHot: css.class({ backgroundColor: 'warning' }),
-  meterFull: css.class({ backgroundColor: 'danger' }),
   accounts: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 2 }),
   /** The Quota tab: its order control above the cards, which are what the list draws instead of rows. */
   quota: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
@@ -141,6 +145,20 @@ const rangeOptions = [
   { value: 'custom', label: 'Custom' },
 ] as const
 
+const customKindOptions = [
+  { value: 'last', label: 'Last' },
+  { value: 'dates', label: 'Dates' },
+] as const
+
+const unitOptions = [
+  { value: 'm', label: 'Minutes' },
+  { value: 'h', label: 'Hours' },
+  { value: 'd', label: 'Days' },
+  { value: 'w', label: 'Weeks' },
+  { value: 'mo', label: 'Months' },
+  { value: 'y', label: 'Years' },
+] as const
+
 /** The select needs a value for "not chosen": `auto` and `all` stand for the empty filter. */
 const grainOptions = [
   { value: 'auto', label: 'Auto grain' },
@@ -159,10 +177,74 @@ const purposeOptions = [
   { value: 'other', label: 'Other side calls' },
 ] as const
 
+/** The account filter's "every account" choice: no account id is empty, so it never names one. */
+const allAccounts = ''
+
+/** Every account `accounts.list` names, and the one a link chose even when the list does not name it. */
+const accountOptions = (model: UsageModel) => {
+  const named = model.accountNames.map(account => ({ value: account.id, label: account.name }))
+  const chosen = model.filters.account
+  const listed = chosen === '' || named.some(option => option.value === chosen) ? named : [...named, { value: chosen, label: chosen }]
+  return [{ value: allAccounts, label: 'All accounts' }, ...listed]
+}
+
 const pick = <V extends string>(options: ReadonlyArray<{ readonly value: V }>, value: string, fallback: V): V =>
   options.find(option => option.value === value)?.value ?? fallback
 
-/** The range, Custom's two days, then Grain and Group (Overview only) and Purpose: dshfiles' one-row filter bar. */
+/** Custom's window: a span back from now (an amount and a unit), or two days. */
+const customRange = (h: Html.H<UsageMsg>, model: UsageModel) => {
+  const span = UsageUrl.spanOf(model.filters.last)
+  return h.span.class(styles.dates).children(
+    UsageParts.segmented(h, {
+      label: 'Custom range',
+      value: span === undefined ? 'dates' : 'last',
+      options: customKindOptions,
+      marker: 'data-usage-custom',
+      onPick: kind => UsageMessage.ChoseCustomKind({ kind }),
+    }),
+    span === undefined
+      ? [
+          h.input
+            .key('from')
+            .attr('id', UsageUrl.scopedId(model.scope, 'usage-from'))
+            .attr('type', 'date')
+            .attr('aria-label', 'First day')
+            .class(styles.date)
+            .value(model.filters.from)
+            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'from', value })),
+          '–',
+          h.input
+            .key('to')
+            .attr('id', UsageUrl.scopedId(model.scope, 'usage-to'))
+            .attr('type', 'date')
+            .attr('aria-label', 'Last day')
+            .class(styles.date)
+            .value(model.filters.to)
+            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'to', value })),
+        ]
+      : [
+          h.input
+            .key('amount')
+            .attr('id', UsageUrl.scopedId(model.scope, 'usage-span-amount'))
+            .attr('type', 'number')
+            .attr('inputmode', 'numeric')
+            .attr('min', '1')
+            .attr('max', '9999')
+            .attr('step', '1')
+            .attr('aria-label', 'How many')
+            .class(styles.date, styles.amount)
+            .value(String(span.amount))
+            .on('change', ({ value }) => UsageMessage.ChoseSpan({ amount: Number(value), unit: span.unit })),
+          SelectField(h, {
+            key: 'span-unit',
+            props: { id: UsageUrl.scopedId(model.scope, 'usage-span-unit'), label: 'Unit', value: span.unit, options: unitOptions },
+            onEmit: ({ value }) => UsageMessage.ChoseSpan({ amount: span.amount, unit: pick(unitOptions, value, span.unit) }),
+          }),
+        ],
+  )
+}
+
+/** The range, Custom's span or two days, then Grain and Group (Overview only) and Purpose: dshfiles' one-row filter bar. */
 const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
   h.div
     .attr('id', 'usage-filters')
@@ -177,24 +259,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
         marker: 'data-usage-range',
         onPick: range => UsageMessage.ChoseRange({ range }),
       }),
-      model.filters.range === 'custom' &&
-        h.span.class(styles.dates).children(
-          h.input
-            .attr('id', UsageUrl.scopedId(model.scope, 'usage-from'))
-            .attr('type', 'date')
-            .attr('aria-label', 'First day')
-            .class(styles.date)
-            .value(model.filters.from)
-            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'from', value })),
-          '–',
-          h.input
-            .attr('id', UsageUrl.scopedId(model.scope, 'usage-to'))
-            .attr('type', 'date')
-            .attr('aria-label', 'Last day')
-            .class(styles.date)
-            .value(model.filters.to)
-            .on('input', ({ value }) => UsageMessage.ChoseDay({ edge: 'to', value })),
-        ),
+      model.filters.range === 'custom' && customRange(h, model),
       model.tab === 'overview' &&
         SelectField(h, {
           key: 'grain',
@@ -238,6 +303,17 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
             return UsageMessage.ChosePurpose({ purpose: purpose === 'all' ? '' : purpose })
           },
         }),
+      (model.tab === 'overview' || model.tab === 'requests') &&
+        SelectField(h, {
+          key: 'account',
+          props: {
+            id: UsageUrl.scopedId(model.scope, 'usage-account'),
+            label: 'Account',
+            value: model.filters.account === '' ? allAccounts : model.filters.account,
+            options: accountOptions(model),
+          },
+          onEmit: ({ value }) => UsageMessage.ChoseAccount({ account: value === allAccounts ? '' : value }),
+        }),
     )
 
 /** A call's status, and the finish or failure reason under it (`tool-calls`, `rate-limited`). */
@@ -255,14 +331,17 @@ const head = (h: Html.H<UsageMsg>, label: string, text = false) =>
     .children(label)
 
 /** The columns the tables read left to right; every other column holds a figure and reads right. */
-const textColumns = new Set(['model', 'thread', 'status', 'operation', 'plugin'])
+const textColumns = new Set(['model', 'thread', 'status', 'operation', 'plugin', 'skill'])
 
 /**
  * A column header that sorts: the column's words in a button, so a click sorts by it and the keyboard reaches it, and
  * the column on screen carries the arrow and `aria-sort` (the cell's, as WAI-ARIA asks). Clicking the column already
  * sorted turns the order around, which `ChoseSort` reads from the sort in the model.
  */
-const sortHead = <Row>(h: Html.H<UsageMsg>, options: { readonly table: 'requests' | 'tools'; readonly sort: TableSort; readonly column: SortColumn<Row> }) => {
+const sortHead = <Row>(
+  h: Html.H<UsageMsg>,
+  options: { readonly table: 'requests' | 'tools' | 'skills'; readonly sort: TableSort; readonly column: SortColumn<Row> },
+) => {
   const column = options.column
   const arrow = UsageSort.arrowOf(options.sort, column.key)
   return h.th
@@ -381,13 +460,106 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
 const statTile = (h: Html.H<UsageMsg>, label: string, value: string) =>
   h.div.class(styles.tile).children(h.span.class(styles.tileLabel).children(label), h.span.class(styles.tileValue).attr('data-tip', value).children(value))
 
+/** One glyph per participant kind the kernel names; a kind it does not know draws a neutral one, named by its tip. */
+const callerIcons = new Map([
+  ['human', iconMasks.users],
+  ['agent', iconMasks.bot],
+  ['automation', iconMasks.clock],
+  ['service', iconMasks.package],
+  ['mcp', iconMasks.layers],
+  ['webhook', iconMasks.link],
+  ['worker', iconMasks.wrench],
+  ['bot', iconMasks.command],
+])
+
+/** The caller kinds the table splits Callers into, busiest over every row first, so each kind keeps one column. */
+const callerKinds = (operations: ReadonlyArray<OperationRow>) => {
+  const totals = new Map<string, number>()
+  for (const row of operations) for (const [caller, calls] of Object.entries(row.callers)) totals.set(caller, (totals.get(caller) ?? 0) + calls)
+  return [...totals].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])).map(([caller]) => caller)
+}
+
+/** Grafana's and PostHog's breakdown: one aligned cell per caller kind, its glyph and count, blank where the kind never called. */
+const callerCells = (h: Html.H<UsageMsg>, row: OperationRow, kinds: ReadonlyArray<string>) =>
+  kinds.length === 0
+    ? [h.td.class(styles.td, UsageParts.partStyles.muted).children('–')]
+    : kinds.map(kind => {
+        const calls = row.callers[kind] ?? 0
+        return h.td
+          .class(styles.td, styles.callerCell)
+          .attr('data-caller', kind)
+          .children(
+            calls > 0 &&
+              h.span
+                .class(styles.caller)
+                .attr('data-tip', kind)
+                .children(
+                  h.span
+                    .class(styles.callerIcon, callerIcons.get(kind) ?? iconMasks.dots)
+                    .attr('role', 'img')
+                    .attr('aria-label', kind),
+                  UsageFormat.count(calls),
+                ),
+          )
+      })
+
+/** One table of the Tools tab's operations, in the tab's order. */
+const operationsTable = (
+  h: Html.H<UsageMsg>,
+  model: UsageModel,
+  options: { readonly id: string; readonly rows: ReadonlyArray<OperationRow>; readonly kinds: ReadonlyArray<string>; readonly largest: number },
+) =>
+  h.table
+    .attr('id', options.id)
+    .class(styles.table)
+    .children(
+      h.thead(
+        h.tr.children(
+          ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+          // The meter's column has no words to sort by: it draws the share of the busiest operation.
+          head(h, ''),
+          h.th
+            .attr('scope', 'colgroup')
+            .attr('colspan', String(Math.max(1, options.kinds.length)))
+            .class(styles.th)
+            .children('Callers'),
+          ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+        ),
+      ),
+      h.tbody(
+        UsageSort.orderBy(options.rows, toolsColumns, model.toolsSort).map(row =>
+          h.tr
+            .key(row.operationId)
+            .attr('data-part', 'usage-tool')
+            .children(
+              h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
+              h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
+              num(h, UsageFormat.count(row.calls)),
+              h.td
+                .class(styles.td)
+                .children(h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / options.largest) * 100}%` }))),
+              ...callerCells(h, row, options.kinds),
+              num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
+              num(h, UsageFormat.duration(row.p50Ms)),
+              num(h, UsageFormat.duration(row.p95Ms)),
+              num(h, UsageFormat.bytes(row.bytesOut)),
+              num(h, UsageFormat.bytes(row.p50Bytes)),
+              num(h, UsageFormat.bytes(row.p95Bytes)),
+            ),
+        ),
+      ),
+    )
+
 /** Tools: every operation agents and the page called in the window, from the trace store, busiest first. */
 const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyArray<OperationRow>) => {
   const calls = operations.reduce((total, row) => total + row.calls, 0)
   const failures = operations.reduce((total, row) => total + row.failures, 0)
   const busiest = operations[0]
   const largest = Math.max(1, ...operations.map(row => row.calls))
-  const ordered = UsageSort.orderBy(operations, toolsColumns, model.toolsSort)
+  const kinds = callerKinds(operations)
+  // Streams and runs last as long as what they follow: ranked with the calls someone waits on, they hide the slow ones.
+  const waited = operations.filter(row => row.openEnded !== true)
+  const openEnded = operations.filter(row => row.openEnded === true)
   return h.div
     .attr('id', 'usage-tools')
     .class(panelClasses.section)
@@ -406,39 +578,69 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
       ),
       operations.length === 0
         ? PanelParts.empty(h, { title: 'No operation traced in this window', text: 'Tracing stores spans while the tracing plugin is on.' })
+        : h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-table', rows: waited, kinds, largest })),
+      openEnded.length > 0 &&
+        UsageParts.card(
+          h,
+          { id: 'usage-tools-open', title: 'Streams and runs' },
+          h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-open-table', rows: openEnded, kinds, largest })),
+        ),
+    )
+}
+
+/** Skills: each skill loaded in the window, by agents and by people, then the installed skills nobody loaded. */
+const skillsTab = (h: Html.H<UsageMsg>, model: UsageModel, skills: ReadonlyArray<SkillRow>) => {
+  const loads = skills.reduce((total, row) => total + row.loads, 0)
+  const byAgents = skills.reduce((total, row) => total + row.byAgents, 0)
+  const unused = skills.filter(row => row.loads === 0).length
+  const largest = Math.max(1, ...skills.map(row => row.loads))
+  const ordered = UsageSort.orderBy(skills, skillsColumns, model.skillsSort)
+  return h.div
+    .attr('id', 'usage-skills')
+    .class(panelClasses.section)
+    .children(
+      UsageParts.card(
+        h,
+        { id: 'usage-skills-totals', title: 'Skills' },
+        h.div
+          .class(styles.tiles)
+          .children(
+            statTile(h, 'Loads', UsageFormat.count(loads)),
+            statTile(h, 'By agents', UsageFormat.count(byAgents)),
+            statTile(h, 'By people', UsageFormat.count(loads - byAgents)),
+            statTile(h, 'Never loaded', UsageFormat.count(unused)),
+          ),
+      ),
+      skills.length === 0
+        ? PanelParts.empty(h, { title: 'No skill loaded in this window', text: 'Loads are counted while the tracing plugin is on.' })
         : h.div.class(styles.scroll).children(
             h.table
-              .attr('id', 'usage-tools-table')
+              .attr('id', 'usage-skills-table')
               .class(styles.table)
               .children(
                 h.thead(
                   h.tr.children(
-                    ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
-                    // The meter's column has no words to sort by: it draws the share of the busiest operation.
+                    ...skillsColumns.slice(0, 2).map(column => sortHead(h, { table: 'skills', sort: model.skillsSort, column })),
                     head(h, ''),
-                    ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+                    ...skillsColumns.slice(2).map(column => sortHead(h, { table: 'skills', sort: model.skillsSort, column })),
                   ),
                 ),
                 h.tbody(
                   ordered.map(row =>
                     h.tr
-                      .key(row.operationId)
-                      .attr('data-part', 'usage-tool')
+                      .key(row.skill)
+                      .attr('data-part', 'usage-skill')
                       .children(
-                        h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
-                        h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
-                        num(h, UsageFormat.count(row.calls)),
+                        h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.skill)),
+                        num(h, row.loads === 0 ? '–' : UsageFormat.count(row.loads)),
                         h.td
                           .class(styles.td)
                           .children(
-                            h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / largest) * 100}%` })),
+                            h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.loads / largest) * 100}%` })),
                           ),
-                        num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
-                        num(h, UsageFormat.duration(row.p50Ms)),
-                        num(h, UsageFormat.duration(row.p95Ms)),
-                        num(h, UsageFormat.bytes(row.bytesOut)),
-                        num(h, UsageFormat.bytes(row.p50Bytes)),
-                        num(h, UsageFormat.bytes(row.p95Bytes)),
+                        num(h, row.byAgents === 0 ? '–' : UsageFormat.count(row.byAgents)),
+                        num(h, row.loads === row.byAgents ? '–' : UsageFormat.count(row.loads - row.byAgents)),
+                        num(h, row.lastLoadedAt === null ? '–' : UsageFormat.ago(row.lastLoadedAt, model.now)),
                       ),
                   ),
                 ),
@@ -503,18 +705,15 @@ const accountCard = (
                   h.span
                     .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
                     .children(`${Math.round(window.usedPercent)}% · ${resetIn(window.resetsAt, model.now)}`),
-                  h.span
-                    .class(styles.meterTrack, styles.windowMeter)
-                    .attr('role', 'meter')
-                    .attr('aria-label', `${window.label}: ${Math.round(window.usedPercent)}% used`)
-                    .attr('aria-valuenow', String(Math.round(window.usedPercent)))
-                    .attr('aria-valuemin', '0')
-                    .attr('aria-valuemax', '100')
-                    .children(
-                      h.span
-                        .class(styles.meterFill, window.usedPercent >= 100 ? styles.meterFull : window.usedPercent >= 80 ? styles.meterHot : '')
-                        .style({ width: `${Math.min(100, window.usedPercent)}%` }),
-                    ),
+                  h.span.class(styles.windowMeter).children(
+                    meterBar(h, {
+                      key: `meter-${window.id}`,
+                      value: window.usedPercent,
+                      label: `${window.label}: ${Math.round(window.usedPercent)}% used`,
+                      tone: 'auto',
+                      size: 'md',
+                    }),
+                  ),
                 ),
             ),
           )
@@ -556,10 +755,11 @@ const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArra
     )
 }
 
-/** The filter bar and the Requests, Tools and Quota tabs. */
+/** The filter bar and the Requests, Tools, Skills and Quota tabs. */
 export class UsageTabs {
   static readonly filterBar = filterBar
   static readonly requestsTab = requestsTab
   static readonly toolsTab = toolsTab
+  static readonly skillsTab = skillsTab
   static readonly quotaTab = quotaTab
 }

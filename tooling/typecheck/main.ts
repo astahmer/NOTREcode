@@ -11,6 +11,7 @@ import { checkersOverride, defaultCheckerCount } from './limits.ts'
 import { MachineLock } from './machine-lock.ts'
 import { packageScopes, resolvePackageTokens } from './packages.ts'
 import { TypecheckState } from './state.ts'
+import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
  * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
@@ -35,10 +36,12 @@ const usage = [
   '--all        typecheck the whole repository',
   '--include    typecheck these repo-relative directories (comma separated), as the result cache names the units that moved',
   '--no-cache   run tsrs even when no input changed',
+  '--allow-local run the whole repository on the orchestrator (a machine with fleet workers configured), which it refuses by default',
   '<pkg>...     workspace package name (@notrecode/acp), short name (acp) or directory (plugins/a)',
   '-- <flags>   pass everything after -- to tsrs, over the whole repository, uncached',
   '',
   'Environment:',
+  '  NOTRECODE_TEST_REMOTE_ALLOW_LOCAL  1: the same opt-in as --allow-local',
   '  NOTRECODE_TYPECHECK_BASE      the revision the changed files are read against (default: origin/main, then main)',
   '  NOTRECODE_TYPECHECK_CHECKERS  tsrs checker threads, 1 to 32 (default: 4)',
   '  NOTRECODE_TYPECHECK_LOCK      off: skip the one-typecheck-per-machine wait (CI, a machine with memory to spare)',
@@ -221,6 +224,7 @@ const typecheck = Effect.fn('typecheck run')(function* (options: Parameters<type
 interface Arguments {
   readonly all: boolean
   readonly noCache: boolean
+  readonly allowLocal: boolean
   /** Repo-relative directories to check, when the result cache decided which units moved. */
   readonly include: ReadonlyArray<string> | undefined
   /** Workspace package tokens named after `--` (`node --run typecheck -- <pkg>`). */
@@ -228,7 +232,7 @@ interface Arguments {
   readonly extra: ReadonlyArray<string>
 }
 
-const flags = new Set(['--all', '--no-cache'])
+const flags = new Set(['--all', '--no-cache', '--allow-local'])
 
 const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError> => {
   const separator = args.indexOf('--')
@@ -259,6 +263,7 @@ const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError
   return Effect.succeed({
     all,
     noCache: head.includes('--no-cache'),
+    allowLocal: head.includes('--allow-local'),
     include: include.length === 0 ? undefined : include,
     packages,
     extra: separator === -1 ? [] : args.slice(separator + 1),
@@ -339,8 +344,17 @@ const program = Effect.gen(function* () {
   const buildInfo = path.join(store, `${scope}.tsbuildinfo`)
   const stateDirectory = TypecheckState.directoryOf(env)
   const cacheFile = stateDirectory === undefined ? undefined : path.join(stateDirectory, `${scope}.tsbuildinfo`)
+  // A whole-repository run that would really start tsrs (a cached green answer costs nothing) waits for the fleet.
+  const guard = Orchestrator.refuseWholeRepo({
+    cwd: root,
+    what: 'typecheck',
+    fleet: 'node --run test:remote -- typecheck',
+    scoped: 'node --run typecheck -- <package>',
+    allowLocal: options.allowLocal,
+  })
   const run = (extra: ReadonlyArray<string>) =>
     Effect.gen(function* () {
+      if (chosen.mode === 'all' || extra.length > 0) yield* guard
       if (cacheFile !== undefined) yield* TypecheckState.restore({ workspaceFile: buildInfo, cacheFile })
       const passed = yield* typecheck({ root, config: configPath, buildInfo, checkers, extra })
       if (cacheFile !== undefined) yield* TypecheckState.save({ workspaceFile: buildInfo, cacheFile })

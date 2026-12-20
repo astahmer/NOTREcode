@@ -90,17 +90,26 @@ const keyLabel = (options: { readonly keys: string; readonly apple: boolean }) =
  * Names the key beside each entry of a layout menu a key runs (owner round 33, Linear's menus), from this table: the
  * entry's group action is its command, Dock is Float's. Written as `data-wb-keys`, which the menu's style prints.
  */
+const entryKeys = (mark: readonly [name: string, value: string]): string | undefined => {
+  const command =
+    mark[0] === 'data-wb-action'
+      ? mark[1] === 'dock'
+        ? 'float'
+        : mark[1]
+      : mark[0] === 'data-wb-dock-toggle'
+        ? mark[1] === 'left'
+          ? 'toggleLeft'
+          : 'toggleRight'
+        : undefined
+  const binding = keyBindings.find(each => each.command === command)
+  return binding === undefined ? undefined : keyLabel({ keys: binding.keys, apple: /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`) })
+}
+
 const labelMenu = (menu: Element) => {
-  const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
-  for (const item of menu.querySelectorAll('[data-wb-action]')) {
-    const action = item.getAttribute('data-wb-action')
-    const binding = keyBindings.find(each => each.command === (action === 'dock' ? 'float' : action))
-    if (binding !== undefined) item.setAttribute('data-wb-keys', keyLabel({ keys: binding.keys, apple }))
-  }
-  for (const item of menu.querySelectorAll('[data-wb-dock-toggle]')) {
-    const command = item.getAttribute('data-wb-dock-toggle') === 'left' ? 'toggleLeft' : 'toggleRight'
-    const binding = keyBindings.find(each => each.command === command)
-    if (binding !== undefined) item.setAttribute('data-wb-keys', keyLabel({ keys: binding.keys, apple }))
+  for (const item of menu.querySelectorAll('[data-wb-action], [data-wb-dock-toggle]')) {
+    const name = item.hasAttribute('data-wb-action') ? 'data-wb-action' : 'data-wb-dock-toggle'
+    const keys = entryKeys([name, item.getAttribute(name) ?? ''])
+    if (keys !== undefined) item.setAttribute('data-wb-keys', keys)
   }
 }
 
@@ -108,5 +117,7 @@ const labelMenu = (menu: Element) => {
 export class KeyHints {
   static readonly label = keyLabel
   static readonly labelMenu = labelMenu
+  /** The keys printed beside the entry its mark names (`['data-wb-action', 'zen']`), when a key runs it. */
+  static readonly entry = entryKeys
   static readonly layoutIndex = layoutIndexFor
 }

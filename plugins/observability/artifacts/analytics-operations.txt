@@ -1,29 +1,15 @@
-$ notre analytics operations   # a scratch installation with tracing on: a thread created, then listed
-OPERATION         PLUGIN          CALLS  FAIL  RATE   P50 MS  P95 MS
-accounts.list     ai-accounts     10           0.000  0.1     0.3
-profiles.list     config          3            0.000  6.1     6.7
-models.list       models          2            0.000  0.0     0.0
-runs.recover      runs            2            0.000  1.4     1.4
-sessions.sources  sessions        2            0.000  0.7     1.8
-triggers.disable  triggers        2      2     1.000  0.4     0.4
-accounts.detect   ai-accounts     1            0.000  16.2    16.2
-config.get        config          1            0.000  15.7    15.7
-models.recommend  models          1            0.000  2.5     2.5
-plugins.list      plugin-manager  1            0.000  44.0    44.0
-threads.create    threads         1            0.000  3.2     3.2
-threads.list      threads         1            0.000  0.9     0.9
-tools.exposed     mcp             1            0.000  0.0     0.0
-tools.list        mcp             1            0.000  46.7    46.7
-14 operation(s) totalled; --since, --plugin and --limit narrow the same rows
-
-$ notre analytics operations --plugin threads
-OPERATION       PLUGIN   CALLS  FAIL  RATE   P50 MS  P95 MS
-threads.create  threads  1            0.000  3.2     3.2
-threads.list    threads  1            0.000  0.9     0.9
-2 operation(s) totalled; --since, --plugin and --limit narrow the same rows
-
-# One row per operation the store kept spans for, busiest first: how many calls, how many of them failed,
-# the failure rate, and the nearest-rank p50/p95 of the calls' own durations (p95 of two calls is the slower
-# one). `plugin` is the plugin the live generation says serves the operation today, so a span written by a
-# plugin that is no longer loaded reads `(none)`. Nothing but the spans is read: no payload, no attribute.
-# `--since <epoch ms>` windows the rows and `--limit` (default 20) cuts them.
+$ notre analytics operations   # the same scratch installation: calls per operation over the last 30 days, then the declared operations nobody called
+OPERATION            PLUGIN          CALLS  FAIL  RATE   P50 MS  P95 MS  …  …  …
+accounts.list        ai-accounts     387          0.000  0.1     0.3     …  …  …
+threads.get          threads         164          0.000  0.1     0.3     …  …  …
+models.list          models          136          0.000  0.0     0.0     …  …  …
+runs.list            runs            95           0.000  0.2     1.0     …  …  …
+config.resolve       runtime         91           0.000  0.1     65.9    …  …  …
+config.get           config          86           0.000  112.3   532.0   …  …  …
+models.recommend     models          68           0.000  0.4     1.3     …  …  …
+profiles.list        config          68           0.000  160.8   749.4   …  …  …
+runtime.info         runtime         48           0.000  0.0     0.1     …  …  …
+sessions.sources     sessions        46           0.000  1.2     2.8     …  …  …
+messages.list        threads         45           0.000  0.4     3.5     …  …  …
+…
+740 declared operation(s) never called in the window

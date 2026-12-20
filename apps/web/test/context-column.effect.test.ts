@@ -6,9 +6,11 @@ import { Locator } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Effect } from 'effect'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
+  ContextCardSection,
   ContextColumnEvents,
   ContextColumnMessage,
   ContextColumnNoDeps,
@@ -82,17 +84,35 @@ const subagents = card('delegation.subagents', {
   ],
 })
 
-const props = { panel: 'p1', part: 'column', threadId: 't1', since: null, open: null, folded: [], width: 320, phone: true, answering: false } as const
+const props = {
+  panel: 'p1',
+  part: 'column',
+  threadId: 't1',
+  since: null,
+  open: null,
+  folds: {},
+  width: 320,
+  phone: true,
+  answering: false,
+  arrangement: { order: [], hidden: [] },
+} as const
 
 const loaded = (
   cards: ReadonlyArray<ContextCardView>,
-  patch: { readonly open?: boolean | null; readonly folded?: ReadonlyArray<string>; readonly phone?: boolean; readonly answering?: boolean } = {},
+  patch: {
+    readonly open?: boolean | null
+    readonly folded?: ReadonlyArray<string>
+    readonly phone?: boolean
+    readonly answering?: boolean
+    readonly arrangement?: { readonly order: ReadonlyArray<string>; readonly hidden: ReadonlyArray<string> }
+  } = {},
 ) =>
   Effect.gen(function* () {
-    const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
+    const folded = new Set(patch.folded ?? [])
+    const folds = Object.fromEntries(cards.map(each => [each.id, { open: !folded.has(each.id), attention: null }]))
+    const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch, folds })
 
     scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
-    scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))
     return scene
   })
@@ -198,6 +218,31 @@ describe('the context column', () => {
     }),
   )
 
+  it.effect('draws a card’s declared tabs, opens on its first tab even when it is empty, and keeps each column’s pick its own', () =>
+    Effect.gen(function* () {
+      const row = (label: string) => ({ ...subagents.rows[0]!, label, state: null, since: null })
+      const questions = card('agent-loop.questions', {
+        title: 'Questions',
+        rows: [row('Which header?')],
+        tabs: [
+          { value: 'unanswered', label: 'Unanswered', rows: [] },
+          { value: 'answered', label: 'Answered', rows: [row('Which header?')] },
+          { value: 'all', label: 'All', rows: [row('Which header?'), row('Ship it?')] },
+        ],
+      })
+      const scene = yield* loaded([questions])
+      const other = yield* loaded([questions])
+      scene.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveText('Unanswered0')
+      scene.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveAttribute('aria-selected', 'true')
+      scene.expect(Locator.attr('data-part', 'context-row')).toHaveCount(0)
+      scene.childEmit(cardTabsChild.component, 'context-card-tabs:agent-loop.questions', cardTabsChild.selected('all'))
+      scene.expect(Locator.attr('data-card-tab', 'all')).toHaveAttribute('aria-selected', 'true')
+      scene.expect(Locator.attr('data-part', 'context-row')).toHaveCount(2)
+      other.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveAttribute('aria-selected', 'true')
+      other.expect(Locator.attr('data-part', 'context-row')).toHaveCount(0)
+    }),
+  )
+
   it.effect('says an open card’s count in its header when it draws no rows or facts that would say it', () =>
     Effect.gen(function* () {
       const scene = yield* loaded([where, { ...subagents, rows: [] }])
@@ -253,6 +298,20 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-19: an empty Workstream card showed, went away on the next read, then came back on a slow one.
+  it.effect('a card that ran out of time before it ever answered draws nothing, on every slow read', () =>
+    Effect.gen(function* () {
+      const slow = card('workstream.work', { title: 'Workstream', summary: null, unread: true })
+      const scene = yield* loaded([where, slow])
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where'])
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, slow] }))
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where'])
+    }),
+  )
+
   it.effect('a re-mounted column gets back the view a card last answered, not a later read that ran out of time', () =>
     Effect.gen(function* () {
       const scene = yield* loaded([subagents])
@@ -297,12 +356,145 @@ describe('the context column', () => {
     }),
   )
 
+  it.effect("draws the person's order and leaves out the cards they took off, unless one needs them", () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents, changes], {
+        arrangement: { order: ['delegation.subagents', 'host-open.where'], hidden: ['host-open.where', 'workspace.changes'] },
+      })
+      assert.deepStrictEqual(cardIds(scene), ['delegation.subagents', 'workspace.changes'])
+    }),
+  )
+
+  it.effect('arranges its cards in a list of rows, and writes the order and the hidden ones once, on Done', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents])
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      assert.deepStrictEqual(cardIds(scene), [])
+      scene.click(Locator.attr('data-context-arrange-up', 'delegation.subagents'))
+      scene.click(Locator.inside(Locator.attr('data-context-arrange', 'host-open.where'), Locator.attr('role', 'switch')))
+      scene
+        .click(Locator.attr('data-part', 'context-arrange-done'))
+        .emitted(
+          ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: ['delegation.subagents', 'host-open.where'], hidden: ['host-open.where'] } }),
+        )
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where', 'delegation.subagents'])
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene
+        .click(Locator.attr('data-part', 'context-arrange-reset'))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [], hidden: [] } }))
+    }),
+  )
+
+  // Owner 2026-12-19 (xktbwztp, image 13): a card stays as the person left it; untouched, only what needs them opens.
+  it.effect('opens only the cards that need the person until they fold or open one, and keeps a closed one closed until something new needs them', () =>
+    Effect.gen(function* () {
+      const questions = card('agent-loop.questions', { title: 'Questions', needs: '1 question waits' })
+      const fresh = yield* HtmlScene.make(ContextColumnNoDeps, props)
+      fresh.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
+      fresh.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, questions] }))
+      fresh.expect(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-body'))).toBeAbsent()
+      fresh.expect(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-body'))).toExist()
+      fresh
+        .click(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-head')))
+        .emitted(
+          ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'agent-loop.questions', folded: true, attention: 'needs:1 question waits' } }),
+        )
+    }),
+  )
+
+  // Owner 2026-12-19 (images 16, 17): a drag shows where the row lands, as the AI accounts page does, and lands there.
+  it.effect('arranging, dims the row carried, marks the edge it would land on and drops it on that edge', () =>
+    Effect.gen(function* () {
+      const rowOf = (id: string) => Locator.attr('data-context-arrange', id)
+      const drag = { 'application/x-notrecode-context-card': 'host-open.where' }
+      const scene = yield* loaded([where, subagents, changes])
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene
+        .fire(rowOf('host-open.where'), 'dragstart')
+        .expect(rowOf('host-open.where'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(rowOf('delegation.subagents'), 'dragover', { x: 10, y: 4, width: 300, height: 32 })
+        .expect(rowOf('delegation.subagents'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .fire(rowOf('delegation.subagents'), 'dragover', { x: 10, y: 28, width: 300, height: 32 })
+        .expect(rowOf('delegation.subagents'))
+        .toHaveAttribute('data-drop-edge', 'after')
+        .drop(rowOf('delegation.subagents'), { data: drag, y: 4, height: 32 })
+        .expect(rowOf('delegation.subagents'))
+        .toHaveAttribute('data-drop-edge', false)
+        .fire(rowOf('host-open.where'), 'dragend', { dropped: true })
+        .expect(rowOf('host-open.where'))
+        .toHaveAttribute('data-dragging', false)
+      scene
+        .drop(rowOf('delegation.subagents'), { data: drag, y: 28, height: 32 })
+        .click(Locator.attr('data-part', 'context-arrange-done'))
+        .emitted(
+          ContextColumnEvents.Ran({
+            command: 'context.arrange',
+            input: { order: ['delegation.subagents', 'host-open.where', 'workspace.changes'], hidden: [] },
+          }),
+        )
+    }),
+  )
+
+  // Owner 2026-12-19 (image 17): a card's head is a handle too, so a card moves without Arrange.
+  it.effect('moves a card dragged by its head and dropped on another card, kept as the arrangement', () =>
+    Effect.gen(function* () {
+      const headOf = (id: string) => Locator.inside(Locator.attr('data-context-card', id), Locator.attr('data-part', 'context-card-head'))
+      const scene = yield* loaded([where, subagents, changes], { phone: false })
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-grip'))).toExist()
+      // A phone's finger scrolls the column: its heads carry no grip and no drag.
+      const phone = yield* loaded([where])
+      phone.expect(Locator.attr('data-part', 'context-card-grip')).toBeAbsent()
+      scene
+        .fire(headOf('workspace.changes'), 'dragstart')
+        .expect(Locator.attr('data-context-card', 'workspace.changes'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(Locator.attr('data-context-card', 'host-open.where'), 'dragover', { x: 10, y: 4, width: 300, height: 120 })
+        .expect(Locator.attr('data-context-card', 'host-open.where'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .drop(Locator.attr('data-context-card', 'host-open.where'), {
+          data: { 'application/x-notrecode-context-card': 'workspace.changes' },
+          y: 4,
+          height: 120,
+        })
+        .emitted(
+          ContextColumnEvents.Ran({
+            command: 'context.arrange',
+            input: { order: ['workspace.changes', 'host-open.where', 'delegation.subagents'], hidden: [] },
+          }),
+        )
+    }),
+  )
+
+  // Owner 2026-12-19 (image 18): right-clicking a card offers Hide.
+  it.effect('hides a card from its head’s right-click menu, kept as the arrangement', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { arrangement: { order: [], hidden: ['workspace.changes'] } })
+      scene.fire(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-head')), 'contextmenu')
+      scene.expect(Locator.attr('data-menu-item', 'hide')).toHaveText('Hide')
+      scene
+        .childEmit(Menu, 'context-card-menu', MenuEvents.Picked({ value: 'hide' }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [], hidden: ['workspace.changes', 'delegation.subagents'] } }))
+    }),
+  )
+
+  // Scratch 2026-12-19: with every card hidden, Arrange drew "Nothing to show" and nothing could be shown again.
+  it.effect('arranges a column whose every card is hidden, so one can be shown again', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where], { arrangement: { order: [], hidden: ['host-open.where'] } })
+      scene.expect(Locator.attr('data-part', 'context-empty')).toExist()
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene.expect(Locator.attr('data-context-arrange', 'host-open.where')).toHaveAttribute('data-hidden', '')
+    }),
+  )
+
   it.effect("folds a card to its one line and the column to its toggle through the page's commands", () =>
     Effect.gen(function* () {
       const scene = yield* loaded([where, subagents])
       scene
         .click(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-head')))
-        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'host-open.where', folded: true } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'host-open.where', folded: true, attention: null } }))
       scene.click(Locator.attr('data-part', 'context-fold')).emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: false } }))
       const folded = yield* loaded([where], { folded: ['host-open.where'] })
       folded.expect(Locator.attr('data-part', 'context-card-summary')).toHaveText('host-open.where summary')
@@ -353,9 +545,25 @@ describe('the context column', () => {
       scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
       scene
         .click(Locator.attr('data-card', 'delegation.subagents'))
-        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false, attention: null } }))
         .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-19 (image 2): pressing a strip icon opens the column on that card, scrolled to it, not at its top.
+  it.effect('opened from a strip icon, scrolls the column to the card pressed once it is drawn', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { open: false })
+      scene
+        .click(Locator.attr('data-card', 'delegation.subagents'))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false, attention: null } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+      scene.props(current => ({ ...current, open: true }))
+      scene
+        .subscription(Subscription.keyOf('reveal', 'delegation.subagents'), ContextColumnMessage.Revealed({ card: 'delegation.subagents' }))
+        .expectExact(HtmlCommand.ScrollIntoView.make({ ref: ContextCardSection('context-p1', 'delegation.subagents'), options: { block: 'nearest' } }))
+      scene.resolve(HtmlCommand.ScrollIntoView, { found: true })
     }),
   )
 
@@ -823,6 +1031,48 @@ describe("a phone's context strip", () => {
       // A way into a fuller view is a quiet text button, never a box beside the rows.
       scene.expect(Locator.attr('data-context-action', 'open-questions')).toHaveAttribute('data-quiet', '')
       scene.expect(Locator.attr('data-context-place')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-19: Review in the Changes card's title row was an empty box before its chevron: it named an icon the page
+  // had no mask for, and a head verb hid its words behind that icon.
+  it.effect('a head verb whose icon the page cannot draw keeps its words', () =>
+    Effect.gen(function* () {
+      const review = card('workspace.changes', {
+        title: 'Changes',
+        actions: [
+          {
+            id: 'review',
+            title: 'Review',
+            icon: 'no-such-icon',
+            command: 'page.panel.open',
+            input: { kind: 'review' },
+            primary: false,
+            places: true,
+            quiet: false,
+            head: true,
+          },
+          {
+            id: 'graph',
+            title: 'VCS graph',
+            icon: 'branch',
+            command: 'page.panel.open',
+            input: { kind: 'vcs-history' },
+            primary: false,
+            places: true,
+            quiet: false,
+            head: true,
+          },
+        ],
+      })
+      const scene = yield* loaded([review], { phone: false })
+      // Its words are its label, not a hidden name behind a tip on an empty box.
+      scene.expect(Locator.attr('data-context-action', 'review')).toHaveText('Review')
+      assert.deepStrictEqual(
+        Locator.all(scene.root, Locator.attr('data-context-action', 'review')).map(node => node.attrs?.['data-tip']),
+        [undefined],
+      )
+      scene.expect(Locator.attr('data-context-action', 'graph')).toHaveAttribute('data-tip', 'VCS graph')
     }),
   )
 

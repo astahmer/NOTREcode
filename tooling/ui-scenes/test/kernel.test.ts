@@ -55,6 +55,16 @@ const answerOf = <A, E extends { readonly message: string }>(effect: Effect.Effe
 const failureOf = <A, E>(effect: Effect.Effect<A, E>): E => Option.getOrThrow(Exit.findErrorOption(Effect.runSync(Effect.exit(effect))))
 
 describe('scene fake kernel', () => {
+  it('answers each input its own fixture when one names an input, and the rest with the one that names none', () => {
+    const kernel = kernelOf([
+      { operation: 'health.list', input: { includeRecovered: true }, reply: { ok: true, output: { entries: [{ key: 'recovered' }] } } },
+      fixture('health.list', { entries: [{ key: 'current' }] }),
+    ])
+    assert.deepStrictEqual(answerOf(kernel.client.invoke(list, listInput)), { entries: [{ key: 'recovered' }] })
+    assert.deepStrictEqual(answerOf(kernel.client.invoke(list, {})), { entries: [{ key: 'current' }] })
+    assert.deepStrictEqual(answerOf(kernel.client.invokeById('health.list', { includeRecovered: true })), { entries: [{ key: 'recovered' }] })
+  })
+
   it('answers a declared operation with its fixture, decoded through the operation’s own output Schema:', () => {
     const kernel = kernelOf([fixture('health.list', { entries: [{ key: 'usage.record|the usage write failed' }] })])
     assert.deepStrictEqual(answerOf(kernel.client.invoke(list, listInput)), { entries: [{ key: 'usage.record|the usage write failed' }] })

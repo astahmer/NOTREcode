@@ -18,7 +18,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, Option, Record } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { anyPathOperations, shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
+import { anyPathOperations, shellEnvironment, shellGuardOperations, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
@@ -30,6 +30,7 @@ import { sandboxContributions } from './sandbox.ts'
 import { contextEnv } from './context-env.ts'
 import { sharedServerEnvironment } from './shared-server-environment.ts'
 import { type ShellOptions, shellContributions } from './shell.ts'
+import { shellGuardContribution } from './shell-guard.ts'
 import { folderAsk, toolBodies, toolViews } from './tool-views.ts'
 import { makeResolver, Workspace } from './workspace.ts'
 
@@ -57,6 +58,8 @@ export interface ToolsCoreOptions {
    * default (a server's own user); a test pins a scratch home so it never looks at the real one.
    */
   readonly home?: string | undefined
+  /** How long a `shell.guard` claim holds its slot when its release never comes. */
+  readonly shellGuardLeaseMs?: number | undefined
 }
 
 /**
@@ -90,7 +93,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
   definePlugin({
     id: 'tools-core',
     version: '1.0.0',
-    operations: [...toolOperations, ...anyPathOperations],
+    operations: [...toolOperations, ...anyPathOperations, ...shellGuardOperations],
     setup: Effect.gen(function* () {
       const workspace = yield* Workspace
       const limits = { ...defaultLimits, ...options.limits }
@@ -137,6 +140,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const files = yield* fsContributions({ resolve, ledger, limits, home })
       const reveal = yield* revealFile({ resolve, localParticipant: options.localParticipant })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
+      const guard = yield* shellGuardContribution({ leaseMs: options.shellGuardLeaseMs })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
       const sandboxed = yield* sandboxContributions({ resolve, sandbox })
       // This process's environment is the fallback: a shared server replaces it per thread with the attached terminal's.
@@ -154,6 +158,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         ...files,
         reveal,
         ...shell,
+        guard,
         ...sandboxed,
         environment,
         ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),

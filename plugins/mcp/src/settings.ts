@@ -1,10 +1,13 @@
 import { Schema } from 'effect'
-import { ToolSurface } from './contracts.ts'
+import { ServerName, ToolSurface } from './contracts.ts'
 
 /** `plugins.builtin.mcp.config`: MCP client timeouts, the event buffer, default exposures, caller writes and the HTTP endpoint. */
 export const McpConfig = Schema.Struct({
   connectTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 }))),
   retainEvents: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
+  exposeReadToolsFrom: Schema.optionalKey(Schema.Array(ServerName)).annotate({
+    description: 'MCP servers whose read-only tools appear in tools.search and tools.call. Use exact server names. Defaults to none.',
+  }),
   defaultExposures: Schema.optionalKey(Schema.Boolean).annotate({
     description: "Mark the harness's own reads, `threads.create`, `messages.send` and the live lists as exposed tools and resources.",
   }),

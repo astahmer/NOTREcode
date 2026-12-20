@@ -1,18 +1,31 @@
 import { agentEventsTopic, type AgentInfo, AgentLoopFailure, AgentNotFound, agentRun, agentsGet, agentsList, NothingToRun } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
-import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { EventBus } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { awaitEvent, makeApprovalGrants, runKind, runsGet, runsList, runsRecord, runsSignal, runsStart, type RunSummary } from '@notrecode/runs'
+import {
+  awaitEvent,
+  makeApprovalGrants,
+  runKind,
+  runsCancel,
+  runsGet,
+  runsList,
+  runsRecord,
+  runsSignal,
+  runsStart,
+  runsWatch,
+  type RunSummary,
+} from '@notrecode/runs'
 import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -22,6 +35,7 @@ import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-run
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
+import { codexGuardHook } from './codex-hook-trust.ts'
 import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
@@ -29,6 +43,7 @@ import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
+import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, claudeCacheWarmMinPromptTokens, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { agentRunDomain } from './contributions/agent-run.ts'
@@ -137,6 +152,19 @@ const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: b
   return undefined
 }
 
+/** A quota follow-up's run id: its place in the chain and the turn a person started, so one failure never starts two. */
+const quotaResumePrefix = 'quota-resume-'
+/** Follow-ups in a row for one message; the next turn a person starts begins a new chain. */
+const maxQuotaResumes = 3
+
+/** The run id of the follow-up a quota failure starts, or null once the chain reached its cap. */
+const quotaResumeOf = (failedRunId: string) => {
+  const chained = /^quota-resume-(?<depth>\d+)-(?<root>.+)$/u.exec(failedRunId)?.groups
+  const depth = chained?.depth === undefined ? 0 : Number(chained.depth)
+  const root = chained?.root ?? failedRunId
+  return depth >= maxQuotaResumes ? null : `${quotaResumePrefix}${depth + 1}-${root}`
+}
+
 const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
   const kernel = yield* Kernel
   const runs = yield* kernel
@@ -213,11 +241,18 @@ const choiceOf = (model: string | undefined, selectedModel: string | undefined):
  * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults. The protocols it may name come from
  * the `Protocols` layer; `extra.protocols` adds to them for this one runtime, for a test or a one-off adapter.
  */
+const isCodexProtocol = (protocol: string) => protocol === codexProtocolId || protocol === codexAppServerProtocol.id
+
 export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { readonly protocols?: ReadonlyArray<ExternalProtocol> }) =>
   definePlugin({
     id: `agent-runtimes-${options.id}`,
     version: '0.1.0',
-    operations: options.protocol === claudeCodeProtocolId ? [agentExternalSessionsUnposted, agentExternalSessionsWake] : [],
+    operations:
+      options.protocol === claudeCodeProtocolId
+        ? [agentExternalSessionsUnposted, agentExternalSessionsWake]
+        : isCodexProtocol(options.protocol)
+          ? [agentCodexGuardHook]
+          : [],
     setup: Effect.gen(function* () {
       const definition = yield* Schema.decodeUnknownEffect(ExternalAgentDefinitionSchema)(options)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -552,6 +587,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * two callers that arrive together join one claim instead of consuming the same prompt twice.
        */
       const claims = new Map<string, TurnClaim>()
+      /** The quota follow-ups this process is starting: claimed in strict quota mode, whatever the installation's default. */
+      const strictResumes = new Set<string>()
       /** Drops a thread's claim only when it is still that claim's run: the journal owns it once the row exists. */
       const releaseClaim = (threadId: string, runId: string) => {
         if (claims.get(threadId)?.runId === runId) claims.delete(threadId)
@@ -616,6 +653,42 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.provideService(Path.Path, path),
         Effect.catchCause(cause => Effect.logWarning('the keeper spool sweep did not finish; it runs again at the next boot', { cause })),
       )
+      /**
+       * Whether this thread wants the follow-up: its own `agent-runtimes.quotaResume`, else the value the generation was
+       * built with (the project's or the installation's). A kernel without `config.resolve` keeps the latter.
+       */
+      const resumeQuotaIn = (threadId: string) =>
+        resolveSetting({ key: 'agent-runtimes.quotaResume', threadId, schema: Schema.Boolean, threadOnly: true }).pipe(
+          Effect.map(Option.getOrElse((): boolean => definition.quotaResume === true)),
+        )
+      /**
+       * A turn every account refused for quota before any output fails; with `quotaResume` on for its thread, one follow-up
+       * reads the same input in strict quota mode, so it parks on the earliest reset the account plugin names and starts a
+       * CLI only once an account proves headroom. It waits for the failed run to settle first, whichever drive settles it,
+       * and its run id derives from that run, so one failure starts at most one follow-up and a chain stops at
+       * `maxQuotaResumes`.
+       */
+      const resumeAfterQuota = (spent: { readonly runId: string; readonly threadId: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (!(yield* resumeQuotaIn(spent.threadId))) return
+          const runId = quotaResumeOf(spent.runId)
+          if (runId === null)
+            return yield* Effect.logWarning('a turn was refused for quota again after its follow-ups; no further follow-up starts', {
+              runId: spent.runId,
+              follow: maxQuotaResumes,
+            })
+          yield* kernel.stream(runsWatch, { runId: spent.runId }).pipe(
+            Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+            Stream.runHead,
+          )
+          const failed = yield* kernel.invoke(runsGet, { runId: spent.runId })
+          if (failed.state !== 'failed') return
+          strictResumes.add(runId)
+          yield* kernel
+            .invoke(agentRun, { threadId: spent.threadId, agent: definition.id, runId })
+            .pipe(Effect.ensuring(Effect.sync(() => strictResumes.delete(runId))))
+        }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
       const turnDeps: Omit<TurnDeps, 'binary' | 'args'> = {
@@ -642,8 +715,17 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
             : null,
+        cacheWarm:
+          protocol.id === claudeCodeProtocolId && (definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs) > 0
+            ? {
+                warmer: yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: definition.claudeCacheWarmMinTokens ?? claudeCacheWarmMinPromptTokens }),
+                lifetimeMs: claudeCacheLifetimeMs,
+                durationMs: definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs,
+              }
+            : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
+        quotaSpent: spent => Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)),
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => bus.publish(agentEventsTopic, event),
@@ -695,8 +777,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          // An archived thread refuses every turn, so reading it only failed again at each pass (2026-12-20).
+          if ((yield* kernel.invoke(threadsGet, { thread: latest.threadId })).archivedAt !== null) return false
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
           if (Option.isNone(turn)) return false
+          if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id }))) return false
           const messages = yield* ExternalThreadHistory.newest({
             threadId: latest.threadId,
             enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
@@ -752,10 +837,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return yield* new ThreadArchived({ thread: thread.id, hint: 'Unarchive the thread with threads.unarchive, then retry.' })
           // Strict quota is an installation's choice and is frozen here, before the claim: a replay after a restart keeps
           // the mode the turn was claimed in, whatever the environment says by then.
-          const strictQuota = yield* Config.Boolean(externalQuotaHolds).pipe(
+          const installationStrict = yield* Config.Boolean(externalQuotaHolds).pipe(
             Config.withDefault(false),
             Effect.orElseSucceed(() => false),
           )
+          const strictQuota = installationStrict || (input.runId !== undefined && strictResumes.has(input.runId))
           // The brief of the role this turn carries (`profile`, the composer's agent select), frozen with the turn so a replay
           // keeps the brief it was claimed with.
           const instructions =
@@ -783,10 +869,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // A claim outlives its run by the moment `runs.start` takes to return: a caller that arrives once the run
               // settled (the queue sends on `completed`) would join a turn that reads nothing more (incident 2026-12-14).
               const pendingState = pending === undefined ? undefined : yield* claimedState(pending.runId)
-              const running: JoinedTurn | null =
+              const active: JoinedTurn | null =
                 pending === undefined || pendingState === undefined || RunStates.isTerminal(pendingState)
                   ? yield* activeRun(thread.id, definition.id)
                   : { runId: pending.runId, state: pendingState, execution: pending.execution }
+              // A person's new message replaces a quota follow-up still waiting for its reset: the turn it starts reads both
+              // messages, and a refusal of that turn starts a chain of its own.
+              const superseded = active !== null && input.message !== undefined && active.state === 'waiting' && active.runId.startsWith(quotaResumePrefix)
+              if (superseded)
+                yield* kernel
+                  .invoke(runsCancel, { runId: active.runId, reason: 'a new message replaced this quota follow-up' })
+                  .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+              const running = superseded ? null : active
               if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
                 return yield* joinRefusal(running.runId, input.execution, running.execution)
               const posted = input.message === undefined ? {} : yield* post(input.message)
@@ -795,7 +889,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // A fresh session with nothing pending resends the latest input, which may sit anywhere back: that rare ask
               // reads the whole thread. Otherwise the newest messages settle the frontier, the session and its spend.
               const messages =
-                input.freshSession === true
+                input.freshSession === true || input.retry === true
                   ? yield* ExternalThreadHistory.messages(thread.id)
                   : yield* ExternalThreadHistory.newest({
                       threadId: thread.id,
@@ -808,19 +902,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     })
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
-              // A fresh session asked for with nothing pending sends the latest input again: the reviewed way out of a turn
-              // that failed or whose delivery is uncertain (its message was already read, so nothing else is pending).
+              // A fresh session or a retry asked for with nothing pending sends the latest input again: the reviewed way out
+              // of a turn that failed, stopped or whose delivery is uncertain (its message was already read, so nothing else
+              // is pending). A retry keeps the stored session, so the CLI resumes where it stopped.
               const range =
                 pendingThrough !== null
                   ? { after: frontier, through: pendingThrough }
-                  : input.freshSession === true
+                  : input.freshSession === true || input.retry === true
                     ? ExternalThreadHistory.lastInput(messages, definition.id)
                     : null
-              if (range === null)
-                return yield* new NothingToRun({
-                  thread: thread.id,
-                  hint: 'Post a message with messages.send (or agent.steer), then call agent.run.',
-                })
+              if (range === null) return yield* new NothingToRun({ thread: thread.id, hint: nothingToRunHint })
               const after = range.after
               const through = range.through
               // The thread's own `agent-loop.defaultModel` selects the model when the caller names none, read here at the
@@ -965,6 +1056,36 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         isClaudeCode: options.protocol === claudeCodeProtocolId,
       }
 
-      return runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources))
+      const gateway = yield* McpGateway
+      /** The person's own trust action on a Codex home: the CLI and hook command a turn of this runtime would run with. */
+      const guardHook = isCodexProtocol(definition.protocol)
+        ? [
+            contribute(agentCodexGuardHook).impl({
+              name: definition.id,
+              run: input =>
+                Effect.flatMap(currentCli, cli =>
+                  codexGuardHook(
+                    {
+                      spawner,
+                      binary: cli.binary,
+                      extraArgs: cli.args,
+                      gateway,
+                      cwd: input.codexHome,
+                      environment: { CODEX_HOME: input.codexHome },
+                      extendEnv: true,
+                      ownsHome: false,
+                    },
+                    input.action,
+                  ),
+                ).pipe(
+                  Effect.catchTag('ExternalAgentFailure', failure =>
+                    Effect.succeed({ state: 'unavailable' as const, command: gateway?.shellHook ?? null, message: failure.message, hint: failure.hint }),
+                  ),
+                ),
+            }),
+          ]
+        : []
+
+      return [...runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources)), ...guardHook]
     }),
   })

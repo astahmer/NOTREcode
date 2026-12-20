@@ -120,7 +120,7 @@ const pickOptions = (source: CompletionSource, output: Schema.Json): ReadonlyArr
 
 /** A picker's rows, read from its list operation as any client reads it; a list that fails offers none (a text field instead). */
 const readPicks = (client: TransportClient, source: CompletionSource) =>
-  client.invokeById(source.list, {}).pipe(
+  client.invokeById(source.list, {}, { readOnly: true }).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Json)),
     Effect.map(output => pickOptions(source, output)),
     Effect.orElseSucceed((): ReadonlyArray<PickOption> => []),

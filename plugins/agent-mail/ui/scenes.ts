@@ -36,7 +36,7 @@ const conversation: ReadonlyArray<Mail> = [
     to: 'agent:reviewer',
     body: 'Please review the files panel change.',
     state: 'refused',
-    reason: 'Too many messages to agent:reviewer this hour. Wait for the hour to pass or raise agent-mail.rateLimit.',
+    reason: 'Too many messages to agent:reviewer this minute. Wait for an answer or raise agent-mail.rateLimit.',
     createdAt: at + 20 * minute,
     deliveredAt: null,
   }),
@@ -70,11 +70,11 @@ export default defineScenes({
     },
     {
       id: 'agent-mail-populated',
-      label: 'Two agents’ conversation: an answered mail, its read answer and a refused one',
+      label: 'Two agents’ mail exchange: an answered mail, its read answer and a refused one',
       state: 'populated',
       viewport: 'desktop',
       fixtures: read(conversation),
     },
-    { id: 'agent-mail-phone', label: 'The same conversation on a phone', state: 'phone', viewport: 'phone', fixtures: read(conversation) },
+    { id: 'agent-mail-phone', label: 'The same mail exchange on a phone', state: 'phone', viewport: 'phone', fixtures: read(conversation) },
   ],
 })

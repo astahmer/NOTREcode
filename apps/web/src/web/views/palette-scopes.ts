@@ -91,7 +91,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
   const answer = yield* settled(
     scope.title,
     input.failures,
-    client.invokeById(read.operation, SourceReads.inputOf(read.input, placeholders)).pipe(Effect.flatMap(asJson)),
+    client.invokeById(read.operation, SourceReads.inputOf(read.input, placeholders), { readOnly: true }).pipe(Effect.flatMap(asJson)),
   )
   const listed = answer === null ? [] : listAt(answer, read.list)
   const targetOf = (row: Schema.Json) => (read.target === undefined ? textOf(row) : textOf(fieldOf(row, read.target)))
@@ -103,7 +103,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
       : yield* settled(
           scope.title,
           input.failures,
-          client.invokeById(facts.operation, SourceReads.inputOf(facts.input, { ...placeholders, targets })).pipe(Effect.flatMap(asJson)),
+          client.invokeById(facts.operation, SourceReads.inputOf(facts.input, { ...placeholders, targets }), { readOnly: true }).pipe(Effect.flatMap(asJson)),
         )
   const factRows = facts === undefined || factsAnswer === null ? [] : listAt(factsAnswer, facts.list)
   const factsOf = (target: string) => factRows.find(row => facts !== undefined && textOf(fieldOf(row, facts.match)) === target)

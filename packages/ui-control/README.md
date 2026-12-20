@@ -114,7 +114,9 @@ Every adapter is the same three steps, and the chunk that adds it only writes an
 From there each driver only needs its own thin bridge, all of them over one `UiController`:
 
 - **WebMCP** and the **TUI MCP** expose `commands()`, `snapshot()` and `run()` as MCP tools; an agent caller arrives as
-  `{ _tag: 'agent', name }`, so a `human` command is refused with `authority` on both.
+  `{ _tag: 'agent', name }`, so a `human` command is refused with `authority` on both. Both reach their surface through
+  one relay (`@notrecode/ui-control/relay`): a caller parks one request, the surface's follow (`webmcp.offers`,
+  `tui.offers`) gets its ticket, claims it once and finishes it once, and an idle surface sends nothing.
 - **Playwright** and scene viewers wait on `settled()` and address rows by the ids in `snapshot().items`, so a selector
   moves between a desktop run, a phone run and the TUI unchanged.
 - **Replay** writes `records()` and drives a fresh controller with it, comparing the frame it reaches and the revision on

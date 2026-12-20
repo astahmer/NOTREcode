@@ -4,9 +4,12 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Clock, Duration, Effect, Option, Schema } from 'effect'
+import { PanelParts } from '@notrecode/web-plugin/panel'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { Clock, Duration, Effect, Option, Record, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
 
 /**
@@ -43,6 +46,22 @@ const Join = Schema.Struct({
 })
 type Join = typeof Join.Type
 
+/** What `host.metrics` answers that a row draws, read by id so the panel loads without the host-monitor plugin. */
+const HostReading = Schema.Struct({
+  host: Schema.Struct({ name: Schema.String, cores: Schema.Number }),
+  cpuPercent: Schema.NullOr(Schema.Number),
+  load: Schema.NullOr(Schema.Struct({ one: Schema.Number })),
+  memory: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, usedBytes: Schema.Number })),
+  disk: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, availableBytes: Schema.Number })),
+})
+type HostReading = typeof HostReading.Type
+const decodeReading = Schema.decodeUnknownOption(HostReading)
+/** A host's last reading and when it was taken: kept when a read fails, so a slow host dims instead of losing its meters. */
+const KeptReading = Schema.Struct({ reading: HostReading, at: Schema.Number, missed: Schema.Boolean })
+type KeptReading = typeof KeptReading.Type
+const staleAfterMillis = 2 * pollMillis
+const isStale = (kept: KeptReading, now: number) => kept.missed || now - kept.at > staleAfterMillis
+
 const HostsModel = Schema.Struct({
   hosts: Schema.NullOr(Schema.Array(FleetHost)),
   error: Schema.NullOr(Schema.String),
@@ -64,12 +83,17 @@ const HostsModel = Schema.Struct({
   now: Schema.Number,
   /** A fresh token was asked for because the shown one ran out; the answer replaces the command. */
   renewing: Schema.Boolean,
+  /** Each connected host's last machine reading, by host id; a host that never answered has none. */
+  readings: Schema.Record(Schema.String, KeptReading),
+  /** The coordinator's machine, which runs no fleet work but carries the server: null until read or when nothing reads it. */
+  local: Schema.NullOr(HostReading),
 })
 type HostsModel = typeof HostsModel.Type
 
 export const HostsMessage = UiSchema.TaggedEnum({
   Seen: { hosts: Schema.Array(FleetHost), now: Schema.Number },
   Titled: { titles: Schema.Record(Schema.String, Schema.String) },
+  Read: { readings: Schema.Record(Schema.String, HostReading), missed: Schema.Array(Schema.String), at: Schema.Number, local: Schema.NullOr(HostReading) },
   Failed: { message: Schema.String },
   Toggled: { host: Schema.String },
   Drafted: { text: Schema.String },
@@ -226,6 +250,43 @@ export class LoadTitles extends Command.Service<LoadTitles>()('fleet-hosts/Title
   )
 }
 
+/**
+ * Every connected host's machine and this one, as the Host panel reads them (`host.metrics`, a worker through the
+ * coordinator): asked only while a Fleet panel is open, so an idle fleet samples nothing for it.
+ */
+export class LoadReadings extends Command.Service<LoadReadings>()('fleet-hosts/Readings', {
+  args: { workers: Schema.Array(Schema.String) },
+  success: HostsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const read = (input: { readonly worker?: string }) =>
+        client.invokeById('host.metrics', input, { readOnly: true }).pipe(
+          Effect.map(decodeReading),
+          Effect.orElseSucceed(() => Option.none<HostReading>()),
+        )
+
+      return ({ workers }) =>
+        Effect.all([Effect.forEach(workers, worker => Effect.map(read({ worker }), reading => [worker, reading] as const), { concurrency: 4 }), read({})], {
+          concurrency: 2,
+        }).pipe(
+          Effect.flatMap(([pairs, local]) =>
+            Effect.map(Clock.currentTimeMillis, at =>
+              HostsMessage.Read({
+                readings: Object.fromEntries(pairs.flatMap(([worker, reading]) => (Option.isSome(reading) ? [[worker, reading.value] as const] : []))),
+                missed: pairs.flatMap(([worker, reading]) => (Option.isNone(reading) ? [worker] : [])),
+                at,
+                local: Option.getOrNull(local),
+              }),
+            ),
+          ),
+        )
+    }),
+  )
+}
+
 /** A failed read offers nothing: Add a machine still shows the command to run by hand. */
 export class LoadCandidates extends Command.Service<LoadCandidates>()('fleet-hosts/Candidates', { args: {}, success: HostsMessage }) {
   static readonly layer = this.toLayer(
@@ -268,13 +329,7 @@ const loopbackHost = (command: string) => {
   return host === 'localhost' || host === '[::1]' || host.startsWith('127.') ? host : null
 }
 
-const ago = (millis: number, now: number) => {
-  const seconds = Math.max(0, Math.round((now - millis) / 1000))
-  if (seconds < 60) return 'now'
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ago`
-  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h ago`
-  return `${Math.floor(seconds / 86_400)}d ago`
-}
+const ago = (at: number, now: number) => TextKit.age({ now, at, style: 'detail' })
 const left = (until: number, now: number) => {
   const minutes = Math.max(1, Math.round((until - now) / 60_000))
   if (minutes < 60) return `${minutes}m left`
@@ -318,8 +373,62 @@ const resourcesOf = (host: FleetHost) =>
     .filter(Boolean)
     .join(' · ')
 
-const touchTarget = { minHeight: '44px' } as const
+/** Beszel's thresholds: amber past 65 %, red past 90 %. */
+const meterThresholds = { warning: 0.65, danger: 0.9 }
+const percent = (share: number) => `${Math.round(share)}%`
+
+/**
+ * One row's meters, Beszel's All Systems columns: CPU, memory, load over the cores, disk used, and the slots free. A
+ * column a host cannot fill keeps its cell, empty, so the columns line up down the list; a paused host has no free slot.
+ */
+const meterColumns = [
+  { kind: 'cpu', label: 'CPU' },
+  { kind: 'memory', label: 'Memory' },
+  { kind: 'load', label: 'Load' },
+  { kind: 'disk', label: 'Disk' },
+  { kind: 'slots', label: 'Slots' },
+] as const
+
+const metersOf = (reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null) => {
+  if (reading === null) return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: null }))
+  const measures = {
+    cpu: reading.cpuPercent === null ? null : { value: reading.cpuPercent, max: 100, text: percent(reading.cpuPercent) },
+    memory:
+      reading.memory === null || reading.memory.totalBytes === 0
+        ? null
+        : {
+            value: reading.memory.usedBytes,
+            max: reading.memory.totalBytes,
+            text: percent((reading.memory.usedBytes / reading.memory.totalBytes) * 100),
+          },
+    load: reading.load === null || reading.host.cores === 0 ? null : { value: reading.load.one, max: reading.host.cores, text: reading.load.one.toFixed(2) },
+    disk:
+      reading.disk === null || reading.disk.totalBytes === 0
+        ? null
+        : {
+            value: reading.disk.totalBytes - reading.disk.availableBytes,
+            max: reading.disk.totalBytes,
+            text: percent(((reading.disk.totalBytes - reading.disk.availableBytes) / reading.disk.totalBytes) * 100),
+          },
+    slots:
+      slots === null || slots.slots === 0
+        ? null
+        : { value: slots.outstanding, max: slots.slots, text: `${Math.max(0, slots.slots - slots.outstanding)}/${slots.slots} free` },
+  }
+  return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: measures[column.kind] }))
+}
+
 const mono = { fontFamily: 'mono', fontSize: 'xs' } as const
+const badge = {
+  paddingInline: 0.75,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  borderRadius: 'sm',
+  fontSize: 'xs',
+  lineHeight: 'tight',
+  whiteSpace: 'nowrap',
+} as const
 // Lucide's copy and check, filled by the text colour: GitHub's and Tailscale's icon in the command's corner.
 const copyIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E")`
 const checkIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")`
@@ -332,7 +441,7 @@ const styles = {
     gap: 2,
     boxSizing: 'border-box',
     width: '100%',
-    maxWidth: '960px',
+    maxWidth: '1120px',
     minWidth: 0,
     marginInline: 'auto',
     padding: 3,
@@ -340,21 +449,15 @@ const styles = {
     fontFamily: 'sans',
     phone: { padding: 1.5 },
   }),
-  header: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }),
+  header: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }),
   titleRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
+  add: css.class({ flexShrink: 0 }),
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug' }),
-  count: css.class({
-    paddingInline: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    color: 'fg-muted',
-    fontSize: 'xs',
-  }),
+  count: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   list: css.class({
     display: 'flex',
     flexDirection: 'column',
+    containerType: 'inline-size',
     margin: 0,
     padding: 0,
     listStyle: 'none',
@@ -364,17 +467,29 @@ const styles = {
     borderColor: 'border',
     backgroundColor: 'bg-raised',
   }),
-  item: css.class({ minWidth: 0, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  item: css.class({
+    display: 'grid',
+    // One width for the action column on every row, this machine's included, so the meters line up down the list.
+    gridTemplateColumns: 'minmax(0, 1fr) 6rem',
+    alignItems: 'start',
+    minWidth: 0,
+    position: 'relative',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  // A phone sets Pause and Resume beside the name, above the meters: beside the meters they squeeze five columns into a third.
+  quick: css.class({ justifySelf: 'end', minWidth: '5rem', marginBlock: 1, marginRight: 2, phone: { position: 'absolute', top: 0, right: 0 } }),
+  // A table row on a wide screen, Beszel's: the host, then its meters in the same columns on every row; a phone stacks them.
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: '10px minmax(0, 1fr) auto',
+    gridTemplateColumns: '10px minmax(0, 15rem) minmax(0, 1fr)',
     alignItems: 'start',
     columnGap: 1.25,
     rowGap: 0.25,
     boxSizing: 'border-box',
     width: '100%',
     minHeight: '44px',
-    paddingBlock: 1.25,
+    paddingBlock: 1,
     paddingInline: 2,
     borderWidth: 0,
     backgroundColor: 'transparent',
@@ -384,8 +499,11 @@ const styles = {
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
+    phone: { gridTemplateColumns: '10px minmax(0, 1fr)' },
   }),
-  dot: css.class({ width: '8px', height: '8px', marginTop: 0.75, borderRadius: 'round' }),
+  rowStatic: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent' } }),
+  // A phone's name line is as tall as the Pause beside it; the dot stays on its middle.
+  dot: css.class({ width: '8px', height: '8px', marginTop: 0.75, borderRadius: 'round', phone: { $raw: { marginTop: '18px' } } }),
   dotTone: {
     success: css.class({ backgroundColor: 'success' }),
     accent: css.class({ backgroundColor: 'accent' }),
@@ -393,25 +511,43 @@ const styles = {
     muted: css.class({ backgroundColor: 'fg-subtle' }),
   } satisfies Record<Tone, string>,
   main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
-  nameRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  nameRow: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    phone: { $raw: { minHeight: '44px', paddingRight: '6rem' } },
+  }),
   name: css.class({ fontWeight: 'semibold', overflowWrap: 'anywhere' }),
   id: css.class(mono, { color: 'fg-subtle' }),
-  badge: css.class({
-    paddingInline: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    lineHeight: 'tight',
-    whiteSpace: 'nowrap',
-  }),
-  badgeWarning: css.class({ color: 'warning-ink' }),
+  // One class per tone: two colour atoms on one badge resolve by stylesheet order, not by the order they are listed.
+  badge: css.class(badge, { color: 'fg-muted' }),
+  badgeWarning: css.class(badge, { color: 'warning-ink' }),
+  badgeAccent: css.class(badge, { color: 'accent-ink' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  note: css.class({ color: 'fg', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap', marginTop: 0.25 }),
+  meters: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+    maxWidth: '48rem',
+    columnGap: 2,
+    rowGap: 1,
+    paddingTop: 0.5,
+    '@container (inline-size < 32rem)': { columnGap: 1 },
+    phone: { gridColumn: '2 / -1' },
+  }),
+  metersStale: css.class({ opacity: 0.5 }),
+  meterCell: css.class({ display: 'grid', rowGap: 0.5, minWidth: 0 }),
+  // A phone labels each meter in its cell instead: a header row scrolls away from the hosts below it.
+  columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' } }),
+  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', phone: { display: 'block' } }),
+  columnsHost: css.class({ paddingTop: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
+  meterLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  note: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   controls: css.class({
+    gridColumn: '1 / -1',
     display: 'flex',
     flexDirection: 'column',
     gap: 1.5,
@@ -424,23 +560,6 @@ const styles = {
   }),
   field: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
   label: css.class({ minWidth: '72px', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
-  segmented: css.class({ display: 'inline-flex', gap: 0.25, padding: 0.25, borderRadius: 'md', backgroundColor: 'bg-muted' }),
-  segment: css.class({
-    minHeight: '28px',
-    minWidth: '44px',
-    paddingInline: 1.25,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    '&[aria-checked="true"]': { backgroundColor: 'bg-raised', color: 'fg', $raw: { boxShadow: '0 0 0 1px var(--notre-color-border)' } },
-    phone: touchTarget,
-    touch: touchTarget,
-  }),
   input: css.class({
     flex: '1 1 240px',
     boxSizing: 'border-box',
@@ -579,6 +698,8 @@ const started: HostsModel = {
   titles: {},
   now: 0,
   renewing: false,
+  readings: {},
+  local: null,
 }
 
 const setHost = (input: HostSetInput) => SetHost.make({ input })
@@ -593,10 +714,26 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       // An empty fleet offers the machines that could join right away, not only behind Add a machine.
       const ask = seen.hosts.length === 0 && !$.model.candidatesAsked
       const read = $.evolve({ hosts: seen.hosts, now: seen.now, error: null, candidatesAsked: $.model.candidatesAsked || ask })
-      const next = ask ? read.run(LoadHosts.make({ delayMillis: pollMillis }), LoadCandidates.make()) : read.run(LoadHosts.make({ delayMillis: pollMillis }))
+      const workers = seen.hosts.filter(host => host.connected).map(host => host.id)
+      const polling = read.run(LoadHosts.make({ delayMillis: pollMillis }))
+      const polled = seen.hosts.length === 0 ? polling : polling.run(LoadReadings.make({ workers }))
+      const next = ask ? polled.run(LoadCandidates.make()) : polled
       return ids.length === 0 ? next : next.run(LoadTitles.make({ ids }))
     },
     Titled: ($, titled) => $.evolve({ titles: titles => ({ ...titles, ...titled.titles }) }),
+    Read: ($, read) =>
+      $.evolve({
+        readings: readings => ({
+          ...Object.fromEntries(
+            read.missed.flatMap(worker => {
+              const kept = readings[worker]
+              return kept === undefined ? [] : [[worker, { reading: kept.reading, at: kept.at, missed: true }] as const]
+            }),
+          ),
+          ...Record.map(read.readings, reading => ({ reading, at: read.at, missed: false })),
+        }),
+        local: read.local,
+      }),
     Failed: ($, failure) => $.evolve({ error: failure.message }),
     Toggled: ($, toggled) => {
       const host = $.model.hosts?.find(candidate => candidate.id === toggled.host)
@@ -670,22 +807,14 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Auto weight'),
-            h.div
-              .attr('role', 'radiogroup')
-              .attr('aria-label', `Auto weight of ${host.id}`)
-              .class(styles.segmented)
-              .children(
-                ...weights.map(weight =>
-                  h.button
-                    .attr('type', 'button')
-                    .attr('role', 'radio')
-                    .attr('aria-checked', host.weight === weight ? 'true' : 'false')
-                    .attr('data-fleet-weight', String(weight))
-                    .on('click', HostsMessage.Weighted({ host: host.id, weight }))
-                    .class(styles.segment)
-                    .children(`×${weight}`),
-                ),
-              ),
+            PanelParts.segmented(h, {
+              label: `Auto weight of ${host.id}`,
+              value: String(host.weight),
+              options: weights.map(weight => ({ value: String(weight), label: `×${weight}` })),
+              marker: 'data-fleet-weight',
+              choice: true,
+              onPick: picked => HostsMessage.Weighted({ host: host.id, weight: weights.find(weight => String(weight) === picked) ?? host.weight }),
+            }),
           ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Pause'),
@@ -752,10 +881,80 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               ),
         )
 
+    const meters = (owner: string, reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
+      h.div
+        .attr('data-fleet-meters', reading === null ? 'none' : stale ? 'stale' : '')
+        .class(stale ? `${styles.meters} ${styles.metersStale}` : styles.meters)
+        .children(
+          ...metersOf(reading, slots).map(entry => {
+            const cell = h.div.attr('data-fleet-meter', entry.kind).class(styles.meterCell)
+            const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
+            const measure = entry.measure
+            if (measure === null) return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
+            return cell.children(
+              label,
+              h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children(measure.text),
+              meterBar(h, {
+                key: `meter-${owner}-${entry.kind}`,
+                value: measure.value,
+                max: measure.max,
+                label: entry.label,
+                valueText: measure.text,
+                tone: 'auto',
+                thresholds: meterThresholds,
+                size: 'md',
+              }),
+            )
+          }),
+        )
+
+    // The meter labels once, above the rows, as a table header: every row's meters share these columns.
+    const columnsRow = () =>
+      h.li
+        .key('fleet-columns')
+        .attr('aria-hidden', 'true')
+        .attr('data-fleet-columns', '')
+        .class(styles.item)
+        .children(
+          h.div
+            .class(`${styles.row} ${styles.rowStatic} ${styles.columnsRow}`)
+            .children(
+              h.span(),
+              h.span.class(styles.columnsHost).children('Host'),
+              h.div.class(styles.meters).children(...meterColumns.map(column => h.span.class(styles.meterLabel).children(column.label))),
+            ),
+        )
+
+    const localRow = (reading: HostReading) =>
+      h.li
+        .key('fleet-local')
+        .attr('data-fleet-local', '')
+        .class(styles.item)
+        .children(
+          h.div
+            .class(`${styles.row} ${styles.rowStatic}`)
+            .children(
+              h.span.attr('aria-hidden', 'true').class(`${styles.dot} ${styles.dotTone.success}`),
+              h.span
+                .class(styles.main)
+                .children(
+                  h.span
+                    .class(styles.nameRow)
+                    .children(
+                      h.span.attr('data-fleet-name', '').class(styles.name).children(reading.host.name),
+                      h.span.class(styles.badge).children('This machine'),
+                    ),
+                ),
+              meters('local', reading, null),
+            ),
+        )
+
     const hostRow = (host: FleetHost) => {
       const status = statusOf(host, model.now)
       const open = model.open === host.id
-      const resources = resourcesOf(host)
+      const kept = host.connected ? model.readings[host.id] : undefined
+      const stale = kept !== undefined && isStale(kept, model.now)
+      const resources = kept === undefined ? resourcesOf(host) : ''
       const working = host.threads.map(id => model.titles[id] || id.slice(0, 8))
       return h.li
         .key(host.id)
@@ -780,10 +979,19 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                   ...(host.name === '' ? [] : [h.span.attr('data-fleet-id', '').class(styles.id).children(host.id)]),
                   h.span
                     .attr('data-fleet-status', '')
-                    .class(status.tone === 'warning' ? `${styles.badge} ${styles.badgeWarning}` : styles.badge)
-                    .children(status.label),
-                  ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.badge).children(`×${host.weight}`)]),
+                    .class(status.tone === 'warning' ? styles.badgeWarning : status.tone === 'accent' ? styles.badgeAccent : styles.badge)
+                    .children(kept !== undefined && !host.paused && host.status === 'busy' ? 'Busy' : status.label),
+                  ...(kept === undefined || !stale
+                    ? []
+                    : [
+                        h.span
+                          .attr('data-fleet-stale', '')
+                          .class(styles.badgeWarning)
+                          .children(`Stale · read ${ago(kept.at, model.now)}`),
+                      ]),
+                  ...(host.connected || host.lastSeenAt === 0 ? [] : [h.span.class(styles.seen).children(ago(host.lastSeenAt, model.now))]),
                 ),
+                ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.meta).children(`Weight ×${host.weight}`)]),
                 ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
                 ...(working.length === 0
                   ? []
@@ -795,8 +1003,25 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                     ]),
                 ...(host.note === '' ? [] : [h.span.attr('data-fleet-note', '').class(styles.note).children(host.note)]),
               ),
-              h.span.class(styles.seen).children(host.connected ? 'now' : host.lastSeenAt === 0 ? '' : ago(host.lastSeenAt, model.now)),
+              meters(
+                host.id,
+                kept === undefined ? null : kept.reading,
+                kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots },
+                stale,
+              ),
             ),
+          // A host that never joined has nothing to stop yet: holding it before its first join stays in the opened row.
+          ...(!host.paused && host.lastSeenAt === 0
+            ? []
+            : [
+                h.button
+                  .attr('type', 'button')
+                  .attr('aria-label', `${host.paused ? 'Resume' : 'Pause'} ${host.name === '' ? host.id : host.name}`)
+                  .attr(host.paused ? 'data-fleet-quick-resume' : 'data-fleet-quick-pause', host.id)
+                  .on('click', host.paused ? HostsMessage.Resumed({ host: host.id }) : HostsMessage.Paused({ host: host.id, minutes: 0 }))
+                  .class(`${buttonClasses.secondarySm} ${styles.quick}`)
+                  .children(host.paused ? 'Resume' : 'Pause'),
+              ]),
           ...(open ? [controls(host)] : []),
         )
     }
@@ -920,9 +1145,10 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     }
 
     const hosts = model.hosts ?? []
-    const connected = hosts.filter(host => host.connected).length
+    const here = model.local === null ? 0 : 1
+    const connected = hosts.filter(host => host.connected).length + here
     const paused = hosts.filter(host => host.paused).length
-    const counts = [plural(hosts.length, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
+    const counts = [plural(hosts.length + here, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
     const body =
       model.hosts === null
         ? h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
@@ -935,7 +1161,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           : h.ul
               .attr('aria-label', 'Hosts')
               .class(styles.list)
-              .children(...hosts.map(hostRow))
+              .children(columnsRow(), ...(model.local === null ? [] : [localRow(model.local)]), ...hosts.map(hostRow))
     return h.div
       .attr('data-fleet-panel', '')
       .class(styles.root)
@@ -954,7 +1180,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .attr('type', 'button')
               .attr('data-fleet-add', '')
               .on('click', HostsMessage.JoinAsked())
-              .class(buttonClasses.primary)
+              .class(`${buttonClasses.secondary} ${styles.add}`)
               .children('Add a machine'),
           ),
         ...(model.join === null ? [] : [joinSection(model.join)]),
@@ -974,6 +1200,7 @@ export const HostsPanel = HostsPanelNoDeps.pipe(
     Enroll.layer,
     ListenAndEnroll.layer,
     LoadTitles.layer,
+    LoadReadings.layer,
     LoadCandidates.layer,
     Tick.layer,
     CopyJoin.layer,

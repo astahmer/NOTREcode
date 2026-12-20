@@ -11,6 +11,8 @@ import { Effect, Option } from 'effect'
 
 interface ChooseChecks {
   readonly down: (host: string) => Effect.Effect<boolean>
+  /** True when a spare lander crashed too often and disabled itself (`<queue>/disabled/<host>`). */
+  readonly disabled: (host: string) => Effect.Effect<boolean>
   /** The drift check's reason for a host on an older land-git.sh, none when it runs main's copy. */
   readonly drift: (host: string) => Option.Option<string>
   readonly busy: (host: string) => Effect.Effect<boolean>
@@ -44,6 +46,23 @@ export class DownRules {
   }
 }
 
+/**
+ * A spare lander (`spare=` in landq.conf) never refuses a line for its own failure: its gate requeues. Each failure
+ * appends `<epoch seconds> <why>` to `<queue>/crashes/<host>`; `limit` failures inside `windowSeconds` disable it until an
+ * operator removes `<queue>/disabled/<host>` (owner, 2026-12-20: emi crashing twice in 24 h disables its lane).
+ */
+export class SpareRules {
+  static readonly limit = 2
+  static readonly windowSeconds = 86_400
+
+  static recent(marks: string, nowSeconds: number) {
+    return marks
+      .split('\n')
+      .map(line => Number(line.split(' ')[0]))
+      .filter(since => Number.isFinite(since) && since > 0 && nowSeconds - since < SpareRules.windowSeconds).length
+  }
+}
+
 /** The candidate order: affinity first when it is a candidate, `local` never. */
 export class ChooseRules {
   static order(landers: ReadonlyArray<string>, affinity: Option.Option<string>) {
@@ -65,6 +84,7 @@ export const choosePass = Effect.fn('landing choose pass')(function* (input: Cho
     if (input.never.includes(host)) why = 'never-lands'
     else if (input.exclude.includes(host)) why = 'holds the other lane'
     else if (yield* checks.down(host)) why = 'down after a failed batch'
+    else if (yield* checks.disabled(host)) why = `disabled: spare lander failed ${String(SpareRules.limit)} times in 24 h`
     else if (!input.allowDrift && Option.isSome(drift)) why = drift.value
     else if (input.requireIdle && (yield* checks.busy(host))) why = 'busy with a gate'
     else if (!(yield* checks.canary(host))) why = 'canary: its forced probe failed after it left a batch without verdicts'

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Collapsible, CollapsibleEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import {
@@ -177,14 +178,16 @@ describe('Harnesses on Effect UI', () => {
         .expect(byId('harnesses-owner-claude'))
         .toHaveText('npm')
         .expect(byId('harnesses-details-claude'))
-        .toHaveAttribute('data-open', 'false')
+        .toHaveAttribute('aria-expanded', 'false')
         .expect(byId('harnesses-details-opencode'))
         .toHaveText('How to update')
         .expect(byId('harnesses-hint-opencode'))
         .toBeAbsent()
-        .click(byId('harnesses-details-opencode'))
+        .childEmit(Collapsible, 'details-opencode', CollapsibleEvents.Toggled({ open: true, reason: 'trigger-press' }))
         .expect(byId('harnesses-details-opencode'))
         .toHaveAttribute('aria-expanded', 'true')
+        .expect(byId('harnesses-details-opencode'))
+        .toHaveAttribute('aria-controls', 'harnesses-details-body-opencode')
         .expect(byId('harnesses-state-current'))
         .toBeAbsent()
         .expect(byId('harnesses-state-vibe'))

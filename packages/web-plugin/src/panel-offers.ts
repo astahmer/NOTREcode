@@ -1,13 +1,11 @@
 /**
  * The views a menu of views offers (the rail `+` and the new tab's launcher), from the one registry both read.
  *
- * A kind that declares `threadId` (or sets it as its `instanceKey`) is a view of one thread. Only a work surface
- * (`workSurface`: files, a review, a browser) is offered at all; any other thread view lives beside its thread (a context
- * card, the thread header, the palette). The new tab's launcher offers a work surface while a thread is focused and opens
- * it pinned to that thread, as `page.panel.open` and the palette do; with none focused it stays out so it never opens
- * blank. The rail `+` always offers it and adds it with no thread: a rail view follows the focused thread (VS Code's
- * Outline and Timeline), the layout handing it the focused one as it draws. A kind that needs a value other than a thread (`needs: ['plugin']`) opens only from a row
- * that names the value and is never offered bare. The new-tab kind is the picker itself, not one of the views it lists.
+ * A kind that declares `threadId` (or sets it as its `instanceKey`) is a view of one thread: no menu of views offers it
+ * (owner, 2026-12-18; council in `.tmp/panels-thread`). It opens from its thread, through the header's icons, the ⋯
+ * menu's Views, a context card or the palette, and a deep link still opens it. A kind that needs a value other than a
+ * thread (`needs: ['plugin']`) opens only from a row that names the value and is never offered bare. The new-tab kind is
+ * the picker itself, not one of the views it lists.
  */
 
 /** The fields of a registered panel kind the offers read. */
@@ -22,7 +20,6 @@ interface OfferablePanel {
   readonly needs?: ReadonlyArray<string> | undefined
   readonly instanceKey?: string | undefined
   readonly newTab?: boolean | undefined
-  readonly workSurface?: boolean | undefined
 }
 
 /** Whether the kind reads a thread so a menu of views hands it the focused one. */
@@ -35,21 +32,15 @@ const needsThread = (kind: Pick<OfferablePanel, 'params' | 'needs' | 'instanceKe
 /** Whether the kind needs a value a menu of views cannot supply (`plugin` on the plugin detail view). */
 const needsNamedValue = (kind: Pick<OfferablePanel, 'needs'>): boolean => (kind.needs ?? []).some(param => param !== 'threadId')
 
-/** Whether a menu of views lists the kind: not the picker itself, no named value it cannot supply, and a thread view only when it is a work surface. */
-const offerable = (kind: OfferablePanel): boolean => kind.newTab !== true && !needsNamedValue(kind) && (!needsThread(kind) || kind.workSurface === true)
+/** Whether a menu of views lists the kind: not the picker itself, no named value it cannot supply, no view of one thread. */
+const offerable = (kind: OfferablePanel): boolean => kind.newTab !== true && !needsNamedValue(kind) && !needsThread(kind)
+
+/** Every view the new tab's launcher offers, in registry order. */
+const panelOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>): ReadonlyArray<K> => kinds.filter(offerable)
 
 /**
- * Every view the new tab's launcher offers, in registry order: the offerable kinds, a work surface only while
- * `threadId` names the focused thread.
- */
-const panelOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly threadId?: string | undefined } = {}): ReadonlyArray<K> => {
-  const threadId = options.threadId ?? ''
-  return kinds.filter(kind => offerable(kind) && (!needsThread(kind) || threadId !== ''))
-}
-
-/**
- * The views the rail `+` can still add: every offerable kind, a work surface too (it follows the focused thread), not already on
- * that rail (already there ones list as checked rows). It opens with no params.
+ * The views the rail `+` can still add: every offerable kind not already on that rail (already there ones list as checked
+ * rows). It opens with no params.
  */
 const railAddOffers = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly onRail: ReadonlyArray<string> }): ReadonlyArray<K> =>
   kinds.filter(kind => offerable(kind) && !options.onRail.includes(kind.id))
@@ -92,10 +83,15 @@ const recentFirst = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, recent: 
   return kinds.toSorted((a, b) => rank(a.id) - rank(b.id) || offerTitle(a).localeCompare(offerTitle(b)))
 }
 
+/** The views of one thread its ⋯ menu lists under Views, A–Z: every kind showing one thread but the thread itself. */
+const threadViews = <K extends OfferablePanel>(kinds: ReadonlyArray<K>, options: { readonly threadKind: string }): ReadonlyArray<K> =>
+  kinds.filter(kind => kind.id !== options.threadKind && needsThread(kind) && !needsNamedValue(kind)).toSorted((a, b) => a.title.localeCompare(b.title))
+
 /** The menu-offer policy the rail `+`, the group menu and the new tab's launcher read from the one registry. */
 export class PanelOffers {
   static readonly of = panelOffers
   static readonly railAdd = railAddOffers
+  static readonly ofThread = threadViews
   static readonly title = offerTitle
   static readonly matching = matchingOffers
   static readonly recentFirst = recentFirst

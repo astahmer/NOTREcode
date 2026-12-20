@@ -62,7 +62,7 @@
       "title": "Render COMPARISON.md and diff it against the last report",
       "summary": "watchtower.report renders the matrix, the prioritized \"they have, we don't\", \"we have, they don't\", the recent notable changes and what needs review, records it and writes COMPARISON.md when `writeTo` is set. watchtower.diff answers what changed since the last recorded report: commits, detected features and feature-map status changes.",
       "surfaces": ["agent"],
-      "operations": ["watchtower.report", "watchtower.diff"],
+      "operations": ["watchtower.report", "watchtower.diff", "watchtower.watch"],
       "settings": ["watchtower.oursRoot"],
       "proof": [
         {
@@ -79,6 +79,11 @@
           "kind": "unit",
           "file": "plugins/watchtower/test/watchtower.test.ts",
           "test": "renders the report, writes it, and diffs later scans against it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/watch.test.ts",
+          "test": "the status item reads watchtower.diff again after a scan and a report, well before a 30 s poll would"
         }
       ]
     },

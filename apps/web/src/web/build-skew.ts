@@ -7,16 +7,20 @@ import { Effect, Queue, Stream } from 'effect'
  * (`build-swap.ts`), the way Vite's HMR stops at a module that accepts its update and Linear or Figma ship a client: the
  * stylesheet first (atomic, so the new one only adds rules), then the views that changed, each loaded from the new build
  * before its drawn body goes (make-before-break, `Registry.reload`); the address, the layout and the drafts never move.
- * When the shell changed, or a view cannot load from the new build, nothing is swapped and the page asks for a reload
- * ("Reload to update" in the shell's bar): the person chooses the moment, never a reload under their typing.
+ * When the shell changed, or a view cannot load from the new build, nothing is swapped and the page needs a reload:
+ * with `web.reloadOnUpdate` it reloads at a moment that loses nothing (`reload-moment.ts`), otherwise "Reload to update"
+ * in the shell's bar lets the person choose it.
  */
 
 /** The build this page was served with; a page from a dev server has none and never swaps. */
 const ownBuild = document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? undefined
 
-/** The manifest the server answers now, as text; `undefined` when it answers none (a dev server, a dropped connection). */
+/**
+ * The manifest the server answers now, as text; `undefined` when it answers none (a dev server, a dropped connection).
+ * `no-cache` revalidates every look, so an unchanged build answers 304 and only a new one sends its bytes.
+ */
 const servedManifest = (): Promise<string | undefined> =>
-  fetch('/views/manifest.json', { cache: 'no-store', credentials: 'same-origin' })
+  fetch('/views/manifest.json', { cache: 'no-cache', credentials: 'same-origin' })
     .then(response => (response.ok ? response.text() : undefined))
     .catch(() => undefined)
 

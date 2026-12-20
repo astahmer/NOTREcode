@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Option, Path, Queue, Schedule, Stream } from 'effect'
 import { CheckoutUpdate } from '../src/checkout-update.ts'
 import { Sources } from '../src/sources.ts'
 
@@ -102,6 +102,9 @@ describe('Update notrecode: the checkout it runs from', () => {
         assert.isNull(fetched.blocked)
         assert.isNotNull(fetched.fetchedAt)
         assert.include(fetched.commands.join('\n'), 'git merge --ff-only origin/main')
+        // The checkout's head carries its commit time, so the panel says how old it is.
+        const headAt = Number(yield* git(checkout, 'log', '-1', '--format=%ct', 'HEAD')) * 1000
+        assert.strictEqual(fetched.checkout?.headAt, headAt)
 
         const applied = yield* update.apply()
         assert.strictEqual(applied.count, 3)
@@ -344,6 +347,39 @@ describe('Update notrecode: the checkout it runs from', () => {
         assert.match(version.version, /^\d+\.\d+\.\d+/u)
         const none = yield* (yield* make(null)).version()
         assert.deepStrictEqual([none.source, none.commit, none.commitUrl, none.releasedAt], ['unknown', null, null, null])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  /**
+   * A live recording (2026-12-19, 5 min idle) read `installation.updates` again after every land twice for one change: the
+   * refs moving, then the fetch that moved them finishing. The background fetch every 3 minutes, and the build an update
+   * finishes after the checkout already moved, read it again with nothing changed.
+   */
+  it.live(
+    'a fetch is one installation.watch event when it moves the remote branch, and none when it brings nothing',
+    () =>
+      Effect.gen(function* () {
+        const { origin, checkout } = yield* fixture([])
+        const update = yield* make(checkout)
+        const events = yield* Queue.unbounded<number>()
+        yield* Effect.forkScoped(Stream.runForEach(update.changes, event => Queue.offer(events, event.at)))
+        const quiet = Queue.take(events).pipe(Effect.timeout('1 second'), Effect.option)
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The watch goes live a few turns after the fork: a drop preview, which moves no ref, says when it listens.
+        yield* fs.writeFileString(path.join(checkout, 'README.md'), 'edited\n')
+        yield* Effect.raceFirst(Queue.take(events), Effect.repeat(update.drop({}), Schedule.spaced('250 millis')))
+        yield* git(checkout, 'checkout', '--', 'README.md')
+        yield* Effect.repeat(quiet, { until: Option.isNone })
+
+        yield* commit(origin, 'landed.txt', 'feat: landed')
+        yield* update.fetch()
+        assert.isTrue(Option.isSome(yield* quiet), 'a fetch that moved the remote branch is an event')
+        assert.isTrue(Option.isNone(yield* quiet), 'the fetch that moved the branch is one event, not one more when it finishes')
+
+        yield* update.fetch()
+        assert.isTrue(Option.isNone(yield* quiet), 'a fetch that brought nothing is no event')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

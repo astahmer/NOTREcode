@@ -1,4 +1,5 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Effect, Schema, Stream } from 'effect'
@@ -6,6 +7,7 @@ import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/pane
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { Link } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -101,23 +103,6 @@ const viewTabs: ReadonlyArray<readonly [PanelView, string]> = [
 ]
 
 const styles = {
-  tabs: css.class({ display: 'flex', gap: 0.25, paddingBottom: 0.75 }),
-  tab: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: '28px',
-    paddingInline: 1.25,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    phone: { minHeight: '44px' },
-  }),
   row: css.class({
     display: 'grid',
     gap: 1,
@@ -477,7 +462,11 @@ export const NotificationInboxNoDeps = Definition.make({
                           ),
                     h.span.class(styles.titleLine).children(
                       item.thread === null
-                        ? h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title)
+                        ? h.span
+                            .attr('id', partId(item, 'title'))
+                            .attr('data-part', 'title')
+                            .class(styles.title)
+                            .children(...InlineMarkdown(h, item.title))
                         : Link.on(h.button.attr('type', 'button'), {
                             as: 'button',
                             activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
@@ -487,7 +476,7 @@ export const NotificationInboxNoDeps = Definition.make({
                             .attr('data-inbox-row-focus', '')
                             .attr('data-tip', item.threadTitle === undefined ? 'Open the thread' : `Open ${item.threadTitle}`)
                             .class(styles.title, styles.titleLink)
-                            .children(item.title),
+                            .children(...InlineMarkdown(h, item.title)),
                       repeats === 1
                         ? []
                         : h.span
@@ -600,7 +589,7 @@ export const NotificationInboxNoDeps = Definition.make({
         }),
         // The bell's two views a phone needs (its bar's Inbox opens this panel): every unread row, or the asks alone.
         h.div
-          .class(styles.tabs)
+          .class(tabStrip.list)
           .attr('role', 'tablist')
           .attr('aria-label', 'Show')
           .children(
@@ -611,7 +600,7 @@ export const NotificationInboxNoDeps = Definition.make({
                 .attr('role', 'tab')
                 .attr('aria-selected', String(model.view === view))
                 .attr('data-inbox-view', view)
-                .class(styles.tab)
+                .class(tabStrip.tab)
                 .on('click', InboxMessage.Viewed({ view }))
                 .children(label),
             ),

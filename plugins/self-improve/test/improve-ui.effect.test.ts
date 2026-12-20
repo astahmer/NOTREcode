@@ -150,6 +150,7 @@ describe('the Improve panel is the self-improve plugin’s own panel, and Settin
     assert.deepStrictEqual(Object.keys(SelfImproveOptions.fields), [
       'collectors',
       'ignoreErrors',
+      'ignoreSlow',
       'slowMs',
       'maxEvents',
       'recurring',

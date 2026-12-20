@@ -30,8 +30,15 @@ Every operation is exposed on every channel through the exposure entries: `notre
   the walk found there. A root's `uniqueBytes` are the bytes whose only holder it is; `sharedBytes` are bytes another root
   also holds; `externalBytes` are bytes partly held outside every measured root (counted once, never offered as free).
 - **On-disk bytes** from the platform's block count, so a sparse file is measured as the space it takes.
-- **Clones are estimated**: APFS clones and btrfs reflinks share extents a walk cannot see, so a volume that can share
-  bytes is labelled `estimated` with the reason, and a reclaim's measured free-space delta replaces the estimate.
+- **Clones are asked, not guessed**: on a volume that can share blocks (APFS clones, btrfs and xfs reflinks) the walk
+  asks the filesystem which bytes each root alone holds (`src/clone-probe.ts`: APFS `ATTR_CMNEXT_PRIVATESIZE` through
+  `getattrlistbulk`, Linux `FIEMAP` extents without `FIEMAP_EXTENT_SHARED`) and moves the rest from unique to shared. A
+  copy's unique bytes are then a lower bound of what removing it frees, and the walk is `exact`; it stays `estimated` only
+  when the probe could not answer for every root (no `python3`, a filesystem that refuses the call). Measured on this Mac,
+  2026-12-19: thread-5d5e3fd1 walks 2.50 GB, holds 0.46 GB alone (its 2.05 GB node_modules: 0.008 GB alone).
+- **Freed is measured**: every store prune and every Leftovers removal reads the volume's free space before and after and
+  records both the walk's promise and the measured delta in the ledger (`store-prune`, `workspace-remove`); the removal
+  answers `freedBytes`, which the Leftovers and Storage panels show after the run.
 - **Off the request path**: the walk runs in a detached fiber (`disk walk` span); every read answers from the SQLite
   snapshot with its age, schedules a refresh when it is stale, and never blocks. The warning check never walks.
 

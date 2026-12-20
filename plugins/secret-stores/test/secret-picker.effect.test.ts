@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
+import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -45,6 +46,8 @@ const field = (alias: string) =>
   )
 
 const trigger = Locator.attr('data-secret-control', 'inbox.webPush.vapidKey')
+const picked = (value: string) => ComboboxEvents.Picked({ value, reason: 'item-press' })
+const filtered = (inputValue: string) => ComboboxEvents.RequestedInputValue({ inputValue, reason: 'input-change' })
 
 describe('the secret:ALIAS field control', () => {
   it.effect('scene: shows the alias and whether it is set, then picks another one', () =>
@@ -57,7 +60,7 @@ describe('the secret:ALIAS field control', () => {
         .click(trigger)
         .expect(Locator.attr('data-secret-option', 'VAPID_KEY'))
         .toHaveAttribute('aria-selected', 'true')
-        .click(Locator.attr('data-secret-option', 'ANTHROPIC_API_KEY'))
+        .childEmit(Combobox, 'secret-options', picked('ANTHROPIC_API_KEY'))
         .emitted(IslandEvents.SettingChanged({ value: 'secret:ANTHROPIC_API_KEY' }))
         .expect(Locator.attr('data-secret-picker'))
         .toBeAbsent()
@@ -76,7 +79,9 @@ describe('the secret:ALIAS field control', () => {
       const set = yield* field('ANTHROPIC_API_KEY')
       set
         .click(trigger)
-        .click(Locator.attr('data-secret-option-none'))
+        .expect(Locator.attr('data-secret-option-none'))
+        .toExist()
+        .childEmit(Combobox, 'secret-options', picked(':none'))
         .emitted(IslandEvents.SettingChanged({ value: null }))
     }),
   )
@@ -85,7 +90,9 @@ describe('the secret:ALIAS field control', () => {
     Effect.gen(function* () {
       const s = yield* field('')
       s.click(trigger)
-        .click(Locator.attr('data-secret-new'))
+        .expect(Locator.attr('data-secret-new'))
+        .toExist()
+        .childEmit(Combobox, 'secret-options', picked(':new'))
         .expect(Locator.attr('data-secret-name'))
         .toHaveValue('VAPID_KEY')
         .expect(Locator.attr('data-secret-value'))
@@ -101,7 +108,7 @@ describe('the secret:ALIAS field control', () => {
     }),
   )
 
-  it.effect('scene: names each key’s store, the settings that use it and when; the filter and arrow keys and Enter pick', () =>
+  it.effect('scene: names each key’s store, the settings that use it and when; the filter narrows and a pick picks', () =>
     Effect.gen(function* () {
       const s = yield* field('')
       s.click(trigger)
@@ -109,12 +116,15 @@ describe('the secret:ALIAS field control', () => {
         .toHaveText(/env.*Used by accounts\.acc_7.*Updated 2h ago · Used 5m ago/)
         .expect(Locator.attr('data-secret-option', 'TYPESAFE_API_KEY'))
         .toHaveText(/Used by decide\.jev\.credential.*Never used/)
-        .type(Locator.attr('data-secret-filter'), 'jev')
+        .childEmit(Combobox, 'secret-options', filtered('jev'))
         .expect(Locator.attr('data-secret-option'))
         .toHaveCount(1)
-        .type(Locator.attr('data-secret-filter'), '')
-        .keydown(Locator.attr('data-secret-filter'), 'ArrowDown')
-        .keydown(Locator.attr('data-secret-filter'), 'Enter')
+        .expect(Locator.attr('data-secret-filter'))
+        .toHaveValue('jev')
+        .childEmit(Combobox, 'secret-options', filtered(''))
+        .expect(Locator.attr('data-secret-option'))
+        .toHaveCount(3)
+        .childEmit(Combobox, 'secret-options', picked('ANTHROPIC_API_KEY'))
         .emitted(IslandEvents.SettingChanged({ value: 'secret:ANTHROPIC_API_KEY' }))
     }),
   )
@@ -123,7 +133,7 @@ describe('the secret:ALIAS field control', () => {
     Effect.gen(function* () {
       const first = yield* field('')
       const second = yield* field('ANTHROPIC_API_KEY')
-      first.click(trigger).type(Locator.attr('data-secret-filter'), 'jev').expect(Locator.attr('data-secret-option')).toHaveCount(1)
+      first.click(trigger).childEmit(Combobox, 'secret-options', filtered('jev')).expect(Locator.attr('data-secret-option')).toHaveCount(1)
       second.expect(Locator.attr('data-secret-picker')).toBeAbsent().click(trigger).expect(Locator.attr('data-secret-option')).toHaveCount(3)
     }),
   )

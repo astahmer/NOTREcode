@@ -9,6 +9,7 @@ import type { QuestionRow } from '@notrecode/agent-loop/questions'
 import { questionsCard } from '@notrecode/agent-loop/ui-metadata'
 import { LoadBoard, Questions, QuestionsMessage, ReadOpening, ReadThreadsSeen, questionsUrl } from '@notrecode/agent-loop/ui/questions'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Effect } from 'effect'
 import { ContextColumnMessage, ContextColumnNoDeps, LoadCards } from '../src/web/views/context-column-component.ts'
 
@@ -43,6 +44,7 @@ const row = (over: Partial<QuestionRow> & Pick<QuestionRow, 'id' | 'text' | 'thr
   path: null,
   line: null,
   cardDetail: '',
+  cardText: '',
   cardValue: '',
   cardWho: '',
   cardWhoName: '',
@@ -102,10 +104,11 @@ const renderedCard = (threadId: 't-1' | 't-2') =>
       threadId,
       since,
       open: null,
-      folded: [],
+      folds: { 'agent-loop.questions': { open: true, attention: null } },
       width: 320,
       phone: false,
       answering: false,
+      arrangement: { order: [], hidden: [] },
     })
 
     scene.subscription(Subscription.keyOf('read', [threadId, since]), ContextColumnMessage.Refresh())
@@ -176,10 +179,11 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         threadId: 't-1',
         since: null,
         open: null,
-        folded: [],
+        folds: { 'agent-loop.questions': { open: true, attention: null } },
         width: 320,
         phone: false,
         answering: false,
+        arrangement: { order: [], hidden: [] },
       })
       column.subscription(Subscription.keyOf('read', ['t-1', null]), ContextColumnMessage.Refresh())
       column.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't-1', cards: card === null ? [] : [card] }))
@@ -188,12 +192,14 @@ describe('the Questions card and the panel across threads dot the same rows', ()
       const texts = (part: string) => Locator.all(column.root, Locator.attr('data-part', part)).map(node => Locator.textOf(node))
       assert.lengthOf(texts('context-row-meta'), 1)
       assert.match(texts('context-row-meta')[0] ?? '', /^\S+·2d$/u)
+      // The card opens on Unanswered; the latest answer sits under its Answered tab, a flat list with no "Latest answer" rule.
+      column.childEmit(cardTabsChild.component, 'context-card-tabs:agent-loop.questions', cardTabsChild.selected('answered'))
       assert.deepStrictEqual(texts('context-row-value'), ['You answered·5m'])
       // The latest answer is three lines (after its screen-reader state): the question, the answer's words, then when · the commit.
       const latest = Locator.all(column.root, Locator.attr('data-state', 'done'))[0]
       assert.isDefined(latest)
       // Council round 7 (codex-ask16): the transcript's record, not an initial tile: the answered glyph, then "You answered".
-      assert.strictEqual(Locator.textOf(latest ?? { text: '' }), 'Latest answerdoneKeep the old API?noYou answered·5m·commit 373bd54b')
+      assert.strictEqual(Locator.textOf(latest ?? { text: '' }), 'doneKeep the old API?noYou answered·5m·commit 373bd54b')
       assert.lengthOf(Locator.all(latest ?? column.root, Locator.attr('data-part', 'context-row-avatar')), 0)
       assert.lengthOf(Locator.all(latest ?? column.root, Locator.attr('data-part', 'context-row-mark')), 1)
       column.expect(Locator.attr('data-context-action', 'open-questions')).toHaveAttribute('data-quiet', '')

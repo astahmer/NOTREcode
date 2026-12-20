@@ -96,6 +96,13 @@ const cardDetailOf = (row: QuestionRow): string => {
   return row.answer === null ? row.detail : saidOf({ selected: row.answer.selected, custom: row.answer.custom })
 }
 
+const fencedBlock = /^```[^\n]*\n[\s\S]*?\n```[ \t]*$/gmu
+
+const cardTextOf = (text: string): string => {
+  const words = text.replace(fencedBlock, ' ').replace(/\s+/gu, ' ').trim()
+  return words === '' ? text : words
+}
+
 /**
  * When a row last moved, as the card's narrow column and the panel's meta line both read it: how long an open question
  * has waited (`40m`, `2d`), else when it was answered or settled (`5m`, `Dec 7`).
@@ -123,6 +130,7 @@ export const questionRowOf = (question: Question): QuestionRow => {
     text: question.question,
     detail: questionDetail(question),
     cardDetail: '',
+    cardText: '',
     cardValue: '',
     cardWho: '',
     cardWhoName: '',
@@ -258,6 +266,7 @@ export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { rea
     text: textOf(row),
     updatedAt: row.updatedAt ?? row.askedAt,
     cardDetail: cardDetailOf(row),
+    cardText: cardTextOf(row.text),
     age: ageOfRow(row, now),
   }))
   // Who asked and when, the card row's meta line under its question ("coder · 40m"), as the panel's rows say it.
@@ -276,6 +285,8 @@ export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { rea
     viewer,
     rows: marked,
     card: latest === undefined ? card : card.map(row => marked.find(each => each.id === row.id) ?? row),
+    unanswered: marked.filter(row => row.needsPerson || row.status === 'open'),
+    answered: marked.filter(row => row.status === 'answered'),
     counts: countsOf(marked),
     settled: marked.length > 0 && marked.every(row => row.status === 'answered') ? 'answered' : '',
   }

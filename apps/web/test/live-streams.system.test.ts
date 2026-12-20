@@ -7,7 +7,7 @@ import { openSession, platform, type Viewport } from '@notrecode/web-testing'
  * Opening a tab does not restart the other tabs' streams (plans/17 WB5). The tab collection's Subscriptions restart when
  * a tab joins, and every thread tab subscribed to `agent.events` again: a live preview lost the chunks sent in between,
  * since `agent.events` has no replay. The page now keeps each thread's streams across that restart
- * (`src/web/kept-streams.ts`), which this test sees on the wire: no second `agent.events` or `messages.watch` request
+ * (`StreamOptions.linger` in `packages/transport/src/client.ts`), which this test sees on the wire: no second `agent.events` or `messages.watch` request
  * for the first thread after another tab opens.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }

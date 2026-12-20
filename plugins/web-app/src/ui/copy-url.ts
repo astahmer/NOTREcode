@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { runtimeInfo } from '@notrecode/web-plugin/runtime-info'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema } from 'effect'
 
@@ -39,7 +40,7 @@ export class Configure extends Command.Service<Configure>()('copy-url/Configure'
 }
 
 const serverUrl = (client: typeof KernelClient.Service) =>
-  client.invokeById('runtime.info', {}).pipe(
+  runtimeInfo(client).pipe(
     Effect.flatMap(decodeInfo),
     Effect.map(info => info.server?.url ?? ''),
     Effect.orElseSucceed(() => ''),

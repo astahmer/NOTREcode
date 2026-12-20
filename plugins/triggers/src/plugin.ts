@@ -1,3 +1,4 @@
+import { Clauses } from '@notrecode/kernel/clause'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -49,6 +50,7 @@ import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
 import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
+import { guardSource } from './sources/guard.ts'
 import { armLanding, landingSource } from './sources/landing.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
@@ -299,8 +301,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const conditions = (spec.where ?? []).flatMap(clause => ('any' in clause ? clause.any : [clause]))
-          const broken = conditions.find(condition => condition.matches !== undefined && Template.safeRegExp(condition.matches) === null)
+          const broken = Clauses.brokenPatterns(spec.where ?? [])[0]
           if (broken !== undefined)
             return yield* new InvalidTrigger({
               message: `where.${broken.path}: /${broken.matches}/ is not a valid regular expression`,
@@ -701,6 +702,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...cronSource,
         ...runSource,
         ...landingSource,
+        ...guardSource,
         ...threadSource,
         ...eventSource,
         ...pluginSource,
@@ -772,7 +774,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               })
             }),
         }),
-        contribute(triggersHistory).impl({ name: 'store', run: input => store.history({ id: input.id, outcomes: input.outcomes, limit: input.limit ?? 50 }) }),
+        contribute(triggersHistory).impl({
+          name: 'store',
+          run: input => store.history({ id: input.id, threadId: input.threadId, outcomes: input.outcomes, limit: input.limit ?? 50 }),
+        }),
         contribute(triggersAdmit).impl({ name: 'pipeline', strength: 'default', run: () => Effect.succeed({}) }),
         contribute(triggersRun).impl({
           name: 'supervisor',

@@ -200,6 +200,14 @@ export const liveStacks = (branches: ReadonlyArray<Branch>): ReadonlyArray<Branc
 export const countsOf = (snapshot: BranchMapSnapshot): BranchMapCounts => {
   const count = (state: BranchState) => snapshot.branches.filter(branch => branch.state === state).length
   const live = snapshot.branches.filter(branch => liveStates.has(branch.state)).length
+  const parked = snapshot.branches.length - live
+  const states = [
+    { label: 'Waiting on you', mark: 'waiting', branches: count('question') },
+    { label: 'Conflicted', mark: 'failed', branches: count('conflict') },
+    { label: 'Landing', mark: 'running', branches: count('landing') },
+    { label: 'Working', mark: 'running', branches: count('working') },
+    { label: 'Parked', mark: 'idle', branches: parked },
+  ] as const
   return {
     root: snapshot.root,
     question: count('question'),
@@ -207,7 +215,8 @@ export const countsOf = (snapshot: BranchMapSnapshot): BranchMapCounts => {
     landing: count('landing'),
     working: count('working'),
     live,
-    parked: snapshot.branches.length - live,
+    parked,
+    states: states.filter(each => each.branches > 0),
     readAt: snapshot.readAt,
   }
 }

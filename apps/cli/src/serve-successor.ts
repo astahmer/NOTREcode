@@ -2,20 +2,37 @@ import { Host, type HostShape } from '@notrecode/host'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { heapFlags } from './node-flags.ts'
 import { successorHotFlags } from './serve-hot.ts'
+import { serviceUnit } from './serve-unit.ts'
 
 /** Node launches the source or bundle entry; a compiled binary launches itself. A serve that runs out of heap writes
  * snapshots of it first, so the next out-of-memory crash names its retainer instead of only its size. */
-const entryWords = (host: HostShape, diagnostics: string) =>
+export const entryWords = (host: HostShape, diagnostics: string) =>
   host.script === undefined || host.script.includes('/$bunfs/') || host.script.includes('/snapshot/')
     ? [host.execPath]
-    : [host.execPath, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
+    : [host.execPath, ...heapFlags, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
+
+/**
+ * The successor keeps the port, and the `--host` only when one was given: a bind the config chose is chosen again, so the
+ * pair screen's Wi-Fi press (`server.lan.enabled`) moves a loopback serve to the LAN instead of pinning loopback.
+ */
+export const successorArguments = (options: { readonly port: string; readonly host: string | undefined; readonly hot: boolean }) => [
+  'serve',
+  '--successor',
+  '--port',
+  options.port,
+  ...(options.host === undefined ? [] : ['--host', options.host]),
+  ...successorHotFlags(options.hot),
+]
 
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
   function* (options: {
     readonly home: string
     readonly url: string
+    /** The `--host` this server was given; none when it bound what the config names, which the successor reads again. */
+    readonly host: string | undefined
     readonly previousPid: number
     readonly ownerPipe: boolean
     readonly hot: boolean
@@ -30,16 +47,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
     const diagnostics = path.join(options.home, 'diagnostics')
     yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
     yield* fs.makeDirectory(diagnostics, { recursive: true, mode: 0o700 })
-    const words = [
-      ...entryWords(host, diagnostics),
-      'serve',
-      '--successor',
-      '--port',
-      address.port,
-      '--host',
-      address.hostname.replace(/^\[|\]$/gu, ''),
-      ...successorHotFlags(options.hot),
-    ]
+    const words = [...entryWords(host, diagnostics), ...successorArguments({ port: address.port, host: options.host, hot: options.hot })]
     const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
     const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
     const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)
@@ -49,6 +57,8 @@ export const startSuccessor = Effect.fn('serve restart start')(
       const value = yield* Config.option(Config.String(key)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       if (Option.isSome(value)) env[key] = value.value
     }
+    // The unit's label and socket are held in the server's memory, not inherited (`./serve-unit.ts`): only this successor gets them.
+    Object.assign(env, serviceUnit.successorEnvironment())
     if (options.hot) env[hotSinceVariable] = String(yield* Clock.currentTimeMillis)
     const pid = yield* Effect.scoped(
       Effect.gen(function* () {

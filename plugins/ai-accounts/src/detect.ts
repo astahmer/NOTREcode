@@ -36,6 +36,7 @@ const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path
     opencode: at(homes.opencode, path.join('.local', 'share', 'opencode')),
     copilot: at(homes.copilot, '.copilot'),
     vibe: at(homes.vibe, '.vibe'),
+    antigravity: at(homes.antigravity, path.join('.gemini', 'antigravity-cli')),
   } satisfies DefaultProfiles
 })
 
@@ -57,10 +58,11 @@ const labels = {
   opencode: 'OpenCode',
   copilot: 'GitHub Copilot CLI',
   vibe: 'Mistral Vibe',
+  antigravity: 'Antigravity CLI',
 } satisfies Record.ReadonlyRecord<CliKind, string>
 
 /** The kinds `accounts.adopt` handles, in the order setup offers them. */
-const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe']
+const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']
 
 const detectLogins = Effect.fn('logins detect')(function* <R>(options: {
   readonly loginStatus: (kind: CliKind) => Effect.Effect<AuthStatus['state'] | null, never, R>

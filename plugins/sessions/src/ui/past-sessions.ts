@@ -1,4 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose as markdownProse } from '@notrecode/web-plugin/markdown-blocks'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SearchHit, SessionMessage, SessionSummary, sessionsImport, sessionsSearch, sessionsShow } from '../contracts.ts'
@@ -12,6 +14,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { searchField } from '@notrecode/web-plugin/search-field'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { SessionSources } from './session-sources.ts'
 
@@ -163,24 +166,6 @@ const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius
 
 const styles = {
   search: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, marginBottom: 1.5 }),
-  searchField: css.class({
-    boxSizing: 'border-box',
-    flex: '1 1 200px',
-    minWidth: 0,
-    minHeight: '32px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'md',
-    _focusVisible: { borderColor: 'accent' },
-    phone: { minHeight: '44px' },
-  }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   head: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, paddingBlock: 1.25, paddingInline: 1.75, phone: { flexWrap: 'wrap' } }),
@@ -214,7 +199,7 @@ const styles = {
   messages: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.75, paddingBottom: 1.25 }),
   message: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', overflowWrap: 'anywhere' }),
   role: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  text: css.class({ margin: 0, whiteSpace: 'pre-wrap' }),
+  text: css.class({ margin: 0 }),
 }
 
 const PastSessionsModel = Schema.Struct({
@@ -294,7 +279,10 @@ const detailView = PastSessionsDef.fragment((h, model: PastSessionsModel, row: S
                   .class(styles.message)
                   .children(
                     h.span.attr('data-session-role', String(entry.seq)).class(styles.role).children(entry.role),
-                    h.p.attr('data-session-text', String(entry.seq)).class(styles.text).children(entry.text),
+                    h.div
+                      .attr('data-session-text', String(entry.seq))
+                      .class(classes(markdownProse, styles.text))
+                      .children(...markdownNodes(h, entry.text)),
                   ),
               ),
             ),
@@ -421,7 +409,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
               .attr('type', 'search')
               .attr('aria-label', 'Search archived sessions')
               .attr('placeholder', 'Search archived sessions')
-              .class(styles.searchField)
+              .class(searchField)
               .value(model.query)
               .on('input', ({ value }) => PastSessionsMessage.TypedQuery({ value })),
             Button(h, { props: { type: 'button', disabled: model.busy || model.query.trim() === '' }, onPress: PastSessionsMessage.ClickedSearch() })

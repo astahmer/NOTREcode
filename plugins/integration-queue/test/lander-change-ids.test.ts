@@ -12,14 +12,14 @@ import { LanderChangeIds } from '../src/lander-change-ids.ts'
 
 const commitText = (header: string) => `tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n${header}author t <t@t> 1 +0000\ncommitter t <t@t> 2 +0000\n`
 
-const run = (input: { readonly args: ReadonlyArray<string>; readonly cwd?: string; readonly stdin?: string }) =>
+const run = (input: { readonly args: ReadonlyArray<string>; readonly cwd?: string; readonly stdin?: string; readonly env?: Record<string, string> }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const child = yield* spawner.spawn(
       ChildProcess.make(input.args[0] ?? 'git', input.args.slice(1), {
         cwd: input.cwd,
         stdin: input.stdin === undefined ? 'ignore' : Stream.make(new TextEncoder().encode(input.stdin)),
-        env: { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
+        env: { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', ...input.env },
         extendEnv: true,
       }),
     )
@@ -85,6 +85,25 @@ describe('LanderChangeIds', () => {
 
       yield* git('checkout', '-q', second)
       assert.deepStrictEqual(yield* lander(base, second), { stdout: `${second}\n`, code: 0 })
+
+      // WH25: the queue hands the lander the queuing thread's linked work; a commit that names none gets it as trailers.
+      yield* git('checkout', '-q', '-B', 'main', main)
+      const named = yield* commit('n.txt', 'named\n\nWork-Done: cccc0003')
+      const bare = yield* commit('o.txt', 'bare\n\nChangelog: none')
+      const stamped = yield* run({
+        args: ['node', path.join(import.meta.dirname, '..', 'src', 'lander-main.ts'), 'carry-change-ids', main, bare, 'l-r1/x'],
+        cwd: work,
+        env: { LAND_WORK_ITEMS: 'other=dddd0004 l-r1%2Fx=bbbb0002' },
+      })
+      assert.strictEqual(stamped.code, 0)
+      const top = stamped.stdout.trim()
+      assert.strictEqual(yield* git('log', '-1', '--format=%B', top), 'bare\n\nChangelog: none\nWork-Item: bbbb0002')
+      assert.strictEqual(yield* git('rev-parse', `${top}^`), named, 'a commit that names its work keeps its id')
+      assert.deepStrictEqual(
+        yield* run({ args: ['node', path.join(import.meta.dirname, '..', 'src', 'lander-main.ts'), 'carry-change-ids', main, bare, 'l-r1/x'], cwd: work }),
+        { stdout: `${bare}\n`, code: 0 },
+        'no env, nothing to stamp',
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

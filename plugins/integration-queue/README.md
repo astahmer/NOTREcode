@@ -95,6 +95,15 @@ rerun" (or "does not merge cleanly"), with the one command to run: `node --run t
 | `enforce`       | refuses the line; nothing is appended                                           |
 | `0`             | skips the check: the lead's bypass, not for helpers                             |
 
+## Work attribution at landing (WH25)
+
+A landed revision that names no `Work-Item` or `Work-Done` would reach `workstream.recap` as unattributed. When
+`landing.enqueue` sees such revisions (`origin/main..<id>`), it reads the queuing thread's links through
+`workstream.thread` and writes their ids to `work-items/<bookmark>` beside the ledger. The lane passes them to the gate as
+`LAND_WORK_ITEMS`, and the lander's `carry-change-ids` appends `Work-Item: <id>` to each replayed commit that names none.
+A revision that names its own work keeps it. With no thread or no link, the line still queues and the answer carries a
+`warning` naming `workstream.link`. Without the workstream plugin, nothing is stamped.
+
 ## Design
 
 1. **One batch per target is the invariant.** `integration_batches` holds one row per target (`target TEXT PRIMARY KEY`),
@@ -204,7 +213,8 @@ change), reinstalls when `pnpm-lock.yaml` changed, and ends. It records `consume
 and a fresh consumer on the new code takes the lease. The old consumer then watches for `LANDQ_HANDOVER_WATCH` seconds
 (60) and records on that line and in `land-queue.log` which pid took the lease and whether it still runs at the end,
 or a `WARNING consumer handover: …` when none took it or it is gone; then the old consumer takes a fresh lease and keeps
-landing, so a failed launch never leaves the queue without a consumer. A dirty checkout, a commit that is not on main, or a failed
+landing, so a failed launch never leaves the queue without a consumer. Both records are `note` rows: every ledger reader
+skips them, so the line keeps its state and a refusal still counts once. A dirty checkout, a commit that is not on main, or a failed
 install leaves the checkout as it was, with a `WARNING self-update … skipped` line in `land-queue.log`. It only moves
 the checkout landq.conf names, and only when that is the code running. `LANDQ_SELF_UPDATE=0` turns it off.
 
@@ -339,8 +349,21 @@ static-shadow-record <step> <rc> <gates dir> <time>
                        log `<step>.m3.log`'s answer: `<step>.m3.rc`, its first line in `<step>.m3` and select.note, the whole in static-shadow.log
 map-age-note <clone> <test map dir> <stale commits>
                        the verdict's note on a test map with no sha, a sha the clone lacks, or one more than the stale count behind origin/main
-carry-change-ids <base> <original tip>
-                       in the rebased clone: give each commit base..HEAD its original's jj change id, print the tip to stage
+record-answer <test map dir> <base> <clone> <gates dir> <file>...
+                       one `<green|red|unknown> <file>` line per red file from main-check's record; the tree's own guards go to `own-guards.txt`
+select-files <gates dir> <file max seconds> <tree guards list> [<re-gate test file>...]
+                       the files a `Selected` select.json runs, with the tree guards it did not add and the re-gate's unit files; writes select.note; exit 1 when the selector refused
+select-reason <gates dir>
+                       why the selector refused: its reason and first three paths, `selector-failed` for an answer it could not read
+shard-work <results.json> <speed> <file>...
+                       the recorded seconds the files cost one host (3 s for a file with none), over its speed
+cache-hits <cache plan>
+                       the hits of the plan's last line, 0 for one it cannot read
+listed-files <vitest list json> <root>
+                       the listed files relative to the root; exit 1 when it lists none
+carry-change-ids <base> <original tip> [branch]
+                       in the rebased clone: give each commit base..HEAD its original's jj change id, append the branch's
+                       LAND_WORK_ITEMS ids as `Work-Item:` to each commit that names no work (WH25), print the tip to stage
 rebase-resolve <classify.ts> <merge-tool.ts> <budget file>...
                        at a stopped rebase: resolve each conflict as classify.ts names it, print REGEN=1/BUDGETS=1; exit 1 when one stays
 drop-stale-package-dirs

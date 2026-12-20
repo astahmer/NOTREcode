@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Schedule } from 'effect'
 import { Socket } from 'effect/socket'
+import { TestClock } from 'effect/testing'
 import { WebServerFailure } from '../src/contracts.ts'
 import { makeServerLinks } from '../src/server-links.ts'
 
@@ -84,6 +85,30 @@ describe('server links', () => {
         failures.map(failure => failure.hint),
         ['Pair it again.', 'Pair it again.', 'Pair it again.'],
       )
+    }).pipe(Effect.scoped),
+  )
+
+  // 2026-12-18: a paired server whose token was gone had the page redial it every 10 s, each read running the keychain and
+  // bw CLIs for 1-25 s on a loaded machine.
+  it.effect('a token that cannot be read is left alone past the offline window', () =>
+    Effect.gen(function* () {
+      let reads = 0
+      const links = yield* makeServerLinks({
+        servers: [buildBox],
+        tokenOf: () =>
+          Effect.suspend(() => {
+            reads += 1
+            return Effect.fail(new WebServerFailure({ message: 'the token build-box was paired with cannot be read', hint: 'Pair it again.' }))
+          }),
+        webSocket: silentAfterWelcome(() => false),
+      })
+      yield* Effect.flip(links.client(buildBox))
+      yield* TestClock.adjust('1 minute')
+      yield* Effect.flip(links.client(buildBox))
+      assert.strictEqual(reads, 1)
+      yield* TestClock.adjust('5 minutes')
+      yield* Effect.flip(links.client(buildBox))
+      assert.strictEqual(reads, 2)
     }).pipe(Effect.scoped),
   )
 })

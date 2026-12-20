@@ -43,6 +43,12 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'watchtower.featuremap' },
 
   {
+    _tag: 'Internal',
+    operation: 'watchtower.watch',
+    reason: 'subscription: a live view follows it to read watchtower.diff again; watchtower.diff is the exposed read',
+  },
+
+  {
     _tag: 'Tool',
     operation: 'watchtower.report',
     cli: { capabilities: ['watchtower'], flags: { writeTo: 'write' } },

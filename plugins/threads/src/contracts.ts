@@ -235,6 +235,9 @@ export const threadsList = defineOperation({
     parent: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',
     }),
+    roots: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Only the threads not started from an unarchived one: what a list draws at its top level, reading children with `parent` when a row opens.',
+    }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
@@ -687,6 +690,9 @@ export const messagesList = defineOperation({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
     correlationId: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the messages posted under this correlation id (an idempotency key).',
+    }),
+    extension: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only messages with an extension part of this kind.',
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text'])).annotate({
       description:

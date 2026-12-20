@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { inlineError } from '@notrecode/web-plugin/design'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Match, Schema, Stream } from 'effect'
@@ -241,7 +242,6 @@ const styles = {
   }),
   comment: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   noComment: css.class({ margin: 0, color: 'fg-subtle' }),
-  error: css.class({ margin: 0, fontSize: 'sm', color: 'danger-ink' }),
 }
 
 /** Above the passage when there is room under the pane's top, else under its last line. */
@@ -422,7 +422,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
               },
               { preventDefault: true },
             ),
-          model.error !== '' && h.p.attr('role', 'alert').class(styles.error).children(model.error),
+          model.error !== '' && h.p.attr('role', 'alert').class(inlineError).children(model.error),
           h.div
             .class(styles.actions)
             .children(

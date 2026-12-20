@@ -1,3 +1,5 @@
+import { heapFlags } from '../node-flags.ts'
+
 const singleQuoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
 /**
@@ -45,5 +47,5 @@ if [ -z "$NODE" ]; then
   echo "hint: install Node 24, or put it on PATH, then run notre-lkg again" >&2
   exit 1
 fi
-exec "$NODE" --max-semi-space-size=2 "$DIR/dist/notre.mjs" "$@"
+exec "$NODE" ${heapFlags.join(' ')} "$DIR/dist/notre.mjs" "$@"
 `

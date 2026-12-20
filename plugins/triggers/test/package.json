@@ -9,6 +9,7 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/config": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
+    "@notrecode/guards": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",

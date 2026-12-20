@@ -22,7 +22,7 @@ export const PageAddress = {
   },
   /** Reads `web.publicOrigin` and remembers it; a server without web-auth, or a refused read, leaves this page's own. */
   refresh: (client: KernelClient['Service']): Effect.Effect<void> =>
-    client.invokeById('web.publicOrigin', {}).pipe(
+    client.invokeById('web.publicOrigin', {}, { readOnly: true }).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(PublicOrigin)),
       Effect.map(answer => PageAddress.remember(answer.origin)),
       Effect.ignore,

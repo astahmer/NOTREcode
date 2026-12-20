@@ -2,11 +2,11 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 
 /**
- * The two views a thread panel draws that belong to another plugin: a thread's queued messages (`queue-component.ts`: the
- * rows, their drag and their changes) and the header's context meter, plan and `+` (`thread-context-component.ts`). Both
+ * The two views a thread panel draws that belong to another plugin: a thread's queued messages (`@notrecode/agent-loop/web/message-queue`: the
+ * rows, their drag and their changes) and the header's context meter, plan and `+` (`@notrecode/agent-loop/web/thread-context`). Both
  * read `@notrecode/agent-loop` (`agent.queue.list`, `agent.context`, `agent.mode`, `agent.plan.approve`), and `agent-loop`
  * depends on `threads`, so a panel inside `plugins/threads` cannot import them without a workspace cycle; the page can,
- * and names them at boot (`apps/web/src/web/shell/thread-views.ts`), the `page-registry` shape.
+ * and names them at boot (`apps/web/src/web/shell/page-views.ts`), the `page-registry` shape.
  *
  * Each view is a lazy component's call: the page hands `h`, the child's key, the props and what the panel hears.
  */
@@ -60,7 +60,7 @@ interface QueueAdd<M> {
 }
 
 /** The header's own part the context view draws. */
-type ContextPart = 'meter' | 'plan' | 'plus'
+type ContextPart = 'meter' | 'plan' | 'plus' | 'quota'
 
 /** What the panel hears of the context view: approving a plan started the build turn, which the header follows. */
 type ContextEvent = { readonly _tag: 'StartedRun'; readonly runId: string }
@@ -91,7 +91,7 @@ const missing: ThreadViews = {
 
 let views: ThreadViews = missing
 
-/** The queue and context views as a panel draws them, named by the shell at boot (`apps/web/src/web/shell/thread-views.ts`). */
+/** The queue and context views as a panel draws them, named by the shell at boot (`apps/web/src/web/shell/page-views.ts`). */
 export const pageThreadViews = {
   of: (): ThreadViews => views,
   provide: (next: ThreadViews): void => {

@@ -35,7 +35,18 @@ export const notifyGoalExtension = 'thread-notify.goal'
 /** The part of a turn's last answer one notice quotes. */
 export const defaultPreviewChars = 320
 
+/** Why a subscriber hears a target, from the side a row is read on: `watching` is the subscriber's, `watchers` the target's. */
+const origins = {
+  create: { watching: 'created here', watchers: 'created this thread' },
+  prompt: { watching: 'asked to watch from here', watchers: 'asked to watch this thread' },
+  manual: { watching: 'subscribed here', watchers: 'subscribed to this thread' },
+} as const
+
 export class WatchModel {
+  /** The words a stored `source` stands for; a source this build does not know is shown as stored. */
+  static readonly originOf = (input: { readonly source: string; readonly side: 'watching' | 'watchers' }): string =>
+    input.source === 'create' || input.source === 'prompt' || input.source === 'manual' ? origins[input.source][input.side] : input.source
+
   /** A thread's turn: the native loop's (`agent.turn`) or a CLI runtime's (`agent.external.claude-code`). */
   static readonly isTurn = (kind: string): boolean => kind === turnRunKind || kind.startsWith('agent.external.')
 

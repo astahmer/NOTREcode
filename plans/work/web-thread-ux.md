@@ -533,3 +533,13 @@ still opens a tab (a link navigates the open view, a view opens a view).
 Verified: nothing run in this workspace (helper rule 28, no tests on this Mac); the slice landed on `main@origin` with its test.
 Unverified: the chips in the running app, and the reveal by params (golden rule 9, `plans/17-verification-debt.md`).
 
+
+## Owner task C2 (2026-12-18) — the context column's cards
+
+Megacook run; research and references in [research/context-column-cards-2026-12-18.md](../../research/context-column-cards-2026-12-18.md).
+
+| Row  | State | Decision |
+| ---- | ----- | -------- |
+| C2-1 | ✓     | DECIDED: the column's cards are arranged from one head button into an edit list (grip, ↑/↓, kit switch), saved once on Done with Reset, in `web.regions` under `context.cards` (`{order, hidden}`), not a new store. A card never placed goes after its old neighbour; a hidden card that needs the person still shows. Page command `context.arrange`. |
+| C2-2 | ✓     | DECIDED: the Branch map card draws one row per state that holds a branch (mark, name, count at the end), urgency order, from `branchMap.counts`' `states`; chips declined. Rows open the map unfiltered: a per-state filter is open (VISION 57). |
+| C2-3 | ✓     | DECIDED: a card action with `head: true` ends the card's title row from a 21rem card container, an icon with its name as tip unless it is the primary verb; narrower, the footer. Changes (Land, Review, VCS graph) and Branch map's open opt in. |

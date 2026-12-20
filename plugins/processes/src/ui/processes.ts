@@ -9,6 +9,7 @@ import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
@@ -36,10 +37,6 @@ import { ProcessNames } from '../names.ts'
 
 /** Lines one poll reads from the end: what a terminal shows of a long-running dev server. */
 const logTail = 200
-
-/** The titles the rows name their owner threads by, read once with the list through `threads.list`, an optional peer. */
-const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
-const ThreadTitles = Schema.Struct({ threads: Schema.Array(ThreadTitle) })
 
 /** The states nothing runs in any more: they fold into the Finished group. */
 const finishedStatuses: ReadonlyArray<ProcessRow['status']> = ['exited', 'failed', 'stopped', 'lost']
@@ -74,18 +71,12 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
       const client = yield* KernelClient
       const focus = (yield* IslandParams).process ?? ''
 
-      const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
-        Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
-        Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
-        Effect.orElseSucceed(() => []),
-      )
+      // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
+      // plugin stays an optional peer, so a title it cannot give leaves that row named by the thread the process belongs to.
+      const titlesOf = (threads: ReadonlyArray<string | null>) => readThreadTitles(client, threads)
       return () =>
         client.invoke(processesList, {}).pipe(
-          Effect.flatMap(rows =>
-            rows.some(row => ProcessNames.threadOf(row) !== null)
-              ? Effect.map(titles, found => ProcessesMessage.Loaded({ rows, focus, titles: found }))
-              : Effect.succeed(ProcessesMessage.Loaded({ rows, focus, titles: [] })),
-          ),
+          Effect.flatMap(rows => Effect.map(titlesOf(rows.map(ProcessNames.threadOf)), titles => ProcessesMessage.Loaded({ rows, focus, titles }))),
           Effect.catch(error => Effect.succeed(ProcessesMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -343,7 +334,7 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
       .on('click', () => message)
       .children(label)
   const owner = ProcessNames.threadOf(row)
-  const ownerTitle = owner === null ? undefined : model.titles.find(thread => thread.id === owner)?.title
+  const ownerTitle = titleOfThread(model.titles, owner)
   const running = !finishedStatuses.includes(row.status)
   const ports = Object.entries(row.ports)
   return h.li
@@ -357,7 +348,7 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
           h.span.class(styles.meta).children(
             h.span
               .attr('data-process-owner', '')
-              .children(ownerTitle === undefined || ownerTitle === '' ? (owner === null ? 'This installation' : `Thread ${owner.slice(0, 8)}`) : ownerTitle),
+              .children(ownerTitle === '' ? (owner === null ? 'This installation' : `Thread ${owner.slice(0, 8)}`) : ownerTitle),
             ...ports.map(([label, port]) =>
               h.a
                 .key(label)

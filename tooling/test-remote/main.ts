@@ -4,10 +4,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { Cause, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
+import { Cause, Clock, Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
-import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, makeCoordinator } from '../../plugins/fleet/src/index.ts'
+import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, HostRoster, makeCoordinator } from '../../plugins/fleet/src/index.ts'
 import { PreflightStamp } from '../preflight/stamp.ts'
 import { bootstrap, bootstrapInput } from './bootstrap.ts'
 import { select, TestSelectCore } from '../../plugins/project-checks/src/test-select.ts'
@@ -30,7 +30,7 @@ import {
   type UnconnectedWorker,
 } from './shards.ts'
 import { inventory } from './inventory.ts'
-import { joinTimeoutMsOf, parseJoinTimeoutSeconds, parseRemoteWorkers, type RemoteWorker } from './worker.ts'
+import { joinTimeoutMsOf, parseJoinTimeoutSeconds, parseRemoteWorkers, type RemoteWorker, withoutPaused } from './worker.ts'
 
 /** The workspace's file list as the snapshot's own file: NUL-separated paths, untracked (`.gitignore`). */
 const remoteTreeFile = '.notrecode/test-remote-files'
@@ -71,6 +71,9 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
       'BatchMode=yes',
       '-o',
       'ConnectTimeout=10',
+      '-o',
+      // One connect that timed out on a busy host dropped it for the whole run while the others queued (emi, 2026-12-20).
+      'ConnectionAttempts=3',
       '-o',
       'ExitOnForwardFailure=yes',
       '-o',
@@ -214,6 +217,7 @@ const program = Effect.gen(function* () {
     joinTimeoutSeconds: Config.String('NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS').pipe(Config.withDefault('')),
     // The recording switch (golden rule 9) travels with the shard; what it rewrites comes back through fleet.exec's edits.
     screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
+    commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
@@ -238,6 +242,23 @@ const program = Effect.gen(function* () {
     return yield* runHere({ request, reason: parsed.message, workersTried: [], contextHint: parsed.hint, allowLocal, root })
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
+  // The installation's own fleet roster, as its serve keeps it: a host a person paused there takes no test run either.
+  const rosterFile = home === undefined ? undefined : path.join(home, 'data', 'fleet', 'hosts.json')
+  const rosterText = rosterFile === undefined ? '' : yield* fs.readFileString(rosterFile).pipe(Effect.orElseSucceed(() => ''))
+  const now = yield* Clock.currentTimeMillis
+  const pauses = withoutPaused({ workers: parsed.workers, paused: HostRoster.pausedIn({ text: rosterText, now }), now })
+  for (const worker of pauses.skipped) yield* Console.error(`[remote] ${worker.workerId} skipped: ${worker.message}`)
+  if (pauses.kept.length === 0) {
+    return yield* runHere({
+      request,
+      reason: pauses.skipped.map(worker => `${worker.workerId}: ${worker.message}`).join('; '),
+      workersTried: pauses.skipped.map(worker => worker.workerId),
+      contextHint: 'Resume a host with `notre fleet resume <host>`, or wait for its pause to end.',
+      allowLocal,
+      root,
+    })
+  }
+  const workers = pauses.kept
   const files = yield* inventory(root).pipe(Effect.mapError(failure => new RemoteTestFailure({ message: failure.message, hint: failure.hint })))
   // The snapshot carries no `.jj`, and the commit `worker.sh` makes on the worker is the snapshot's own, not this
   // workspace's history, so a test that reads this tree (`no-old-product-name`) cannot ask the VCS there: the inventory
@@ -266,8 +287,8 @@ const program = Effect.gen(function* () {
   const connections: Array<Connection> = []
   // Enroll every worker at once: one machine taking longer to answer its SSH (or missing its join window) must not hold
   // the others' joins back, and the run continues on whoever joins.
-  const outcomes = yield* Effect.forEach(parsed.workers, worker => connect({ worker, kernel, source }).pipe(Effect.result), { concurrency: 'unbounded' })
-  for (const [index, worker] of parsed.workers.entries()) {
+  const outcomes = yield* Effect.forEach(workers, worker => connect({ worker, kernel, source }).pipe(Effect.result), { concurrency: 'unbounded' })
+  for (const [index, worker] of workers.entries()) {
     const outcome = outcomes[index]
     if (outcome === undefined) continue
     if (outcome._tag === 'Success') connections.push({ worker, ssh: outcome.success })
@@ -279,11 +300,11 @@ const program = Effect.gen(function* () {
     }
   }
   if (connections.length === 0) {
-    for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
+    for (const worker of workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
     return yield* runHere({
       request,
       reason: unconnected.map(worker => `${worker.workerId}: ${worker.message}`).join('; '),
-      workersTried: parsed.workers.map(worker => worker.workerId),
+      workersTried: workers.map(worker => worker.workerId),
       contextHint: sshHint,
       allowLocal,
       root,
@@ -358,6 +379,7 @@ const program = Effect.gen(function* () {
             NOTRECODE_TEST_REMOTE_SLOTS: String(connection.worker.slots),
             NOTRECODE_TEST_REMOTE_TRY_SLOT: '1',
             ...(configured.screenshots === '' ? {} : { NOTRECODE_SCREENSHOTS: configured.screenshots }),
+            ...(configured.commandBudget === '' ? {} : { NOTRE_COMMAND_BUDGET: configured.commandBudget }),
           },
           // The worker's own kill is a backstop, not the wall: the shard wall is enforced here, from the frame that
           // says the shard started. A run that waits for a slot on a busy host is not the shard's time.

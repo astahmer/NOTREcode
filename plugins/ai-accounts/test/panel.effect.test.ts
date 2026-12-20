@@ -4,12 +4,13 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { type AccountView, noLocalProfile } from '../src/contracts.ts'
-import type { AccountModelRow, AccountModelSettings } from '../src/panel-contracts.ts'
+import type { AccountModelRow, AccountModelSettings, GuardHookAnswer } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
-import { accountsUrl, ChangeSettings, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
+import { accountsUrl, ChangeSettings, GuardHook, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
 
 /**
  * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts (only real ones), the
@@ -34,6 +35,7 @@ const view = (id: string, over: Partial<AccountView['account']> = {}, signedIn =
     ...over,
   },
   auth: { account: id, state: signedIn ? 'authenticated' : 'unauthenticated', method: signedIn ? 'chatgpt' : null, detail: '', checkedAt: 1_767_225_600_000 },
+  readDueAt: null,
   quota: null,
 })
 
@@ -160,6 +162,60 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // Owner 2026-12-19: in a narrow pane the state folds to a dot so the name keeps the space; the words stay its label.
+  it.effect('scene: a row state keeps its words as its label and tip, for the dot a narrow pane folds it to', () =>
+    Effect.gen(function* () {
+      const off = view('off', { displayName: 'Codex off', enabled: false })
+      const stateOf = (id: string) => Locator.inside(Locator.attr('data-account-row', id), Locator.attr('data-part', 'account-state'))
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work, off], recovery: [], now: readAt, focus: '' }))
+        .expect(stateOf('off'))
+        .toHaveAttribute('aria-label', 'Off')
+        .expect(stateOf('off'))
+        .toHaveAttribute('data-tip', 'Off')
+        .expect(stateOf('off'))
+        .toHaveAttribute('role', 'img')
+        // A healthy row says nothing, so it draws no dot either.
+        .expect(stateOf('work'))
+        .toHaveAttribute('role', false)
+    }),
+  )
+
+  // Owner 2026-12-19: rows reordered by drag and drop, but nothing said they could and nothing showed where one would land.
+  it.effect('scene: a row shows its grip, dims while dragged and marks the edge it would drop on', () =>
+    Effect.gen(function* () {
+      const rowOf = (id: string) => Locator.attr('data-account-row', id)
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, loaded())
+        .expect(Locator.inside(rowOf('work'), Locator.attr('data-account-grip', 'work')))
+        .toExist()
+        .fire(rowOf('work'), 'dragstart')
+        .expect(rowOf('work'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(rowOf('home'), 'dragover', { x: 10, y: 40, width: 400, height: 48 })
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', 'after')
+        .fire(rowOf('home'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        // The dragged row never marks itself: it lands where it already is.
+        .fire(rowOf('work'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .expect(rowOf('work'))
+        .toHaveAttribute('data-drop-edge', false)
+        .drop(rowOf('home'), { data: { 'application/x-notrecode-account-codex': 'work' }, y: 40, height: 48 })
+        .expectExact(WriteAccount.make({ write: { _tag: 'Place', account: 'work', before: null } }))
+        .expect(rowOf('home'))
+        .toHaveAttribute('data-drop-edge', false)
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
+        .resolve(LoadAccounts, loaded())
+        .fire(rowOf('work'), 'dragend', { dropped: true })
+        .expect(rowOf('work'))
+        .toHaveAttribute('data-dragging', false)
+    }),
+  )
+
   it.effect('scene: a row turns its account off in place, through the same account write', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
@@ -171,6 +227,18 @@ describe('AI accounts panel', () => {
         // The header keeps its one line: what the write did is read out, and shown in the page's toast.
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText(/Hidden/)
+    }),
+  )
+
+  it.effect('scene: a row’s menu opens Usage on that account, where its calls and quota rises show', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, loaded())
+        .click(Locator.attr('data-account-menu', 'work'))
+        .expect(Locator.attr('data-menu-item', 'usage'))
+        .toHaveText('Show usage')
+        .childEmit(Menu, 'accounts-panel-menu', MenuEvents.Picked({ value: 'usage' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'usage', params: { account: 'work' } }))
     }),
   )
 
@@ -236,8 +304,9 @@ describe('AI accounts panel', () => {
         .resolve(LoadAccounts, loaded())
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .click(Locator.attr('data-tab', 'settings'))
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: { account: 'work', codexHome: '/profiles/work', state: 'trusted', command: null } }))
         .expect(Locator.attr('data-tab-panel', 'settings'))
-        .toHaveText(/Account details.*Model defaults.*Routing priority.*1 of 2 Codex accounts.*Extra usage/)
+        .toHaveText(/Account details.*Shell guard.*Model defaults.*Routing priority.*1 of 2 Codex accounts.*Extra usage/)
         .click(Locator.attr('id', 'extra-work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'ExtraUsage', account: 'work', enabled: true } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
@@ -246,6 +315,66 @@ describe('AI accounts panel', () => {
         .click(Locator.attr('data-move', 'later'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Move', account: 'work', direction: 'later' } }))
         .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
+    }),
+  )
+
+  it.effect('scene: a Codex account says its shell guard is off until a person trusts the hook it shows, and can turn it off again', () =>
+    Effect.gen(function* () {
+      const hook = "/bin/sh -c 'exec notre agent-runtimes shell-hook'"
+      const guard = (state: GuardHookAnswer['state']): GuardHookAnswer => ({ account: 'work', codexHome: '/profiles/work', state, command: hook })
+      const s = yield* opened()
+      s.click(Locator.attr('data-tab', 'settings'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'status' }))
+        .expect(Locator.attr('data-guard-state', 'loading'))
+        .toHaveText('Checking…')
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: guard('untrusted') }))
+        .expect(Locator.attr('data-guard-state', 'untrusted'))
+        .toHaveText('Guard off')
+        .expect(Locator.attr('data-guard-command', ''))
+        .toHaveText(hook)
+        .click(Locator.attr('data-guard-action', 'trust'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'trust' }))
+        .expect(Locator.attr('data-guard-action', 'trust'))
+        .toBeDisabled()
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: guard('trusted') }))
+        .expect(Locator.attr('data-guard-state', 'trusted'))
+        .toHaveText('Guard on')
+        .expect(Locator.attr('data-guard-command', ''))
+        .toBeAbsent()
+        .click(Locator.attr('data-guard-action', 'revoke'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'revoke' }))
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: guard('untrusted') }))
+        .expect(Locator.attr('data-guard-state', 'untrusted'))
+        .toHaveText('Guard off')
+    }),
+  )
+
+  it.effect('scene: a Codex home Codex could not answer for says why and offers to ask again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-tab', 'settings'))
+        .resolve(
+          GuardHook,
+          PanelMessage.LoadedGuardHook({
+            answer: {
+              account: 'work',
+              codexHome: '/profiles/work',
+              state: 'unavailable',
+              command: null,
+              message: 'codex did not start',
+              hint: 'Check that `codex --version` runs, then try again.',
+            },
+          }),
+        )
+        .expect(Locator.attr('data-tab-panel', 'settings'))
+        .toHaveText(/Guard status unknown.*Check again.*codex did not start Check that `codex --version` runs/)
+        .click(Locator.attr('data-guard-action', 'status'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'status' }))
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: { account: 'work', codexHome: '/profiles/work', state: 'managed', command: null } }))
+        .expect(Locator.attr('data-guard-state', 'managed'))
+        .toHaveText('Guard on · managed by this machine')
+        .expect(Locator.attr('data-guard-action', 'status'))
+        .toBeAbsent()
     }),
   )
 
@@ -311,6 +440,9 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
         .toHaveText(/Not checked yet.*Not checked/)
         .click(Locator.attr('data-tab', 'settings'))
+        // Only a Codex home runs notrecode's guard hook: another kind has no Shell guard and asks nothing.
+        .expect(Locator.attr('data-settings-section', 'Shell guard'))
+        .toBeAbsent()
         .click(Locator.attr('data-settings-check', ''))
         .expectExact(WriteAccount.make({ write: { _tag: 'Check', account: 'vibe-1' } }))
         // Pending, before any answer: the header's status and the button both say so.

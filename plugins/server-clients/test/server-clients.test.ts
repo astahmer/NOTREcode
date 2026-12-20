@@ -228,6 +228,68 @@ describe('server clients', () => {
     10_000, // three throttled snapshots at the 250 ms default, then the persistence fiber
   )
 
+  // Owner 2026-12-19: the chip followed every call start and end, so each tab's own reads pushed a 9 kB view back to every
+  // tab (336 answers in 66 s with four tabs open); a closed chip draws only the remote count and the running turns.
+  it.live(
+    'server.activity with `calls: false` answers only when a session, a name or the running turns change',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+        const snapshots = yield* Queue.unbounded<{ readonly clients: ReadonlyArray<{ readonly id: string }>; readonly activeTurns: number }>()
+        yield* kernel.stream(serverActivity, { calls: false }).pipe(
+          Stream.runForEach(snapshot => Queue.offer(snapshots, snapshot)),
+          Effect.forkScoped,
+        )
+        assert.lengthOf((yield* Queue.take(snapshots)).clients, 0, 'the first answer is the snapshot')
+        const session = registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '203.0.113.7' })
+        assert.lengthOf((yield* Queue.take(snapshots)).clients, 1, 'opening a session sends an answer')
+        session.started({ requestId: 'r1', operation: 'threads.list', kind: 'invoke', input: {} })
+        session.ended('r1')
+        session.started({ requestId: 'r2', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'a plain call sends nothing, a turn does')
+        session.ended('r2')
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 0, 'the turn ending sends an answer')
+        session.started({ requestId: 'r3', operation: 'host.processes', kind: 'invoke', input: {} })
+        session.ended('r3')
+        session.started({ requestId: 'r4', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'the call before the turn sent nothing')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  // 2026-12-19 serve memory: under agent turns each call start and end made every follower rebuild and compare the whole
+  // client view, 2.4 GB of the 13 GB a scratch serve allocated in 180 s. A follower re-reads the registry at its throttle.
+  it.live(
+    'server.activity re-reads the registry at its throttle, not on every call start and end',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        let reads = 0
+        const counted = { ...registry, snapshot: () => (reads++, registry.snapshot()) }
+        const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, counted))
+        const snapshots = yield* Queue.unbounded<{ readonly activeTurns: number }>()
+        yield* kernel.stream(serverActivity, { calls: false }).pipe(
+          Stream.runForEach(snapshot => Queue.offer(snapshots, snapshot)),
+          Effect.forkScoped,
+        )
+        yield* Queue.take(snapshots)
+        const session = registry.open({ id: 'c1', transport: 'websocket', participant: person('alice') })
+        yield* Queue.take(snapshots)
+        reads = 0
+        for (let call = 0; call < 500; call++) {
+          session.started({ requestId: `r${call}`, operation: 'threads.list', kind: 'invoke', input: {} })
+          yield* Effect.yieldNow
+          session.ended(`r${call}`)
+          yield* Effect.yieldNow
+        }
+        session.started({ requestId: 'turn', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'the latest state still arrives')
+        assert.isBelow(reads, 20, `1000 call starts and ends read the registry ${reads} times`)
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
   it.live(
     'notifies the owner once for a never-seen (participant, host) remote pair',
     () =>
@@ -585,6 +647,53 @@ describe('clients.disconnect and clients.revoke', () => {
       const signedOut = yield* kernel.invoke(clientsRevoke, { session: 'c3', confirm: true, self: true }).pipe(withInvocation(fromHere))
       assert.deepStrictEqual(signedOut, { session: 'c3', kind: 'login', target: 'web-mac', revoked: true })
       assert.deepStrictEqual(loginsEnded, ['web-phone', 'web-mac'])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a login revoked anywhere else (notre web revoke, Settings sign-out) closes its open sockets at once', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), webFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      const socket = (id: string, login: string) =>
+        registry.open({ id, transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9', login, disconnect: () => void ended.push(id) })
+      socket('c1', 'web-tablet')
+      socket('c2', 'web-tablet')
+      socket('c3', 'web-desk')
+
+      yield* kernel.invoke(webRevoke, { id: 'web-tablet', confirm: true }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(ended, ['c1', 'c2'], 'only the revoked login’s sockets close')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('an invitation removed in Share closes its guests’ open sockets at once, and no one else’s', () =>
+    Effect.gen(function* () {
+      const webGuestRevoke = defineOperation({
+        id: 'web.guestRevoke',
+        kind: 'mutation',
+        input: Schema.Struct({ prefix: Schema.String }),
+        output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
+      })
+      const guestFixture = definePlugin({
+        id: 'web-guest-fixture',
+        version: '1.0.0',
+        operations: [webGuestRevoke],
+        setup: Effect.succeed([
+          contribute(webGuestRevoke).impl({ name: 'record', strength: 'default', run: () => Effect.succeed({ logins: 0, sessions: 2 }) }),
+        ]),
+      })
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), guestFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      const socket = (id: string, participant: string) =>
+        registry.open({ id, transport: 'websocket', participant: person(participant), login: `web-${id}`, disconnect: () => void ended.push(id) })
+      socket('c1', 'guest:inv_bea:bea')
+      socket('c2', 'guest:inv_bea:bea-phone')
+      socket('c3', 'guest:inv_beatrice:zoe')
+      socket('c4', 'alice')
+
+      yield* kernel.invoke(webGuestRevoke, { prefix: 'guest:inv_bea' }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(ended, ['c1', 'c2'], 'only that invitation’s guests close')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

@@ -93,6 +93,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'processes.watch',
+    reason: 'subscription: a live view follows it to read processes.count or processes.list again; those are the exposed reads',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'processes.statusLines',
     reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
   },

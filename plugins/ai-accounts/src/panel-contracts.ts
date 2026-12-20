@@ -1,6 +1,20 @@
+import { CodexGuardHookStatus } from '@notrecode/agent-runtime-contracts/accounts'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { Account, AccountId, AccountKind, AccountRef, AccountsError, AccountView, Count, Millis } from './contracts.ts'
+import {
+  Account,
+  AccountId,
+  AccountKind,
+  AccountNotFound,
+  AccountRef,
+  AccountsError,
+  AccountStoreFailure,
+  AccountView,
+  Count,
+  InvalidAccount,
+  Label,
+  Millis,
+} from './contracts.ts'
 
 /**
  * The AI accounts panel's operations: renaming and ordering an account, its model curation, and the accounts routing
@@ -13,7 +27,7 @@ export const accountsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), or limits an API-key account to named models (`models`). Reverse by calling it again with the old value. Runs only when the user asked.",
+    "Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))).annotate({
@@ -25,6 +39,10 @@ export const accountsUpdate = defineOperation({
     models: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))).annotate({
       description: 'Only these `<provider>/<model>` ids; null allows every model again.',
     }),
+    labels: Schema.optionalKey(Schema.Array(Label)).annotate({
+      description:
+        'The labels the account carries, replacing the current ones. `council` keeps it for councils: routing skips it unless a request asks for that label.',
+    }),
   }),
   output: Account,
   error: AccountsError,
@@ -35,10 +53,15 @@ export const accountsMove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Moves an account one place earlier or later among the accounts of its kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Reverse with the other direction. Runs only when the user asked.',
+    'Moves an account among the accounts of its kind, one place earlier or later or in front of another account of that kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Answers the kind in its new order. Runs only when the user asked.',
   input: Schema.Struct({
     account: AccountId,
-    direction: Schema.Literals(['earlier', 'later']).annotate({ description: 'Move the account one place earlier or later among its kind.' }),
+    direction: Schema.optionalKey(Schema.Literals(['earlier', 'later'])).annotate({
+      description: 'Move the account one place earlier or later among its kind.',
+    }),
+    before: Schema.optionalKey(Schema.NullOr(AccountId)).annotate({
+      description: 'Instead of `direction`: the account of the same kind to put it in front of; null moves it to the end of its kind.',
+    }),
   }),
   output: Schema.Array(Account),
   error: AccountsError,
@@ -185,3 +208,49 @@ export const accountPanelOperations = [
   accountsRecovery,
   accountsClearRefusal,
 ] as const
+
+/** One Codex account's guard hook, as Codex reports it for that account's home. */
+export const GuardHookAnswer = Schema.Struct({
+  account: AccountId,
+  codexHome: Schema.String,
+  ...CodexGuardHookStatus.fields,
+})
+
+const GuardHookError = Schema.Union([AccountNotFound, InvalidAccount, AccountStoreFailure])
+
+const accountField = AccountId.annotate({ description: 'The Codex account id, as `notre accounts list` prints it.' })
+
+export const accountsGuardHook = defineOperation({
+  id: 'accounts.guardHook',
+  kind: 'query',
+  description:
+    "Whether a Codex account's home trusts notrecode's guard hook, as Codex itself reports it: until it does, Codex skips the hook and the account's turns run with the shell guard off. Starts a short-lived `codex app-server`; writes nothing.",
+  input: Schema.Struct({ account: accountField }),
+  output: GuardHookAnswer,
+  error: GuardHookError,
+})
+
+export const accountsGuardHookTrust = defineOperation({
+  id: 'accounts.guardHook.trust',
+  kind: 'mutation',
+  description:
+    "Trusts notrecode's guard hook in a Codex account's home, through Codex's own app-server (it writes `hooks.state` in that home's config.toml), so the account's turns run with the shell guard on. Only a person at this installation may run it, and only when they asked.",
+  input: Schema.Struct({ account: accountField }),
+  output: GuardHookAnswer,
+  error: GuardHookError,
+})
+
+export const accountsGuardHookRevoke = defineOperation({
+  id: 'accounts.guardHook.revoke',
+  kind: 'mutation',
+  description:
+    "Revokes the trust a Codex account's home gives notrecode's guard hook, removing only the entries trusted for notrecode's current hook command; the account's turns then run with the shell guard off. Requires confirm: true. Only a person at this installation may run it, and only when they asked.",
+  input: Schema.Struct({ account: accountField, confirm: Schema.Literal(true) }),
+  output: GuardHookAnswer,
+  error: GuardHookError,
+})
+
+/** Kept beside the panel's other operations so the panel imports them without the server's guards. */
+export const guardHookOperations = [accountsGuardHook, accountsGuardHookTrust, accountsGuardHookRevoke] as const
+
+export type GuardHookAnswer = typeof GuardHookAnswer.Type

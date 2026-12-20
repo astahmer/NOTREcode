@@ -24,7 +24,7 @@ import {
 import { orderSlot } from '../order.ts'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
-import type { RailPopoverInputs } from './rail-popovers.ts'
+import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
 const iconButtonBase = {
@@ -266,27 +266,8 @@ const styles = {
       phone: { minWidth: '44px', minHeight: '44px' },
     },
   }),
-  menu: css.class({
-    position: 'absolute',
-    top: '100%',
-    right: 0,
-    zIndex: 30,
-    display: 'flex',
-    flexDirection: 'column',
-    boxSizing: 'border-box',
-    minWidth: '200px',
-    maxHeight: 'calc(100vh - 16px)',
-    overflowY: 'auto',
-    // Until `PlaceMenu` placed it in the window it stays see-through and lets presses pass.
-    '&:not([data-wb-placed])': { opacity: 0, pointerEvents: 'none' },
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
+  // A group's and the layout chip's menu inside its kit popover: the rows scroll when the window is short.
+  menu: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto' }),
   menuItem: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -303,6 +284,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { backgroundColor: 'bg-hover' },
+    '&[data-highlighted]': { backgroundColor: 'bg-hover', outline: 'none' },
     '&[aria-current="true"]': { color: 'accent-ink' },
     // A destructive entry (Delete a layout) reads in the danger ink, as Linear's and macOS menus mark one.
     '&[data-wb-danger]': { color: 'danger-ink' },
@@ -979,24 +961,20 @@ const paramsText = (params: Params): Record.ReadonlyRecord<string, string> =>
 /** Asks for a body's code once its placeholder is on the page. */
 const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
 
-/**
- * Names the keys beside a menu's entries and places it in the window by its button (flip, shift, size; owner round 33),
- * and lets the arrows step its entries, with the lazy key table, DOM reads and list keys.
- */
-const PlaceMenu = Mount.make('LayoutPlaceMenu', { args: {} }, (node: HTMLElement) =>
-  Effect.promise(() => Promise.all([import('../keys.ts'), import('../dom.ts'), import('@notrecode/web-plugin/list-keys')])).pipe(
-    Effect.flatMap(([keys, dom, lists]) => {
+/** Names the keys beside a menu's entries and lets the arrows step them, with the lazy key table and list keys. */
+const MenuKeys = Mount.make('LayoutMenuKeys', { args: {} }, (node: HTMLElement) =>
+  Effect.promise(() => Promise.all([import('../keys.ts'), import('@notrecode/web-plugin/list-keys')])).pipe(
+    Effect.flatMap(([keys, lists]) => {
       keys.KeyHints.labelMenu(node)
-      dom.LayoutDom.placeMenu(node)
       return lists.ListKeys.navigate({ list: node, row: '[role="menuitem"]' })
     }),
     Effect.as(Component.noop),
   ),
 )
 
-/** The mount every layout menu carries, as a scene test acknowledges it once the menu opens. */
+/** The mount a group's and the layout chip's menu carry, as a scene test acknowledges it once the menu opens. */
 export class LayoutMenus {
-  static readonly place = PlaceMenu
+  static readonly keys = MenuKeys
 }
 
 type RailPopoversModule = typeof import('./rail-popovers.ts').RailPopovers
@@ -1574,24 +1552,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .on('click', () => (action.disabled === undefined ? action.message : undefined))
         .children(action.icon === undefined ? glyph('more') : h.span.class(styles.glyph, action.icon).attr('aria-hidden', 'true'))
 
-    const actionItems = (actions: ReadonlyArray<PanelHeaderAction<M>>): ReadonlyArray<Out> =>
-      actions.map(action =>
-        h.button
-          .attr('type', 'button')
-          .attr('role', 'menuitem')
-          .class(styles.menuItem)
-          .attr('data-wb-panel-action-item', action.id)
-          .attr('aria-disabled', action.disabled === undefined ? undefined : 'true')
-          .on('click', () => (action.disabled === undefined ? action.message : undefined))
-          .children(
-            h.span
-              .class(styles.icon)
-              .attr('aria-hidden', 'true')
-              .children(action.icon !== undefined && h.span.class(action.icon)),
-            action.title,
-          ),
-      )
-
     /**
      * Layout B: the shown view's actions on its own title row, with a ⋯ for the rest; the body it heads says how many
      * buttons the row keeps room for (`data-wb-title-room`, read by the shared panel header).
@@ -1613,6 +1573,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     h.button
                       .attr('type', 'button')
                       .class(styles.iconButton)
+                      .attr('id', `wb-actions-${panel.id}-button`)
                       .attr('aria-label', `More ${titleOf(panel)} actions`)
                       .attr('aria-haspopup', 'menu')
                       .attr('aria-expanded', String(model.menu === menuKey))
@@ -1621,12 +1582,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
                       .children(glyph('more')),
                   model.menu === menuKey &&
-                    h.div
-                      .attr('role', 'menu')
-                      .class(styles.menu)
-                      .onMount(PlaceMenu())
-                      .attr('aria-label', `${titleOf(panel)} actions`)
-                      .children(actionItems(actions.folded)),
+                    kitMenu({
+                      id: `wb-actions-${panel.id}`,
+                      label: `${titleOf(panel)} actions`,
+                      actions: actions.folded,
+                    }),
                 ),
             )
       return { view, room: slots === 0 ? undefined : String(slots) }
@@ -1647,19 +1607,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr(options.data[0], options.data[1])
         .on('click', wrap(options.message))
         .children(menuIcon(options.icon), options.label)
-
-    /** One `menuitem` per panel: a strip's every-tab list and a phone's "More panels" draw the same rows. */
-    const tabItems = (panels: ReadonlyArray<Panel>, current: string): ReadonlyArray<Out> =>
-      panels.map(panel =>
-        h.button
-          .attr('type', 'button')
-          .attr('role', 'menuitem')
-          .class(styles.menuItem)
-          .attr('data-wb-tab-list-item', panel.id)
-          .attr('aria-current', String(panel.id === current))
-          .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
-          .children(titleOf(panel)),
-      )
 
     /** The shown layout's map from the layout itself (fresh), another's from its saved summary; none when not described. */
     const shapeOf = (preset: (typeof model.presets)[number]): PresetShape | undefined => {
@@ -1718,8 +1665,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 .attr('aria-labelledby', 'wb-preset-form-title')
                 .attr('data-wb-preset-name', renaming ? 'rename' : 'new')
                 .value(model.presetName)
-                .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value })))
-                .on('keydown', ({ key }) => (key === 'Escape' ? wrap(LayoutMessage.CancelledPresetForm()) : undefined)),
+                .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value }))),
               h.div.class(styles.presetFormActions).children(
                 h.button
                   .attr('type', 'button')
@@ -1792,20 +1738,16 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             h.button
               .attr('type', 'button')
               .class(styles.statusChip)
+              .attr('id', 'wb-layouts-button')
               .attr('data-wb-layout-chip', model.preset ?? '')
               .attr('aria-haspopup', 'menu')
               .attr('aria-expanded', String(open))
+              .attr('aria-controls', 'wb-layouts')
               .attr('aria-label', model.preset === null ? 'Layouts' : `Layout: ${model.preset}`)
               .attr('data-tip', model.phone ? undefined : 'Layouts')
               .on('click', wrap(LayoutMessage.ToggledMenu({ menu: layoutsMenu })))
               .children(menuIcon('layout'), h.span.class(styles.grow).children(name)),
-            open &&
-              h.div
-                .attr('role', 'menu')
-                .class(styles.menu)
-                .onMount(PlaceMenu())
-                .attr('aria-label', 'Layouts')
-                .children(presetItems({ separated: false })),
+            menuPopover({ id: 'wb-layouts', label: 'Layouts', side: 'above', open, items: () => presetItems({ separated: false }) }),
           ),
           bottomStatus(),
         )
@@ -1845,43 +1787,31 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const menuKey = `menu:${group.id}`
       const tabsKey = `tabs:${group.id}`
       const open = model.menu
-      const railPopoversLoaded = loadedPopovers(model)
-      const items: ReadonlyArray<Out> =
-        open === menuKey
-          ? [
-              ...groupActions
-                .filter(item => item.floating === undefined || item.floating === floating)
-                .filter(offers(model.layout.panels[group.active]))
-                .filter(item => item.action !== 'toBottom' || Layouts.bottomOf(model.layout).group !== group.id)
-                .map(item => {
-                  const restores = item.action === 'maximize' && model.layout.maximized === group.id
-                  return menuItem({
-                    label: restores ? 'Restore' : item.title,
-                    message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
-                    data: ['data-wb-action', item.action],
-                    icon: restores ? 'restore' : item.action,
-                  })
-                }),
-              h.div.class(styles.menuSeparated),
-              // The views load with the rail popovers' chunk: a page whose group menu nobody opens carries none of them.
-              ...(railPopoversLoaded === undefined
-                ? [h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))]
-                : railPopoversLoaded.groupViews(popoverInputs, { group: group.id, threadId: inputs.focusedThreadId })),
-              ...presetItems({ separated: true }),
-            ]
-          : open === tabsKey
-            ? tabItems(
-                group.panels.flatMap(id => {
-                  const panel = model.layout.panels[id]
-                  return panel === undefined ? [] : [panel]
-                }),
-                group.active,
-              )
-            : []
+      const menuId = `wb-group-${group.id}`
+      const items = (popovers: RailPopoversModule): ReadonlyArray<Out> => [
+        ...groupActions
+          .filter(item => item.floating === undefined || item.floating === floating)
+          .filter(offers(model.layout.panels[group.active]))
+          .filter(item => item.action !== 'toBottom' || Layouts.bottomOf(model.layout).group !== group.id)
+          .map(item => {
+            const restores = item.action === 'maximize' && model.layout.maximized === group.id
+            return menuItem({
+              label: restores ? 'Restore' : item.title,
+              message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
+              data: ['data-wb-action', item.action],
+              icon: restores ? 'restore' : item.action,
+            })
+          }),
+        h.div.class(styles.menuSeparated),
+        // The views come with the popovers' chunk: a page whose group menu nobody opens carries none of them.
+        ...popovers.groupViews(popoverInputs, { group: group.id }),
+        ...presetItems({ separated: true }),
+      ]
       return [
         h.button
           .attr('type', 'button')
           .class(styles.iconButton)
+          .attr('id', `wb-tabs-${group.id}-button`)
           .attr('aria-label', `All tabs (${group.panels.length})`)
           .attr('aria-haspopup', 'menu')
           .attr('aria-expanded', String(open === tabsKey))
@@ -1898,20 +1828,28 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         h.button
           .attr('type', 'button')
           .class(styles.iconButton)
+          .attr('id', `${menuId}-button`)
           .attr('aria-label', 'Group actions')
           .attr('aria-haspopup', 'menu')
           .attr('aria-expanded', String(open === menuKey))
+          .attr('aria-controls', menuId)
           .attr('data-wb-menu', group.id)
           .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
           .children(glyph('more')),
-        items.length === 0
+        open !== tabsKey
           ? null
-          : h.div
-              .attr('role', 'menu')
-              .class(styles.menu)
-              .onMount(PlaceMenu())
-              .attr('aria-label', open === menuKey ? 'Group actions' : 'All tabs')
-              .children(items),
+          : kitMenu({
+              id: `wb-tabs-${group.id}`,
+              label: 'All tabs',
+              tabs: {
+                panels: group.panels.flatMap(id => {
+                  const panel = model.layout.panels[id]
+                  return panel === undefined ? [] : [panel]
+                }),
+                current: group.active,
+              },
+            }),
+        menuPopover({ id: menuId, label: 'Group actions', side: 'below', open: open === menuKey, items }),
       ]
     }
 
@@ -2293,13 +2231,46 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly data: readonly [string, string]
       /** The control that opens it: it names the popover in its `aria-controls`, so the kit counts a press on it as its own. */
       readonly trigger: string
-      readonly side: 'left' | 'right'
+      readonly side: 'left' | 'right' | 'below' | 'above'
       readonly open: boolean
       readonly contents: (inputs: RailPopoverInputs<M, Hosted<R> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
     }): Out => {
       const popovers = loadedPopovers(model)
       if (popovers === undefined) return options.open ? h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap))) : h.span([])
       return popovers.popover(popoverInputs, { ...options, contents: options.open ? options.contents(popoverInputs, popovers) : [] })
+    }
+
+    /**
+     * A group's or the layout chip's menu on the kit's Popover, as the rail's `+`: it holds a search field and a naming
+     * form, which a kit Menu's typeahead would take the keys from. Its button's id is `${id}-button`.
+     */
+    const menuPopover = (options: {
+      readonly id: string
+      readonly label: string
+      readonly side: 'below' | 'above'
+      readonly open: boolean
+      readonly items: (popovers: RailPopoversModule) => ReadonlyArray<Out>
+    }): Out =>
+      railPopover({
+        ...options,
+        data: ['data-wb-menu-popover', options.id],
+        trigger: `${options.id}-button`,
+        contents: (_inputs, popovers) => [
+          h.div.attr('role', 'menu').attr('aria-label', options.label).class(styles.menu).onMount(MenuKeys()).children(options.items(popovers)),
+        ],
+      })
+
+    /** A ⋯ menu on the kit's Menu, from the popovers' lazy chunk fetched the first time a menu opens; its button's id is `${id}-button`. */
+    const kitMenu = (options: {
+      readonly id: string
+      readonly label: string
+      readonly actions?: ReadonlyArray<PanelHeaderAction<M>>
+      readonly tabs?: { readonly panels: ReadonlyArray<Panel>; readonly current: string }
+      readonly entries?: ReadonlyArray<ActionsMenuEntry<M, Hosted<R> | RV>>
+    }): Out => {
+      const popovers = loadedPopovers(model)
+      if (popovers === undefined) return h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))
+      return popovers.actionsMenu(popoverInputs, options)
     }
 
     const popoverInputs: RailPopoverInputs<M, Hosted<R> | RV> = {
@@ -2532,6 +2503,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 h.button
                   .attr('type', 'button')
                   .class(styles.iconButton)
+                  .attr('id', `wb-menu-${group.id}-button`)
                   .attr('aria-label', 'Sidebar actions')
                   .attr('aria-haspopup', 'menu')
                   .attr('aria-expanded', String(model.menu === menuKey))
@@ -2549,30 +2521,32 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     .on('click', wrap(LayoutMessage.ToggledDock({ side })))
                     .children(glyph('sidebar')),
                 model.menu === menuKey &&
-                  h.div
-                    .attr('role', 'menu')
-                    .class(styles.menu)
-                    .onMount(PlaceMenu())
-                    .attr('aria-label', 'Sidebar actions')
-                    .children(
-                      actionItems(panelActions.folded),
-                      dockActions[side].filter(offers(shown)).map(item =>
-                        menuItem({
-                          label: item.title,
-                          message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
-                          data: ['data-wb-action', item.action],
-                          icon: item.action,
-                        }),
-                      ),
+                  kitMenu({
+                    id: `wb-menu-${group.id}`,
+                    label: 'Sidebar actions',
+                    actions: panelActions.folded,
+                    entries: [
+                      ...dockActions[side].filter(offers(shown)).map(item => ({
+                        label: item.title,
+                        icon: menuIcon(item.action),
+                        mark: ['data-wb-action', item.action] as const,
+                        message: wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action })),
+                      })),
                       // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
-                      menuItem({ label: 'Collapse', message: LayoutMessage.ToggledDock({ side }), data: ['data-wb-dock-toggle', side], icon: 'toLeft' }),
-                      menuItem({
+                      {
+                        label: 'Collapse',
+                        icon: menuIcon('toLeft'),
+                        mark: ['data-wb-dock-toggle', side] as const,
+                        message: wrap(LayoutMessage.ToggledDock({ side })),
+                      },
+                      {
                         label: `Close ${title}`,
-                        message: LayoutMessage.ClosedTab({ panel: shown.id }),
-                        data: ['data-wb-action', 'closeTab'],
-                        icon: 'close',
-                      }),
-                    ),
+                        icon: menuIcon('close'),
+                        mark: ['data-wb-action', 'closeTab'] as const,
+                        message: wrap(LayoutMessage.ClosedTab({ panel: shown.id })),
+                      },
+                    ],
+                  }),
               ),
             ),
           h.div
@@ -2883,19 +2857,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                           h.button
                             .attr('type', 'button')
                             .class(styles.iconButton)
+                            .attr('id', 'wb-panels-more-button')
                             .attr('aria-label', `More panels (${panels.length})`)
                             .attr('aria-haspopup', 'menu')
                             .attr('aria-expanded', String(model.menu === phoneTabList))
                             .attr('data-wb-panels-more', '')
                             .on('click', wrap(LayoutMessage.ToggledMenu({ menu: phoneTabList })))
                             .children(glyph('tabs')),
-                          model.menu === phoneTabList &&
-                            h.div
-                              .attr('role', 'menu')
-                              .class(styles.menu)
-                              .onMount(PlaceMenu())
-                              .attr('aria-label', 'More panels')
-                              .children(tabItems(panels, current?.id ?? '')),
+                          model.menu === phoneTabList && kitMenu({ id: 'wb-panels-more', label: 'More panels', tabs: { panels, current: current?.id ?? '' } }),
                         ),
                   ),
               current === undefined

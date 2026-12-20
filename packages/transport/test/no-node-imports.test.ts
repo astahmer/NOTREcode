@@ -26,6 +26,9 @@ const adapters = [
   "packages/host/src/process-name.ts: from 'node:fs",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
+  // The warm-session system test writes a heap snapshot of its own process to prove a running turn keeps no spool: no
+  // Effect platform service takes one.
+  "plugins/agent-runtimes/test/claude-live.system.test.ts: from 'node:v8",
   // The fake `claude` a test spawns replays a recorded capture of the real CLI: a plain child script with no Effect
   // runtime in its process, which reads its capture file and nothing else.
   "plugins/agent-runtimes/test/fixtures/claude-live/fake-claude.mjs: from 'node:fs",
@@ -69,6 +72,9 @@ const adapters = [
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",
+  // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
+  // `existsSync` is the child's import, not this file's.
+  "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
   // The Claude live-capture PoC records the real CLI against a loopback HTTP model, in a hand-run script with no Effect
   // runtime: the captures it writes are the fixtures under plugins/agent-runtimes/test/fixtures/claude-live.
   "poc/claude-live-capture/capture.mjs: from 'node:http",
@@ -184,6 +190,11 @@ const processReaders = [
   'verification/bench/perf-budgets-2026-11-25/rss.ts',
   // The --hot bench: its arguments and the Node binary it starts `notre serve` with.
   'verification/bench/hmr/serve-hot.ts',
+  // The traced-answer sizer bench takes its sizes from `argv` and weighs each call with `process.memoryUsage()`.
+  'verification/bench/json-size/run.ts',
+  // The interactive-under-load bench takes its serve URL, window and thread from `argv` and the serve's token from the
+  // environment; it only talks to that serve through the SDK.
+  'verification/bench/interactive-under-load/main.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
   'verification/bench/thread-open/open.ts',
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only
@@ -271,8 +282,6 @@ const platformNodeReaders = [
   // The LAN carrier's `NodeSocketServer`/`NodeSocket` transport; it should be supplied by the plugin's entry module.
   "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocketServer",
   "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocket",
-  // The fleet coordinator's WebSocket server, defaulted where a transport should be injected.
-  "plugins/fleet/src/coordinator.ts: from '@effect/platform-node/NodeSocketServer",
   // The fleet's `NodeCrypto` default: a runtime service built where the plugin is composed, not at its entry module.
   "plugins/fleet/src/plugin.ts: from '@effect/platform-node/NodeCrypto",
   // The portals plugin's `NodeSocket` client, built inline in the plugin instead of its `node.ts`.

@@ -7,6 +7,11 @@ CLI commands, and agents. The same plugin is an **MCP client**: each configured 
 `mcp.<server>.<tool>`, so agents and plugins call them like any operation. Server notifications become **events**
 (`events.watch`), the seam automations react to.
 
+To offer a trusted server’s reads through the shared tool catalog, run
+`notre config set mcp.exposeReadToolsFrom '["starboard"]'` on the server host.
+The list replaces the previous selection. It defaults to empty. Only tools the named server marks with
+`readOnlyHint: true` qualify, including new ones after refresh. The server must enforce read-only access itself.
+
 Built on Effect's `effect/ai` MCP modules (`McpServer`, `McpClient`, `McpSchema`, `McpTest`) at Effect 4.1.5, protocol
 revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2026-07-28` (stateless HTTP, MCP spec
 [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog)).
@@ -51,7 +56,7 @@ operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `
 
 A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
 
-1. `render` (`@notrecode/runtime-contracts/render`, [render.ts](../../packages/runtime-contracts/src/render.ts)): how every channel shows the result as text. The CLI's
+1. `render` (`RenderSpec` in [exposure-presentation.ts](../../packages/runtime-contracts/src/exposure-presentation.ts), rendered by [render.ts](../../packages/runtime-contracts/src/render.ts), `@notrecode/runtime-contracts/render`): how every channel shows the result as text. The CLI's
    generated command prints it (`--json` still prints the encoded output), the TUI's operation result shows it, the web
    palette draws it (a `Table` as an HTML table). Three shapes:
    1. `{ _tag: 'Text', lines }`: templates (`{path}`, `{path|format:arg}`, optional `[[…]]`), `{ status: … }` lines
@@ -64,7 +69,7 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    2. `{ _tag: 'Table', rows?, columns: [{ label, value }], empty?, after? }`.
    3. `{ _tag: 'Formatter', operation }`: another operation renders, taking `{ operation, input, output }` and answering
       `{ lines: [{ status, text }] }` (`RenderFormatterInput` / `RenderFormatterOutput`).
-2. `cli` ([cli-naming.ts](../../packages/runtime-contracts/src/cli-naming.ts), `@notrecode/runtime-contracts/cli-naming`): how the generated `notre` command is spelled.
+2. `cli` ([exposure-presentation.ts](../../packages/runtime-contracts/src/exposure-presentation.ts), `@notrecode/runtime-contracts/exposure-presentation`): how the generated `notre` command is spelled.
    `path` replaces the id-derived path (`reviews.get` → `['review', 'show']`; one word is a top-level command);
    `aliases` are other paths to the same command, unlisted in help and completion (`[['reviews', 'get']]`, `[['ps']]`);
    `flags` maps a dotted input field to its flag name, or `{ name, aliases }` (`includeArchived: 'all'`,

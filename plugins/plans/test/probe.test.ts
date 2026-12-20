@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { guardsCreate } from '@notrecode/guards/contracts'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { CheckDefinition } from '@notrecode/project-checks/contracts'
@@ -136,6 +137,81 @@ describe('a probe is only asked for where a cheap guard exists', () => {
         }
         const outcome = yield* Effect.result(kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice)))
         assert.strictEqual(outcome._tag, 'Failure')
+        assert.strictEqual(outcome._tag === 'Failure' ? outcome.failure._tag : null, 'PlansRefused')
+      }),
+    [],
+  )
+})
+
+/**
+ * Plan 32 P4: a `Guard` step is done when a stored guard (`guards.eval`, no model) is `met`. Probed first, a guard
+ * that already holds finishes the step with no agent turn; `unmet` or `unknown` spends the round, as a failed check does.
+ */
+describe('a Guard step asks a stored guard', () => {
+  const guardOnTitle = (kernel: KernelShape, input: { readonly threadId: string; readonly title: string }) =>
+    kernel
+      .invoke(guardsCreate, {
+        objective: `the thread is titled ${input.title}`,
+        reads: [{ as: 'thread', op: 'threads.get', input: { thread: input.threadId } }],
+        clauses: [{ path: 'thread.title', equals: input.title }],
+      })
+      .pipe(withInvocation(alice))
+  const guardStep = (input: { readonly guardId: string; readonly probe?: 'first' }): PlanDefinition => ({
+    title: 'Rename the thread',
+    steps: [
+      {
+        key: 'rename',
+        do: 'Rename the thread.',
+        condition: { _tag: 'Guard', guardId: input.guardId },
+        ...(input.probe === undefined ? {} : { probe: input.probe }),
+        loop: { maxRounds: 1 },
+      },
+    ],
+  })
+
+  scenario(
+    'a probed guard that is met finishes the step with zero agent turns',
+    (kernel, calls) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'already renamed')
+        const guard = yield* guardOnTitle(kernel, { threadId: thread.id, title: 'already renamed' })
+        const started = yield* kernel
+          .invoke(plansStart, { threadId: thread.id, plan: guardStep({ guardId: guard.id, probe: 'first' }) })
+          .pipe(withInvocation(alice))
+        assert.strictEqual(started.state, 'completed')
+        assert.strictEqual(yield* calls, 0, 'a met guard costs no model call')
+        const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          read.steps.map(entry => [entry.key, entry.state, entry.condition]),
+          [['rename', 'done', 'guard']],
+        )
+      }),
+    [],
+  )
+
+  scenario(
+    'an unmet guard spends the round and parks the step at its cap with the residual',
+    (kernel, calls) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'not renamed')
+        const guard = yield* guardOnTitle(kernel, { threadId: thread.id, title: 'renamed' })
+        const started = yield* kernel
+          .invoke(plansStart, { threadId: thread.id, plan: guardStep({ guardId: guard.id, probe: 'first' }) })
+          .pipe(withInvocation(alice))
+        assert.strictEqual(started.state, 'waiting')
+        assert.strictEqual(yield* calls, 1, 'the probe said unmet, so the round ran')
+      }),
+    [],
+  )
+
+  scenario(
+    'a guard that does not exist is refused before the plan spends anything',
+    kernel =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'no such guard')
+        const outcome = yield* Effect.result(
+          kernel.invoke(plansStart, { threadId: thread.id, plan: guardStep({ guardId: 'nope' }) }).pipe(withInvocation(alice)),
+        )
         assert.strictEqual(outcome._tag === 'Failure' ? outcome.failure._tag : null, 'PlansRefused')
       }),
     [],

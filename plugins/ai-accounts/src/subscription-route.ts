@@ -14,6 +14,7 @@ export const agentNames: ReadonlyMap<string, string> = new Map([
   ['opencode', 'OpenCode'],
   ['copilot', 'GitHub Copilot'],
   ['vibe', 'Mistral Vibe'],
+  ['antigravity', 'Antigravity'],
   ['commandcode', 'Command Code'],
 ])
 

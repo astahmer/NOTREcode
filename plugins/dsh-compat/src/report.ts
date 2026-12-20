@@ -93,7 +93,7 @@ export const buildReport = (input: ReportInput): DshReport => {
       mapped: [],
       skipped: [{ kind: 'package', name: pkg.name, reason: Option.getOrElse(input.unrunnable, () => 'it could not be applied') }, ...clientRow(pkg)],
       settings: null,
-      hint: `Nothing to import from ${pkg.name}. Import the Host plugin that uses it instead, or port it with the migrate-dsh-plugin skill.`,
+      hint: `Nothing to import from ${pkg.name}. Import the Host plugin that uses it instead, or port it as a native plugin (notre plugins create <id>).`,
     }
   const runner = input.runner.value
   const ownOperations = runner.tools.map(tool => tool.operation)
@@ -199,14 +199,14 @@ export const buildReport = (input: ReportInput): DshReport => {
   /** What to do about this package, in the order the reasons above it are worded. */
   const hintOf = (): string => {
     if (state === 'waiting' && runner.missing.length > 0)
-      return `${pkg.name} needs Cordis services notrecode does not provide (${runner.missing.join(', ')}); port it with the migrate-dsh-plugin skill onto ${
+      return `${pkg.name} needs Cordis services notrecode does not provide (${runner.missing.join(', ')}); port it as a native plugin (notre plugins create <id>) onto ${
         runner.missing
           .map(name => serviceEquivalents[name])
           .filter(each => each !== undefined)
           .join(', ') || 'notrecode operations'
       }.`
     if (state === 'failed' || state === 'waiting')
-      return `${pkg.name} did not activate (${runner.error ?? state}); fix it in its workspace or port it with the migrate-dsh-plugin skill.`
+      return `${pkg.name} did not activate (${runner.error ?? state}); fix it in its workspace or port it as a native plugin (notre plugins create <id>).`
     if (importable) return `Import it: notre dsh import ${pkg.root}${profile === undefined ? '' : ` --profile ${profile.source}`}`
     return `${pkg.name} loads, but registers nothing notrecode serves (no tools or guards); nothing to import.`
   }

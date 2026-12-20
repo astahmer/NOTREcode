@@ -23,6 +23,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
+import { accountsClearRefusal, accountsRecovery, accountsUpdate } from '../src/panel-contracts.ts'
 import { accountsKernel, fakeCli, recordingTracer, scratch, sentinel, withEnv } from './harness.ts'
 
 const minute = 60_000
@@ -175,7 +176,7 @@ describe('enable, disable, remove', () => {
       assert.isFalse((yield* kernel.invoke(accountsList, {}))[0]?.account.enabled)
       const enabled = yield* kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({ VERIFY_KEY: sentinel }))
       assert.isTrue(enabled.enabled)
-      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'authenticated')
+      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'unverified')
     }),
   )
 
@@ -403,9 +404,61 @@ describe('accounts.select', () => {
       assert.match(unknown.hint, /most-remaining/)
     }),
   )
+
+  it.effect('an account labelled council is kept for councils: routing skips it unless the request asks for that label', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'council-seat', kind: 'codex', labels: ['adopted'], priority: -1 })
+      yield* kernel.invoke(accountsAdd, { id: 'everyday', kind: 'codex' })
+      const marked = yield* kernel.invoke(accountsUpdate, { account: 'council-seat', labels: ['adopted', 'council', 'council'] })
+      assert.deepStrictEqual(marked.labels, ['adopted', 'council'])
+      const [listed] = yield* kernel.invoke(accountsList, { kind: 'codex', enabled: true })
+      assert.deepStrictEqual(listed?.account.labels, ['adopted', 'council'], 'the labels are stored, not only answered')
+      const routed = yield* kernel.invoke(accountsSelect, { kind: 'codex' })
+      assert.strictEqual(routed.account.id, 'everyday')
+      assert.deepStrictEqual(routed.alternatives, [])
+      assert.deepStrictEqual(
+        routed.skipped.find(skip => skip.account === 'council-seat'),
+        { account: 'council-seat', reason: 'kept for councils (label council)' },
+      )
+      assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'codex', labels: ['council'] })).account.id, 'council-seat')
+      yield* kernel.invoke(accountsRemove, { account: 'everyday', confirm: true })
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'codex' })))._tag, 'NoAccountAvailable')
+    }),
+  )
 })
 
 describe('external agent turns', () => {
+  // Council 2026-12-19 (codex-hook-trust r1): a launch writes Codex's hook trust only into a home notrecode made, judged
+  // on real paths, so the person's own ~/.codex, an adopted home and a link to one are never written on their own.
+  it.effect('a lease owns only a home notrecode made: an adopted home and a link to one under the profiles root are the person’s', () =>
+    Effect.gen(function* () {
+      const { kernel, profilesRoot } = yield* accountsKernel()
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const own = yield* fs.makeTempDirectoryScoped({ prefix: 'codex-own-' })
+      yield* kernel.invoke(accountsAdd, { id: 'made', kind: 'codex' })
+      yield* kernel.invoke(accountsAdd, { id: 'adopted', kind: 'codex', profileDir: own, priority: 1 })
+      const link = path.join(profilesRoot, 'codex', 'linked')
+      yield* fs.symlink(own, link)
+      yield* kernel.invoke(accountsRemove, { account: 'adopted', confirm: true })
+      yield* kernel.invoke(accountsAdd, { id: 'linked', kind: 'codex', profileDir: link, priority: 2 })
+      yield* kernel.invoke(accountsAdd, { id: 'adopted', kind: 'codex', profileDir: yield* fs.makeTempDirectoryScoped({ prefix: 'codex-own-' }), priority: 3 })
+      const ownsHome = (account: string) =>
+        Effect.map(
+          kernel.invoke(agentExternalAccount, {
+            agent: 'codex',
+            threadId: `t-${account}`,
+            exclude: ['made', 'adopted', 'linked'].filter(other => other !== account),
+          }),
+          lease => [lease.account, lease.ownsHome],
+        )
+      assert.deepStrictEqual(yield* ownsHome('made'), ['made', true])
+      assert.deepStrictEqual(yield* ownsHome('adopted'), ['adopted', false])
+      assert.deepStrictEqual(yield* ownsHome('linked'), ['linked', false])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('agent.external.account leases the selected profile as environment; a refusal moves the next lease', () =>
     Effect.gen(function* () {
       const { kernel, profilesRoot } = yield* accountsKernel()
@@ -415,6 +468,7 @@ describe('external agent turns', () => {
       assert.deepStrictEqual(lease, {
         account: 'cc-a',
         environment: { CLAUDE_CONFIG_DIR: `${profilesRoot}/claude/cc-a`, ANTHROPIC_API_KEY: null, ANTHROPIC_AUTH_TOKEN: null, CLAUDE_CODE_OAUTH_TOKEN: null },
+        ownsHome: true,
       })
       const answer = yield* kernel.invoke(agentExternalAccountFailed, {
         agent: 'claude-code',
@@ -436,6 +490,23 @@ describe('external agent turns', () => {
       assert(exhausted._tag === 'ExternalAccountUnavailable')
       assert.match(exhausted.message, /cc-a \(quota exhausted/)
     }),
+  )
+
+  it.effect('an agy quota refusal spends one group of models, not the account: the turn fails alone and the next turn still leases it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      const fs = yield* FileSystem.FileSystem
+      yield* kernel.invoke(accountsAdd, { id: 'agy', kind: 'antigravity', profileDir: yield* fs.makeTempDirectoryScoped({ prefix: 'agy-' }) })
+      const answer = yield* kernel.invoke(agentExternalAccountFailed, {
+        agent: 'antigravity',
+        threadId: 't1',
+        account: 'agy',
+        reason: 'quota',
+        message: 'You have reached your Gemini weekly limit',
+      })
+      assert.deepStrictEqual(answer, { retry: false })
+      assert.strictEqual((yield* kernel.invoke(agentExternalAccount, { agent: 'antigravity', threadId: 't2', exclude: [] })).account, 'agy')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
 
@@ -621,7 +692,7 @@ describe('API-key account statuses', () => {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
       const [first] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({ DS_KEY: sentinel }))
-      assert.strictEqual(first?.auth?.state, 'authenticated')
+      assert.strictEqual(first?.auth?.state, 'unverified')
       yield* TestClock.adjust(60 * minute)
       const [later] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({}))
       assert.deepStrictEqual(later?.auth, first?.auth, 'the refresh left the resolved key alone')
@@ -640,6 +711,26 @@ describe('API-key account statuses', () => {
       assert.strictEqual(later?.auth?.state, 'unauthenticated')
     }),
   )
+
+  // 2026-12-18: commandcode-1's key had expired server-side, yet accounts.status said "authenticated" because the secret
+  // still resolved, and every refresh wiped the refusal a turn had recorded.
+  it.effect('a provider refusal outlasts a secret that still resolves, until accounts.clearRefusal lifts it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'cc', kind: 'api', provider: 'commandcode', secret: 'secret:CC_KEY' })
+      const env = withEnv({ CC_KEY: sentinel })
+      assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'cc' }).pipe(env)).state, 'unverified')
+      yield* kernel.invoke(accountsMarkRefused, { account: 'cc', refusal: 'auth', message: 'Your API key has expired.' })
+      const refused = yield* kernel.invoke(accountsStatus, { account: 'cc' }).pipe(env)
+      assert.deepInclude(refused, { state: 'unauthenticated', method: 'api-key', providerAnswer: 'refused' })
+      assert.include(refused.detail, 'Your API key has expired.')
+      assert.include(refused.detail, 'store a new key under secret:CC_KEY')
+      const [recovery] = yield* kernel.invoke(accountsRecovery, { account: 'cc' })
+      assert.include(recovery?.hint ?? '', 'accounts.clearRefusal')
+      yield* kernel.invoke(accountsClearRefusal, { account: 'cc' }).pipe(env)
+      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'unverified')
+    }),
+  )
 })
 
 describe('API-key accounts never expose the key', () => {
@@ -649,7 +740,7 @@ describe('API-key accounts never expose the key', () => {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
       const resolved = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({ DS_KEY: sentinel }), Effect.provideService(Tracer.Tracer, tracer))
-      assert.deepInclude(resolved, { state: 'authenticated', method: 'api-key', detail: 'secret:DS_KEY resolves' })
+      assert.deepInclude(resolved, { state: 'unverified', method: 'api-key', detail: 'secret:DS_KEY resolves; no provider answer has confirmed the key yet' })
       const missing = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({}), Effect.provideService(Tracer.Tracer, tracer))
       assert.strictEqual(missing.state, 'unauthenticated')
       assert.match(missing.detail, /DS_KEY is not set/)
@@ -738,6 +829,7 @@ describe('turns on the worker that holds the account', () => {
           ANTHROPIC_AUTH_TOKEN: null,
           CLAUDE_CODE_OAUTH_TOKEN: null,
         },
+        ownsHome: true,
       })
     }),
   )
@@ -1031,7 +1123,7 @@ describe('the accounts an active profile declares', () => {
       )
       assert.match(declared.manual[0]?.command ?? '', /notre accounts add --id opencode-go-mine --kind api --provider <models provider>/)
       assert.match(declared.manual[0]?.reason ?? '', /models provider/)
-      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, api/)
+      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, antigravity, api/)
       // A second call creates nothing: every declaration is already an entry.
       assert.lengthOf((yield* kernel.invoke(accountsDeclare, { declarations })).created, 0)
     }).pipe(Effect.provide(NodeServices.layer)),

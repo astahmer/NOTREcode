@@ -1,8 +1,9 @@
+import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { usageThreadRoutes } from '@notrecode/observability/usage'
-import { messagesWatch, threadsModel } from '@notrecode/threads/contracts'
+import { threadsModel } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -330,11 +331,12 @@ export const RouteChipNoDeps = Def.make({
     model.thread === ''
       ? false
       : Subscription.make('answers', model.thread, (threadId: string) =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
+          threadChanged({
+            thread: threadId,
             // The snapshot counts too: an answer that landed before the watch opened would otherwise never be read.
-            Stream.filter(event =>
+            changes: event =>
               event._tag === 'Delta' ? event.message.author.kind !== 'human' : event.messages.some(message => message.author.kind !== 'human'),
-            ),
+          }).pipe(
             Stream.map(() => Message.Refreshed()),
             Stream.catchCause(() => Stream.empty),
           ),

@@ -1,5 +1,5 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Stream } from 'effect'
+import { Duration, Effect, Stream } from 'effect'
 import { type InboxEvent, inboxWatch } from '../contracts.ts'
 
 /**
@@ -9,6 +9,12 @@ import { type InboxEvent, inboxWatch } from '../contracts.ts'
  * one each.
  */
 export const unreadInbox = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, {}, { replay: true }))))
+
+/**
+ * The unread inbox's changes, one per burst: a snapshot or a run of rows settles for the window the Notifications badge
+ * (`queryAnswers`) waits too, so the bell's count and the badge's read in step and share one `inbox.counts` call.
+ */
+export const settledInbox = unreadInbox.pipe(Stream.debounce(Duration.millis(150)))
 
 /** One thread's part of the unread inbox: its rows of a snapshot, and its rows' changes. */
 export const threadInbox = (threadId: string) =>

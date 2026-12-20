@@ -74,7 +74,7 @@ export const describeRunner = Effect.fn('dsh plugin describe')(function* (spec: 
       if (report === undefined)
         return yield* new DshCompatError({
           message: `${spec.package.name} could not be applied: ${stderr.trim().split('\n').slice(-4).join(' | ') || 'the runner printed no report'}`,
-          hint: 'Check that its workspace is built and installed (pnpm install, dshx build), or port it with the migrate-dsh-plugin skill.',
+          hint: 'Check that its workspace is built and installed (pnpm install, dshx build), or port it as a native plugin (notre plugins create <id>).',
         })
 
       return report.value

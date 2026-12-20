@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { type ComposerFacts, sameComposerFactsBesidesDraft } from '@notrecode/threads/web/composer-facts'
+import { Effect, Stream } from 'effect'
+import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { openThread, ThreadViewMessage, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
@@ -20,21 +21,36 @@ describe('composer keystroke facts', () => {
     assert.isFalse(other.model.composerTyped, 'another update draws the composer facts again')
   })
 
-  it('compares the facts a composer draw reads without its draft', () => {
-    const base: ComposerFacts = {
-      scope: '',
-      threadId: 't1',
-      draft: 'a',
-      recalling: false,
-      busy: false,
-      subagentWorking: false,
-      answerWait: false,
-      runId: '',
-      pending: [],
-      preparing: 0,
-      busyEnter: 'queue',
-    }
-    assert.isTrue(sameComposerFactsBesidesDraft(base, { ...base, draft: 'ab' }))
-    assert.isFalse(sameComposerFactsBesidesDraft(base, { ...base, busy: true }))
-  })
+  it.effect('keeps a keystroke for the next reader without drawing the composer again; any other fact draws', () =>
+    Effect.gen(function* () {
+      const base: ComposerFacts = {
+        scope: '',
+        threadId: 't1',
+        draft: 'a',
+        recalling: false,
+        busy: false,
+        subagentWorking: false,
+        answerWait: false,
+        runId: '',
+        pending: [],
+        preparing: 0,
+        busyEnter: 'queue',
+      }
+      const channel = composerChannels.of('p-echo')
+      const drawn: Array<string> = []
+      drawComposerFacts({ panel: 'p-echo', facts: base, typed: false })
+      yield* channel.changes.pipe(
+        Stream.runForEach(facts => Effect.sync(() => drawn.push(facts.draft))),
+        Effect.forkScoped,
+      )
+      yield* Effect.yieldNow
+      drawComposerFacts({ panel: 'p-echo', facts: { ...base, draft: 'ab' }, typed: true })
+      yield* Effect.yieldNow
+      assert.deepStrictEqual(drawn, ['a'], 'the keystroke is not drawn back')
+      assert.strictEqual(channel.current().draft, 'ab', 'a composer drawn again reads it')
+      drawComposerFacts({ panel: 'p-echo', facts: { ...base, draft: 'ab', busy: true }, typed: true })
+      yield* Effect.yieldNow
+      assert.deepStrictEqual(drawn, ['a', 'ab'], 'another fact draws the composer')
+    }).pipe(Effect.scoped),
+  )
 })

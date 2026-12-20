@@ -56,6 +56,8 @@ const TabFacts = Schema.Struct({
       input: Schema.Record(Schema.String, Schema.Json),
     }),
   ),
+  /** The views of this thread (`PanelOffers.ofThread`), `icon` the mask class the registry resolved: the menus of views leave them to the thread's Views ›. */
+  threadViews: Schema.Array(Schema.Struct({ kind: Schema.String, title: Schema.String, icon: Schema.UndefinedOr(Schema.String) })),
 })
 export type TabFacts = typeof TabFacts.Type
 
@@ -104,6 +106,8 @@ interface Entry {
   readonly value: string
   readonly label: string
   readonly icon: keyof typeof iconMasks
+  /** The mask class a registered view resolved its icon to, drawn instead of `icon`. */
+  readonly mask?: string | undefined
   readonly disabled?: boolean
   /** A submenu's own row has entries. */
   readonly entries?: ReadonlyArray<Entry>
@@ -123,24 +127,33 @@ const copyEntries: ReadonlyArray<Entry> = [
   { value: 'copy:link', label: 'Copy thread link', icon: 'link' },
 ]
 
+/** The thread's Views › entries, titled without the `Thread` the menu already says. */
+const viewEntries = (facts: TabFacts): ReadonlyArray<Entry> =>
+  facts.threadViews.map(view => ({
+    value: `view:${view.kind}`,
+    label: view.title.replace(/^Thread /, '').replace(/^./, first => first.toUpperCase()),
+    icon: 'tab',
+    mask: view.icon,
+  }))
+
 /** The Layout › entries the tab's group menu offers, for where the group is. */
 const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
   if (facts.place === 'left' || facts.place === 'right')
     return [
       { value: 'layout:toMain', label: 'Move to main area', icon: 'tab' },
       facts.place === 'left'
-        ? { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'panel' }
-        : { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'panel' },
+        ? { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'sidebar' }
+        : { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'sidebar' },
     ]
   const floating = facts.place === 'floating'
   return [
-    { value: 'layout:splitRight', label: 'Split right', icon: 'panel' },
-    { value: 'layout:splitDown', label: 'Split down', icon: 'panel' },
+    { value: 'layout:splitRight', label: 'Split right', icon: 'splitRight' },
+    { value: 'layout:splitDown', label: 'Split down', icon: 'splitDown' },
     floating ? { value: 'layout:dock', label: 'Dock', icon: 'tab' } : { value: 'layout:float', label: 'Float', icon: 'expand' },
     ...(floating ? [] : [{ value: 'layout:maximize', label: facts.maximized ? 'Restore' : 'Maximize', icon: 'expand' } satisfies Entry]),
     { value: 'layout:zen', label: 'Zen mode', icon: 'expand' },
-    { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'panel' },
-    { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'panel' },
+    { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'sidebar' },
+    { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'sidebar' },
   ]
 }
 
@@ -181,6 +194,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
           { value: 'mention', label: 'Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
+          ...(facts.threadViews.length === 0 ? [] : [{ value: 'views', label: 'Views', icon: 'eye', entries: viewEntries(facts) } satisfies Entry]),
           ...(header ? [{ value: 'replay', label: 'Replay this thread', icon: 'clock' } satisfies Entry] : []),
         ] satisfies ReadonlyArray<Entry>,
       ]),
@@ -196,8 +210,8 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
   ...(facts.place === 'main'
     ? [
         [
-          { value: 'sidebar:left', label: 'Add to left sidebar', icon: 'panel' },
-          { value: 'sidebar:right', label: 'Add to right sidebar', icon: 'panel' },
+          { value: 'sidebar:left', label: 'Add to left sidebar', icon: 'sidebar' },
+          { value: 'sidebar:right', label: 'Add to right sidebar', icon: 'sidebar' },
         ] satisfies ReadonlyArray<Entry>,
       ]
     : []),
@@ -211,7 +225,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
         ] satisfies ReadonlyArray<Entry>,
       ]),
   // A rail icon's two moves are rows of their own: a two-row Layout › only adds a hover (council 2026-12-13).
-  rail(facts) ? layoutEntries(facts) : [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
+  rail(facts) ? layoutEntries(facts) : [{ value: 'layout', label: 'Layout', icon: 'layers', entries: layoutEntries(facts) }],
   // A rail item's own (VS Code's activity bar menu). Collapse folds the dock, so only the open icon offers it, in a group
   // of its own: a quick press on it never lands on Hide from rail, which changes the rail itself (council 2026-12-13).
   ...(rail(facts) && facts.shown ? [[{ value: 'rail:collapse', label: 'Collapse sidebar', icon: 'collapse' }] satisfies ReadonlyArray<Entry>] : []),
@@ -253,6 +267,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('thread.mark', { ...thread, mark: option })
     case 'copy':
       return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
+    case 'view':
+      return option === '' ? undefined : run('panel.open', { kind: option, params: thread })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
     case 'sidebar':
@@ -364,7 +380,7 @@ export const TabMenuView = TabMenuDef.make({
       Settled: () => undefined,
     }
     const body = (entry: Entry) => [
-      h.span.class(iconMasks[entry.icon]).attr('aria-hidden', 'true'),
+      h.span.class(entry.mask ?? iconMasks[entry.icon]).attr('aria-hidden', 'true'),
       h.span.class(classes(styles.label, truncate)).children(entry.label),
     ]
     const item = (menu: MenuParts, entry: Entry) =>

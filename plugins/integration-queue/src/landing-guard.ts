@@ -192,7 +192,7 @@ export const makeLandingGuard = Effect.fnUntraced(function* (input: {
 
   /** The queued lines a batch may take now, FIFO (`queued_lines` behind `guard_held_filter`). */
   const ready = Effect.fn('landing guard ready')(function* (main: string) {
-    return Array.filter(LedgerFormat.latest(yield* ledger.rows), row => row.state === 'queued' && !GuardRules.held(row, main))
+    return Array.filter(LedgerFormat.inQueueOrder(yield* ledger.rows), row => row.state === 'queued' && !GuardRules.held(row, main))
   })
 
   /** `guard_canary_ok`: a host with no canary passes; one with a canary passes only when a forced probe does now. */

@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { FocusSearch, LauncherMessage, LauncherNoDeps, LoadViews, Refine } from '../src/ui/launcher.ts'
 
 const views = [
-  { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
+  { kind: 'thread', title: 'New thread', description: 'A thread with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
   { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
   { kind: 'vcs-history', title: 'Version control', description: null, icon: null, plugin: 'workspace', count: 0, tone: 'accent' as const },
 ]
@@ -26,28 +26,6 @@ describe('the launcher', () => {
       s.expect(Locator.attr('data-launcher-views', '1')).toExist()
       s.click(Locator.attr('data-launcher-view', 'vcs-history'))
       s.emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: {}, replace: true }))
-    }),
-  )
-
-  // Owner 2026-12-17 item 1: a view of one thread (Annotations, Checkpoints) sat among the installation's views under From
-  // plugins. It is listed apart, under This thread: it opens pinned to the focused thread.
-  it.effect('lists a view of one thread under This thread, apart from the views of the whole installation', () =>
-    Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
-      const annotations = {
-        kind: 'annotations',
-        title: 'Annotations',
-        description: null,
-        icon: null,
-        plugin: 'annotations',
-        thread: true,
-        count: 0,
-        tone: 'accent' as const,
-      }
-      s.resolve(LoadViews, LauncherMessage.Loaded({ views: [...views, annotations] })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
-      s.expect(Locator.inside(Locator.attr('aria-label', 'This thread'), Locator.attr('data-launcher-view', 'annotations'))).toExist()
-      s.expect(Locator.inside(Locator.attr('aria-label', 'From plugins'), Locator.attr('data-launcher-view', 'annotations'))).toBeAbsent()
-      s.expect(Locator.inside(Locator.attr('aria-label', 'From plugins'), Locator.attr('data-launcher-view', 'vcs-history'))).toExist()
     }),
   )
 

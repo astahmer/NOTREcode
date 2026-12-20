@@ -5,19 +5,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
+import { Clock, Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import {
-  type AutoRestart,
-  type AutoRestartOn,
-  autoRestartOnFor,
-  followLand,
-  LandingReading,
-  watchLands,
-  restartsAfter,
-  restartWhenIdle,
-} from './auto-restart.ts'
+import { type AutoRestart, type AutoRestartOn, autoRestartOnFor, followLand, LandingReading, watchLands, LandPolicy, restartWhenIdle } from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -68,6 +59,7 @@ import {
   installationDropLocalChanges,
   type UpdateApplied,
   installationUpdates,
+  installationWatch,
   installationVersion,
   pluginsInstall,
   pluginsIsolation,
@@ -510,6 +502,9 @@ export const makePluginManagerPlugin = (options: {
     readonly branch?: string | undefined
     readonly autoRestart?: AutoRestart | undefined
     readonly autoRestartOn?: AutoRestartOn | undefined
+    readonly coalesceMinutes?: number | undefined
+    readonly batchSeconds?: number | undefined
+    readonly minimumUptimeMinutes?: number | undefined
   }
   readonly catalog: {
     readonly enabled?: boolean | undefined
@@ -551,9 +546,37 @@ export const makePluginManagerPlugin = (options: {
       // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
       const pendingRestart = yield* FiberHandle.make<void>()
       const autoRestart = options.updates.autoRestart ?? 'idle'
+      // This process's start is its last restart, not the config edit that rebuilt this generation; the oldest land
+      // still waiting is cleared only by the restart, which ends this process.
+      const oldestPendingLand = yield* Ref.make<number | null>(null)
+      const handle = yield* KernelHandle
+      // A config edit builds a new generation, and a run still pins the retired one open (make-before-break) with this
+      // setup's loops and its old `autoRestart`: only the generation that serves follows lands and restarts.
+      const ownGeneration = yield* Effect.cached(Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id)))
+      yield* Effect.forkScoped(ownGeneration)
+      const servingGeneration = Effect.flatMap(ownGeneration, own =>
+        Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id === own)),
+      )
+      // A server that handed its address to a successor keeps its kernel to drain its runs; with none left it looks idle,
+      // so without this it would pull the next land and restart the successor (2026-12-19 06:50).
+      const stillServes = Effect.zipWith(servingGeneration, control.holdsAddress, (serving, holds) => serving && holds)
+      const hot = control.hotSources
+      // A `--hot` server's watcher waits while the update rewrites its checkout: a plugin or web land is served in place as
+      // soon as the checkout moved, anything else by the restart below, never by a takeover halfway through an install.
+      const applyUpdate =
+        hot === null
+          ? run(checkoutUpdate.apply())
+          : Effect.andThen(
+              hot.hold,
+              run(
+                checkoutUpdate.apply({
+                  moved: files => (LandPolicy.reach({ files, hot: true }) === 'in-place' ? hot.release({ reload: true }) : Effect.void),
+                }),
+              ).pipe(Effect.ensuring(hot.release({ reload: false }))),
+            )
       const scheduleRestart = (applied: UpdateApplied) =>
         Effect.gen(function* () {
-          if (autoRestart === 'off' || !restartsAfter(applied)) return
+          if (autoRestart === 'off' || !LandPolicy.restartsAfter({ applied, hot: hot !== null })) return
           const kernel = yield* Kernel
           const runsDriving = Effect.option(kernel.operation('runs.driving')).pipe(
             Effect.flatMap(found =>
@@ -565,12 +588,23 @@ export const makePluginManagerPlugin = (options: {
                   ),
             ),
           )
+          const landedAt = yield* Clock.currentTimeMillis
+          const oldestLandAt = yield* Ref.modify(oldestPendingLand, oldest => [oldest ?? landedAt, oldest ?? landedAt])
+          const restartAt = LandPolicy.restartWindow({
+            ...LandPolicy.pacing(options.updates),
+            startedAt: globalThis.performance.timeOrigin,
+            oldestLandAt,
+            newestLandAt: landedAt,
+          })
           yield* FiberHandle.run(
             pendingRestart,
             restartWhenIdle({
               mode: autoRestart,
               driving: runsDriving,
               checkEvery: '5 seconds',
+              earliestAt: restartAt.earliestAt,
+              latestAt: restartAt.latestAt,
+              current: stillServes,
               restart: kernel.invoke(serveRestart, {}).pipe(
                 Effect.asVoid,
                 Effect.catchCause(cause =>
@@ -581,12 +615,11 @@ export const makePluginManagerPlugin = (options: {
           )
         })
       if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
-        const handle = yield* KernelHandle
         // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.
         const oneLook = yield* Semaphore.make(1)
         const look = Effect.flatMap(handle.ready, kernel =>
           Effect.provideService(
-            oneLook.withPermits(1)(followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart })),
+            oneLook.withPermits(1)(followLand({ fetch: run(checkoutUpdate.fetch()), apply: applyUpdate, restart: scheduleRestart, current: stillServes })),
             Kernel,
             kernel,
           ),
@@ -690,9 +723,10 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
         contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
         contribute(installationUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.status()) }),
+        contribute(installationWatch).impl({ name: 'manager', run: () => checkoutUpdate.changes }),
         contribute(installationVersion).impl({ name: 'manager', run: () => checkoutUpdate.version() }),
         contribute(installationFetchUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.fetch()) }),
-        contribute(installationUpdate).impl({ name: 'manager', run: () => run(checkoutUpdate.apply()) }),
+        contribute(installationUpdate).impl({ name: 'manager', run: () => applyUpdate }),
         contribute(installationUpdate).finalize({ name: 'auto-restart', map: applied => Effect.as(scheduleRestart(applied), applied) }),
         contribute(installationKeepLocalChanges).impl({ name: 'manager', run: () => run(checkoutUpdate.keep()) }),
         contribute(installationDropLocalChanges).impl({ name: 'manager', run: input => run(checkoutUpdate.drop(input)) }),

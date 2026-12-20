@@ -4,6 +4,7 @@ import { Layouts, type Panel } from '@notrecode/docklayout/tree'
 import { Bodies } from '@notrecode/docklayout/ui/body'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Layer, Match, Schema } from 'effect'
 import { describeError } from '../errors.ts'
@@ -77,6 +78,10 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     shown: group.active === panel.id && (dock === undefined || !Layouts.docksOf(layout)[dock].collapsed),
     binding: bindingOf(panel),
     pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
+    threadViews:
+      threadId === ''
+        ? []
+        : PanelOffers.ofThread(pageRegistry.kinds(), { threadKind: shellKinds.thread }).map(kind => ({ kind: kind.id, title: kind.title, icon: kind.icon })),
   }
 }
 

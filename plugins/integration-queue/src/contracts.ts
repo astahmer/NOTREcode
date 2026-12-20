@@ -567,14 +567,20 @@ export const landingEnqueue = defineOperation({
   id: 'landing.enqueue',
   kind: 'mutation',
   description:
-    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), then answers the queue as it now reads. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
+    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it, then answers the queue as it now reads. A revision of the line that names no `Work-Item`/`Work-Done` is stamped at landing with the work the calling thread is linked to (`workItems`); when neither the revisions nor the thread name any work, it still queues and `warning` says how to link it. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate({ description: 'The commit to land, exactly 12 lowercase hex characters.' }),
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
       description: 'The fleet branch to queue it as, e.g. `l-r115-landq`.',
     }),
   }),
-  output: Schema.Array(LandingQueueEntry),
+  output: Schema.Struct({
+    entries: Schema.Array(LandingQueueEntry),
+    workItems: Schema.Array(Schema.String).annotate({
+      description: 'The `Work-Item` ids the lander stamps on each revision of the line that names no work; empty when none is stamped.',
+    }),
+    warning: Schema.NullOr(Schema.String).annotate({ description: 'Set when the line lands attributed to no work: what to link and how.' }),
+  }),
   error: LandingError,
 })
 
@@ -582,7 +588,7 @@ export const landingReorder = defineOperation({
   id: 'landing.reorder',
   kind: 'mutation',
   description:
-    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. Only a line the file holds can move. Runs only when the user asked.',
+    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. A line the ledger alone holds (what `landing.enqueue` queues) moves by a `moved order=` ledger event the consumer takes it by; a running line cannot move. Runs only when the user asked.',
   input: Schema.Struct({
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to move, by its bookmark.' }),
     before: Schema.optionalKey(

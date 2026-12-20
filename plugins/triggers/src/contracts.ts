@@ -1,3 +1,4 @@
+import { Clauses } from '@notrecode/kernel/clause'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
@@ -22,23 +23,18 @@ export const TriggerSource = Schema.Struct({
 })
 export type TriggerSource = typeof TriggerSource.Type
 
-/** One test on the event; `path` reads a dotted path of `{ key, subject, summary, data }` (`data.state`, `summary`). */
-export const Condition = Schema.Struct({
-  path: Schema.NonEmptyString,
-  equals: Schema.optionalKey(Schema.Json),
-  in: Schema.optionalKey(Schema.Array(Schema.Json)),
-  matches: Schema.optionalKey(Schema.String).annotate({ description: 'A regular expression the value (as text) must match.' }),
-  exists: Schema.optionalKey(Schema.Boolean),
-  not: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Inverts the condition.' }),
-})
+/**
+ * One test on the event; `path` reads a dotted path of `{ key, subject, summary, data }` (`data.state`, `summary`). The
+ * clause language is the kernel's, shared with plan steps and guards.
+ */
+export const Condition = Clauses.Condition
 export type Condition = typeof Condition.Type
 
-/** A group of conditions where one holding is enough (`{ any: [{ path: 'data.state', equals: 'failed' }, …] }`). */
-export const AnyOf = Schema.Struct({ any: Schema.NonEmptyArray(Condition) }).annotate({ description: 'Holds when one of its conditions holds.' })
+export const AnyOf = Clauses.AnyOf
 export type AnyOf = typeof AnyOf.Type
 
-/** One entry of `where`: a condition (ANDed with the others) or an `any` group. Every entry must hold. */
-export const WhereClause = Schema.Union([Condition, AnyOf])
+/** One entry of `where`: a condition, an `any` group, or an `each`/`count` over a list. Every entry must hold. */
+export const WhereClause = Clauses.Clause
 export type WhereClause = typeof WhereClause.Type
 
 /**
@@ -319,9 +315,10 @@ export const triggersHistory = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun.',
+    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun. `threadId` keeps the fires of the triggers that wake that thread.',
   input: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String.annotate({ description: 'Keep the fires of the triggers that wake this thread.' })),
     outcomes: Schema.optionalKey(Schema.Array(FireOutcome)),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
   }),

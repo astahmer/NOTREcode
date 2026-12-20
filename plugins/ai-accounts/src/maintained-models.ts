@@ -1,8 +1,9 @@
 /**
  * The model ids each subscription CLI offers, kept by hand: what a picker lists while no read of that CLI's own catalog
- * answered, so a person with only a Claude Code, Copilot or Vibe login (no machine-readable list) or a Codex login nobody
- * read yet still picks a real model instead of an empty list. A read the CLI answers replaces it whole (`discovered`);
- * these stay `configured`, never `discovered`, and `cli.<kind>.models` replaces a kind's list.
+ * answered, so a person with a Claude Code, Codex, OpenCode, Copilot or Vibe login nobody read or ran yet still picks a
+ * real model instead of an empty list. A new model needs no change here: a read the CLI answers (Copilot's ACP session
+ * included), or the cache Codex and Vibe keep after a run, replaces the list whole (`discovered`); these stay
+ * `configured`, never `discovered`. `cli.<kind>.models` replaces a kind's list and `cli.<kind>.extraModels` adds to it.
  *
  * Keeping it current: each list names where its ids were read and when. Refresh a list from the same source, keep the
  * exact spelling the CLI's `--model` takes, and leave out what the CLI's own picker does not offer (embeddings, hidden
@@ -91,9 +92,27 @@ export const maintainedModelIds = {
   ],
   /**
    * Vibe's built-in chat models on Mistral's API (https://docs.mistral.ai/vibe/code/cli/configuration, "Providers and
-   * models", read 2026-12-06), plus the one this harness asks for by default (`agent-runtimes`' `vibeDefaultModel`).
+   * models", read 2026-12-06), plus the one this harness asks for by default (`agent-runtimes`' `vibeDefaultModel`), and
+   * Mistral 5 Flash and Nano as Vibe 3.2's own model list names them (2026-12-18), before the docs list them.
    */
-  vibe: ['mistral-large-4-0', 'mistral-medium-latest', 'zai-glm-5-3', 'zai-glm-5-3-flash', 'deepseek-v4-1-flash-1017'],
+  /** The ids `agy models` printed for an Antigravity plan on Antigravity CLI 1.5.32 (2026-12-19). */
+  antigravity: [
+    'gemini-4-neon-high',
+    'gemini-4-neon-medium',
+    'gemini-4-neon-low',
+    'gemini-4-carbon-high',
+    'gemini-4-carbon-medium',
+    'gemini-4-carbon-low',
+    'gemini-4-hydrogen-high',
+    'gemini-4-hydrogen-medium',
+    'gemini-4-hydrogen-low',
+    'claude-opus-5-5-high',
+    'claude-opus-5-5-medium',
+    'claude-sonnet-5-5-high',
+    'claude-sonnet-5-5-medium',
+    'claude-sonnet-5-5-low',
+  ],
+  vibe: ['mistral-5-0-flash', 'mistral-5-0-nano', 'mistral-large-4-0', 'mistral-medium-latest', 'zai-glm-5-3', 'zai-glm-5-3-flash', 'deepseek-v4-1-flash-1017'],
 } satisfies Readonly<Record<CliKind, ReadonlyArray<string>>>
 
 /**

@@ -17,6 +17,12 @@ const GoalsConfig = Schema.Struct({
   roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
     description: 'Rounds per hour one goal may start. Default 120.',
   }),
+  checkRetries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))).annotate({
+    description: "Reruns of a goal's Checks condition whose checks timed out or errored before it counts as failed. Default 1.",
+  }),
+  retryFailedChecks: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Also rerun checks that failed outright (a known flaky suite). Default false: a red check is a red goal.',
+  }),
 })
 type GoalsConfig = typeof GoalsConfig.Type
 

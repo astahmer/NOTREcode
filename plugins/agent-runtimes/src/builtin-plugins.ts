@@ -6,6 +6,7 @@ import { Effect } from 'effect'
 import type { AgentRuntimesConfig } from './builtin.ts'
 import { entries as catalogRows } from './exposures.ts'
 import {
+  antigravityRuntime,
   claudeCodeRuntime,
   CliLedger,
   codexRuntime,
@@ -30,9 +31,20 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
   const stallLimit = config.remoteStallMs === undefined ? {} : { remoteStallMs: config.remoteStallMs }
   const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
-  const turnOptions = { globalInstructions: config.globalInstructions, waitForSignIn: config.waitForSignIn, ...remoteLimit, ...stallLimit, ...keeperLimit }
+  const turnOptions = {
+    globalInstructions: config.globalInstructions,
+    waitForSignIn: config.waitForSignIn,
+    quotaResume: config.quotaResume,
+    ...remoteLimit,
+    ...stallLimit,
+    ...keeperLimit,
+  }
   // Warm sessions are Claude Code's alone (one CLI that reads many turns on its stdin).
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }
+  const cacheWarm = {
+    ...(config.claudeCacheWarmMs === undefined ? {} : { claudeCacheWarmMs: config.claudeCacheWarmMs }),
+    ...(config.claudeCacheWarmMinTokens === undefined ? {} : { claudeCacheWarmMinTokens: config.claudeCacheWarmMinTokens }),
+  }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
   const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
@@ -44,6 +56,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     claudeNonessentialTraffic: config.claudeNonessentialTraffic,
     ...compactWindow,
     ...idleLimit,
+    ...cacheWarm,
     ...pinLimit,
     ...warmCap,
   }
@@ -70,7 +83,11 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
       setup: Effect.flatMap(runtimeHome, home => {
         const homedSetup = withProtocols.setup.pipe(Effect.provideService(CliLedger, { home }), Effect.provideService(PlainChatRoot, `${home}/chats`))
         // Started the way this server starts `notre` itself: a service manager's `PATH` often holds no `notre`.
-        return gateway && config.mcpGateway ? Effect.flatMap(McpGatewayServers.of(home), mcp => Effect.provideService(homedSetup, McpGateway, mcp)) : homedSetup
+        return gateway && config.mcpGateway
+          ? Effect.flatMap(McpGatewayServers.of(home, { shellHook: config.shellHook, overHttp: config.mcpGatewayTransport === 'http' }), mcp =>
+              Effect.provideService(homedSetup, McpGateway, mcp),
+            )
+          : homedSetup
       }),
     })
   }
@@ -83,6 +100,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     homed(commandcodeRuntime({ ...modelOf('commandcode'), ...turnOptions }), false),
     homed(opencodeRuntime({ ...modelOf('opencode'), ...turnOptions, ...setup }), true),
     homed(piRuntime({ ...modelOf('pi'), ...turnOptions, ...setup }), false),
+    homed(antigravityRuntime({ ...modelOf('antigravity'), ...turnOptions, ...setup }), false),
     homed(vibeRuntime({ auth, ...modelOf('vibe'), ...turnOptions, ...setup }), false),
     // The keeper registry these runtimes share: the draining `notre serve` hands their CLI turns over through it.
     keeperPlugin(),

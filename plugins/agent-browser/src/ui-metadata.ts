@@ -15,14 +15,14 @@ export const browserPanel = {
   _tag: 'PanelKind',
   plugin: 'agent-browser',
   id: 'agent-browser',
-  workSurface: true,
   title: 'Thread browser',
   category: 'agents',
   // A screen, the thing this panel is: the mask the shell draws before the entry.
   icon: 'monitor',
   multiple: true,
-  // The browser of one thread: the palette opens it on the focused thread, the launcher leaves it to threads.
+  // The browser of one thread: the palette opens it on the focused thread, the thread header on its own.
   params: ['threadId'],
+  threadLauncher: true,
   source: { _tag: 'Island', module: '@notrecode/agent-browser/ui/browser-panel' },
 } satisfies UiContribution
 

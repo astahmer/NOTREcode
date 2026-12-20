@@ -94,6 +94,16 @@ export class TextKit {
     return (date.getFullYear() === today.getFullYear() ? monthDay() : monthDayYear()).format(date)
   }
 
+  /**
+   * The heading of a list grouped by day, as ChatGPT's and Claude's history read: `Today`, `Yesterday`, `Previous 7 days`
+   * for the five days before, else the date as `day` writes it, in the reader's own day.
+   */
+  static readonly dayGroup = (options: { readonly at: number; readonly now: number }): string => {
+    const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0)
+    const daysBack = Math.round((midnight(options.now) - midnight(options.at)) / 86_400_000)
+    return daysBack >= 2 && daysBack <= 6 ? 'Previous 7 days' : TextKit.day(options)
+  }
+
   /** An age within the last day (`now`, `5m`, `3h`), the date past it (`Nov 27`): a row that never says `3d`. */
   static readonly recent = (options: { readonly now: number; readonly at: number | null | undefined }): string =>
     missing(options.at) || options.now - options.at < 86_400_000
@@ -176,6 +186,17 @@ export class TextKit {
     if (options.text.length <= options.max) return options.text
     if (options.max <= 0) return ''
     return `${options.text.slice(0, options.max - 1)}…`
+  }
+
+  /**
+   * The two letters an avatar shows: the first letters of the name's first two words (`Ada Lovelace` → `AL`,
+   * `petit-port` → `PP`), the first two characters of a one-word name (`librarian` → `LI`), `''` for a name with no
+   * letter or digit.
+   */
+  static readonly initials = (name: string): string => {
+    const [first, second] = name.split(/[^\p{L}\p{N}]+/u).filter(word => word !== '')
+    if (first === undefined) return ''
+    return (second === undefined ? first.slice(0, 2) : `${first.charAt(0)}${second.charAt(0)}`).toUpperCase()
   }
 
   /** `512 B`, `1.5 KiB`, `17.5 GiB`: one decimal past bytes, binary units as Activity Monitor and htop print sizes. */

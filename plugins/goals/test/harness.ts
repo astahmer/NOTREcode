@@ -1,7 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, AgentLoopSettings, ThreadSettings } from '@notrecode/agent-loop'
 import { budgetsPlugin } from '@notrecode/budgets'
+import { type DecideOutcome, decideAsk } from '@notrecode/decide/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
@@ -18,6 +24,45 @@ import { RunStates } from '@notrecode/runs/contracts'
 const NoConfig = Schema.Struct({})
 
 const alice = human('alice', { correlationId: 'test' })
+
+/** Where a scenario's checks run: a scratch directory, so `checks.run` has a real root to spawn in. */
+export interface ChecksFixture {
+  readonly root: string
+  readonly definitions: ReadonlyArray<CheckDefinition>
+}
+
+/** The `workspaceRoot` a scenario's checks run in: the only implementation, so nothing outranks it. */
+const scratchWorkspace = (root: string) =>
+  definePlugin({
+    id: 'goals-test-workspace',
+    version: '0.0.0',
+    operations: [workspaceRoot],
+    setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'goals-test', strength: 'normal', run: () => Effect.succeed({ root }) })]),
+  })
+
+/**
+ * A rules judge in place of the seam's model turn: it answers through the real `decide.ask` operation with `rule`'s
+ * verdict on the evidence the goal built, so a scenario counts judge calls apart from the working agent's model calls.
+ */
+const rulesJudge = (rule: (input: typeof decideAsk.input.Type) => Effect.Effect<'pass' | 'fail'>) =>
+  definePlugin({
+    id: 'goals-test-judge',
+    version: '0.0.0',
+    setup: Effect.succeed([
+      contribute(decideAsk).impl({
+        name: 'rules',
+        overrides: ['decide/judge-turn'],
+        run: input =>
+          Effect.map(rule(input), (verdict): DecideOutcome => ({
+            verdict,
+            reason: verdict === 'pass' ? 'the evidence meets the criteria' : 'the evidence does not meet the criteria yet',
+            decidedBy: 'goals-test/rules',
+            model: null,
+            costMicros: 0,
+          })),
+      }),
+    ]),
+  })
 
 /** An agent calling from inside a turn of `thread`, as the agent loop calls its tools. */
 export const agentIn = (thread: string): Invocation => agent('agent:default', { onBehalfOf: alice.participant, scope: { thread }, correlationId: 'agent-test' })
@@ -48,6 +93,12 @@ export const session = <A, E>(input: {
   readonly agent?: { readonly tools: ReadonlyArray<string>; readonly deferredTools?: ReadonlyArray<string>; readonly deferred?: 'always' }
   /** More agents beside the default one, by id, each on the scripted model. */
   readonly agents?: ReadonlyArray<string>
+  /** Load project-checks with these checks, run in `root`. */
+  readonly checks?: ChecksFixture
+  /** Answer `decide.ask` with this rule instead of a model turn. */
+  readonly judge?: (input: typeof decideAsk.input.Type) => Effect.Effect<'pass' | 'fail'>
+  /** More plugins beside the ones under test: the operations a scenario's guard reads. */
+  readonly plugins?: ReadonlyArray<Plugin>
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
   const extra = [
@@ -85,16 +136,37 @@ export const session = <A, E>(input: {
         }),
       ],
     }),
+    ...(input.checks === undefined
+      ? []
+      : [
+          builtin({
+            id: 'project-checks',
+            description: 'Project checks under test.',
+            enabledByDefault: true,
+            config: ProjectChecksOptions,
+            plugins: () => [projectChecksPlugin({ checks: [...(input.checks?.definitions ?? [])] })],
+          }),
+          builtin({
+            id: 'goals-test-workspace',
+            description: 'A scratch workspace for the checks a scenario declares.',
+            enabledByDefault: true,
+            config: NoConfig,
+            plugins: () => [scratchWorkspace(input.checks?.root ?? '')],
+          }),
+        ]),
   ]
   const runtime = local({
     project: null,
     pluginLoad: 'off',
     // The config built-in writes a thread's route (`agent-loop.modelRoute`), the one a goal round runs on.
-    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'goals', 'config'].includes(entry.id)), ...extra]),
+    builtins: distribution =>
+      withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'goals', 'config', 'project-checks'].includes(entry.id)), ...extra]),
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       goalsPlugin(input.goals),
       ...(input.budgets === true ? [budgetsPlugin({})] : []),
+      ...(input.judge === undefined ? [] : [rulesJudge(input.judge)]),
+      ...(input.plugins ?? []),
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))

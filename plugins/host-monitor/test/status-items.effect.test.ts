@@ -9,7 +9,7 @@ import { HostStatus } from '../src/ui/status.ts'
 
 /**
  * This machine in the status bar (owner round 35, r35-img7): CPU %, memory used and free disk, one declared item each,
- * offered hidden because each reads `host.metrics` every few seconds; a press opens the Host panel.
+ * offered hidden because each keeps a `host.status` feed open while it is shown; a press opens the Host panel.
  */
 
 const gib = 1024 ** 3
@@ -50,15 +50,18 @@ describe('the host status items', () => {
     assert.isNull(HostStatus.readingOf('disk', { ...metrics, disk: null }))
   })
 
-  it.effect('scene: draws its reading once read, and a press opens the Host panel', () =>
+  it.effect('scene: follows the host while it is shown, draws each reading pushed, and a press opens the Host panel', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostStatus.scene('cpu'), {})
-      s.expectHas(HostStatus.read.make({ metric: 'cpu' }))
-        .expect(Locator.attr('data-host-status', 'cpu'))
+      assert.deepStrictEqual([...s.subscriptions], ['status'], 'one feed, no polling tick')
+      s.expect(Locator.attr('data-host-status', 'cpu'))
         .toBeAbsent()
-        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
+        .subscription('status', HostStatus.message.Seen({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
         .expect(Locator.attr('data-host-status', 'cpu'))
         .toHaveText('CPU35%')
+        .subscription('status', HostStatus.message.Seen({ reading: HostStatus.readingOf('cpu', { ...metrics, cpuPercent: 61 }), meters: false }))
+        .expect(Locator.attr('data-host-status', 'cpu'))
+        .toHaveText('CPU61%')
         .click(Locator.attr('data-host-status', 'cpu'))
         .emitted(IslandEvents.OpenPanel({ kind: 'host', params: {} }))
     }),
@@ -68,35 +71,29 @@ describe('the host status items', () => {
     Effect.gen(function* () {
       const plain = yield* HtmlScene.make(HostStatus.scene('memory'), {})
       plain
-        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('memory', metrics), meters: false }))
+        .subscription('status', HostStatus.message.Seen({ reading: HostStatus.readingOf('memory', metrics), meters: false }))
         .expect(Locator.attr('data-part', 'host-status-value'))
         .toHaveText('21 GB')
         .expect(Locator.attr('data-part', 'host-status-meter'))
         .toBeAbsent()
       const metered = yield* HtmlScene.make(HostStatus.scene('memory'), {})
       metered
-        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('memory', metrics), meters: true }))
+        .subscription('status', HostStatus.message.Seen({ reading: HostStatus.readingOf('memory', metrics), meters: true }))
         .expect(Locator.attr('data-part', 'host-status-meter'))
         .toExist()
     }),
   )
 
-  // Owner 2026-12-12: a tab opened on a busy server never showed the items. A read slower than the tick was cancelled by
-  // the next tick, every tick, so none ever answered.
-  it.effect('scene: a tick waits for the read in flight instead of cancelling it, and reads again once it answered', () =>
+  it.effect('scene: a feed that fails hides the item, stops following and follows again after a wait', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(HostStatus.scene('cpu'), {})
-      s.expectExact(HostStatus.read)
-        .subscription('tick', HostStatus.message.Ticked())
-        .subscription('tick', HostStatus.message.Ticked())
-        .check(current => assert.lengthOf(current.interrupted, 0, 'no read was cancelled'))
-        .expectExact(HostStatus.read)
-        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
-        .expect(Locator.attr('data-host-status', 'cpu'))
-        .toHaveText('CPU35%')
-        .subscription('tick', HostStatus.message.Ticked())
-        .expectExact(HostStatus.read)
-        .resolve(HostStatus.read, HostStatus.message.Loaded({ reading: HostStatus.readingOf('cpu', metrics), meters: false }))
+      const s = yield* HtmlScene.make(HostStatus.scene('disk'), {})
+      s.subscription('status', HostStatus.message.Seen({ reading: HostStatus.readingOf('disk', metrics), meters: false }))
+        .subscription('status', HostStatus.message.Failed())
+        .expect(Locator.attr('data-host-status', 'disk'))
+        .toBeAbsent()
+      assert.deepStrictEqual([...s.subscriptions], [], 'nothing followed while it waits')
+      s.expectExact(HostStatus.retry).resolve(HostStatus.retry, HostStatus.message.Retried())
+      assert.deepStrictEqual([...s.subscriptions], ['status'], 'following again')
     }),
   )
 

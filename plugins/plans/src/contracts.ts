@@ -37,19 +37,34 @@ export const approvalReasons = ['destructive', 'production', 'money', 'secrets',
 export const ApprovalReason = Schema.Literals(approvalReasons)
 export type ApprovalReason = typeof ApprovalReason.Type
 
-/** What makes a step done. `Checks` and `Judge` are mechanical, `Approval` is a person, `Event` is something outside. */
+/** The project's declared checks pass on the current revision. */
+export const ChecksCondition = Schema.TaggedStruct('Checks', {
+  checks: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/)))).annotate({
+    description: 'Check ids of the project’s declared checks; omitted means every declared check.',
+  }),
+})
+
+/** A judge (`decide.ask`) passes the work against written criteria. */
+export const JudgeCondition = Schema.TaggedStruct('Judge', {
+  criteria: Statement(4_000).annotate({ description: 'What a pass requires, each condition concrete and checkable.' }),
+  model: Schema.optionalKey(ModelId).annotate({
+    description: 'The model the judge turn uses; omitted means the installation’s configured or cheapest model.',
+  }),
+})
+
+/** A stored guard (`guards.eval`) is `met`: decided by a program from query reads, with no model (plan 32 §6.4). */
+const GuardCondition = Schema.TaggedStruct('Guard', {
+  guardId: Schema.NonEmptyString.annotate({ description: 'The guard id, as `notre guards list` prints it; refused when no such guard exists.' }),
+})
+
+/**
+ * What makes a step done. `Checks`, `Guard` and `Judge` are mechanical, `Approval` is a person, `Event` is something
+ * outside.
+ */
 export const Condition = Schema.Union([
-  Schema.TaggedStruct('Checks', {
-    checks: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/)))).annotate({
-      description: 'Check ids of the project’s declared checks; omitted means every declared check.',
-    }),
-  }),
-  Schema.TaggedStruct('Judge', {
-    criteria: Statement(4_000).annotate({ description: 'What a pass requires, each condition concrete and checkable.' }),
-    model: Schema.optionalKey(ModelId).annotate({
-      description: 'The model the judge turn uses; omitted means the installation’s configured or cheapest model.',
-    }),
-  }),
+  ChecksCondition,
+  GuardCondition,
+  JudgeCondition,
   Schema.TaggedStruct('Approval', {
     reason: Schema.optionalKey(ApprovalReason).annotate({
       description: 'Why a person decides, from approvalReasons. Required: a plan whose Approval step names no reason is refused.',
@@ -117,7 +132,7 @@ export const Step = Schema.Struct({
   }),
   probe: Schema.optionalKey(StepProbe).annotate({
     description:
-      '`first` asks this step’s `Checks` condition before its first round and skips the agent turn when it already holds; `never` (default) spends the round first. Only a `Checks` step can be probed.',
+      '`first` asks this step’s `Checks` or `Guard` condition before its first round and skips the agent turn when it already holds; `never` (default) spends the round first. Only a `Checks` or `Guard` step can be probed.',
   }),
   loop: Schema.optionalKey(StepLoop),
   onFail: Schema.optionalKey(Schema.Struct({ repair: Statement(4_000) })).annotate({

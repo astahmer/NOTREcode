@@ -58,6 +58,9 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* seeAttached(page, `[data-row-children="${parent.id}"]`)
           assert.notInclude((yield* rows(page, '#threads [data-section] [data-thread]')).join(' | '), 'Subagent thread')
           yield* Effect.promise(() => page.locator(`[data-row-children="${parent.id}"]`).click())
+          // A finished subagent waits behind its parent's "Show 1 finished".
+          yield* seeText(page, `[data-row-children-finished="${parent.id}"]`, 'Show 1 finished')
+          yield* Effect.promise(() => page.locator(`[data-row-children-finished="${parent.id}"]`).click())
           yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
 
           // The orphan and the draft each have a folded group with its count.

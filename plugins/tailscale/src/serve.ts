@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
-import type { Kernel } from '@notrecode/kernel/kernel-service'
+import { KernelHandle, type Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { jsonDocumentOf, type TailscaleCall, type TailscaleOutput } from './cli.ts'
 import { type Machine, ServeNotOurs, ServeNotServing, ServePortInUse, TailscaleUnavailable } from './contracts.ts'
 import { serveHint } from './hints.ts'
@@ -85,14 +86,50 @@ export interface ServeDeps {
   readonly serverPort: Effect.Effect<number | undefined, never, Kernel>
   /** This machine as the tailnet names it, for the URL a start answers. */
   readonly self: Effect.Effect<Machine, TailscaleUnavailable>
+  /** HTTPS port → the target this process's own `serve --bg` added there, shared by every generation (`holdStartedServes`). */
+  readonly started: Map<number, string>
 }
+
+/** The serves one kernel started, and how many of its live generations hold them. */
+interface StartedServes {
+  /** `KernelHandle.current`, one value per `makeKernel`: a second kernel in this process keeps its own serves. */
+  readonly kernel: KernelHandleShape['current']
+  readonly targets: Map<number, string>
+  holders: number
+}
+
+/**
+ * Process-held, because a reload builds the next generation from a new plugin value (a config change) or a fresh module
+ * (a hot reload) before it closes the old one: a map owned by a generation would be removed with it, stopping a serve the
+ * owner still uses, and the next generation would start empty and leak the serve at shutdown.
+ */
+const startedServes = processState({ key: '@notrecode/tailscale/serve#startedServes', make: (): Array<StartedServes> => [] })
+
+/**
+ * This kernel's started serves, held for the setup's scope. `release` runs `cleanup` only when the last generation holding
+ * them closes, which make-before-break leaves to the kernel's shutdown or the plugin being turned off.
+ */
+export const holdStartedServes = Effect.gen(function* () {
+  const kernel = (yield* KernelHandle).current
+  const found = startedServes.find(entry => entry.kernel === kernel)
+  const entry = found ?? { kernel, targets: new Map<number, string>(), holders: 0 }
+  if (found === undefined) startedServes.push(entry)
+  entry.holders += 1
+  const release = (cleanup: Effect.Effect<void>) =>
+    Effect.suspend(() => {
+      entry.holders -= 1
+      if (entry.holders > 0) return Effect.void
+      startedServes.splice(startedServes.indexOf(entry), 1)
+      return cleanup
+    })
+
+  return { targets: entry.targets, release }
+})
 
 const call = (label: string, args: ReadonlyArray<string>, timeoutSeconds: number): TailscaleCall => ({ label, args, timeoutSeconds })
 
 export const makeServe = (deps: ServeDeps) => {
-  const { runCli, settings } = deps
-  /** HTTPS port → the target this process's own `serve --bg` added there. */
-  const started = new Map<number, string>()
+  const { runCli, settings, started } = deps
 
   const readEntries = () =>
     Effect.gen(function* () {

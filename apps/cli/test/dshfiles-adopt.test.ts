@@ -103,7 +103,20 @@ describe('notre checks, questions, turns: adopted from dshfiles', () => {
         assert.include(got.output, '❯ 9|')
         assert.include(got.output, 'src/cart/pricing.test.ts (4 tests')
 
-        const asked = yield* step('questions-ask-expired', 'questions', 'ask', 'Ship the release today?', '--timeout-seconds', '1', '--thread', 't1')
+        const created = yield* notre('threads', 'new', 'release', '--json')
+        assert.isTrue(created.success, created.output)
+        const thread = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(JSON.parse(created.stdout)).id
+        const asked = yield* step(
+          'questions-ask-expired',
+          'questions',
+          'ask',
+          '--input',
+          JSON.stringify({ questions: [{ question: 'Ship the release today?' }] }),
+          '--timeout-seconds',
+          '1',
+          '--thread',
+          thread,
+        )
         assert.include(asked.output, 'expired')
         const pending = yield* step('questions-list', 'questions', 'list')
         assert.include(pending.output, 'no open questions')

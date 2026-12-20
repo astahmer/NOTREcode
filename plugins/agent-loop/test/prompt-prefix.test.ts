@@ -15,7 +15,7 @@ const read = (
   input: {
     readonly threadId: string
     readonly agentId?: string
-    readonly role?: string | undefined
+    readonly preset?: string | undefined
     readonly mode?: 'build' | 'plan'
     readonly current?: ReturnType<typeof current>
   },
@@ -24,7 +24,7 @@ const read = (
     prefixes.system({
       threadId: input.threadId,
       agentId: input.agentId ?? 'agent',
-      role: input.role,
+      preset: input.preset,
       mode: input.mode ?? 'build',
       current: input.current ?? current(input.threadId),
     }),
@@ -42,12 +42,12 @@ describe('frozen prompt prefixes', () => {
     }),
   )
 
-  it.effect('a role or mode switch on the same thread has its own frozen prompt', () =>
+  it.effect('a preset or mode switch on the same thread has its own frozen prompt', () =>
     Effect.sync(() => {
       const prefixes = PromptPrefix.frozen()
-      assert.strictEqual(read(prefixes, { threadId: 'a', role: 'scribe' }).memory?.text, 'note')
-      assert.strictEqual(read(prefixes, { threadId: 'a', role: 'scribe', current: current('x', 'changed') }).memory?.text, 'note')
-      assert.strictEqual(read(prefixes, { threadId: 'a', role: 'reviewer', current: current('x', 'reviewer') }).memory?.text, 'reviewer')
+      assert.strictEqual(read(prefixes, { threadId: 'a', preset: 'scribe' }).memory?.text, 'note')
+      assert.strictEqual(read(prefixes, { threadId: 'a', preset: 'scribe', current: current('x', 'changed') }).memory?.text, 'note')
+      assert.strictEqual(read(prefixes, { threadId: 'a', preset: 'reviewer', current: current('x', 'reviewer') }).memory?.text, 'reviewer')
       assert.strictEqual(read(prefixes, { threadId: 'a', current: current('x', 'shared') }).memory?.text, 'shared')
       assert.strictEqual(read(prefixes, { threadId: 'a', mode: 'plan', current: current('x', 'plan') }).memory?.text, 'plan')
     }),

@@ -720,6 +720,20 @@
         ]
       }
     },
+    "ai-accounts/codex-guard-hook": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-accounts-phone.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-desktop.webp",
+          "apps/web/artifacts/generated/settings-ai-accounts-harnesses-phone.webp"
+        ],
+        "from": [
+          "settings:ai-accounts.accounts",
+          "settings:ai-accounts.harnesses"
+        ]
+      }
+    },
     "ai-accounts/detect-and-adopt": {
       "web": {
         "files": [

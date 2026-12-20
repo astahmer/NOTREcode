@@ -51,11 +51,32 @@ const repositoryRoot = new URL('../../..', import.meta.url).pathname
  */
 const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:design|web-plugin)\/src\//, /\/plugins\/docklayout\/src\//, /\/plugins\/[^/]+\/src\/(?:ui|web)\//]
 
-/**
- * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is
- * emitted whatever directory the server started in; yumcss reloads the preset by a URL from Vite's own root.
- */
-export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
+/** The stylesheet's sources: a scan of the files that call css(), not the page's module graph. */
+export class StylesheetSources {
+  /**
+   * Rooted at the repository so an atom only the layout uses is emitted whatever directory the server started in;
+   * yumcss reloads the preset by a URL from Vite's own root.
+   */
+  static readonly extractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
+
+  /**
+   * YumCSS rescans its sources from `handleHotUpdate`, which Vite 8 calls for a changed file only: a style file created
+   * while the dev server ran stayed out of its cached file list, so the classes it defined shipped no rules until a
+   * restart. Vite calls `watchChange` for a created or deleted file too, and its watcher sees only the files the page
+   * imports outside the web root unless those folders are added.
+   */
+  static readonly discovery = (extractor: { readonly invalidate: (file: string) => void }) =>
+    ({
+      name: 'notrecode:stylesheet-source-discovery',
+      apply: 'serve',
+      configureServer: server => {
+        server.watcher.add([`${repositoryRoot}packages/design/src`, `${repositoryRoot}packages/web-plugin/src`, `${repositoryRoot}plugins`])
+      },
+      watchChange: (file, change) => {
+        if (change.event !== 'update' && scannedSources.some(source => source.test(file))) extractor.invalidate(file)
+      },
+    }) satisfies Plugin
+}
 
 /** Vite's eight-character content hash in a built file name: `assets/style-Sd2llkWG.css`. */
 const hashedName = /^(?<stem>.+)-[\w-]{8}\.css$/u
@@ -102,14 +123,14 @@ const bootModules = [
   '/apps/web/src/web/shell/tips-host.ts',
   '/apps/web/src/web/shell/panel-badge-counts.ts',
   '/apps/web/src/web/shell/row-press.ts',
-  '/apps/web/src/web/shell-actions.ts',
-  '/apps/web/src/web/ui-control/run-command.ts',
   '/apps/web/src/web/views/column-handle-component.ts',
   '/plugins/threads/src/ui/composer-component.ts',
   '/plugins/threads/src/ui/composer-tray-component.ts',
   '/plugins/docklayout/src/ui/sources.ts',
   '/plugins/docklayout/src/keys.ts',
   '/packages/web-plugin/src/column-handle.ts',
+  // The agent loop's contracts a new thread's agent and model read on the first frame (`shell/page-registry.ts`).
+  '/apps/web/src/web/shell/agent-reads.ts',
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',
 ]
@@ -251,6 +272,16 @@ const lazyEffect = [
 ]
 const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(path => id.includes(path))
 
+/**
+ * The `boot` group takes the modules the entry imports statically (Rolldown's `$initial` tag) into one chunk. Left to the
+ * bundler they became one chunk per distinct set of importers: 123 chunks in the entry's closure on 2026-12-19, 74 under
+ * 2 KB, each a request row on every load. A module only a lazy chunk imports is never `$initial`, so no lazy code joins
+ * the load (grouping every shared module instead took the boot JS from 1.32 to 2.23 MB), and each view keeps its own
+ * chunk, so `notre serve --hot` swaps the same views it did. The page entry and the view tables keep their own chunks:
+ * the entry is the build's shell and the tables have fixed names (`viewTables`).
+ */
+const bootGroupModule = (id: string) => !/(?:index\.html|\/src\/web\/entry\.ts)$/u.test(id) && !viewTables.some(table => id.endsWith(table.module))
+
 /** `<workspace package> > <dependency>` names a dependency apps/web itself does not list (Vite's nested form). */
 const pageDependencies = [
   '@effect/platform-browser/BrowserSocket',
@@ -363,6 +394,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
   const env = options.env ?? {}
   const devtools = effectUiDevtools(env)
   const cacheDir = env[cacheDirEnv]
+  const extractor = StylesheetSources.extractor()
   const config: InlineConfig = {
     root: options.root,
     configFile: false,
@@ -371,7 +403,8 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       narrowEffectUiBarrels(),
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
       viteHot(),
-      cssExtractor(),
+      extractor,
+      StylesheetSources.discovery(extractor),
       stylesheetContentHash(),
       preloadBootChunks(),
       viewManifest(),
@@ -388,10 +421,19 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       cssCodeSplit: false,
       // Libraries (Effect, Effect UI) in their own chunk: a change to the app's views does not invalidate the cached vendor
       // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (the relay
-      // handshake, loaded with the pairing page) stays out of it.
+      // handshake, loaded with the pairing page) stays out of it. The rest of what the entry imports statically is the
+      // `boot` group (`bootGroupModule`).
       rolldownOptions: {
         treeshake: { manualPureFunctions: [...schemaConstructors, 'defineOperation'] },
-        output: { chunkFileNames: chunkFileName, codeSplitting: { groups: [{ name: 'vendor', test: vendorModule }] } },
+        output: {
+          chunkFileNames: chunkFileName,
+          codeSplitting: {
+            groups: [
+              { name: 'vendor', test: vendorModule, priority: 2 },
+              { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },
+            ],
+          },
+        },
       },
     },
   }

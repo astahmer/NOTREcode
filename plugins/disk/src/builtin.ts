@@ -28,7 +28,7 @@ const DiskConfig = Schema.Struct({
     description: 'A workspace written this recently counts as in use. Default 10 minutes.',
   }),
   maxFiles: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
-    description: 'Stop a walk after this many files and mark it partial. Default 2 000 000.',
+    description: 'Stop measuring one root after this many files and mark that root incomplete; every other root keeps its own budget. Default 2 000 000.',
   }),
   includeCaches: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Measure the shared caches notrecode knows (the pnpm store, the compile cache). Default on.',

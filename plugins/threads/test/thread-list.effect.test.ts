@@ -19,6 +19,7 @@ import {
   LoadChildren,
   LoadThreadsPage,
   CopyLink,
+  MarkAllRead,
   MarkThread,
   ReadClock,
   RemoveProject,
@@ -80,7 +81,9 @@ const counts = (input: {
   readonly pinned?: number
   readonly done?: number
   readonly working?: number
+  readonly settleAfter?: number
   readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done', number>>
+  readonly activeSubagents?: ReadonlyArray<{ readonly thread: string; readonly ancestors: ReadonlyArray<string> }>
 }) => ({
   all: input.all ?? 0,
   archived: 0,
@@ -88,7 +91,9 @@ const counts = (input: {
   done: input.done ?? 0,
   unread: 0,
   working: input.working ?? 0,
+  settleAfter: input.settleAfter ?? 86_400_000,
   sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0, ...input.sections },
+  activeSubagents: input.activeSubagents ?? [],
 })
 
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
@@ -394,6 +399,58 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
+  // 2026-12-19, live :7340 with agents running: threads.counts was read 111 times in 5 idle minutes, 110 of them the same
+  // answer, because the key followed the top row's `updatedAt` and every message in that thread moved it.
+  it.effect('threads.counts is read again when a thread joins, leaves, is archived or changes state, never for a message', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:'))
+      const first = countsKey()
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: { ...thread('a', 30), title: 'Renamed' } } }))
+      assert.strictEqual(countsKey(), first, 'a message or a rename counts nothing new')
+      s.send(ThreadListMessage.Refresh())
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('b', 40), thread('a', 30)], next: null, append: false, empty: [], refresh: true }),
+        )
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.strictEqual(countsKey(), first, 'a re-read page that only reorders its rows counts nothing new')
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      const working = countsKey()
+      assert.notStrictEqual(working, first, 'a turn starting moves its thread to Active')
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      assert.strictEqual(countsKey(), working, 'a later step of the same turn changes no count')
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('a', 31, 31) } }))
+      const archived = countsKey()
+      assert.notStrictEqual(archived, working, 'an archive elsewhere moves a thread out of All')
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
+      const joined = countsKey()
+      assert.notStrictEqual(joined, archived, 'a new thread joins All')
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'new' } }))
+      assert.notStrictEqual(countsKey(), joined, 'a removed thread leaves All')
+    }),
+  )
+
+  // Owner 2026-12-19, :7340: the server took 4 to 95 s to count, and each turn step restarted the read, so 56 of 56
+  // threads.counts Invokes were cancelled before they answered.
+  it.effect('a change while threads.counts is being read waits for its answer, then reads once more', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:')) ?? ''
+      const reading = countsKey()
+      s.subscription(reading, ThreadListMessage.ReadingCounts({ version: '0:0' }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
+      assert.strictEqual(countsKey(), reading, 'the read in flight keeps running')
+      s.subscription(reading, ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: {} }) }))
+      assert.notStrictEqual(countsKey(), reading, 'its answer is older than the list, so the counts are read again')
+      s.subscription(countsKey(), ThreadListMessage.ReadingCounts({ version: `${s.model.factsVersion}:${s.model.listVersion}` }))
+      const again = countsKey()
+      s.subscription(again, ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: {} }) }))
+      assert.strictEqual(countsKey(), again, 'an answer for the current list reads nothing more')
+    }),
+  )
+
   it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
@@ -514,7 +571,7 @@ describe('the thread list project avatar', () => {
 })
 
 describe('the thread list row names its model and account', () => {
-  it.effect('scene: a row with a model shows its maker mark, model name and account; a row without one shows neither', () =>
+  it.effect('scene: a row with a routed model shows its route and maker marks, model name and account; a row without one shows neither', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 1), thread('b', 1)], { facts: 'pending' })
       s.subscription(
@@ -526,7 +583,8 @@ describe('the thread list row names its model and account', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-model'))).toHaveText(/deepseek-v4\.1-flash/u)
       s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-part', 'row-account'))).toHaveText('opencode-go-mathias')
-      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'opencode'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-provider', 'opencode'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'deepseek'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'b'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
     }),
   )
@@ -566,10 +624,16 @@ describe('the row hover card', () => {
       s.expect(Locator.attr('data-row-card', 'a')).toHaveText(/^(?!.*F2 to rename)/su)
       s.expect(Locator.attr('id', 'select-a')).toHaveAttribute('data-tip', false)
       s.subscription(
-        Subscription.keyOf('row-usage', ['a', 0]),
+        Subscription.keyOf('row-usage', ['a', '0:']),
         ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 2, steps: 5, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
       )
       s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('2 turns · 5 steps · ≈$0.42 · 12K tok · 81% cached')
+      // A turn on that row moves its figures, so the open card reads them again.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'a', state: 'running' } }))
+      s.subscription(
+        Subscription.keyOf('row-usage', ['a', '0:running']),
+        ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 3, steps: 6, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
+      )
       s.childEmit(PreviewCard, 'row-card', PreviewCardEvents.RequestedClose({ reason: 'escape-key' }))
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
@@ -721,7 +785,7 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'asks'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'works'))).toExist()
       // Answered: the turn runs again, so the row goes back to Active with the same facts until they are read again.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'asks', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'asks', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'asks'))).toExist()
       s.expect(Locator.attr('data-section', 'needs-you')).toBeAbsent()
     }),
@@ -741,6 +805,81 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
       s.expect(Locator.attr('data-section', 'done')).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'works'), Locator.attr('data-state', 'working'))).toExist()
+    }),
+  )
+
+  // Owner 2026-12-19: Idle held rows days old. `settled` is as of the facts' read, so a row that aged past the settle
+  // delay while the list stayed open, or a paired server's row its older server answered no facts for, stayed under Idle.
+  // Owner 2026-12-19, :7340: each turn step and each new row restarted the facts read, so 12 of 14 threads.facts calls were
+  // cancelled before they answered, each asking for more rows than the last.
+  it.effect('a change while threads.facts is being read waits for its answer, then reads what is still wanted', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 3), thread('b', 2)])
+      const factsKey = () => s.subscriptions.find(key => key.startsWith('facts:')) ?? ''
+      const reading = factsKey()
+      assert.strictEqual(reading, Subscription.keyOf('facts', ['a,b', 0]))
+      s.subscription(reading, ThreadListMessage.ReadingFacts({ wanted: 'a,b', version: 0 }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
+      assert.strictEqual(factsKey(), reading, 'the read in flight keeps running')
+      s.subscription(reading, ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false)] }))
+      const again = Subscription.keyOf('facts', ['b,new', 0])
+      assert.strictEqual(factsKey(), again, 'the row whose turn moved and the new row are read once more')
+      s.subscription(again, ThreadListMessage.ReadingFacts({ wanted: 'b,new', version: 0 }))
+      s.subscription(again, ThreadListMessage.LoadedFacts({ facts: [fact('b', false), fact('new', false)] }))
+      assert.strictEqual(factsKey(), Subscription.keyOf('facts', ['', 0]), 'an answer for every wanted row reads nothing more')
+    }),
+  )
+
+  it.effect('scene: a row that ages past the settle delay while the list is open leaves Idle for Done and reads its facts again once Done unfolds', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('quiet', 6_000)])
+      s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false)] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:0']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toExist()
+      s.subscription('clock', ThreadListMessage.Ticked({ now: 12_000 }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'done')).toExist()
+      // A folded Done draws no row, so nothing is asked about it until it unfolds.
+      s.subscription(Subscription.keyOf('facts', ['', 1]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      s.click(Locator.attr('id', 'section-done')).resolve(RememberListFolds, Component.noop)
+      s.subscription(Subscription.keyOf('facts', ['quiet', 1]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('quiet', false), settled: true }] }))
+    }),
+  )
+
+  it.effect("scene: a paired server's row older than the settle delay sits under Done when its server said nothing of it", () =>
+    Effect.gen(function* () {
+      const remote = 'server:lead/old'
+      const s = yield* loadedScene([thread('fresh', 9_000), thread(remote, 1)])
+      s.subscription(
+        Subscription.keyOf('facts', [`fresh,${remote}`, 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('fresh', false), { ...fact(remote, false), host: 'lead' }] }),
+      )
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:0']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', remote))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'done')).toExist()
+    }),
+  )
+
+  // Owner 2026-12-19: after a reload Idle read 95 (rows 12 h to 23 h old), then Idle 6 and Done 54 once the slow facts
+  // read answered. A row whose facts are not read yet is placed by its age as soon as the settle delay is known.
+  it.effect('scene: a row past the settle delay sits under Done before its facts are read', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('fresh', 9_000), thread('old', 1)])
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:0']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, settleAfter: 5_000, sections: { idle: 1, done: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'old'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('id', 'section-idle'))).toHaveText('Idle1')
     }),
   )
 
@@ -857,7 +996,7 @@ describe('the thread list empty drafts', () => {
       )
       // The server's presets count both turns as working and the pinned one as pinned; its sections place them as the list does.
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:2:2']),
+        Subscription.keyOf('counts', ['', '', '0:0']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 2, sections: { 'needs-you': 1, active: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('1'))).toExist()
@@ -878,7 +1017,7 @@ describe('the thread list empty drafts', () => {
       )
       // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:2:2']),
+        Subscription.keyOf('counts', ['', '', '0:0']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, failed: 3, idle: 1, done: 17 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
@@ -888,14 +1027,58 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // Owner 2026-12-20: a subagent two levels under a folded lead ran and drew nowhere: no Active section, no row.
+  it.effect('scene: a running subagent at any depth is drawn in Active with its parents named, the lead folded', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:0']),
+        ThreadListMessage.LoadedCounts({
+          counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents: [{ thread: 'grand', ancestors: ['lead', 'mid'] }] }),
+        }),
+      )
+      s.subscription(
+        Subscription.keyOf('active-subagents', 'grand,mid'),
+        ThreadListMessage.LoadedActiveSubagents({
+          threads: [
+            { ...thread('grand', 1), title: 'Grand task' },
+            { ...thread('mid', 1), title: 'Mid step' },
+          ],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'grand'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'grand'), Locator.text('Lead plan › Mid step'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'mid'))).toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a section holding a row a live run moved there is drawn, also before threads.counts reads it', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
       s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
-      s.subscription(Subscription.keyOf('counts', ['', '', '0:2:2']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running', refresh: false } }))
+      s.subscription(Subscription.keyOf('counts', ['', '', '0:0']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'cli'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
+    }),
+  )
+
+  it.effect("scene: a turn step reads that row's facts again, never the other rows'", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['a,b,c', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false), fact('c', false)] }),
+      )
+      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:'))
+      const settled = countsKey()
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      assert.notStrictEqual(countsKey(), settled, 'the turn moves b to Active, so the counts are read again')
+      s.subscription(Subscription.keyOf('facts', ['b', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('b', false), state: 'working' }] }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: null } }))
+      s.subscription(Subscription.keyOf('facts', ['b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('b', false)] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'b'))).toExist()
     }),
   )
 })
@@ -989,7 +1172,7 @@ describe('the thread list rows', () => {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:1:2']),
+        Subscription.keyOf('counts', ['', '', '0:0']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
@@ -1010,7 +1193,7 @@ describe('the thread list rows', () => {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:1:2']),
+        Subscription.keyOf('counts', ['', '', '0:0']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
       )
       pick(s, 'a', 'unpin')
@@ -1018,6 +1201,30 @@ describe('the thread list rows', () => {
       s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'unpin', message: 'Could not mark the thread: offline' }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'a'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Mark all read empties the Unread preset at the press; a refused write puts the rows back and says why (owner 2026-12-19)', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', true), fact('b', true)] }))
+      listOption(s, 'filter:unread')
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      listOption(s, 'read-all')
+      // No resolve yet: the rows left the Unread preset at the press.
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
+      s.expectExact(MarkAllRead.make({ project: '' })).resolve(
+        MarkAllRead,
+        ThreadListMessage.MarkAllReadFailed({ message: 'Could not mark the threads read: offline' }),
+      )
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+      s.expect(Locator.attr('id', 'thread-list-error')).toHaveText(/offline/u)
+      listOption(s, 'read-all')
+      s.resolve(MarkAllRead, ThreadListMessage.MarkedAllRead())
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
     }),
   )
 
@@ -1214,32 +1421,48 @@ describe('the thread list puts the rows a run is working on first', () => {
   const chip = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'run-state'))
   const drawn = (s: HtmlScene.Steps<typeof ThreadListNoDeps>) => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
 
+  // 2026-12-19, live :7340 with agents running: each turn's first step and its end read the first page again, though
+  // threads.watch had already put the row's new age in place; the step itself says the draft was used.
+  it.effect("a turn's first step and its end change the rows in place and never read the page again", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ThreadListNoDeps, {})
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('draft', 2), thread('b', 1)], next: null, append: false, empty: ['draft'] }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'draft', state: 'running' } }))
+        .expectNone()
+        .check(current => assert.deepStrictEqual(current.model.empty, [], 'a thread a turn runs on is no draft'))
+        .subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('b', 9) } }))
+        .subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: null } }))
+        .expectNone()
+        .check(current =>
+          assert.deepStrictEqual(
+            current.model.threads.find(row => row.id === 'b'),
+            thread('b', 9),
+          ),
+        )
+    }),
+  )
+
   it.effect('scene: a running row sorts above a newer idle one and wears its state in words', () =>
     Effect.gen(function* () {
       // `busy` is the older thread, so the sort alone would draw it second.
       const s = yield* loadedScene([thread('busy', 1), thread('idle', 2)])
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
       // A step of its turn reaches the list on the stream it already reads, and the row moves above the idle one.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'running' } }))
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
       // The word carries the state: a colour alone would not reach a screen reader or a monochrome screen.
       s.expect(chip('busy')).toHaveText('running')
       s.expect(chip('busy')).toHaveAttribute('aria-label', 'A turn is running')
       s.expect(chip('idle')).toBeAbsent()
       // A turn parked on an approval waits for the person, and keeps its place above the idle row.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'waiting', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'waiting' } }))
       s.expect(chip('busy')).toHaveText('waiting')
       s.expect(chip('busy')).toHaveAttribute('aria-label', 'Waiting for you')
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
-      // The turn ended: the row goes back where its age puts it, the chip goes with it, and the page is read again.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null, refresh: true } }))
-        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false, empty: [], refresh: true }),
-        )
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The turn ended: the row goes back where its age puts it and the chip goes with it, without a page read.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null } })).expectNone()
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
       s.expect(chip('busy')).toBeAbsent()
     }),
@@ -1252,24 +1475,17 @@ describe('the thread list puts the rows a run is working on first', () => {
       const first = { ...thread('first', 5), createdAt: 1 }
       const second = { ...thread('second', 4), createdAt: 2 }
       const s = yield* loadedScene([first, second])
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: false } }))
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running' } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'running' } }))
       const active = () => s.all(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread'))).map(node => node.attrs?.['data-thread'])
       // The newer thread first, as a new row lands on top; from here on the two stay put.
       assert.deepStrictEqual(active(), ['second', 'first'])
       // A turn pauses on a tool in the newer one: it waits, and keeps its place.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'waiting', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'waiting' } }))
       assert.deepStrictEqual(active(), ['second', 'first'])
-      // A message lands in the older one: the step asks for the page again, its `updatedAt` now past the other's, and it
-      // still keeps its place.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: true } }))
-        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [{ ...first, updatedAt: 9 }, second], next: null, append: false, empty: [], refresh: true }),
-        )
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // A message lands in the older one: the watch moves its `updatedAt` past the other's, and it still keeps its place.
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: { ...first, updatedAt: 9 } } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running' } })).expectNone()
       assert.deepStrictEqual(active(), ['second', 'first'])
     }),
   )
@@ -1388,7 +1604,7 @@ describe('the thread list keyboard walk', () => {
         ThreadListMessage.LoadedFacts({
           facts: [
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
-            { ...fact('sub', false), parent: 'lead' },
+            { ...fact('sub', false), state: 'working', parent: 'lead' },
           ],
         }),
       )
@@ -1456,6 +1672,8 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
+      s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
       s.expect(Locator.attr('data-thread', 'sub-c')).toBeAbsent()
@@ -1480,6 +1698,7 @@ describe("a thread's sub-threads in the list", () => {
         }),
       )
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(8)
       s.expect(Locator.attr('data-thread', 'sub-01')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-06')).toExist()
@@ -1499,6 +1718,38 @@ describe("a thread's sub-threads in the list", () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-19: the pinned orchestrator ("164 subagents") opened to rows finished 6 m to 5 h ago. An opened row
+  // draws its running and waiting subagents; the finished ones wait behind "Show N finished", and the count stays whole.
+  it.effect('scene: an opened row draws its running subagents and keeps the finished ones behind Show N finished', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('run', 8), thread('ask', 7), thread('old-a', 6), thread('old-b', 5)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['ask,lead,old-a,old-b,run', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), pinned: true, subagents: 164 },
+            { ...fact('run', false), state: 'working', parent: 'lead' },
+            { ...fact('ask', false), state: 'waiting', parent: 'lead' },
+            { ...fact('old-a', false), parent: 'lead' },
+            { ...fact('old-b', false), parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('aria-label', 'Show 164 subagent threads of lead')).toExist()
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'run')).toExist()
+      s.expect(Locator.attr('data-thread', 'ask')).toExist()
+      s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 162 finished')
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'old-a')).toExist()
+      s.expect(Locator.attr('data-thread', 'old-b')).toExist()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
   // Owner 2026-12-17: a sub-thread's own chevron flipped and drew none of its subagents.
   it.effect("scene: a sub-thread's chevron opens its own subagents under it", () =>
     Effect.gen(function* () {
@@ -1511,7 +1762,9 @@ describe("a thread's sub-threads in the list", () => {
       )
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'grandchild')).toBeAbsent()
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.click(Locator.attr('data-row-children', 'sub')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children-finished', 'sub'))
       s.expect(Locator.attr('data-child-of', 'sub')).toHaveAttribute('data-thread', 'grandchild')
     }).pipe(Effect.scoped),
   )
@@ -1524,7 +1777,7 @@ describe('the thread list remembers what was folded on this device', () => {
       globalThis.localStorage.clear()
       const facts = [
         { ...fact('lead', false), state: 'working' as const, activity: 'Thinking' },
-        { ...fact('sub', false), parent: 'lead' },
+        { ...fact('sub', false), state: 'working' as const, parent: 'lead' },
         fact('quiet', false),
       ]
       const first = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])
@@ -1567,6 +1820,91 @@ describe('the thread list remembers what was folded on this device', () => {
         RememberListFolds,
         Component.noop,
       )
+      globalThis.localStorage.clear()
+    }).pipe(Effect.scoped),
+  )
+})
+
+// Owner 2026-12-19: after a reload the sidebar read ~95 idle threads and every subagent of a pinned thread, then drew 6.
+// The end sentinel stayed in reach while new pages landed under the folded Done, so pages chained until every thread was
+// loaded, and each page re-read the counts and every loaded row's facts. The list reads what it draws, when it draws it.
+describe('the thread list reads only what it draws', () => {
+  /** A first page in a scene, with the settle delay known (5 s at a clock of 10 s) and its facts answered. */
+  const pagedScene = (threads: ReadonlyArray<Thread>, facts: ReadonlyArray<ReturnType<typeof fact>>, next: string | null = null) =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:'))
+      if (countsKey === undefined) return assert.fail('a first page reads the counts')
+      s.subscription(countsKey, ThreadListMessage.LoadedCounts({ counts: counts({ all: 40, settleAfter: 5_000, sections: { idle: 1, done: 39 } }) }))
+      const factsKey = s.subscriptions.find(key => key.startsWith('facts:'))
+      if (factsKey === undefined) return assert.fail('a first page reads its rows’ facts')
+      s.subscription(factsKey, ThreadListMessage.LoadedFacts({ facts }))
+
+      return s
+    })
+
+  it.effect('scene: a page whose rows all sit under the folded Done loads no next page by itself, Show older does', () =>
+    Effect.gen(function* () {
+      const s = yield* pagedScene(
+        [thread('old-a', 2), thread('old-b', 1)],
+        [
+          { ...fact('old-a', false), settled: true },
+          { ...fact('old-b', false), settled: true },
+        ],
+        'cursor-1',
+      )
+      const countsKey = s.subscriptions.find(key => key.startsWith('counts:'))
+      s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+      s.expect(Locator.attr('id', 'threads-more')).toBeAbsent()
+      s.click(Locator.attr('id', 'threads-older'))
+      s.expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }), WaitSlowMore.make({ cursor: 'cursor-1' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('old-c', 0)], next: 'cursor-2', append: true, empty: [] }))
+        .resolve(WaitSlowMore, ThreadListMessage.SlowMore({ cursor: 'cursor-1' }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.include(s.subscriptions, countsKey, 'a next page is no change: the counts are not read again')
+      assert.include(
+        s.subscriptions,
+        Subscription.keyOf('facts', ['old-c', 0]),
+        'only the row never read is asked about, not the ones read under the folded Done',
+      )
+    }),
+  )
+
+  it.effect('scene: a turn that moves reads the facts of the drawn rows again, not of the rows under the folded Done', () =>
+    Effect.gen(function* () {
+      const s = yield* pagedScene([thread('fresh', 9_000), thread('old', 1)], [fact('fresh', false), { ...fact('old', false), settled: true }])
+      s.click(Locator.attr('data-row-actions', 'fresh'))
+      s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'pin' }))
+      s.resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'fresh', mark: 'pin' }))
+      const factsKey = s.subscriptions.find(key => key.startsWith('facts:'))
+      assert.strictEqual(factsKey, Subscription.keyOf('facts', ['fresh', 1]))
+    }),
+  )
+
+  // Coordinator 2026-12-19: a row's age only guesses Done; the thread row does not say pinned or waiting. Its one facts
+  // read still happens, so an old pinned orchestrator lands under Pinned.
+  it.effect('scene: an old pinned row the settle delay placed under Done moves to Pinned once its facts are read', () =>
+    Effect.gen(function* () {
+      const s = yield* pagedScene([thread('fresh', 9_000), thread('lead', 1)], [fact('fresh', false), { ...fact('lead', false), pinned: true }])
+      s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'lead'))).toExist()
+    }),
+  )
+
+  it.effect('scene: after a reload only an opened row that is drawn reads its subagent page', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.setItem('notrecode.thread-list.folds', JSON.stringify({ collapsed: [], expandedParents: ['lead', 'old-lead'] }))
+      const s = yield* pagedScene(
+        [thread('lead', 9_000), thread('old-lead', 1)],
+        [
+          { ...fact('lead', false), pinned: true, subagents: 164 },
+          { ...fact('old-lead', false), settled: true, subagents: 40 },
+        ],
+      )
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', 'lead'))
+      assert.notInclude(s.subscriptions, Subscription.keyOf('children:old-lead', 'old-lead'), 'its row sits under the folded Done')
       globalThis.localStorage.clear()
     }).pipe(Effect.scoped),
   )

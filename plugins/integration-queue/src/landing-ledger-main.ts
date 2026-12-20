@@ -8,6 +8,7 @@ import { makeLandingConsumer, runConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output, unpushedBranches } from './landing-host-steps.ts'
+import { HookRules } from './landing-detach.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStaging } from './landing-staging.ts'
 import { readRedLog } from './landing-red-log.ts'
@@ -426,6 +427,16 @@ const program = Effect.gen(function* () {
   }
   if (command === 'run') {
     if (pid === '') return yield* new LedgerUsage({ message: 'usage: landq.sh run (the launcher passes --pid)', hint: usageHint })
+    const missingHooks = yield* HookRules.missing([
+      { key: 'main_check', script: config.mainCheck },
+      { key: 'delete_landed', script: config.deleteLanded },
+    ])
+    if (missingHooks.length > 0) {
+      return yield* new LedgerUnconfigured({
+        message: `landq: the consumer will not start, a hook in ${config.conf} names a file that is gone:\n${missingHooks.join('\n')}`,
+        hint: 'Point each key at an existing script (main_check=<checkout>/tooling/land-queue/main-check.ts) or remove the line.',
+      })
+    }
     const make = makeLandingConsumer({
       directory: config.directory,
       ledger,

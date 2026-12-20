@@ -31,7 +31,7 @@ describe('an ask id in a message', () => {
     assert.strictEqual(askLine({ path: 'plans/work/asks.md', line: 40 }), 'asks.md:40')
   })
 
-  it.effect('keeps the id, opens a card on what was asked, and opens Workstreams on the ask', () =>
+  it.effect('shows the title, keeps the id in a card on what was asked, and opens Workstreams on the ask', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AskChipNoDeps, {})
       s.resolve(ReadParams, Message.Params({ askId: 'nvcqa71p', code: false }))
@@ -42,7 +42,7 @@ describe('an ask id in a message', () => {
         Message.Resolved({ found: { title: 'Rich references in chat', state: 'built', landed: 1, commits: 2, threads: 1, where: 'plans/work/asks.md:40' } }),
       )
       const chip = Locator.attr('data-ask-chip', 'nvcqa71p')
-      s.expect(chip).toHaveText('◑nvcqa71p')
+      s.expect(chip).toHaveText('◑Rich references in chat')
       s.expect(chip).toHaveAttribute('data-ref-state', 'built')
       s.childEmit(PreviewCard, 'ask-card', PreviewCardEvents.RequestedOpen({ triggerId: null, reason: 'trigger-hover' }))
       s.expectExact(Resolve.make({ askId: 'nvcqa71p' }))
@@ -50,7 +50,7 @@ describe('an ask id in a message', () => {
         Resolve,
         Message.Resolved({ found: { title: 'Rich references in chat', state: 'built', landed: 1, commits: 2, threads: 1, where: 'plans/work/asks.md:40' } }),
       )
-      s.expect(Locator.attr('data-ask-chip-card', 'nvcqa71p')).toHaveText(/^Rich references in chatStatebuilt/u)
+      s.expect(Locator.attr('data-ask-chip-card', 'nvcqa71p')).toHaveText(/^Rich references in chatnvcqa71pStatebuilt/u)
       s.expect(Locator.attr('data-ref-fact', 'Commits')).toHaveText('Commits1 of 2 on trunk')
       s.click(chip).emitted(IslandEvents.OpenPanel({ kind: workPanel.id, params: { item: 'nvcqa71p' } }))
     }),

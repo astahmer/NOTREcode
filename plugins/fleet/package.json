@@ -29,6 +29,7 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/drop": "workspace:*",
     "@notrecode/host": "workspace:*",
+    "@notrecode/host-monitor": "workspace:*",
     "@notrecode/keep-awake": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
@@ -36,6 +37,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/secret-sharing": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
@@ -92,6 +94,60 @@
         ],
         "remote": {
           "url": "the connected workers are leases the running coordinator holds, so only the server that hosts it can list them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "hosts"
+        ],
+        "summary": "Every machine the coordinator knows, connected or not, with its state, slots, weight, pause and note.",
+        "module": "./cli/fleet",
+        "export": "fleetHostsCommand",
+        "operations": [
+          "fleet.hosts"
+        ],
+        "capabilities": [],
+        "json": "Hosts",
+        "replaces": [
+          "fleet.hosts"
+        ],
+        "remote": {
+          "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "pause"
+        ],
+        "summary": "Keep new work off a host, for some minutes or until resumed; the work it holds finishes.",
+        "module": "./cli/fleet",
+        "export": "fleetPauseCommand",
+        "operations": [
+          "fleet.hostSet"
+        ],
+        "capabilities": [],
+        "json": "FleetHost",
+        "remote": {
+          "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "resume"
+        ],
+        "summary": "End a host's pause now, so it takes new work again.",
+        "module": "./cli/fleet",
+        "export": "fleetResumeCommand",
+        "operations": [
+          "fleet.hostSet"
+        ],
+        "capabilities": [],
+        "json": "FleetHost",
+        "remote": {
+          "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
         }
       },
       {

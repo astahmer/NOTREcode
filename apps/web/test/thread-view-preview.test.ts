@@ -6,13 +6,13 @@ import { Schema } from 'effect'
 
 const argsOf = (command: Command.Command<unknown, unknown> | undefined) => (command === undefined || command._tag === 'Interrupt' ? undefined : command.args)
 
-const said = (thread: string) =>
+const said = (thread: string, input: { readonly seq?: number; readonly text?: string; readonly kind?: 'agent' | 'human' } = {}) =>
   Schema.decodeUnknownSync(Message)({
-    id: `${thread}-1`,
+    id: `${thread}-${input.seq ?? 1}`,
     thread,
-    seq: 1,
-    parts: [{ _tag: 'Text', text: 'see shot.png' }],
-    author: { id: 'agent', kind: 'agent', installation: null },
+    seq: input.seq ?? 1,
+    parts: [{ _tag: 'Text', text: input.text ?? 'see shot.png' }],
+    author: { id: input.kind ?? 'agent', kind: input.kind ?? 'agent', installation: null },
     onBehalfOf: null,
     correlationId: '',
     at: 1,
@@ -43,5 +43,51 @@ describe('the image preview card', () => {
       [{ uri: 'other.png', threadId: 't1' }],
       'a path no agent message names is read as it is',
     )
+  })
+})
+
+// Owner 2026-12-19: a broken image link should look broken without a hover, from one check of the whole thread.
+describe('the image links a thread names', () => {
+  const snapshot = (messages: ReadonlyArray<Message>) =>
+    ThreadViewPart.update(
+      openThread(ThreadViewPart.init().model, 't1', 'One', undefined),
+      Schema.decodeUnknownSync(ThreadViewMessage)({ _tag: 'ReceivedMessages', event: { _tag: 'Snapshot', thread: 't1', messages, cursor: messages.length } }),
+    )
+
+  it('are checked in one call when the thread opens, leaving out what an agent names', () => {
+    const opened = snapshot([
+      said('t1', { seq: 1, kind: 'human', text: 'look at /etc/a.png and docs/b.jpg' }),
+      said('t1', { seq: 2, kind: 'human', text: 'and /etc/c.webp' }),
+      said('t1', { seq: 3, text: 'saved shot.png' }),
+    ])
+    const checks = opened.commands.filter(command => command.name === 'CheckNamedImages')
+    assert.deepStrictEqual(
+      checks.map(command => argsOf(command)),
+      [
+        {
+          entries: [
+            { text: 'look at /etc/a.png and docs/b.jpg', skip: [] },
+            { text: 'and /etc/c.webp', skip: [] },
+          ],
+          threadId: 't1',
+        },
+      ],
+    )
+  })
+
+  it('mark each path the server refused, and nothing an agent names or a read already drew', () => {
+    const opened = snapshot([said('t1', { seq: 1, kind: 'human', text: '/etc/a.png docs/b.jpg' }), said('t1', { seq: 2, text: 'shot.png' })])
+    const drawn = { ...opened.model, thumbs: { ...opened.model.thumbs, 'docs/b.jpg': 'data:image/jpeg;base64,AA' } }
+    const step = ThreadViewPart.update(
+      drawn,
+      ThreadViewMessage.CheckedNamedImages({
+        unreadable: [
+          { uri: '/etc/a.png', reason: '/etc/a.png is outside the workspace' },
+          { uri: 'docs/b.jpg', reason: 'gone' },
+          { uri: 'shot.png', reason: 'not found' },
+        ],
+      }),
+    )
+    assert.deepStrictEqual(step.model.unreadable, { '/etc/a.png': '/etc/a.png is outside the workspace' })
   })
 })

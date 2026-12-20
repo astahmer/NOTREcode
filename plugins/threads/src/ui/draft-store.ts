@@ -18,11 +18,23 @@ const encode = Schema.encodeSync(Schema.fromJsonString(Saved))
 
 const keyOf = (threadId: string) => `${prefix}${threadId === '' ? 'new' : threadId}`
 
+/**
+ * A picture whose `@ImageN` the kept words lost (owner 2026-12-18: the words were kept before the line that named it)
+ * takes a name again, so every thumbnail the draft shows still resolves.
+ */
+const rebind = (saved: Saved): Saved => {
+  const bound = ImageDraft.retain({ pending: saved.pending, draft: saved.draft })
+  if (bound.length === saved.pending.length) return saved
+  const unbound = saved.pending.filter(file => !bound.includes(file))
+  const added = ImageDraft.add({ draft: saved.draft, pending: bound, items: unbound })
+  return { draft: added.draft, pending: added.pending }
+}
+
 /** The draft a thread left in this browser, or `null`. */
 const readDraft = (threadId: string): Saved | null => {
   try {
     const text = globalThis.localStorage?.getItem(keyOf(threadId)) ?? null
-    return text === null ? null : Option.getOrNull(decode(text))
+    return text === null ? null : Option.getOrNull(Option.map(decode(text), rebind))
   } catch {
     return null
   }
@@ -86,5 +98,15 @@ const keepDraft = (threadId: string, draft: string, pending: Saved['pending']) =
   writeDraft(threadId, { draft, pending })
 }
 
-/** This browser's kept drafts: read one when a page opens, keep it as each draw shows it, and move a new thread's. */
-export const Drafts = { read: readDraft, keep: keepDraft, move: moveDraft }
+/**
+ * Writes a draft the person just changed, without waiting for a draw: the page can go away (a reload, a restart) before
+ * the next one, and the words and pictures typed since the last draw went with it (owner 2026-12-18).
+ */
+const saveDraft = (input: { readonly threadId: string; readonly draft: string; readonly pending: Saved['pending'] }) => {
+  const saved = { draft: input.draft, pending: input.pending }
+  written.set(input.threadId, saved)
+  writeDraft(input.threadId, saved)
+}
+
+/** This browser's kept drafts: read one when a page opens, save each edit, keep it as each draw shows it, and move a new thread's. */
+export const Drafts = { read: readDraft, save: saveDraft, keep: keepDraft, move: moveDraft }

@@ -25,7 +25,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Option, Semaphore, Stream, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -67,7 +67,7 @@ import {
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
-import { emptyFacts, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from './facts-contracts.ts'
+import { emptyFacts, threadsCounts, threadsFacts, threadsMark, threadsMarkAllRead, threadsPlacementFacts } from './facts-contracts.ts'
 import { ThreadSections } from './thread-sections.ts'
 import { ThreadLineage } from './lineage.ts'
 import { MessageViews } from './message-view.ts'
@@ -96,7 +96,7 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: { re
   const read = yield* kernel.invoke(threadsPlacementFacts, input.project === undefined ? {} : { project: input.project })
   yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
 
-  return ThreadSections.count({ facts: read.facts, open: input.open })
+  return { sections: ThreadSections.count({ facts: read.facts, open: input.open }), activeSubagents: ThreadSections.activeSubagents(read.facts) }
 })
 
 /**
@@ -108,6 +108,7 @@ const folderOperations = new Set([
   'workspace.root',
   'fs.read',
   'fs.readImage',
+  'fs.checkImages',
   'fs.readText',
   'fs.list',
   'fs.watch',
@@ -118,6 +119,9 @@ const folderOperations = new Set([
   'fs.grep',
   'shell.run',
 ])
+
+/** `messages.list` reads running at once across every thread; the rest queue, served thread by thread in turn. */
+const concurrentPageReads = 4
 
 export interface ThreadsOptions {
   /**
@@ -134,7 +138,7 @@ export interface ThreadsOptions {
   readonly search?: 'auto' | 'like'
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
-  /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 24 h. */
+  /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
 }
 
@@ -225,16 +229,21 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts, threadsPlacementFacts, ...projectOperations],
+    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsMarkAllRead, threadsCounts, threadsPlacementFacts, ...projectOperations],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
-      yield* ThreadSearchIndex.backfill(sql)
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
+      yield* Effect.forkScoped(
+        ThreadSearchIndex.backfill({ sql, fullTextSearch }).pipe(
+          Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
+        ),
+      )
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
+      const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
-      const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(24))
+      const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
       const housekeeping = options.housekeeping
       if (housekeeping !== undefined) {
@@ -485,7 +494,13 @@ export const makePortableThreadsPlugin = (
               const now = yield* Clock.currentTimeMillis
               const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null, settledBefore: now - settleMillis })
 
-              return { ...counts, working: 0, attention: 0, sections: yield* sectionCounts({ project: input.project, open: input.open ?? [] }) }
+              return {
+                ...counts,
+                working: 0,
+                attention: 0,
+                settleAfter: settleMillis,
+                ...(yield* sectionCounts({ project: input.project, open: input.open ?? [] })),
+              }
             }),
         }),
         contribute(threadsPlacementFacts).impl({
@@ -531,6 +546,17 @@ export const makePortableThreadsPlugin = (
               }
 
               return { thread: thread.id, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
+            }),
+        }),
+        contribute(threadsMarkAllRead).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const at = yield* Clock.currentTimeMillis
+
+              return { marked: yield* store.seeAllUnread({ participant: invocation.participant.id, project: input.project ?? null, at }) }
             }),
         }),
         contribute(threadsSee).impl({
@@ -595,6 +621,7 @@ export const makePortableThreadsPlugin = (
                 project: input.project,
                 includeArchived: input.includeArchived,
                 parent: input.parent,
+                roots: input.roots,
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })
@@ -961,6 +988,7 @@ export const makePortableThreadsPlugin = (
                 order: input.order ?? 'asc',
                 limit: limit + 1,
                 correlationId: input.correlationId,
+                extension: input.extension,
               })
 
               const messages = rows.slice(0, limit)
@@ -968,6 +996,10 @@ export const makePortableThreadsPlugin = (
               return { messages, next: rows.length > limit && last ? last.seq : null }
             }),
         }),
+        // A page can weigh 1 MB and a burst of views asked for hundreds at once, which held them all in the heap together:
+        // an around, so every implementation (SQLite, a paired server's, a shared thread's) waits its turn the same way.
+        // Keyed by thread, so a burst queued on one thread does not hold another thread's first page behind all of it.
+        contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.withPermit(input.thread)(next(input)) }),
         // A finalize, so every implementation (a paired server's, a shared thread's) answers the text view the same way.
         contribute(messagesList).finalize({
           name: 'text-view',

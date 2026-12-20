@@ -9,7 +9,7 @@ interface LinkState {
   /** The client's own scope: closing it closes its socket. */
   readonly scope: Scope.Closeable | undefined
   readonly status: LinkStatus
-  /** When the last dial or token read failed; a call inside `retryAfter` of it answers offline without trying again. */
+  /** When the last dial or token read failed; a call inside its retry window answers offline without trying again. */
   readonly failedAt: number | undefined
   /** The token read that failed at `failedAt`, answered again inside the window so its re-pair hint is not lost. */
   readonly tokenFailure: Cause.Cause<WebServerFailure> | undefined
@@ -24,6 +24,11 @@ export interface ServerLinkOptions {
   readonly openTimeout?: Duration.Input | undefined
   /** How long an offline server is left alone before a call dials it again. Default 10 s. */
   readonly retryAfter?: Duration.Input | undefined
+  /**
+   * How long a token that could not be read is left alone. Default 5 min: each read asks the secret stores' CLIs (keychain,
+   * bw), seconds apiece on a loaded machine, and a missing token stays missing until the server is paired again.
+   */
+  readonly tokenRetryAfter?: Duration.Input | undefined
   /**
    * Pings a quiet link and drops it once nothing answers (`ConnectOptions.heartbeat`): a machine that went silent without
    * closing its socket (asleep, a dropped Tailscale path) reads `connecting`, not `online`. Default 10 s + 10 s, as the page.
@@ -60,6 +65,7 @@ const webSocketUrl = (url: string) => url.replace(/\/+$/u, '').replace(/^http(s?
 export const makeServerLinks = Effect.fn('server links make')(function* (options: ServerLinkOptions) {
   const scope = yield* Effect.scope
   const retryAfter = Duration.toMillis(Duration.fromInputUnsafe(options.retryAfter ?? '10 seconds'))
+  const tokenRetryAfter = Duration.toMillis(Duration.fromInputUnsafe(options.tokenRetryAfter ?? '5 minutes'))
   const states = new Map(
     yield* Effect.forEach(options.servers, server =>
       Effect.map(
@@ -101,7 +107,7 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
       Effect.gen(function* () {
         if (current.client !== undefined && current.status !== 'offline') return [Exit.succeed(current.client), current] as const
         const now = yield* Clock.currentTimeMillis
-        if (current.failedAt !== undefined && now - current.failedAt < retryAfter)
+        if (current.failedAt !== undefined && now - current.failedAt < (current.tokenFailure === undefined ? retryAfter : tokenRetryAfter))
           return [
             current.tokenFailure === undefined ? Exit.fail(offline(server, 'its last dial failed')) : Exit.failCause(current.tokenFailure),
             current,

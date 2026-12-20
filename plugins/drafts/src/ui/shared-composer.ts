@@ -7,7 +7,7 @@ import type { DraftField } from './draft-field.ts'
 
 /**
  * The thread composer, shared (plan invite-collab C7, lead decisions 1 and 3): while one person is in the thread the
- * field is the page's own uncontrolled composer and no draft exists. Once `presence.list` shows a second person, the
+ * field is the page's own uncontrolled composer and no draft exists. Once `presence.changed` shows a second person, the
  * field binds to the thread's one composer draft: text travels through the drafts CRDT (draft-sync.ts, its own chunk and
  * Yjs), each person's caret is drawn named, and whoever presses Send sends as themselves; the cleared field is a draft
  * edit, so it clears for everyone.

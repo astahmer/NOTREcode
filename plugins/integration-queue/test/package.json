@@ -20,6 +20,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@notrecode/workstream": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

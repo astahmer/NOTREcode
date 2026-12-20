@@ -17,7 +17,7 @@ const Entry = Schema.Struct({
   thread: Schema.String,
   title: Schema.NullOr(Schema.String),
   muted: Schema.Boolean,
-  source: Schema.String,
+  origin: Schema.String,
   since: Schema.Int,
 })
 type Entry = Schema.Schema.Type<typeof Entry>
@@ -33,7 +33,7 @@ const RemovalResult = Schema.Struct({ removed: Schema.Boolean })
 const nameOf = (entry: Entry) => entry.title ?? entry.thread
 
 /** How and when the pair was recorded: the two facts that tell a creator's watch from one that was asked for. */
-const originOf = (entry: Entry) => `${entry.source === 'create' ? 'created' : 'asked to watch'} · ${new Date(entry.since).toISOString().slice(0, 10)}`
+const originOf = (entry: Entry) => `${entry.origin} · ${new Date(entry.since).toISOString().slice(0, 10)}`
 
 /**
  * One row per subscription under the direction it belongs to. The direction is the section, not the label, so a narrow

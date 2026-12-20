@@ -414,7 +414,7 @@ const ledgerSection = PoolsDef.fragment((h, model: PoolsModel) =>
     .attr('data-pools-section', 'ledger')
     .class(styles.section)
     .children(
-      h.h3.class(styles.heading).children('Ledger'),
+      h.h3.class(styles.heading).children('Balances'),
       model.reciprocity === null
         ? []
         : h.p

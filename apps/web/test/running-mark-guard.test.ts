@@ -13,7 +13,7 @@ const viewRoots = ['apps/web/src/web', 'packages/web-plugin/src']
 
 /** The one spinner the owner kept: the composer's send progress, the context ring beside Send. */
 const allowed: ReadonlyArray<{ readonly file: string; readonly reason: string }> = [
-  { file: 'apps/web/src/web/views/thread-context-component.ts', reason: "the composer's send progress, the context ring beside Send (owner, 2026-12-16)" },
+  { file: 'plugins/agent-loop/src/ui/thread-context.ts', reason: "the composer's send progress, the context ring beside Send (owner, 2026-12-16)" },
 ]
 
 const turning = [/animation(?:Name)?:\s*['"`]spin\b/gu, /animation:\s*spin\b/gu, /rotate\(\s*-?360deg\s*\)/gu]

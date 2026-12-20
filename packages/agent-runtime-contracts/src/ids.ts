@@ -16,6 +16,7 @@ export const opencodeAgentId = 'opencode'
 export const copilotAgentId = 'copilot'
 export const vibeAgentId = 'vibe'
 export const piAgentId = 'pi'
+export const antigravityAgentId = 'antigravity'
 
 /** The `Extension` part kind that stores a CLI's own session id in the thread, so the next turn can `--resume` it. */
 export const sessionMarkerKind = 'agent.external.session'
@@ -26,9 +27,10 @@ export const opencodeProtocolId = 'opencode'
 export const copilotProtocolId = 'copilot'
 export const vibeProtocolId = 'vibe'
 export const piProtocolId = 'pi'
+export const antigravityProtocolId = 'antigravity'
 
 /**
- * The id a protocol is registered under: the six built-ins above, or a third party's own (`amp`, `my-cli`). A protocol
+ * The id a protocol is registered under: the built-ins above, or a third party's own (`amp`, `my-cli`). A protocol
  * id is a plugin setting (`protocol`), so it stays a plain string the registry resolves; `UnknownProtocol` names the ids
  * a boot actually loaded when it does not.
  */

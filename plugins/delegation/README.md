@@ -93,7 +93,8 @@ steps follow; with the plugin's defaults (the setting off) no request names the 
 
 1. A child that needs approval parks in `waitingApproval`; the batch waits for it (the inbox shows the approval). A
    `waitingApproval` wake per child is possible with `wake: 'each'` and a custom trigger, not offered by default.
-2. Only the first turn of each child is tracked; a child that keeps working in later turns is reported after its first.
+2. A child's later runs are reported only when they fail or are cancelled (`Subagent ended again`); a later run that
+   completes after the first report is not reported.
 3. Remote delegation (a child on another installation or worker) is not wired: `agent.run` is local.
 4. `injectSettled` is a plugin option only: the settings registry key `delegation.injectSettled` needs the field in the
    runtime's `DelegationConfig` (`packages/runtime/src/triggers-builtin.ts`), which decides what

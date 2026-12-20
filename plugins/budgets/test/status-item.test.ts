@@ -10,7 +10,7 @@ const status = (percent: number, state: 'ok' | 'alert' | 'exhausted' | 'unknown'
 
 describe('the budget status item', () => {
   it('reads the budgets the open thread counts against, and every budget with no thread open', () => {
-    expect(budgetStatusItem.query).toEqual({ operation: 'budgets.status', input: { thread: '{threadId}' }, withoutThread: {} })
+    expect(budgetStatusItem.query).toEqual({ operation: 'budgets.status', input: { thread: '{threadId}' }, withoutThread: {}, watch: 'budgets.watch' })
   })
 
   it('names the fullest budget’s spend, muted while it is ok', () => {

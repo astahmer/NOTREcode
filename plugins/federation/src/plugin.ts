@@ -966,77 +966,95 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   hint: 'export from the installation that currently hosts the thread',
                 })
               }
-              if (current !== undefined && current.record.installation !== self.did) {
+              // A fence already naming the target is a move whose push had no clear answer: the retry resends that record.
+              const resend = current !== undefined && current.record.installation === input.to.installation
+              if (current !== undefined && current.record.installation !== self.did && !resend) {
                 return yield* new UnknownResource({
                   resource: input.resource,
                   reason: 'this installation is no longer the host of the thread',
                   hint: 'export from the installation that currently hosts it',
                 })
               }
-              const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
-              const revoked = yield* store.revokedFor(input.resource)
-              const carried = yield* ThreadCarry.collect({ thread: parsed.thread, messages })
-              const invocation = yield* CurrentInvocation
-              const known = yield* knownOnTarget({
-                url: input.to.url,
-                settings: carried.settings.map(setting => setting.key),
-                correlationId: invocation.correlationId,
-              })
-              const split = partitionSettings(carried.settings, known)
-              const shipped =
-                input.unredacted === true
-                  ? { messages, settings: split.moving, redacted: [] }
-                  : ThreadCarry.redact({ redactor, messages, settings: split.moving })
-              const unknownHint =
-                split.unknown.length === 0
-                  ? ''
-                  : ` ${split.unknown.length} thread setting(s) won't move: unknown on target (its plugin is missing or older) — ${split.unknown.join(', ')}.`
-              const redactedValues = shipped.redacted.reduce((sum, each) => sum + each.values, 0)
-              const redactionHint =
-                input.unredacted === true
-                  ? ' Redaction is off for this move: messages and thread settings leave as stored.'
-                  : redactedValues === 0
+              const lift = current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current)
+              // Fence before the snapshot: from then on peer calls route to the new host, so no write lands here unshipped.
+              const host =
+                input.confirm !== true
+                  ? undefined
+                  : resend && current !== undefined
+                    ? current
+                    : yield* Effect.gen(function* () {
+                        const signedRecord = yield* signHostRecord({
+                          resource: input.resource,
+                          installation: input.to.installation,
+                          url: input.to.url,
+                          version: (current?.record.version ?? 0) + 1,
+                          issuedAt: yield* now,
+                        })
+                        yield* store.saveHostRecord(signedRecord)
+
+                        return signedRecord
+                      })
+              const liftUnlessResend = resend ? Effect.void : lift
+              const prepared = yield* Effect.gen(function* () {
+                const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
+                const revoked = yield* store.revokedFor(input.resource)
+                const carried = yield* ThreadCarry.collect({ thread: parsed.thread, messages })
+                const invocation = yield* CurrentInvocation
+                const known = yield* knownOnTarget({
+                  url: input.to.url,
+                  settings: carried.settings.map(setting => setting.key),
+                  correlationId: invocation.correlationId,
+                })
+                const split = partitionSettings(carried.settings, known)
+                const shipped =
+                  input.unredacted === true
+                    ? { messages, settings: split.moving, redacted: [] }
+                    : ThreadCarry.redact({ redactor, messages, settings: split.moving })
+                const unknownHint =
+                  split.unknown.length === 0
                     ? ''
-                    : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (the whole input: --input '{"unredacted":true}') only if the user asked to move them as stored.`
-              if (input.confirm !== true)
-                return {
-                  _tag: 'Preview',
-                  resource: input.resource,
-                  to: input.to,
-                  messages: messages.length,
-                  attachments: carried.attachments.length,
-                  attachmentBytes: carried.attachmentBytes,
-                  settings: split.moving.length,
-                  credentialSettings: carried.credentialSettings,
-                  unknownSettings: split.unknown,
-                  redacted: shipped.redacted,
-                  revokedCapabilities: revoked.length,
-                  hint: `Nothing moved yet. Call hosting.export again with confirm: true (notre hosting export … --yes) to move the thread.${unknownHint}${redactionHint}`,
-                } satisfies ExportPreview
-              const record: HostRecord = {
-                resource: input.resource,
-                installation: input.to.installation,
-                url: input.to.url,
-                version: (current?.record.version ?? 0) + 1,
-                issuedAt: yield* now,
-              }
-              const host = yield* signHostRecord(record)
-              // Fence first: from now on resource calls route to the new host, so there is never a second writer.
-              yield* store.saveHostRecord(host)
-              const bundle: ThreadBundle = {
-                host,
-                thread,
-                messages: shipped.messages,
-                attachments: carried.attachments,
-                settings: shipped.settings,
-                revoked,
-              }
-              const signed: SignedBundle = { bundle, signature: yield* self.sign(bundle) }
-              yield* pushBundle({ host: record, signed }).pipe(
-                // The new host did not take over: lift the fence so this installation keeps writing.
-                Effect.tapError(() => (current === undefined ? store.clearHostRecord(input.resource) : store.saveHostRecord(current))),
+                    : ` ${split.unknown.length} thread setting(s) won't move: unknown on target (its plugin is missing or older) — ${split.unknown.join(', ')}.`
+                const redactedValues = shipped.redacted.reduce((sum, each) => sum + each.values, 0)
+                const redactionHint =
+                  input.unredacted === true
+                    ? ' Redaction is off for this move: messages and thread settings leave as stored.'
+                    : redactedValues === 0
+                      ? ''
+                      : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (the whole input: --input '{"unredacted":true}') only if the user asked to move them as stored.`
+                if (host === undefined)
+                  return {
+                    _tag: 'Preview',
+                    resource: input.resource,
+                    to: input.to,
+                    messages: messages.length,
+                    attachments: carried.attachments.length,
+                    attachmentBytes: carried.attachmentBytes,
+                    settings: split.moving.length,
+                    credentialSettings: carried.credentialSettings,
+                    unknownSettings: split.unknown,
+                    redacted: shipped.redacted,
+                    revokedCapabilities: revoked.length,
+                    hint: `Nothing moved yet. Call hosting.export again with confirm: true (notre hosting export … --yes) to move the thread.${unknownHint}${redactionHint}`,
+                  } satisfies ExportPreview
+                const bundle: ThreadBundle = {
+                  host,
+                  thread,
+                  messages: shipped.messages,
+                  attachments: carried.attachments,
+                  settings: shipped.settings,
+                  revoked,
+                }
+
+                return { _tag: 'Ready' as const, split, shipped, signed: { bundle, signature: yield* self.sign(bundle) } satisfies SignedBundle }
+              }).pipe(Effect.tapError(() => (host === undefined ? Effect.void : liftUnlessResend)))
+              if (prepared._tag === 'Preview') return prepared
+              const { split, shipped, signed } = prepared
+              yield* pushBundle({ host: signed.bundle.host.record, signed }).pipe(
+                // A refusal means the new host did not take over: lift the fence. A lost answer may hide a commit, so the fence
+                // stays and the caller retries the same move.
+                Effect.tapError(error => (error._tag === 'HostUnreachable' ? Effect.void : liftUnlessResend)),
               )
-              yield* PubSub.publish(events.moved, host)
+              yield* PubSub.publish(events.moved, signed.bundle.host)
 
               return {
                 _tag: 'Exported',

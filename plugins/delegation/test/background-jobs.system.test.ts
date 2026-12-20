@@ -142,6 +142,10 @@ describe('web: the Background jobs card', () => {
             yield* openThread(page, viewport, thread)
             if (viewport.name === 'desktop') {
               yield* seeAttached(page, card(thread, 'delegation.background-jobs'))
+              // A card nobody opened stays on its one line (`ContextCardFolds`): the person opens Background jobs.
+              yield* Effect.promise(() =>
+                page.locator(`${card(thread, 'delegation.background-jobs')} [data-part="context-card-head"][aria-expanded="false"]`).click(),
+              )
               yield* seeText(page, card(thread, 'delegation.background-jobs'), 'Wake when any executor run finishes')
               yield* seeText(page, card(thread, 'delegation.background-jobs'), 'No end reported')
               yield* seeText(page, card(thread, 'delegation.background-jobs'), 'Run the checks')

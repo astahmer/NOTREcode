@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
-import { fsReadImage, workspaceRoot } from '../src/contracts.ts'
+import { fsCheckImages, fsReadImage, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /** The first bytes of a PNG: `iVBORw==` in base64. */
@@ -53,6 +53,26 @@ describe('fs.readImage', () => {
       // An agent works in its own thread: naming another one reaches nothing there.
       const agent = yield* Effect.flip(kernel.invoke(fsReadImage, { path: 'b.png', thread: 'thread-b' }).pipe(withInvocation(agentIn('thread-a'))))
       assert.strictEqual(agent._tag, 'FileNotFound')
+    }),
+  )
+})
+
+/** `fs.checkImages`: every image path a thread names, in one call, answered with the refusal `fs.readImage` would give. */
+describe('fs.checkImages', () => {
+  it.live('answers each path with the refusal a read would give, or null, reading none of them', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'notes.txt': 'hello' } })
+      yield* fs.writeFile(path.join(root, 'after.png'), png)
+      const checked = yield* kernel.invoke(fsCheckImages, { paths: ['after.png', 'none.png', '../elsewhere.png', 'notes.txt'] })
+      assert.deepStrictEqual(
+        checked.images.map(image => [image.path, image.problem?._tag ?? null]),
+        [
+          ['after.png', null],
+          ['none.png', 'FileNotFound'],
+          ['../elsewhere.png', 'PathOutsideWorkspace'],
+          ['notes.txt', 'NotAnImage'],
+        ],
+      )
     }),
   )
 })

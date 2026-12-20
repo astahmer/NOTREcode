@@ -7,6 +7,8 @@
 neutrals and the Foldkit theme's default accent; no motion tokens, no contrast or touch-target checks.
 
 **Landed.** `.agents/skills/{unslop,emil-design-eng,animate,review-animations,remove-animations,mobile-native,break-ui,learn-taste,animation-performance}`
+**2026-12-19 (owner, zero loads in 30 days):** `animate`, `review-animations`, `remove-animations` and
+`animation-performance` merged into `.agents/skills/animations`; `break-ui` and `learn-taste` deleted.
 (copied with `LICENSE` and `PROVENANCE.md`), applied through [apps/web/DESIGN.md](../../../../apps/web/DESIGN.md),
 the `@notrecode/design` preset (motion/easing/tracking tokens, graphite ramps, cobalt accent, mobile-native globals) and
 the checks in `apps/web/test/redesign.system.test.ts`.

@@ -34,6 +34,8 @@ const Sample = Html.component({ name: 'PanelSample', model: Model, message: Mess
           options: [
             { value: '', label: 'All' },
             { value: 'warn', label: 'Warn' },
+            { value: 'error', label: 'Error', icon: 'sample-icon', tip: 'Only the errors', labelHidden: 'always' },
+            { value: 'debug', label: 'Debug', icon: 'sample-icon', labelHidden: 'narrow' },
           ],
           onPick: value => Message.Picked({ value }),
           marker: 'data-sample-level',
@@ -66,6 +68,18 @@ describe('the shared panel parts', () => {
       s.click(Locator.attr('data-sample-level', 'warn'))
       s.expect(Locator.attr('data-sample-level', 'warn')).toHaveAttribute('aria-pressed', 'true')
       s.expect(Locator.attr('data-sample-level', '')).toHaveAttribute('aria-pressed', 'false')
+    }),
+  )
+
+  it.effect('a segment whose label is hidden keeps it as its name, and carries its tip', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Sample, {})
+      s.expect(Locator.attr('data-sample-level', 'error')).toHaveAttribute('aria-label', 'Error')
+      s.expect(Locator.attr('data-sample-level', 'error')).toHaveAttribute('data-tip', 'Only the errors')
+      s.expect(Locator.attr('data-sample-level', 'error')).toHaveText('')
+      s.expect(Locator.attr('data-sample-level', 'debug')).toHaveAttribute('aria-label', 'Debug')
+      s.expect(Locator.attr('data-sample-level', 'debug')).toHaveText('Debug')
+      s.expect(Locator.attr('data-sample-level', 'warn')).toHaveText('Warn')
     }),
   )
 })

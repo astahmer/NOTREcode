@@ -29,6 +29,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { searchField } from '@notrecode/web-plugin/search-field'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { type WordRun, wordDiff } from './word-diff.ts'
 
@@ -283,24 +284,6 @@ const styles = {
     textAlign: 'center',
   }),
   search: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', gap: 1.5 }),
-  searchField: css.class({
-    boxSizing: 'border-box',
-    flex: '1 1 200px',
-    minWidth: 0,
-    minHeight: '32px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'md',
-    _focusVisible: { borderColor: 'accent' },
-    phone: { minHeight: '44px' },
-  }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -934,7 +917,7 @@ export const MemoryNoDeps = MemoryDef.make({
           .attr('type', 'search')
           .attr('aria-label', model.view === 'archived' ? 'Search archived notes' : 'Search notes')
           .attr('placeholder', model.view === 'archived' ? 'Search archived notes' : 'Search notes')
-          .class(styles.searchField)
+          .class(searchField)
           .value(model.query)
           .on('input', ({ value }) => MemoryMessage.TypedQuery({ value })),
         Button(h, { props: { type: 'button', disabled: model.busy || model.query.trim() === '' }, onPress: MemoryMessage.ClickedSearch() })

@@ -6,7 +6,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { usageDashboard } from '../src/usage-contracts.ts'
+import { usageDashboard, usageRequests } from '../src/usage-contracts.ts'
 import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
 import { memoryUsageStore, sqlUsageStore, UsageDashboards, UsageStore, usagePlugin } from '../src/index.ts'
 
@@ -156,6 +156,26 @@ describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
       assert.strictEqual(long.grain, 'week')
       assert.isAtMost(long.buckets.length, 366)
       assert.strictEqual(long.days.length, 366, 'the calendar keeps the last 366 days')
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('narrows every figure and the request log to one account', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 50 * day
+      yield* recordAt(kernel, from - hour, { account: 'codex-a', costMicros: 7 })
+      yield* recordAt(kernel, from + hour, { thread: 't1', account: 'codex-a', costMicros: 3_000 })
+      yield* recordAt(kernel, from + 2 * hour, { thread: 't2', account: 'claude-b', costMicros: 1_000 })
+      yield* recordAt(kernel, from + 3 * hour, { thread: 't3' })
+
+      const one = yield* kernel.invoke(usageDashboard, { from, to: from + day, account: 'codex-a' })
+      assert.deepStrictEqual([one.totals.requests, one.totals.costMicros, one.previous.costMicros], [1, 3_000, 7])
+      assert.deepStrictEqual(
+        one.topThreads.map(thread => thread.thread),
+        ['t1'],
+      )
+      const log = yield* kernel.invoke(usageRequests, { from, to: from + day, account: 'codex-a' })
+      assert.deepStrictEqual([log.total, log.requests.map(entry => entry.thread)], [1, ['t1']])
     }).pipe(Effect.provide(store())),
   )
 

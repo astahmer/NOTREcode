@@ -4,9 +4,9 @@
     {
       "id": "pairing",
       "title": "A tab pairs itself, and every call re-checks who it is",
-      "summary": "The page opens a reverse channel on its own authenticated connection (`webmcp.tab`) and gets a random pairing id that lasts while the tab polls on it (each poll renews it; one nobody polled for five minutes was abandoned and expires); `page.tools` and `page.call` name that exact id, or omit it when the caller has one live pairing (`webmcp.pairings` lists the caller's own, never another principal's). Every list and every call re-checks the live session, the exposure and the credential ceiling, and a caller whose principal, scope, owner flag or grant differs from the tab's is refused — the caller × page intersection. The strip above the layout is one quiet line, \"An agent can drive this page · participant\", with no countdown; it copies the id and revokes the pairing.",
+      "summary": "The page opens a reverse channel on its own authenticated connection (`webmcp.tab`) and gets a random pairing id that lasts while the tab follows `webmcp.offers`, which pushes each request as it arrives so an idle tab sends nothing (one nobody followed for five minutes was abandoned and expires); `page.tools` and `page.call` name that exact id, or omit it when the caller has one live pairing (`webmcp.pairings` lists the caller's own, never another principal's). Every list and every call re-checks the live session, the exposure and the credential ceiling, and a caller whose principal, scope, owner flag or grant differs from the tab's is refused — the caller × page intersection. The strip above the layout is one quiet line, \"An agent can drive this page · participant\", with no countdown; it copies the id and revokes the pairing.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["webmcp.tab", "webmcp.pairings", "page.tools", "page.call"],
+      "operations": ["webmcp.tab", "webmcp.offers", "webmcp.pairings", "page.tools", "page.call"],
       "proof": [
         {
           "kind": "unit",

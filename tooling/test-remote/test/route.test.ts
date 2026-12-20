@@ -110,10 +110,12 @@ describe('when no worker answers', () => {
 describe('the local fallback', () => {
   it('typechecks what changed, then runs the selected unit files', () => {
     assert.deepEqual(localSteps({ project: 'unit', typecheck: true, files: ['a.test.ts'] }), [
-      { label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts'] },
+      { label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts', '--allow-local'] },
       { label: 'unit', binary: 'node', args: ['node_modules/vitest/vitest.mjs', 'run', '--project', 'unit', 'a.test.ts'] },
     ])
-    assert.deepEqual(localSteps({ project: 'none', typecheck: true, files: [] }), [{ label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts'] }])
+    assert.deepEqual(localSteps({ project: 'none', typecheck: true, files: [] }), [
+      { label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts', '--allow-local'] },
+    ])
   })
 })
 

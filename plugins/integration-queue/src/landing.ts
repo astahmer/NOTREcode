@@ -1,5 +1,7 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
-import { Config, Context, Effect, FileSystem, Option, Path } from 'effect'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
@@ -19,12 +21,13 @@ import {
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
 import { unpushedBranches } from './landing-host-steps.ts'
-import { makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup } from './landing-setup.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
-import { requireMergeable } from './mergeability.ts'
+import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
+import { WorkStamp } from './work-stamp.ts'
 
 /**
  * The fleet landing queue, read from the files the shell consumer owns and written under the same lock it pops with.
@@ -199,9 +202,61 @@ const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDep
     )
   yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
   const ledger = yield* ledgerOf(deps)
-  yield* ledger.enqueue(input.bookmark, 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  const thread = (yield* CurrentInvocation).scope.thread
+  const work = yield* workOf(deps, { repo: fleet.repo, directory: deps.path.dirname(fleet.ledger), id: input.id, bookmark: input.bookmark, thread })
+  yield* ledger.enqueue(input.bookmark, thread === undefined ? 'notrecode' : `thread-${thread}`).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
 
-  return yield* entriesNow(deps)
+  return { entries: yield* entriesNow(deps), ...work }
+})
+
+const ThreadLinks = Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String })) })
+const decodeThreadLinks = Schema.decodeUnknownOption(ThreadLinks)
+
+/** The ids the thread is linked to (`workstream.thread`, by id so the queue needs no workstream plugin); none without one. */
+const linkedWork = (thread: string | undefined) =>
+  thread === undefined
+    ? Effect.succeed<ReadonlyArray<string>>([])
+    : Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const answer = yield* kernel.invokeEncoded('workstream.thread', { threadId: thread })
+
+        return Option.match(decodeThreadLinks(answer), { onNone: () => [], onSome: links => links.nodes.map(node => node.id).filter(WorkStamp.isWorkId) })
+      }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
+/**
+ * WH25: what the lander stamps on this line. Revisions that name no work get the thread's linked ids, carried to the
+ * lander by the file beside the ledger; a line every revision of which names its own work, or a thread with no link,
+ * leaves no file. A line attributed to nothing at all still queues, with a warning that says how to link it.
+ */
+const workOf = Effect.fn('fleet queue work stamp')(function* (
+  deps: LandingDeps,
+  input: { readonly repo: string; readonly directory: string; readonly id: string; readonly bookmark: string; readonly thread: string | undefined },
+) {
+  const file = WorkStamp.file({ join: deps.path.join, directory: input.directory, branch: input.bookmark })
+  const gitDir = yield* gitDirOf({ spawner: deps.spawner, repo: input.repo })
+  const log = yield* run({
+    spawner: deps.spawner,
+    command: 'git',
+    args: ['--git-dir', gitDir, 'log', '--format=%B%x00', `refs/remotes/origin/main..${input.id}`],
+  }).pipe(Effect.orElseSucceed(() => ({ exitCode: 1, stdout: '', stderr: '' })))
+  const descriptions = log.stdout.split('\0').filter(text => text.trim() !== '')
+  const unnamed = descriptions.filter(text => !WorkStamp.names(text)).length
+  const linked = unnamed === 0 ? [] : yield* linkedWork(input.thread)
+  const clear = deps.fs.remove(file, { force: true }).pipe(Effect.ignore)
+  if (unnamed === 0 || linked.length === 0) {
+    yield* clear
+    if (unnamed === 0) return { workItems: [], warning: null }
+    const who = input.thread === undefined ? 'no thread queued it' : `thread ${input.thread} is linked to no work`
+
+    return {
+      workItems: [],
+      warning: `${String(unnamed)} of ${String(descriptions.length)} revisions of ${input.bookmark} name no work and ${who}, so the recap will list them unattributed. Link the thread with \`workstream.link\` (threadId, nodes) and enqueue again, or add \`Work-Item: <id>\` to the description.`,
+    }
+  }
+  yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true }).pipe(Effect.ignore)
+  yield* deps.fs.writeFileString(file, WorkStamp.write(linked)).pipe(Effect.mapError(ioFailure(file)))
+
+  return { workItems: linked, warning: null }
 })
 
 /** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */
@@ -219,6 +274,44 @@ const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDep
       }),
     )
   yield* ledger.enqueue(bookmark, owner.detail.slice('by='.length).split(/\s/u)[0] ?? 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+
+  return yield* entriesNow(deps)
+})
+
+/**
+ * Moves a line in front of another (or first). A file line moves in the file; a line the ledger alone holds (everything
+ * `landing.enqueue` queues) gets a `moved order=<x>` event the consumer takes it by. Only a waiting line moves: a running
+ * one is gating, and one held on an excuse would lose it.
+ */
+const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDeps, input: { readonly bookmark: string; readonly before?: string | undefined }) {
+  const fleet = yield* fleetOf(deps)
+  const filed = LandingQueueFiles.parseQueue(yield* readFile(deps, fleet.queue, 'queue'))
+  if (filed.some(line => line.bookmark === input.bookmark))
+    return yield* editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) })
+  const ledger = yield* ledgerOf(deps)
+  const rows = yield* ledger.rows.pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  const place = LandingQueueFiles.places(rows.map(row => ({ n: row.seq, detail: row.detail })))
+  const placeOf = (row: LedgerRow) => place.get(row.seq) ?? row.seq
+  const waiting = LedgerFormat.inQueueOrder(rows).filter(row => row.state === 'queued')
+  const moving = waiting.find(row => row.branch === input.bookmark)
+  if (moving === undefined || moving.detail.startsWith('excused:')) {
+    const now = LedgerFormat.latest(rows).findLast(row => row.branch === input.bookmark)
+    if (now === undefined || now.state !== 'running') return yield* Effect.fail(missing(input.bookmark))
+    return yield* Effect.fail(
+      new LandingNotFound({
+        bookmark: input.bookmark,
+        message: `${input.bookmark} is running its gate`,
+        hint: 'A running line lands or is refused on its own; move what is still queued.',
+      }),
+    )
+  }
+  const rest = waiting.filter(row => row.seq !== moving.seq)
+  const at = input.before === undefined ? 0 : rest.findIndex(row => row.branch === input.before)
+  if (at < 0) return yield* Effect.fail(missing(input.before ?? ''))
+  const after = rest[at]
+  const prior = rest[at - 1]
+  const next = after === undefined ? placeOf(moving) : prior === undefined ? placeOf(after) - 1 : (placeOf(prior) + placeOf(after)) / 2
+  yield* ledger.append(moving.seq, moving.branch, 'queued', LandingQueueFiles.movedDetail(next, 'notrecode')).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
 
   return yield* entriesNow(deps)
 })
@@ -291,10 +384,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       }),
   }),
   contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
-  contribute(landingReorder).impl({
-    name: 'file',
-    run: input => editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) }),
-  }),
+  contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
   contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
   contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
   contribute(landingFleetSetup).impl({

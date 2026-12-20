@@ -35,6 +35,8 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'fs.readImage', reason: 'the timeline image preview (base64 a page draws); agents read files with fs.read' },
 
+  { _tag: 'Internal', operation: 'fs.checkImages', reason: 'the timeline marks the image links it cannot draw; agents read files with fs.read' },
+
   { _tag: 'Internal', operation: 'fs.write', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
 
   { _tag: 'Internal', operation: 'fs.edit', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
@@ -97,4 +99,11 @@ export const entries: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background job shell.run started' },
 
   { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },
+
+  {
+    _tag: 'Internal',
+    operation: 'shell.guard',
+    reason:
+      "hook seam: a launched Claude Code or Codex session's shell hook (`notre agent-runtimes shell-hook`) checks each command against shell.run's guards",
+  },
 ]

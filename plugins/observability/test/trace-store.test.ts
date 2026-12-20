@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { memoryUsageStore, tracesGet, tracesList, usagePlugin } from '../src/index.ts'
 import { makeTracingPlugin, type TraceStoreOptions } from '../src/tracing-entry.ts'
@@ -45,6 +46,7 @@ describe('local trace store', () => {
         'correlation.id': 'turn-42',
         'scope.thread': 'th-1',
         'scope.project': 'notrecode',
+        'output.bytes': '31',
       })
       assert.notInclude(JSON.stringify(detail), 'secret prompt text')
     }).pipe(Effect.provide(services())),
@@ -88,6 +90,21 @@ describe('local trace store', () => {
           [2_000, 1],
         ],
       )
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('keeps the newest 5000 spans by default', () =>
+    Effect.gen(function* () {
+      yield* traced({}, kernel =>
+        Effect.forEach(
+          Array.from({ length: 2_501 }, (_, index) => index),
+          index => kernel.invoke(chatInvoke, { prompt: `p${index}`, costMicros: 1 }),
+          { discard: true },
+        ),
+      )
+      const sql = yield* SqlClient.SqlClient
+      const [row] = yield* sql<{ readonly spans: number }>`SELECT COUNT(*) AS spans FROM trace_spans`
+      assert.strictEqual(row?.spans, 5_000)
     }).pipe(Effect.provide(services())),
   )
 

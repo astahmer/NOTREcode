@@ -3,4 +3,4 @@ $ notre dsh inspect <dshfiles>/apply-patch
   skipped  service: fs: required Cordis service notrecode does not provide; the notrecode equivalent is tools-core fs.* operations
   skipped  service: workingDirectory: required Cordis service notrecode does not provide; the notrecode equivalent is the thread workspace (workspace-jj)
   skipped  service: sessions: required Cordis service notrecode does not provide; the notrecode equivalent is threads and agent-loop operations
-@dshfiles/apply-patch needs Cordis services notrecode does not provide (fs, workingDirectory, sessions); port it with the migrate-dsh-plugin skill onto tools-core fs.* operations, the thread workspace (workspace-jj), threads and agent-loop operations.
+@dshfiles/apply-patch needs Cordis services notrecode does not provide (fs, workingDirectory, sessions); port it as a native plugin (notre plugins create <id>) onto tools-core fs.* operations, the thread workspace (workspace-jj), threads and agent-loop operations.

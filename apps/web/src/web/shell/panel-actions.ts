@@ -2,6 +2,7 @@ import type { Panel } from '@notrecode/docklayout/tree'
 import type { PanelHeaderAction } from '@notrecode/docklayout/ui/view'
 import type { PageCommand, PanelAction } from '@notrecode/runtime-contracts/ui'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { Record } from 'effect'
 import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import type { ShellRegistry } from './shell-layout.ts'
 
@@ -34,6 +35,9 @@ const blockedBy = (options: {
     : undefined
 }
 
+/** An action's input with each `{panel}` value set to the panel it is drawn for, so a view open twice acts on its own instance. */
+const inputFor = (input: PanelAction['input'], panel: string) => (input === undefined ? {} : Record.map(input, value => (value === '{panel}' ? panel : value)))
+
 /**
  * A panel's actions as its kind declares them (`PanelKind.actions`), for the frame round it: each runs its page command
  * the way a palette row does (`run`, the shell's `PressedCommand`), so a click, a key and a WebMCP call take one path.
@@ -53,12 +57,13 @@ const actionsOf = <M>(options: {
     icon: action.icon !== undefined && isMask(action.icon) ? iconMasks[action.icon] : undefined,
     primary: action.primary === true,
     disabled: blockedBy({ action, registry: options.registry, commands, threadId: options.threadId }),
-    message: options.run({ id: action.command, input: action.input ?? {} }),
+    message: options.run({ id: action.command, input: inputFor(action.input, options.panel.id) }),
   }))
 }
 
 export class PanelActions {
   static readonly actsOnThread = actsOnThread
   static readonly blockedBy = blockedBy
+  static readonly inputFor = inputFor
   static readonly of = actionsOf
 }

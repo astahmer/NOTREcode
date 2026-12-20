@@ -330,6 +330,44 @@ describe('agent loop', () => {
     }),
   )
 
+  // Incident 2026-12-19 (trg_bd96f86b): a timer trigger meant to resume a turn that stopped on a spend limit called
+  // agent.run with nothing pending and failed NothingToRun every time; `retry: true` runs the last turn again.
+  live('agent.run with retry: true runs the last turn again when nothing is pending', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [{ text: ['first'] }, { text: ['again'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('hi')
+          yield* kernel.invoke(agentRun, { threadId, wait: true })
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
+          assert.strictEqual(refused._tag, 'NothingToRun', 'a plain run still needs new input')
+          assert.include(refused.hint ?? '', 'retry: true', 'the refusal names the way to run the last turn again')
+
+          const retried = yield* kernel.invoke(agentRun, { threadId, retry: true, wait: true })
+          assert.isTrue(retried.started)
+          assert.strictEqual(retried.state, 'completed')
+          assert.deepStrictEqual(
+            (yield* messagesOf(threadId)).flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))),
+            ['hi', 'first', 'again'],
+          )
+        }),
+      )
+
+      const empty = yield* scratch
+      yield* session(
+        { home: empty.home, workspace: empty.workspace, agentLoop: { defaultModel: model }, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'empty' })
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id, retry: true }))
+          assert.strictEqual(refused._tag, 'NothingToRun', 'a thread with no input has no last turn to run')
+        }),
+      )
+    }),
+  )
+
   live('a turn naming no model is refused even when models.recommend names a usable one: nothing picks a model', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -34,6 +34,30 @@ export const goalRowItem = {
 } satisfies UiContribution
 
 /**
+ * The thread's running goal in its context column (owner, 2026-12-18): what it is trying to do, how far its rounds got
+ * and why it is paused or blocked, folded to one line until read. It shows only while a goal exists, so a profile that
+ * ships goals off never meets an empty card.
+ */
+export const goalCard = {
+  _tag: 'ContextCard',
+  plugin: 'goals',
+  id: 'goal',
+  title: 'Goal',
+  icon: 'target',
+  rank: 310,
+  query: { operation: 'goals.get', input: { threadId: '{threadId}' } },
+  has: { field: 'goal' },
+  // A paused or blocked goal is what a person must look at; the reason is why it stopped.
+  needs: { field: 'goal.reason', reason: ['{goal.phase} · {goal.reason}'] },
+  summary: ['{goal.rounds}/{goal.maxRounds} rounds · {goal.phase}'],
+  facts: [
+    { label: 'Objective', value: ['{goal.objective}'] },
+    { label: 'Evidence', value: ['{goal.evidence}'] },
+    { label: 'Why it stopped', value: ['{goal.reason}'] },
+  ],
+} satisfies UiContribution
+
+/**
  * The open thread's goal on the status line: rounds spent of its budget and its phase, drawn by every client's generic
  * status-item reader. A thread with no goal fills no label, so the chip draws nothing.
  */
@@ -46,7 +70,7 @@ export const goalStatusItem = {
   label: ['goal {goal.rounds}/{goal.maxRounds} {goal.phase}'],
 } satisfies UiContribution
 
-const goalCommand = (options: { readonly verb: string; readonly title: string; readonly description: string }) =>
+const goalCommand = (options: { readonly verb: string; readonly title: string; readonly description: string; readonly icon: string }) =>
   ({
     _tag: 'ComposerCommand',
     plugin: 'goals',
@@ -54,6 +78,7 @@ const goalCommand = (options: { readonly verb: string; readonly title: string; r
     slash: `goal-${options.verb}`,
     title: options.title,
     description: options.description,
+    icon: options.icon,
     section: 'thread',
     run: { _tag: 'Operation', operation: `goals.${options.verb}`, input: { threadId: '{threadId}' } },
     needsThread: true,
@@ -65,7 +90,7 @@ const goalCommand = (options: { readonly verb: string; readonly title: string; r
  * `/goal-complete --evidence "…"`).
  */
 export const goalCommands = [
-  goalCommand({ verb: 'pause', title: 'Pause the goal', description: 'No more rounds until it is resumed; its rounds and budget are kept.' }),
-  goalCommand({ verb: 'resume', title: 'Resume the goal', description: 'Continue a paused or blocked goal.' }),
-  goalCommand({ verb: 'complete', title: 'Complete the goal', description: 'Mark it done, with the evidence that proves it.' }),
+  goalCommand({ verb: 'pause', title: 'Pause the goal', description: 'No more rounds until it is resumed; its rounds and budget are kept.', icon: 'pause' }),
+  goalCommand({ verb: 'resume', title: 'Resume the goal', description: 'Continue a paused or blocked goal.', icon: 'play' }),
+  goalCommand({ verb: 'complete', title: 'Complete the goal', description: 'Mark it done, with the evidence that proves it.', icon: 'circleCheck' }),
 ]

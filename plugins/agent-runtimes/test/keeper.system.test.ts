@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -251,6 +251,34 @@ describe('the keeper spool', () => {
         yield* KeeperClient.finish({ home: turn.home, runId: 'run-keeper-test' })
         yield* exited(turn.record.pid)
         assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: turn.home, runId: 'run-keeper-test' })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+
+  it.live(
+    "reports the CLI's end and exits even when a process the CLI left behind still holds the CLI's output",
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000, script: 'echo one; sleep 120 & echo two' })
+        const host = yield* Host
+        const childPid = yield* Ref.make(Option.none<number>())
+        yield* Effect.addFinalizer(() =>
+          Ref.get(childPid).pipe(
+            Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: pid => host.signalGroup({ pid, signal: 'SIGKILL' }) })),
+            Effect.ignore,
+          ),
+        )
+        const result = yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: null, end: true },
+          onAttached: handle => Ref.set(childPid, Option.fromNullishOr(handle.childPid)),
+          onLine: () => Effect.void,
+        }).pipe(Effect.scoped)
+        assert.strictEqual(result.exitCode, 0)
+        yield* KeeperClient.finish({ home: turn.home, runId: 'run-keeper-test' })
+        // Keepers on a fleet host stayed for days after their turn, held only by such a pipe (2026-12-20).
+        yield* exited(turn.record.pid)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )

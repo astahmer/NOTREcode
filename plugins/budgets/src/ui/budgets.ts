@@ -26,6 +26,7 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
 import { SpendChanges } from './spend-changes.ts'
@@ -303,14 +304,6 @@ const styles = {
   bar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
   end: css.class({ marginLeft: 'auto' }),
   head: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }),
-  meter: css.class({ height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  fill: css.class({
-    height: '100%',
-    backgroundColor: 'accent',
-    '&[data-state="unknown"]': { backgroundColor: 'fg-subtle' },
-    '&[data-state="alert"]': { backgroundColor: 'warning' },
-    '&[data-state="exhausted"]': { backgroundColor: 'danger' },
-  }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
   /** The runs one budget holds: one card each, so a phone scrolls them rather than reading a comma list. */
   held: css.class({ display: 'grid', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
@@ -336,30 +329,6 @@ const styles = {
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
   choiceRow: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', phone: { gap: 1 } }),
   choiceLabel: css.class({ flex: 'none', width: '4.5rem', fontSize: 'sm', fontWeight: 'medium', color: 'fg', phone: { width: '100%' } }),
-  segmented: css.class({
-    display: 'inline-flex',
-    flexWrap: 'wrap',
-    gap: 0.25,
-    padding: 0.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-  }),
-  segment: css.class({
-    border: 0,
-    paddingBlock: 0.5,
-    paddingInline: 1.25,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', boxShadow: 'control' },
-    phone: { minHeight: '44px' },
-  }),
   amountRow: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', phone: { alignItems: 'stretch' } }),
   saveSlot: css.class({ display: 'flex', alignSelf: 'flex-end', phone: { alignSelf: 'stretch' } }),
   /** A primary that waits for the sentence: it keeps its shape and reads as unavailable, never as a smaller button. */
@@ -491,6 +460,9 @@ const percentTone = { ok: panelClasses.chip, unknown: panelClasses.chip, alert: 
   string
 >
 
+/** The server already read the spend against the alert line, so the bar takes its state rather than a ramp of its own. */
+const meterTone = { ok: 'accent', unknown: 'neutral', alert: 'warning', exhausted: 'danger' } as const satisfies Record<BudgetStatus['state'], string>
+
 /** `$5.20 of $5.00 this month · forecast $6.10 · 1 run held`: GitHub's spend line, in the budget's own unit. */
 const spendLine = (status: BudgetStatus) =>
   [
@@ -532,17 +504,13 @@ const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetSta
           h.span.attr('data-budget-percent', String(status.percent)).class(percentTone[status.state]).children(`${status.percent}%`),
           removeButton(h, model, status.id, entry),
         ),
-      h.div
-        .class(styles.meter)
-        .attr('role', 'meter')
-        .attr('aria-label', `${budgetTitle(status)} ${status.percent}% spent`)
-        .children(
-          h.div
-            .class(styles.fill)
-            .attr('data-state', status.state)
-            .style({ width: `${Math.min(100, status.percent)}%` })
-            .children(),
-        ),
+      meterBar(h, {
+        key: `meter-${status.id}`,
+        value: status.percent,
+        label: `${budgetTitle(status)} ${status.percent}% spent`,
+        tone: meterTone[status.state],
+        size: 'md',
+      }),
       h.span.attr('data-budget-spend', '').class(panelClasses.rowMeta).children(spendLine(status)),
       ...(status.held.length === 0
         ? []
@@ -590,11 +558,7 @@ const unspentRow = BudgetsDef.fragment((h, model: BudgetsModel, entry: BudgetEnt
           h.span.class(panelClasses.chip).children('0%'),
           removeButton(h, model, entry.budget.id, entry),
         ),
-      h.div
-        .class(styles.meter)
-        .attr('role', 'meter')
-        .attr('aria-label', `${budgetTitle(entry.budget)} nothing spent`)
-        .children(),
+      meterBar(h, { key: `meter-${entry.budget.id}`, value: 0, label: `${budgetTitle(entry.budget)} nothing spent`, size: 'md' }),
       h.span
         .attr('data-budget-spend', '')
         .class(panelClasses.rowMeta)
@@ -631,23 +595,16 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
   }) =>
     h.div.class(styles.choiceRow).children(
       h.span.class(styles.choiceLabel).children(options.label),
-      h.div
-        .attr('id', options.id)
-        .attr('role', 'group')
-        .attr('aria-label', options.label)
-        .class(styles.segmented)
-        .children(
-          ...options.values.map(value =>
-            h.button
-              .key(value.value)
-              .attr('type', 'button')
-              .attr('aria-pressed', String(value.value === options.value))
-              .attr('data-choice', `${options.field}-${value.value}`)
-              .class(styles.segment)
-              .on('click', () => BudgetsMessage.Drafted({ field: options.field, value: value.value }))
-              .children(value.label),
-          ),
-        ),
+      h.div.attr('id', options.id).children(
+        PanelParts.segmented(h, {
+          label: options.label,
+          value: options.value,
+          options: options.values,
+          marker: `data-choice-${options.field}`,
+          choice: true,
+          onPick: value => BudgetsMessage.Drafted({ field: options.field, value }),
+        }),
+      ),
     )
   const formDraft = formDraftOf(model.draft)
   const problem = BudgetForm.problemOf(formDraft)

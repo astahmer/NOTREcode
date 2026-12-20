@@ -1,9 +1,10 @@
-import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
+import { makeNodeHttpServer } from '@notrecode/transport'
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
-import { WorkerNotBound } from './contracts.ts'
+import { type HostAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   type CoordinatorMessage,
@@ -230,6 +231,7 @@ interface ListenInput {
   readonly port: number
   readonly host: string
   readonly maxPayloadBytes: number
+  readonly webPort: number | undefined
 }
 
 export interface CoordinatorOptions {
@@ -237,6 +239,11 @@ export interface CoordinatorOptions {
   readonly port?: number
   readonly host?: string
   readonly maxPayloadBytes?: number
+  /**
+   * The port the web UI is served on (`server.port`). A browser opening the coordinator's address is redirected there
+   * instead of reading `Upgrade Required`; unset answers it 426 as before.
+   */
+  readonly webPort?: number | undefined
   /** A worker silent this long loses every lease it holds; its work is rescheduled. */
   readonly leaseTtlMs: number
   readonly heartbeatMs: number
@@ -340,7 +347,56 @@ const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade notrecode on 
  */
 const rejoinTokenTtlMs = 24 * 60 * 60 * 1000
 
-const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
+/**
+ * Where a browser that opened the coordinator's address belongs: the web UI on the same host name. Only a plain `GET`
+ * asking for HTML is sent there; a worker always upgrades, and any other request keeps the 426 a WebSocket endpoint owes.
+ */
+export const browserRedirectOf = (request: {
+  readonly method: string
+  readonly headers: Readonly<Record<string, string | undefined>>
+  readonly webPort: number | undefined
+}): string | undefined => {
+  if (request.webPort === undefined || request.method !== 'GET' || request.headers.upgrade !== undefined) return undefined
+  if (request.headers.accept?.includes('text/html') !== true) return undefined
+  const host = request.headers.host
+  if (host === undefined || !URL.canParse(`http://${host}`)) return undefined
+  return `http://${new URL(`http://${host}`).hostname}:${request.webPort}/`
+}
+
+const upgradeRequired = HttpServerResponse.text('Upgrade Required', { status: 426 })
+
+const openError = (cause: unknown) => new SocketServer.SocketServerError({ reason: new SocketServer.SocketServerOpenError({ cause }) })
+
+/** The coordinator's listener on Node: WebSocket upgrades are worker sessions, a browser's page load goes to the web UI. */
+const nodeListen = Effect.fn('coordinator listen')(function* (input: ListenInput) {
+  const server = yield* makeNodeHttpServer({
+    port: input.port,
+    host: input.host,
+    websocket: { clientTracking: false, maxPayload: input.maxPayloadBytes },
+  }).pipe(Effect.mapError(error => openError(error.cause)))
+
+  return SocketServer.SocketServer.of({
+    address: server.address,
+    run: <R, E, _>(handler: (socket: Socket.Socket) => Effect.Effect<_, E, R>) =>
+      Effect.scoped(
+        server
+          .serve(
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest
+              if (request.headers.upgrade?.toLowerCase() !== 'websocket') {
+                const location = browserRedirectOf({ method: request.method, headers: request.headers, webPort: input.webPort })
+                return location === undefined ? upgradeRequired : HttpServerResponse.redirect(location, { status: 302 })
+              }
+              const socket = yield* request.upgrade
+              yield* Effect.ignore(handler(socket))
+
+              return HttpServerResponse.empty()
+            }).pipe(Effect.catch(() => Effect.succeed(upgradeRequired))),
+          )
+          .pipe(Effect.andThen(Effect.never)),
+      ),
+  })
+})
 
 /**
  * How long a live session may go without a frame before the id behind it is up for replacement. Two heartbeats: one lost
@@ -372,6 +428,18 @@ const enrollmentRefusal = (options: {
 
 const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
   address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
+
+/** WebSocket's "Service Restart": a worker reads it as any lost coordinator and rejoins, which reaches the successor. */
+const serviceRestartCloseCode = 1012
+
+/** How often a coordinator whose pinned port is still held tries it again. */
+const rebindEvery = Schedule.spaced('1 second')
+
+const addressInUse = (error: SocketServer.SocketServerError) =>
+  error.reason._tag === 'SocketServerOpenError' &&
+  error.reason.cause instanceof Error &&
+  'code' in error.reason.cause &&
+  error.reason.cause.code === 'EADDRINUSE'
 
 /**
  * Accepts outbound worker connections, enrolls them with short-lived tokens and leases work to them.
@@ -487,8 +555,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
    */
   const keptToken = (token: string) =>
     Effect.gen(function* () {
-      if (kept.size === 0) return undefined
+      if (options.rejoinFile === undefined && kept.size === 0) return undefined
       const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+
+      // A token the process before this one issued after this one started (a worker that rejoined it during a hand-over)
+      // is in the file but not in memory yet: one re-read finds it.
+      if (!kept.has(sha256)) yield* loadTokens
 
       const stored = kept.get(sha256)
       return stored === undefined ? undefined : { sha256, issued: { expiresAt: stored.expiresAt, workerId: stored.workerId } }
@@ -717,12 +789,36 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     ).pipe(Effect.ignore)
 
   const listen = options.listen ?? nodeListen
-  const server = yield* listen({
+  const listenInput = {
     port: options.port ?? 0,
     host: options.host ?? '127.0.0.1',
     maxPayloadBytes: options.maxPayloadBytes ?? 256 * 1024 * 1024,
-  })
-  yield* Effect.forkScoped(server.run(serveConnection))
+    webPort: options.webPort,
+  }
+  // The listener lives in its own scope: a handed-over coordinator closes it to free the port for its successor while
+  // the connections it already serves keep running until their work ends (`handOver`).
+  const coordinatorScope = yield* Effect.scope
+  const listenerScope = yield* Scope.fork(coordinatorScope)
+  let listening = false
+  const firstBind = yield* Effect.exit(listen(listenInput).pipe(Scope.provide(listenerScope)))
+  // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
+  // exits. Failing here excluded the plugin for the successor's whole life once the predecessor left (2026-12-18).
+  if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
+    return yield* Effect.failCause(firstBind.cause)
+  const boundPort = Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
+  const serving = yield* Effect.forkScoped(
+    (Exit.isSuccess(firstBind)
+      ? Effect.succeed(firstBind.value)
+      : listen(listenInput).pipe(
+          Scope.provide(listenerScope),
+          Effect.retry({ schedule: rebindEvery, while: addressInUse }),
+          Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
+        )
+    ).pipe(
+      Effect.tap(() => Effect.sync(() => (listening = true))),
+      Effect.flatMap(server => server.run(serveConnection)),
+    ),
+  )
 
   const liveSession = (workerId: string) =>
     Effect.suspend(() => {
@@ -1141,6 +1237,25 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return yield* unexpectedReply(session, reply)
   })
 
+  /**
+   * Reads a worker's machine for the Host panel: what its own host monitor samples, answered over its session. Takes no
+   * slot, so a busy worker still answers. A worker from before host readings is refused before anything is sent.
+   */
+  const readHost = Effect.fn('worker read-host')(function* (input: { readonly workerId: string; readonly ask: HostAsk }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, ask: input.ask._tag })
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.readsHost !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode without host readings`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
+    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask: input.ask }))
+    if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
+    if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
+    return yield* unexpectedReply(session, reply)
+  })
+
   /** Drops a workspace's staged and active roots on a worker; fire-and-forget, because a lost worker holds nothing. */
   const releaseWorkspace = (workerId: string, workspaceId: string) =>
     Effect.suspend(() => {
@@ -1148,7 +1263,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return session?.status === 'live' ? session.connection.send({ _tag: 'WorkspaceRelease', workspaceId }) : Effect.void
     })
 
-  const address = server.address
   /**
    * The key a run's secrets are sealed to: only a live session that joined with a token bound to its id and advertised
    * one. Anything else is refused, never answered with an empty environment.
@@ -1178,7 +1292,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const liveCount = () => liveSessions().length
 
   return {
-    url: `ws://${options.host ?? '127.0.0.1'}:${portOf(address)}`,
+    url: `ws://${listenInput.host}:${boundPort}`,
     /** The free-disk floor this coordinator applies to every placement; a caller names it in its refusal. */
     minFreeDiskBytes,
     events,
@@ -1282,6 +1396,34 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
         return left
       }),
+    /**
+     * A `notre serve` hand-over: the successor's coordinator waits for this port. Stops listening at once, so the
+     * successor binds it on its next try, takes no new work here, and closes each session once the work it holds ends
+     * (or at `timeoutMs`) with 1012, which a worker reads as a restarted coordinator and rejoins — the successor now.
+     * Answers how many sessions it handed over.
+     */
+    handOver: (timeoutMs: number) =>
+      Effect.gen(function* () {
+        // Still waiting for the port: stop asking. Serving already: only the listener goes, its connections stay.
+        if (!listening) yield* Fiber.interrupt(serving)
+        // The port is free once the close starts; its end waits for the connections below, so it is not waited for here.
+        yield* Effect.forkIn(Scope.close(listenerScope, Exit.void), coordinatorScope)
+        const handed = liveSessions()
+        for (const session of handed) session.draining = true
+        yield* Effect.forEach(
+          handed,
+          session =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const updates = yield* PubSub.subscribe(events)
+                while (inFlight(session) > 0 && session.status === 'live') yield* PubSub.take(updates)
+              }),
+            ).pipe(Effect.timeoutOption(timeoutMs), Effect.andThen(markLost(session, 'the server handed over to its successor', serviceRestartCloseCode))),
+          { concurrency: 'unbounded', discard: true },
+        )
+
+        return handed.length
+      }).pipe(Effect.withSpan('fleet coordinator hand over')),
     /**
      * Takes one worker slot for work that is about to prepare, synchronously: the checks and the reservation happen in
      * one step, before the caller's first snapshot await, so two callers cannot both take the last free slot while
@@ -1413,6 +1555,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     activateWorkspace,
     runWorkspaceOperation,
     releaseWorkspace,
+    readHost,
   }
 })
 

@@ -8,12 +8,16 @@ import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose as markdownProse } from '@notrecode/web-plugin/markdown-blocks'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { Clock, Context, Effect, Layer, Record, Schema, Stream } from 'effect'
@@ -129,7 +133,7 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   /** Escape: the title reads as it did, and the item stays open. */
   RetitleCancelled: {},
   /** The open item's own menu (its ⋯ in the header): Rename and Generate title. */
-  ItemMenuToggled: {},
+  ItemMenuToggled: { open: Schema.Boolean },
   /** Generate title: the configured title routes suggest one, which opens in the rename field to keep or edit. */
   TitleAsked: {},
   TitleSuggested: { id: Schema.String, title: Schema.String },
@@ -159,7 +163,7 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Suggested: { entries: Schema.Array(TriageEntry) },
   /** A suggestion answered: accept applies it, dismiss turns it down until the item changes. */
   SuggestionAnswered: { id: Schema.String, accept: Schema.Boolean },
-  OverflowToggled: {},
+  OverflowToggled: { open: Schema.Boolean },
   FiltersCleared: {},
   /** A key on the board, its modifiers, whether it was typed into a field, and the card it was pressed on ('' elsewhere). */
   Keyed: { key: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean, alt: Schema.Boolean, editable: Schema.Boolean, at: Schema.String },
@@ -352,7 +356,7 @@ export class SuggestTitle extends Command.Service<SuggestTitle>()('backlog-islan
   )
 }
 
-class ReconcileBoard extends Command.Service<ReconcileBoard>()('backlog-island/ReconcileBoard', {
+export class ReconcileBoard extends Command.Service<ReconcileBoard>()('backlog-island/ReconcileBoard', {
   args: {},
   success: BacklogMessage,
 }) {
@@ -547,34 +551,6 @@ const styles = {
     phone: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.5, gap: 0.5, minHeight: '52px' },
     paneCompact: { paddingInline: 1 },
   }),
-  /** Board, List, Feed: one bordered segment of icon buttons, the pressed one raised. */
-  layouts: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    padding: 0.25,
-    gap: 0.25,
-    borderRadius: 'md',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-  }),
-  layoutButton: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    height: '24px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '40px', paddingInline: 1.5 },
-  }),
   /** A word that folds away in a narrow pane, leaving its glyph (the button keeps its aria-label). */
   wideOnly: css.class({ phone: { display: 'none' }, paneCompact: { display: 'none' } }),
   searchBox: css.class({
@@ -666,25 +642,6 @@ const styles = {
     animationTimingFunction: 'out',
     phone: { top: '56px', left: '8px', right: '8px', width: 'auto' },
   }),
-  menu: css.class({ width: '240px', gap: 0.25, padding: 0.5 }),
-  menuRow: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    minHeight: '32px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    phone: { minHeight: '44px' },
-  }),
-  menuRowOff: css.class({ color: 'fg-subtle', cursor: 'default', _hover: { backgroundColor: 'transparent' } }),
   optionRow: css.class({ display: 'grid', gridTemplateColumns: '88px minmax(0, 1fr)', alignItems: 'center', gap: 1 }),
   optionLabel: css.class({ color: 'fg-muted' }),
   check: css.class({
@@ -1395,8 +1352,7 @@ const styles = {
   }),
   sheetSection: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   subhead: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
-  progressBar: css.class({ flex: '0 0 64px', height: '4px', overflow: 'hidden', borderRadius: 'full', backgroundColor: 'bg-muted' }),
-  progressFill: css.class({ height: '100%', backgroundColor: 'success' }),
+  progressBar: css.class({ flex: '0 0 64px' }),
   plain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
   subRow: css.class({
     display: 'flex',
@@ -2528,21 +2484,38 @@ const displayPopover = ({ h, model }: Board) => {
     )
 }
 
-const overflowMenu = ({ h }: Board) =>
-  h.div
-    .key('overflow')
-    .attr('id', 'backlog-overflow')
-    .class(classes(styles.popover, styles.menu))
-    .attr('role', 'menu')
-    .children(
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'backlog-reconcile')
-        .attr('role', 'menuitem')
-        .class(styles.menuRow)
-        .on('click', () => BacklogMessage.Reconciled())
-        .children('Reconcile with trackers'),
-    )
+const overflowMenu = ({ h, model }: Board) =>
+  Menu(h, {
+    key: 'overflow',
+    props: { open: model.overflow, id: 'backlog-overflow', items: [{ value: 'reconcile', label: 'Reconcile with trackers' }], side: 'bottom', align: 'end' },
+    onEmit: {
+      Picked: () => BacklogMessage.Reconciled(),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => BacklogMessage.OverflowToggled({ open: true }),
+      RequestedClose: () => BacklogMessage.OverflowToggled({ open: false }),
+    },
+    view: (menu: MenuParts) =>
+      h.span.children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('id', 'backlog-more')
+          .class(styles.iconButton)
+          .attr('aria-label', 'More')
+          .children(h.span.class(iconMasks.dots).children()),
+        menu
+          .positioner(h.div.class(headerChip.positioner))
+          .children(
+            menu
+              .popup(h.div.class(headerChip.popup))
+              .children(
+                menu.item({ element: h.div, value: 'reconcile' }).attr('id', 'backlog-reconcile').class(headerChip.entry).children('Reconcile with trackers'),
+              ),
+          ),
+      ),
+  })
 
 const menuKinds = MenuKind.literals
 
@@ -2692,31 +2665,54 @@ const titleView = (h: Html.H<BacklogMessage>, item: Item, retitling: BacklogMode
 const titlingOff = 'Pick a model under Settings › Plugins › Backlog › Title routes'
 
 /** The open item's ⋯ menu, beside its rename (DSH's thread menu, Linear's issue menu). */
-const itemMenu = (h: Html.H<BacklogMessage>, titling: boolean) =>
-  h.div
-    .key('item-menu')
-    .attr('id', 'backlog-item-menu')
-    .class(classes(styles.popover, styles.menu))
-    .attr('role', 'menu')
-    .children(
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'backlog-item-rename')
-        .attr('role', 'menuitem')
-        .class(styles.menuRow)
-        .attr('aria-keyshortcuts', 'F2')
-        .on('click', () => BacklogMessage.RetitleBegan())
-        .children('Rename', h.span.class(styles.spacer).children(), h.span.class(styles.kbd).children('F2')),
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'backlog-item-generate-title')
-        .attr('role', 'menuitem')
-        .class(classes(styles.menuRow, !titling && styles.menuRowOff))
-        .attr('aria-disabled', titling ? undefined : 'true')
-        .attr('data-tip', titling ? undefined : titlingOff)
-        .on('click', () => (titling ? BacklogMessage.TitleAsked() : undefined))
-        .children('Generate title'),
-    )
+const itemMenu = (h: Html.H<BacklogMessage>, open: boolean, titling: boolean) =>
+  Menu(h, {
+    key: 'item-menu',
+    props: {
+      open,
+      id: 'backlog-item-menu',
+      items: [
+        { value: 'rename', label: 'Rename' },
+        { value: 'generate-title', label: 'Generate title', disabled: !titling },
+      ],
+      side: 'bottom',
+      align: 'end',
+    },
+    onEmit: {
+      Picked: ({ value }) => (value === 'rename' ? BacklogMessage.RetitleBegan() : BacklogMessage.TitleAsked()),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => BacklogMessage.ItemMenuToggled({ open: true }),
+      RequestedClose: () => BacklogMessage.ItemMenuToggled({ open: false }),
+    },
+    view: (menu: MenuParts) =>
+      h.span.children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('id', 'backlog-item-more')
+          .class(styles.iconButton)
+          .attr('aria-label', 'Item actions')
+          .children(h.span.class(iconMasks.dots).children()),
+        menu.positioner(h.div.class(headerChip.positioner)).children(
+          menu.popup(h.div.class(headerChip.popup)).children(
+            menu
+              .item({ element: h.div, value: 'rename' })
+              .attr('id', 'backlog-item-rename')
+              .attr('aria-keyshortcuts', 'F2')
+              .class(headerChip.entry)
+              .children('Rename', h.span.class(styles.spacer).children(), h.span.class(styles.kbd).children('F2')),
+            menu
+              .item({ element: h.div, value: 'generate-title' })
+              .attr('id', 'backlog-item-generate-title')
+              .attr('data-tip', titling ? undefined : titlingOff)
+              .class(headerChip.entry)
+              .children('Generate title'),
+          ),
+        ),
+      ),
+  })
 
 const sheet = ({ h, model }: Board) => {
   const detail = model.detail
@@ -2853,16 +2849,7 @@ const sheet = ({ h, model }: Board) => {
                 .on('click', () => BacklogMessage.Expanded())
                 .children(h.span.class(iconMasks.expand).children()),
             ]),
-        h.button
-          .attr('type', 'button')
-          .attr('id', 'backlog-item-more')
-          .class(styles.iconButton)
-          .attr('aria-label', 'Item actions')
-          .attr('aria-haspopup', 'menu')
-          .attr('aria-expanded', String(model.itemMenu))
-          .on('click', () => BacklogMessage.ItemMenuToggled())
-          .children(h.span.class(iconMasks.dots).children()),
-        ...(model.itemMenu ? [itemMenu(h, model.titling)] : []),
+        itemMenu(h, model.itemMenu, model.titling),
         h.button
           .attr('type', 'button')
           .attr('id', 'backlog-sheet-close')
@@ -2918,17 +2905,15 @@ const sheet = ({ h, model }: Board) => {
                   h.h4.class(styles.subhead).children(
                     'Sub-items',
                     h.span.class(styles.count).children(`${progress.done}/${progress.total}`),
-                    h.span
-                      .class(styles.progressBar)
-                      .attr('role', 'progressbar')
-                      .attr('aria-valuenow', String(progress.done))
-                      .attr('aria-valuemax', String(progress.total))
-                      .children(
-                        h.span
-                          .class(styles.progressFill)
-                          .attr('style', `display:block;width:${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%`)
-                          .children(),
-                      ),
+                    h.span.class(styles.progressBar).children(
+                      meterBar(h, {
+                        role: 'progressbar',
+                        value: progress.done,
+                        max: progress.total,
+                        label: `${progress.done} of ${progress.total} sub-items done`,
+                        tone: 'accent',
+                      }),
+                    ),
                   ),
                   h.ul.class(styles.plain).children(
                     ...detail.children.map(child => {
@@ -3049,22 +3034,13 @@ const header = (context: Board) => {
     .class(styles.head)
     .children(
       h.h2.class(srOnly).children('Board'),
-      h.div
-        .class(styles.layouts)
-        .attr('role', 'group')
-        .attr('aria-label', 'Layout')
-        .children(
-          ...BoardViews.layouts.map(layout =>
-            h.button
-              .attr('type', 'button')
-              .attr('id', `backlog-layout-${layout}`)
-              .class(styles.layoutButton)
-              .attr('aria-pressed', String(model.view.layout === layout))
-              .attr('aria-label', layoutNames[layout])
-              .on('click', () => BacklogMessage.Viewed({ view: { ...model.view, layout } }))
-              .children(h.span.class(layoutGlyphs[layout]).children(), h.span.class(styles.wideOnly).children(layoutNames[layout])),
-          ),
-        ),
+      PanelParts.segmented(h, {
+        label: 'Layout',
+        value: model.view.layout,
+        options: BoardViews.layouts.map(layout => ({ value: layout, label: layoutNames[layout], icon: layoutGlyphs[layout], labelHidden: 'narrow' })),
+        onPick: layout => BacklogMessage.Viewed({ view: { ...model.view, layout } }),
+        marker: 'data-backlog-layout',
+      }),
       h.div.class(styles.searchBox).children(
         h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true').children(),
         h.input
@@ -3099,14 +3075,7 @@ const header = (context: Board) => {
           h.span.class(styles.wideOnly).children('New'),
           h.span.class(classes(styles.kbd, styles.wideOnly)).children('C'),
         ),
-      h.button
-        .attr('type', 'button')
-        .attr('id', 'backlog-more')
-        .class(styles.iconButton)
-        .attr('aria-label', 'More')
-        .attr('aria-expanded', String(model.overflow))
-        .on('click', () => BacklogMessage.OverflowToggled())
-        .children(h.span.class(iconMasks.dots).children()),
+      overflowMenu(context),
     )
 }
 
@@ -3195,7 +3164,6 @@ const board = (context: Board) => {
       // Each overlay sits in a slot that is always drawn, so opening one never shifts the board, and a focused card
       // keeps the focus.
       h.div.key('display-slot').children(...(model.display ? [displayPopover(context)] : [])),
-      h.div.key('overflow-slot').children(...(model.overflow ? [overflowMenu(context)] : [])),
       model.error === ''
         ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
         : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(model.error),
@@ -3325,7 +3293,7 @@ export const BacklogNoDeps = BacklogDef.make({
     CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
     CaptureClosed: $ => ($.model.captureAsk === 'open' ? releaseCapture($.evolve({ capture: null })) : $.evolve({ capture: null }).run(focusNew)),
     CardMenu: ($, { id }) => $.evolve({ caret: id, picked: [id], menu: null, menuText: '' }),
-    OverflowToggled: $ => $.evolve({ overflow: !$.model.overflow, display: false }),
+    OverflowToggled: ($, { open }) => $.evolve({ overflow: open, display: false }),
     UrlViewOpened: ($, { view }) => ($.model.viewPicked ? $ : step($, showUrlView($.model, view))),
     UrlViewChanged: ($, { view }) => step($, showUrlView($.model, view)),
     ClosedSheet: $ => $.evolve({ selected: '', detail: null, itemMenu: false }),
@@ -3349,7 +3317,7 @@ export const BacklogNoDeps = BacklogDef.make({
     RetitleTyped: ($, { value }) => ($.model.retitling === null ? $ : $.evolve({ retitling: { ...$.model.retitling, title: value } })),
     RetitleCommitted: $ => step($, retitled($.model)),
     RetitleCancelled: $ => $.evolve({ retitling: null }),
-    ItemMenuToggled: $ => $.evolve({ itemMenu: !$.model.itemMenu }),
+    ItemMenuToggled: ($, { open }) => $.evolve({ itemMenu: open }),
     TitleAsked: $ =>
       $.model.detail === null || !$.model.titling
         ? $

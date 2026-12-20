@@ -17,12 +17,12 @@ import { registryVersions } from '../src/slot-items.ts'
 describe('the page seams a plugin view reads', () => {
   it.effect('turns: a view reads the steps the shell provides', () =>
     Effect.gen(function* () {
-      pageTurns.provide(() => Stream.make({ threadId: 't1', state: 'running', refresh: true }, { threadId: 't1', state: null, refresh: true }))
+      pageTurns.provide(() => Stream.make({ threadId: 't1', state: 'running' }, { threadId: 't1', state: null }))
       const kernel = yield* SceneKernel.make({ scene: 'turns', fixtures: [] })
       const steps = yield* Stream.runCollect(pageTurns.steps).pipe(Effect.provideService(KernelClient, KernelClient.of(kernel.client)))
       assert.deepStrictEqual(steps, [
-        { threadId: 't1', state: 'running', refresh: true },
-        { threadId: 't1', state: null, refresh: true },
+        { threadId: 't1', state: 'running' },
+        { threadId: 't1', state: null },
       ])
     }),
   )

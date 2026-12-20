@@ -45,6 +45,9 @@ describe('fleet launcher config', () => {
     const config = configOf(conf)
     assert.deepStrictEqual(config.landers, ['m1', 'wsl-box', 'cachy'])
     assert.deepStrictEqual(config.never, ['wsl-box', 'emi'])
+    assert.deepStrictEqual(config.limits.lanes, 2)
+    assert.deepStrictEqual(configOf(`${conf}\nlanes=3`).limits.lanes, 3)
+    assert.deepStrictEqual(configOf(`${conf}\nlanes=0`).limits.lanes, 2)
     assert.deepStrictEqual(Option.getOrNull(config.statsCommand), 'ssh -n m1 "cd /x && node gates-main.ts stats"')
     assert.deepStrictEqual(Option.getOrNull(config.retakeMain), "ssh m1 'cd ~/fleet && PATH=$PATH:/opt/bin nohup bash retake.sh &'")
     assert.deepStrictEqual(config.hosts.get('cachy'), {

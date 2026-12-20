@@ -3,18 +3,18 @@ import { ComposerHeight } from '../src/ui/composer-height.ts'
 
 /**
  * Owner 2026-12-17: a long prompt made the composer tall and nothing made it shorter. A drag of its top edge sets the
- * field's ceiling, kept between one line and four fifths of the window.
+ * field's ceiling, kept between one line and half of the chat view (owner 2026-12-18).
  */
 describe('the composer height a drag sets', () => {
   it('keeps one line at least, so a drag down never hides the field', () => {
-    assert.strictEqual(ComposerHeight.clamp({ height: 10, viewport: 900 }), 44)
+    assert.strictEqual(ComposerHeight.clamp({ height: 10, view: 900 }), 44)
   })
 
-  it('keeps a strip of the conversation in sight at most', () => {
-    assert.strictEqual(ComposerHeight.clamp({ height: 2_000, viewport: 900 }), 720)
+  it('leaves the conversation half of the chat view at most', () => {
+    assert.strictEqual(ComposerHeight.clamp({ height: 2_000, view: 900 }), 450)
   })
 
   it('takes a height in between as dragged, in whole pixels', () => {
-    assert.strictEqual(ComposerHeight.clamp({ height: 180.6, viewport: 900 }), 181)
+    assert.strictEqual(ComposerHeight.clamp({ height: 180.6, view: 900 }), 181)
   })
 })

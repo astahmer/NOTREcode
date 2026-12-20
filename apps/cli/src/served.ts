@@ -6,6 +6,7 @@ import { HttpClient, HttpClientRequest } from 'effect/http'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
+import { serviceUnit } from './serve-unit.ts'
 import { serversOf } from './servers-config.ts'
 import { sharedServerSlots } from './shared-server/attach.ts'
 import { versionLabel } from './version.ts'
@@ -42,6 +43,12 @@ export const ServedAddress = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   /** The service unit that runs this server (`notre serve install`), which a takeover keeps it under (`./serve-unit.ts`). */
   unit: Schema.optionalKey(Schema.String),
+  /**
+   * The `--host` a person started it with (a successor inherits its predecessor's), which `notre serve --restart` keeps;
+   * absent when it bound what the config names. Not the `pinnedHost` an earlier build wrote: that build also recorded the
+   * `--host` an older predecessor forwarded on every restart, which pinned loopback over `server.lan.enabled`.
+   */
+  explicitHost: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -89,7 +96,13 @@ const versionOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
  * Records the bound address of this `notre serve`: a temporary neighbour named for this pid (two servers recording at once never
  * share one) renamed over the path, mode 0600, like the slot files.
  */
-const record = (options: { readonly home: string; readonly url: string; readonly hot?: boolean; readonly version?: string | undefined }) =>
+const record = (options: {
+  readonly home: string
+  readonly url: string
+  readonly hot?: boolean
+  readonly version?: string | undefined
+  readonly explicitHost?: string | undefined
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -109,7 +122,8 @@ const record = (options: { readonly home: string; readonly url: string; readonly
       build,
       hot: options.hot === true,
       version: options.version ?? versionLabel,
-      ...Option.match(yield* configOption('NOTRECODE_SERVE_UNIT'), { onNone: () => ({}), onSome: unit => ({ unit }) }),
+      ...(options.explicitHost === undefined ? {} : { explicitHost: options.explicitHost }),
+      ...Option.match(Option.fromNullishOr(yield* serviceUnit.current), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
@@ -191,6 +205,7 @@ export interface LiveServer {
   readonly version: string | undefined
   /** The service unit that runs it, `undefined` when none does. */
   readonly unit: string | undefined
+  readonly explicitHost: string | undefined
 }
 
 /** The live `notre serve` of this home, `None` when none recorded one or it no longer answers. */
@@ -215,6 +230,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       hot: address.value.hot === true,
       version: address.value.version,
       unit: address.value.unit,
+      explicitHost: address.value.explicitHost,
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 

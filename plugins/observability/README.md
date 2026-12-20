@@ -83,7 +83,7 @@ not built; the hour grain covers it.
       "tracing": {
         "enabled": true,
         "config": {
-          "store": { "maxSpans": 20000, "maxAgeHours": 168, "maxQueue": 4096 },
+          "store": { "maxSpans": 5000, "maxAgeHours": 168, "maxQueue": 4096 },
           "otlp": {
             "endpoint": "http://localhost:4318",
             "headers": { "authorization": "secret:OTLP_TOKEN" },

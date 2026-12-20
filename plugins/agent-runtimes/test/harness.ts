@@ -20,6 +20,7 @@ import type { ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtim
 import type { ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
 import {
   CliLedger,
+  antigravityRuntime,
   claudeCodeRuntime,
   codexRuntime,
   copilotRuntime,
@@ -35,7 +36,7 @@ import {
 const NoConfig = Schema.Struct({})
 
 /** Provides a plugin's spawner from the test entry point, as the real CLI does at boot. */
-const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
+export const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,
@@ -83,6 +84,7 @@ export const scratch = Effect.gen(function* () {
     fakeCopilot: yield* path.fromFileUrl(new URL('./fixtures/fake-copilot.mjs', import.meta.url)),
     fakeOpencode: yield* path.fromFileUrl(new URL('./fixtures/fake-opencode.mjs', import.meta.url)),
     fakePi: yield* path.fromFileUrl(new URL('./fixtures/fake-pi.mjs', import.meta.url)),
+    fakeAntigravity: yield* path.fromFileUrl(new URL('./fixtures/fake-antigravity.mjs', import.meta.url)),
     fakeVibe: yield* path.fromFileUrl(new URL('./fixtures/fake-vibe.mjs', import.meta.url)),
     // The executable `fakeProtocol` stands for: the CLI of a provider whose protocol this repository does not ship.
     protocolCli: yield* path.fromFileUrl(fakeProtocolCli),
@@ -108,6 +110,8 @@ const runtimeModes = [
   'vibe-api-key',
   'pi',
   'pi-hang',
+  'antigravity',
+  'antigravity-hang',
 ] as const
 
 export type RuntimeMode = (typeof runtimeModes)[number]
@@ -119,6 +123,7 @@ export interface SessionOptions {
   readonly fakeCopilot: string
   readonly fakeOpencode: string
   readonly fakePi: string
+  readonly fakeAntigravity: string
   readonly fakeVibe: string
   readonly protocolCli: string
   readonly mode: RuntimeMode | 'protocols'
@@ -130,6 +135,7 @@ export interface SessionOptions {
         readonly remoteStallMs?: number
         readonly globalInstructions?: boolean
         readonly waitForSignIn?: boolean
+        readonly quotaResume?: boolean
         readonly keeperAttachTimeoutMs?: number
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
@@ -203,6 +209,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'pi' || options.mode === 'pi-hang') {
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(piRuntime(pi), NodeServices.layer))
+  }
+  if (options.mode === 'antigravity' || options.mode === 'antigravity-hang') {
+    const antigravity = { binary: process.execPath, args: [options.fakeAntigravity, ...(options.mode === 'antigravity-hang' ? ['--fake-hang'] : [])] }
+    runtimes.push(withSpawner(antigravityRuntime(antigravity), NodeServices.layer))
   }
   // A protocol this repository does not ship: the provider's definition, and the protocols its boot resolves from the
   // `Protocols` layer rather than from an argument to one runtime.

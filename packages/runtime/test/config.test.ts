@@ -78,7 +78,14 @@ describe('config merge', () => {
       const explicit = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
       assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/notrecode.sqlite` })
       // `server.restartReadyMs` says how long `notre serve --restart` waits for the next server: 2 minutes by default.
-      assert.deepStrictEqual(explicit.server, { host: '127.0.0.1', port: 7340, tokens: [], expose: ['@default'], restartReadyMs: 120_000 })
+      assert.deepStrictEqual(explicit.server, {
+        host: '127.0.0.1',
+        port: 7340,
+        lan: { enabled: false, host: '0.0.0.0' },
+        tokens: [],
+        expose: ['@default'],
+        restartReadyMs: 120_000,
+      })
       assert.deepStrictEqual(explicit.participant, { id: 'local', kind: 'human' }, 'the default identity of local calls')
       assert.deepStrictEqual([explicit.plugins.load, explicit.approvals.mode], ['watch', 'ask'])
       const fallback = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ HOME: dirs.project })))
@@ -87,6 +94,16 @@ describe('config merge', () => {
       assert.include(error.message, 'Set NOTRECODE_HOME')
     }).pipe(Effect.provide(platform)),
   )
+
+  it('LAN listening is off by default; on, it binds its own host unless server.host names one', () => {
+    const merged = (server: NonNullable<Parameters<typeof mergeConfig>[0]['installation']['server']>) =>
+      mergeConfig({ home: '/h', project: null, join, resolve, installation: { server }, projectFile: {} }).server
+    assert.deepStrictEqual([merged({}).host, merged({}).lan], ['127.0.0.1', { enabled: false, host: '0.0.0.0' }])
+    assert.strictEqual(merged({ lan: { enabled: true } }).host, '0.0.0.0')
+    assert.strictEqual(merged({ lan: { enabled: true, host: '192.168.1.44' } }).host, '192.168.1.44')
+    assert.strictEqual(merged({ host: '127.0.0.1', lan: { enabled: true } }).host, '127.0.0.1', 'an explicit server.host wins')
+    assert.strictEqual(merged({ lan: { enabled: false, host: '0.0.0.0' } }).host, '127.0.0.1')
+  })
 
   it.effect('decode errors name the file, the key and how to recover', () =>
     Effect.gen(function* () {

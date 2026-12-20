@@ -12,50 +12,22 @@ import { BellMessage, Configure, Count, InboxBellNoDeps, rememberCounts } from '
 describe('the bell’s first frame', () => {
   it.effect('wears the last counts before inbox.counts answers, then the answer, which the next load starts from', () =>
     Effect.gen(function* () {
-      globalThis.localStorage.setItem(
-        'notrecode.inbox.bell-counts',
-        JSON.stringify({ unread: 40, forYou: 30, needsAction: 1, agents: 9, forYouAndNeedsAction: 31 }),
-      )
-      const s = yield* HtmlScene.make(InboxBellNoDeps, {})
-      s.resolve(Configure, BellMessage.Configured({ compact: true }))
-        .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('31')
-        .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1, forYouAndNeedsAction: 2 }))
-        .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('2')
-      // The Count command keeps each answer it reads for the next load.
-      yield* rememberCounts({ unread: 3, forYou: 2, needsAction: 0, agents: 1, forYouAndNeedsAction: 2 })
-      const next = yield* HtmlScene.make(InboxBellNoDeps, {})
-      next
-        .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('2')
-        .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1, forYouAndNeedsAction: 2 }))
-      globalThis.localStorage.removeItem('notrecode.inbox.bell-counts')
-    }),
-  )
-
-  it.effect('wears inbox.counts’ forYouAndNeedsAction, the count the Notifications panel badges, not a sum of its own', () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(InboxBellNoDeps, {})
-      s.resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 9, forYou: 0, needsAction: 0, agents: 2, forYouAndNeedsAction: 7 }))
-        .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('7')
-      globalThis.localStorage.removeItem('notrecode.inbox.bell-counts')
-    }),
-  )
-
-  it.effect('a device that kept counts before forYouAndNeedsAction existed draws no pill until inbox.counts answers', () =>
-    Effect.gen(function* () {
       globalThis.localStorage.setItem('notrecode.inbox.bell-counts', JSON.stringify({ unread: 40, forYou: 30, needsAction: 1, agents: 9 }))
       const s = yield* HtmlScene.make(InboxBellNoDeps, {})
       s.resolve(Configure, BellMessage.Configured({ compact: true }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toBeAbsent()
-        .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1, forYouAndNeedsAction: 2 }))
+        .toHaveText('40')
+        .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1 }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
-        .toHaveText('2')
+        .toHaveText('3')
+      // The Count command keeps each answer it reads for the next load.
+      yield* rememberCounts({ unread: 3, forYou: 2, needsAction: 0, agents: 1 })
+      const next = yield* HtmlScene.make(InboxBellNoDeps, {})
+      next
+        .resolve(Configure, BellMessage.Configured({ compact: true }))
+        .expect(Locator.attr('data-badge', 'open-notifications'))
+        .toHaveText('3')
+        .resolve(Count, BellMessage.Counted({ unread: 3, forYou: 2, needsAction: 0, agents: 1 }))
       globalThis.localStorage.removeItem('notrecode.inbox.bell-counts')
     }),
   )

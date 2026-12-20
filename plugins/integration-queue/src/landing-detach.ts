@@ -1,5 +1,5 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Duration, Effect, Option } from 'effect'
+import { Duration, Effect, FileSystem, Option } from 'effect'
 
 /**
  * The consumer's detach seam (2026-12-14): what a turn starts or reads may never be waited on past its window. The stall
@@ -33,6 +33,27 @@ export const backgroundHook = (input: { readonly fleet: string; readonly command
       }),
     )
   }).pipe(Effect.ignore)
+
+export class HookRules {
+  /** A `.ts` hook runs under node, anything else under bash: `bash main-check.ts` kept main-check dead 2026-12-17..20. */
+  static command(script: string) {
+    return `${script.endsWith('.ts') ? 'node' : 'bash'} '${script.replaceAll("'", "'\\''")}'`
+  }
+
+  /** `key=path does not exist` for each configured hook whose file is gone; the consumer refuses to start on any. */
+  static missing = Effect.fnUntraced(function* (hooks: ReadonlyArray<{ readonly key: string; readonly script: Option.Option<string> }>) {
+    const fs = yield* FileSystem.FileSystem
+    const configured = hooks.flatMap(hook => Option.toArray(Option.map(hook.script, script => ({ key: hook.key, script }))))
+    const gone = yield* Effect.filter(configured, hook =>
+      fs.exists(hook.script).pipe(
+        Effect.map(found => !found),
+        Effect.orElseSucceed(() => true),
+      ),
+    )
+
+    return gone.map(hook => `${hook.key}=${hook.script} does not exist`)
+  })
+}
 
 /** A read the consumer's turn may not wait on forever: none once it passes `seconds` (a stuck host or ssh). */
 export const readWithin = <A, E>(input: { readonly seconds: number; readonly effect: Effect.Effect<A, E> }): Effect.Effect<Option.Option<A>, E> =>

@@ -53,9 +53,7 @@ const mounted = (compact: boolean) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(InboxBellNoDeps, {})
 
-    return s
-      .resolve(Configure, BellMessage.Configured({ compact }))
-      .resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2, forYouAndNeedsAction: 3 }))
+    return s.resolve(Configure, BellMessage.Configured({ compact })).resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }))
   })
 
 describe('the inbox bell', () => {
@@ -64,32 +62,28 @@ describe('the inbox bell', () => {
     assert.strictEqual(notificationsLauncher.slot, 'shell.rail-foot')
   })
 
-  it.effect('wears the unread For you and Needs action rows, in danger while something needs the person', () =>
+  it.effect('wears the unread rows, in danger while something needs the person', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('5')
       s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'danger')
-      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
+      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 5 waiting')
       const quiet = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0, forYouAndNeedsAction: 0 }))
+        .resolve(Count, BellMessage.Counted({ unread: 0, forYou: 0, needsAction: 0, agents: 0 }))
       quiet.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
       quiet.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
     }),
   )
 
-  it.effect('never badges the Agents tab: 56 unread runs and nothing for you leave the bell bare (owner 2026-12-15)', () =>
+  it.effect('badges the finished turns the Agents tab holds: only threads the person wrote in reach it (owner 2026-12-19)', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(InboxBellNoDeps, {}))
         .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 56, forYou: 0, needsAction: 0, agents: 56, forYouAndNeedsAction: 0 }))
-      s.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
-      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications')
-      const mixed = (yield* HtmlScene.make(InboxBellNoDeps, {}))
-        .resolve(Configure, BellMessage.Configured({ compact: true }))
-        .resolve(Count, BellMessage.Counted({ unread: 59, forYou: 2, needsAction: 1, agents: 56, forYouAndNeedsAction: 3 }))
-      mixed.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('3')
-      mixed.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 3 waiting')
+        .resolve(Count, BellMessage.Counted({ unread: 4, forYou: 0, needsAction: 0, agents: 4 }))
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('4')
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveAttribute('data-tone', 'accent')
+      s.expect(Locator.attr('id', 'open-notifications')).toHaveAttribute('aria-label', 'Notifications, 4 waiting')
     }),
   )
 
@@ -106,15 +100,40 @@ describe('the inbox bell', () => {
       s.expect(Locator.attr('data-inbox-row', 'n2')).toBeAbsent()
       s.expect(Locator.attr('data-inbox-filter', 'for-you')).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.attr('data-inbox-filter', 'for-you')).toHaveText('For you2')
-      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action1')
+      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action')
       s.expect(Locator.attr('data-inbox-filter', 'agents')).toHaveText('Agents2')
       s.click(Locator.attr('data-inbox-filter', 'needs-action')).resolve(List, BellMessage.Listed({ filter: 'needs-action', rows: rows.slice(0, 1), now }))
       s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.attr('data-inbox-row', 'n1')).toExist()
       s.click(Locator.attr('data-inbox-filter', 'agents')).resolve(List, BellMessage.Listed({ filter: 'agents', rows: [], now }))
-      s.expect(Locator.text('No runs finished or failed.')).toExist()
+      s.expect(Locator.text('No finished turns.')).toExist()
       s.click(Locator.attr('data-inbox-read-all')).resolve(Write, BellMessage.Done())
     }),
+  )
+
+  it.effect(
+    'Mark read and Mark all read flip the rows and the badge before the write answers, and a failed write counts again and says so (owner 2026-12-19)',
+    () =>
+      Effect.gen(function* () {
+        const s = yield* mounted(true)
+        s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
+        s.click(Locator.attr('data-inbox-read', 'n1'))
+        s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(0)
+        s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('4')
+        s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action')
+        s.resolve(Write, BellMessage.Unwritten({ message: 'The inbox is locked. Try again, or open the Notifications panel.' })).resolve(
+          Count,
+          BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }),
+        )
+        s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('5')
+        s.expect(Locator.attr('role', 'alert')).toHaveText(/The inbox is locked\./u)
+        s.click(Locator.attr('data-inbox-filter', 'needs-action')).resolve(List, BellMessage.Listed({ filter: 'needs-action', rows: rows.slice(0, 1), now }))
+        s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(1)
+        s.click(Locator.attr('data-inbox-read-all'))
+        s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(0)
+        s.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
+        s.resolve(Write, BellMessage.Done())
+      }),
   )
 
   it.effect('a day heading reads that day’s unread rows, and only a day with some wears it (owner 2026-12-17)', () =>

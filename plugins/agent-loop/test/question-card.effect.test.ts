@@ -3,6 +3,8 @@ import { Locator } from '@effect/ui/testing'
 import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { composerEditorTag, PluginComposer } from '@notrecode/web-plugin/composer'
+import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
 import { questionTimelineCard } from '../src/ui-metadata.ts'
@@ -44,14 +46,30 @@ const question = (over: Partial<Question> = {}): Question => ({
 
 const answered = question({ status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
 
+/** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
+const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion> | ReturnType<typeof FitFrame>) => S }>(
+  s: S,
+  values: ReadonlyArray<Question>,
+): S => {
+  const shown = values.slice(0, 1).filter(value => value.status === 'open' && value.heldBy === undefined)
+  const fences = shown.flatMap(value => QuestionAnswer.richParts(value.question).flatMap(part => (part._tag === 'Html' ? [part.title || 'Preview'] : [])))
+  const choices = shown.flatMap(value => value.options.flatMap(option => (option.preview == null ? [] : [`Preview: ${option.label}`])))
+  // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
+  const framed = [...fences.map(label => FitFrame({ label, min: 48, max: 320 })), ...choices.map(label => FitFrame({ label, min: 48, max: 200 }))].reduce(
+    (scene, frame) => scene.expectMount(frame),
+    s,
+  )
+  return shown.some(value => value.allowCustom) ? framed.expectMount(PluginComposer.Completion({})) : framed
+}
+
 const loaded = (value: Question) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })),
+    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })), [value]),
   )
 
 const loadedMany = (values: ReadonlyArray<Question>) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [...values] })),
+    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [...values] })), values),
   )
 
 describe('the question card', () => {
@@ -71,6 +89,9 @@ describe('the question card', () => {
         .toExist()
         .expectHas(ReadQuestion.make())
         .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()] }))
+        .expectMount(PluginComposer.Completion({}))
+        .expectMount(FitFrame({ label: 'Preview: Yes', min: 48, max: 200 }))
+        .expectMount(FitFrame({ label: 'Preview: No', min: 48, max: 200 }))
         .expect(Locator.attr('data-question', 'open'))
         .toExist()
         .expect(Locator.attr('data-question-submit', 'q-1'))
@@ -101,6 +122,27 @@ describe('the question card', () => {
     }),
   )
 
+  // Owner 2026-12-18: the own answer was a bare textarea that could not reference a thread, a file or a skill.
+  it.effect('scene: the own answer is the lent thread composer, scoped to the thread, and Enter sends it', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded(question({ options: [] }))
+      s.expect(Locator.inside(Locator.attr('data-question-answer', 'q-1'), Locator.tag('textarea')))
+        .toBeAbsent()
+        // The lent `@` list binds only to a field inside a form beside its host.
+        .expect(Locator.inside(Locator.attr('data-question-own-answer-form', 'q-1'), Locator.tag(composerEditorTag)))
+        .toHaveAttribute('aria-label', 'Your answer')
+        .expect(Locator.attr('data-menu-id', 'question-answer-q-1-mentions'))
+        .toHaveAttribute('data-thread', 't-1')
+        .keydown(Locator.attr('aria-label', 'Your answer'), 'Enter')
+        .expectIgnored()
+      assert.deepStrictEqual(s.pending, [], 'Enter on an empty answer sends nothing')
+      s.fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'see @plans/09.md' })
+        .keydown(Locator.attr('aria-label', 'Your answer'), 'Enter')
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: [], custom: 'see @plans/09.md' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [answered] }))
+    }),
+  )
+
   it.effect('scene: Skip sends nothing chosen; a failed answer says why and keeps the card answerable', () =>
     Effect.gen(function* () {
       const s = yield* loaded(question())
@@ -122,7 +164,7 @@ describe('the question card', () => {
       s.expect(Locator.attr('data-question-use-reply', 'm-42'))
         .toHaveText('Use this reply')
         .click(Locator.attr('data-question-use-reply', 'm-42'))
-        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: [], custom: '' }, fromMessageId: 'm-42' }))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['No'], custom: 'after the review' }, fromMessageId: 'm-42' }))
         .resolve(
           AnswerQuestion,
           QuestionCardMessage.Loaded({
@@ -148,7 +190,7 @@ describe('the question card', () => {
         .expect(Locator.attr('data-question-submit', 'q-2'))
         .toHaveAttribute('disabled', '')
       second
-        .type(Locator.attr('aria-label', 'Your answer'), 'next week')
+        .fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'next week' })
         .click(Locator.attr('data-question-submit', 'q-2'))
         .expectHas(AnswerQuestion.make({ id: 'q-2', draft: { selected: [], custom: 'next week' } }))
       assert.deepStrictEqual(first.pending, [], 'the first card sent nothing')
@@ -250,7 +292,8 @@ describe('the question card', () => {
         .click(Locator.attr('data-question-skip', 'q-1'))
         .expect(Locator.attr('data-question-progress'))
         .toHaveText('2 / 2')
-        .type(Locator.attr('aria-label', 'Your answer'), 'next week')
+        .expectMount(PluginComposer.Completion({}))
+        .fireElement(PluginComposer.Editor, Locator.attr('aria-label', 'Your answer'), 'draft-input', { value: 'next week' })
         .click(Locator.attr('data-question-submit', 'q-2'))
         .expectHas(
           AnswerQuestions.make({
@@ -358,7 +401,7 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
-  it.effect('scene: the newest waiting card gathers the thread’s older question first, from a subagent, and Submit answers both', () =>
+  it.effect('scene: the newest waiting card leaves a subagent’s question to the dock and answers its own', () =>
     Effect.gen(function* () {
       const older = question({
         id: 'q-sub',
@@ -371,36 +414,19 @@ describe('a question rendered rich, recommended and gathered', () => {
       })
       const own = question({ id: 'q-own', question: 'Keep the old API?', options: [{ label: 'Yes' }, { label: 'No' }] })
       const s = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [older, own], thread: 't-1' })),
+        scene
+          .expectHas(ReadQuestion.make())
+          .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], pending: [older, own], thread: 't-1' }))
+          .expectMount(PluginComposer.Completion({})),
       )
       s.expect(Locator.attr('data-question-progress'))
-        .toHaveText('1 / 2')
-        .expect(Locator.attr('data-question-origin', 't-child'))
-        .toHaveText('Subagent · Migrate the schema')
-        .childEmit(RadioGroup, 'choices:q-sub', RadioGroupEvents.Picked({ value: 'Drop' }))
-        .click(Locator.attr('data-question-next', 'q-sub'))
+        .toBeAbsent()
         .expect(Locator.attr('data-question-origin'))
         .toBeAbsent()
-        .childEmit(RadioGroup, 'choices:q-own', RadioGroupEvents.Picked({ value: 'Yes' }))
-        .click(Locator.attr('data-question-submit', 'q-own'))
-        .expectHas(
-          AnswerQuestions.make({
-            entries: [
-              { id: 'q-sub', draft: { selected: ['Drop'], custom: '' }, skip: false },
-              { id: 'q-own', draft: { selected: ['Yes'], custom: '' }, skip: false },
-            ],
-          }),
-        )
-        .resolve(
-          AnswerQuestions,
-          QuestionCardMessage.Loaded({
-            questions: [{ ...own, status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } }],
-            pending: [],
-            thread: 't-1',
-          }),
-        )
-        .expect(Locator.attr('data-answer'))
-        .toHaveText('Answered: Yes')
+        .expect(Locator.attr('data-question-choice', 'Drop'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-choice', 'Yes'))
+        .toExist()
     }),
   )
 
@@ -420,6 +446,20 @@ describe('a question rendered rich, recommended and gathered', () => {
         .toBeAbsent()
       const held = yield* loaded(question({ id: 'q-held', header: 'Tone', heldBy: { threadId: 't-parent', until: 1_796_490_300_000 } }))
       held.expect(Locator.attr('data-question-waiting', 'q-held')).toHaveText('Tone — With the parent agent')
+    }),
+  )
+
+  it.effect('scene: a question a CLI run parked on is answered on the run card, so the timeline card only says it waits', () =>
+    Effect.gen(function* () {
+      const parked = question({ id: 'q-run', header: 'Layout', question: 'Which layout?', onRunCard: true })
+      const card = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
+        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [parked], pending: [parked], thread: 't-1' })),
+      )
+      card
+        .expect(Locator.attr('data-question-waiting', 'q-run'))
+        .toHaveText('Layout — Waiting')
+        .expect(Locator.attr('data-question-choice', 'Yes'))
+        .toBeAbsent()
     }),
   )
 

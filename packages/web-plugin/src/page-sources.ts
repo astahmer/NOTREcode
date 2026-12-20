@@ -79,15 +79,13 @@ export const pageOperations = {
 export const slotSource = (): SlotSource => slots
 
 /**
- * One step of a turn as a thread list reads it: the thread, what it is doing now (`running`, `waiting` on a person, or
- * `null` once the turn ended) and whether the step changes the list itself (a thread's first step lists it, a finished
- * turn moves its age and place). The shell reduces `agent.events` to these, so a plugin's list needs no agent contract.
+ * One step of a turn as a thread list reads it: the thread, and what it is doing now (`running`, `waiting` on a person,
+ * or `null` once the turn ended). The shell reduces `agent.events` to these, so a plugin's list needs no agent contract.
  * A type only: the page's entry carries no Schema for it; a view decodes nothing, the shell built each step.
  */
 export interface TurnStep {
   readonly threadId: string
   readonly state: 'running' | 'waiting' | null
-  readonly refresh: boolean
 }
 
 type Steps = () => Stream.Stream<TurnStep, unknown, KernelClient>
@@ -114,7 +112,7 @@ export const pageTurns = {
   answeredHere: Stream.callback<TurnStep>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        const listener = (threadId: string) => void Queue.offerUnsafe(queue, { threadId, state: 'running', refresh: false })
+        const listener = (threadId: string) => void Queue.offerUnsafe(queue, { threadId, state: 'running' })
         answeredListeners.add(listener)
         return listener
       }),

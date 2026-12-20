@@ -9,9 +9,10 @@ import type { CliOutput, ProfileEnvironment } from './drivers.ts'
  * offers for that login, so a picker offers a (agent, model) pair the CLI can really run instead of a name it may refuse.
  *
  * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent and
- * no token is touched. The one profile file read is Codex's own model cache, which holds no credential. A CLI that documents no such channel gets no invented one: its
+ * no token is touched. The profile files read are the CLIs' own model caches (Codex's, Vibe's), which hold no credential. A CLI that documents no such channel gets no invented one: its
  * catalog is the ids this plugin keeps for that kind (`maintained-models.ts`) or the installation lists instead
- * (`cli.<kind>.models`), labelled `configured` so nothing calls them verified.
+ * (`cli.<kind>.models`), labelled `configured` so nothing calls them verified. `cli.<kind>.extraModels` adds ids to
+ * whatever list answers, each labelled `configured` on its own.
  */
 
 /** A CLI account kind (`api` keys have no CLI, and so no catalog). */
@@ -24,6 +25,8 @@ export interface CatalogReading {
   readonly aliases?: Readonly<Record<string, string>> | undefined
   /** `unread`: an account can read it, nobody asked yet (listing models never starts a CLI). */
   readonly state: 'discovered' | 'configured' | 'unread' | 'unavailable'
+  /** The ids among `ids` the installation added (`cli.<kind>.extraModels`): `configured`, whatever `state` says. */
+  readonly extra?: ReadonlyArray<string> | undefined
   /** One line a picker can show: what was read, or why nothing could be. Never a path, a token or a CLI's raw output. */
   readonly detail: string
 }
@@ -35,7 +38,8 @@ export interface CatalogReading {
  */
 interface CatalogSource {
   readonly args: ReadonlyArray<string>
-  readonly stdin: ReadonlyArray<string>
+  /** The control requests, given the profile's own directory (a session the CLI opens stays inside that profile). */
+  readonly stdin: (directory: string) => ReadonlyArray<string>
   /** The line that ends the read; absent, the read lasts until the CLI exits. */
   readonly done?: ((line: string) => boolean) | undefined
   /** None when the answer is not the shape this source knows (an older CLI, a refused request). */
@@ -91,7 +95,7 @@ const decodeClaudeInitialize = Schema.decodeUnknownOption(Schema.fromJsonString(
  */
 const claudeCatalog: CatalogSource = {
   args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
-  stdin: [JSON.stringify({ type: 'control_request', request_id: catalogRequestId, request: { subtype: 'initialize' } })],
+  stdin: () => [JSON.stringify({ type: 'control_request', request_id: catalogRequestId, request: { subtype: 'initialize' } })],
   done: line => line.includes(`"request_id":"${catalogRequestId}"`),
   parse: lines => {
     const line = Array.findLast(lines, each => each.includes(`"request_id":"${catalogRequestId}"`))
@@ -117,7 +121,7 @@ const claudeCatalog: CatalogSource = {
 
 const codexCatalog: CatalogSource = {
   args: ['app-server'],
-  stdin: [
+  stdin: () => [
     JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'notrecode', version: '0.1.0' } } }),
     JSON.stringify({ id: catalogRequestId, method: 'model/list', params: { limit: catalogPageLimit } }),
   ],
@@ -157,11 +161,13 @@ const CodexModelsCache = Schema.Struct({
 })
 const decodeCodexModelsCache = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelsCache))
 
-/** The cache file's name inside a Codex home (`CODEX_HOME`, the account's profile directory). */
-export const codexModelsCacheFile = 'models_cache.json'
+/** A reading a CLI's own cache file holds, and when the CLI fetched it. */
+interface CachedReading {
+  readonly reading: CatalogReading
+  readonly at: number
+}
 
-/** A reading from Codex's own cache and when Codex fetched it, or None when the text is not that cache. */
-export const codexCachedReading = (text: string): Option.Option<{ readonly reading: CatalogReading; readonly at: number }> =>
+const codexCachedReading = (text: string): Option.Option<CachedReading> =>
   Option.flatMap(decodeCodexModelsCache(text), cache => {
     const at = Date.parse(cache.fetched_at)
     // Codex's own picker lists only `visibility: list`; a hidden slug is a route it keeps for itself.
@@ -169,6 +175,60 @@ export const codexCachedReading = (text: string): Option.Option<{ readonly readi
     if (Number.isNaN(at) || Array.isReadonlyArrayEmpty(ids)) return Option.none()
     return Option.some({ at, reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Codex last fetched for this login` } })
   })
+
+/**
+ * What Vibe itself last fetched from Mistral's model catalog (`enable_model_catalog`, on by default): Vibe 3.2 caches it
+ * per account in `model_catalog_cache.json`, one entry per account it signed in with, each stamped in seconds. The file
+ * holds ids, labels and capabilities, no credential, so a model Mistral adds shows up once the account ran once.
+ */
+const VibeModelCatalogCache = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    stored_at_timestamp: Schema.Number,
+    payload: Schema.Struct({
+      models: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          capabilities: Schema.optionalKey(Schema.Struct({ completion_chat: Schema.optionalKey(Schema.Boolean) })),
+        }),
+      ),
+    }),
+  }),
+)
+const decodeVibeModelCatalogCache = Schema.decodeUnknownOption(Schema.fromJsonString(VibeModelCatalogCache))
+
+const vibeCachedReading = (text: string): Option.Option<CachedReading> =>
+  Option.flatMap(decodeVibeModelCatalogCache(text), cache => {
+    const newest = Object.values(cache).reduce<(typeof cache)[string] | undefined>(
+      (latest, entry) => (latest === undefined || entry.stored_at_timestamp > latest.stored_at_timestamp ? entry : latest),
+      undefined,
+    )
+    if (newest === undefined) return Option.none()
+    // A model Vibe's catalog marks as not chatting (an embedding, a transcriber) is not one a turn can run.
+    const ids = dedupe(newest.payload.models.filter(model => model.capabilities?.completion_chat !== false).map(model => model.id))
+    if (Array.isReadonlyArrayEmpty(ids)) return Option.none()
+    return Option.some({
+      at: newest.stored_at_timestamp * 1000,
+      reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Vibe last fetched for this login` },
+    })
+  })
+
+/**
+ * The model cache a kind's CLI keeps in its own home (the account's profile directory), read with no process. `alone`:
+ * the CLI has no catalog read, so its cache answers however old it is, instead of the kept list.
+ */
+export const profileModelCacheOf = (
+  kind: CliKind,
+): { readonly file: string; readonly parse: (text: string) => Option.Option<CachedReading>; readonly alone: boolean } | undefined => {
+  switch (kind) {
+    case 'codex':
+      return { file: 'models_cache.json', parse: codexCachedReading, alone: false }
+    case 'vibe':
+      return { file: 'model_catalog_cache.json', parse: vibeCachedReading, alone: true }
+    default:
+      return undefined
+  }
+}
 
 /**
  * A documented model identifier, as `opencode models` prints it: `<provider>/<model>` (`opencode-go/kimi-k3`,
@@ -184,7 +244,7 @@ export const opencodeModelIdentifier = /^[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z
  */
 const opencodeCatalog: CatalogSource = {
   args: ['models', '--standalone'],
-  stdin: [],
+  stdin: () => [],
   parse: lines => {
     const ids = dedupe(lines.map(line => line.trim()).filter(line => opencodeModelIdentifier.test(line)))
     return ids.length === 0 ? Option.none() : Option.some({ ids, state: 'discovered', detail: `${ids.length} model(s) from the CLI's own catalog` })
@@ -192,15 +252,68 @@ const opencodeCatalog: CatalogSource = {
 }
 
 /**
- * Why a kind has no catalog read. Claude Code, the Copilot CLI and Vibe document no non-interactive model list this
- * plugin can run without a sign-in prompt or a turn, so their catalog is the list this plugin keeps for them.
+ * The Copilot CLI's Agent Client Protocol answer to `session/new`: the models its own `/model` picker offers the login
+ * (`availableModels`), each flagged by whether the plan enables it. `auto` is the CLI's own choice, not a model to pick.
+ */
+const CopilotSessionNew = Schema.Struct({
+  id: Schema.Literal(catalogRequestId),
+  result: Schema.Struct({
+    models: Schema.Struct({
+      availableModels: Schema.Array(
+        Schema.Struct({
+          modelId: Schema.String,
+          _meta: Schema.optionalKey(Schema.Struct({ copilotEnablement: Schema.optionalKey(Schema.String) })),
+        }),
+      ),
+    }),
+  }),
+})
+const decodeCopilotSessionNew = Schema.decodeUnknownOption(Schema.fromJsonString(CopilotSessionNew))
+
+/**
+ * `copilot --acp` lists the login's models when a session opens, before any prompt: no message is sent and no token is
+ * spent. The session opens in the profile's own directory and is never prompted, so the CLI keeps it out of its session
+ * list; its empty state folder stays inside that profile.
+ */
+const copilotCatalog: CatalogSource = {
+  args: ['--acp'],
+  stdin: directory => [
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } }),
+    JSON.stringify({ jsonrpc: '2.0', id: catalogRequestId, method: 'session/new', params: { cwd: directory, mcpServers: [] } }),
+  ],
+  done: line => line.includes(`"id":"${catalogRequestId}"`),
+  parse: lines => {
+    const line = Array.findLast(lines, each => each.includes(`"id":"${catalogRequestId}"`))
+    if (Option.isNone(line)) return Option.none()
+    const decoded = decodeCopilotSessionNew(line.value)
+    if (Option.isNone(decoded))
+      return Option.some({ ids: [], state: 'unavailable', detail: 'the CLI answered its model list in a shape this version does not know; update notrecode' })
+    // A model the plan does not enable is not one a turn can run: the picker would offer a route the CLI refuses.
+    const ids = dedupe(
+      decoded.value.result.models.availableModels
+        .filter(model => model.modelId !== 'auto' && (model._meta?.copilotEnablement ?? 'enabled') === 'enabled')
+        .map(model => model.modelId),
+    )
+    return Option.some({
+      ids,
+      state: Array.isReadonlyArrayEmpty(ids) ? 'unavailable' : 'discovered',
+      detail: Array.isReadonlyArrayEmpty(ids) ? 'the CLI listed no model for this profile' : `${ids.length} model(s) from the CLI's own catalog`,
+    })
+  },
+}
+
+/**
+ * Why a kind has no catalog read, or what happens when its read did not answer. Vibe documents no non-interactive model
+ * list this plugin can run without a sign-in prompt or a turn: its list comes from its own cache once the account ran.
  */
 const catalogUnknown = {
   claude: 'Claude Code lists its models when a stream-json session starts; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   codex: 'Codex app-server lists its models; a profile whose app-server did not answer falls back to the ids AI accounts keeps for it.',
   opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
-  copilot: 'The Copilot CLI documents no non-interactive model list, so its catalog is the ids AI accounts keeps for it (cli.copilot.models replaces them).',
-  vibe: 'Vibe 3 documents no model list outside its session picker, so its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them).',
+  copilot: 'The Copilot CLI lists its models when an ACP session opens; a profile that did not answer falls back to the ids AI accounts keeps for it.',
+  vibe: 'Vibe lists its models once the account ran a turn (its own model cache); until then its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them, cli.vibe.extraModels adds to them).',
+  antigravity:
+    'agy lists its models with `agy models` only after a network fetch; its catalog is the ids AI accounts keeps for it (cli.antigravity.models replaces them, cli.antigravity.extraModels adds to them).',
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */
@@ -212,8 +325,35 @@ const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
       return claudeCatalog
     case 'opencode':
       return opencodeCatalog
+    case 'copilot':
+      return copilotCatalog
     default:
       return undefined
+  }
+}
+
+/**
+ * A reading with the installation's own additions (`cli.<kind>.extraModels`) after its ids: an id the reading already
+ * lists keeps its own label, each new one is `extra`. A reading that listed nothing becomes `configured` with them.
+ */
+export const withExtraModels = ({
+  reading,
+  extraModels,
+  kind,
+}: {
+  readonly reading: CatalogReading
+  readonly extraModels: ReadonlyArray<string>
+  readonly kind: CliKind
+}): CatalogReading => {
+  const extra = dedupe(extraModels).filter(id => !reading.ids.includes(id))
+  if (Array.isReadonlyArrayEmpty(extra)) return reading
+  const added = `${extra.length} added by cli.${kind}.extraModels.`
+  return {
+    ...reading,
+    ids: [...reading.ids, ...extra],
+    extra,
+    state: reading.state === 'discovered' ? 'discovered' : 'configured',
+    detail: `${reading.detail} ${added}`,
   }
 }
 
@@ -227,6 +367,8 @@ interface CatalogRead {
   readonly args: ReadonlyArray<string>
   /** The profile's environment: the account the read answers for, selected by environment only. */
   readonly environment: ProfileEnvironment
+  /** The profile's own directory, where a session the read opens is kept. */
+  readonly directory: string
   /** The ids this kind falls back to: the installation's `cli.<kind>.models`, else the plugin's maintained list. */
   readonly configured: ReadonlyArray<string>
   /** The aliases among `configured` and the ids they resolve to, kept with them. */
@@ -246,7 +388,12 @@ export const readCatalog = Effect.fn('catalog read')(function* (input: CatalogRe
   const configuredReading = (why: string): CatalogReading =>
     configured.length === 0
       ? { ids: [], state: 'unavailable', detail: why }
-      : { ids: configured, aliases: input.configuredAliases, state: 'configured', detail: `${why} Listing the ${configured.length} kept id(s).` }
+      : {
+          ids: configured,
+          aliases: input.configuredAliases,
+          state: 'configured',
+          detail: `${why} Listing the ${configured.length} kept id(s): cli.${input.kind}.models replaces them, cli.${input.kind}.extraModels adds to them.`,
+        }
   if (source === undefined) return configuredReading(catalogUnknown[input.kind])
   const output = yield* (
     input.runner
@@ -255,7 +402,7 @@ export const readCatalog = Effect.fn('catalog read')(function* (input: CatalogRe
         args: [...input.args, ...source.args],
         environment: input.environment,
         cwd: input.cwd,
-        stdin: source.stdin,
+        stdin: source.stdin(input.directory),
         done: source.done,
         timeout: input.timeout,
       })

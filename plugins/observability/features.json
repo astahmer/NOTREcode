@@ -271,7 +271,7 @@
     {
       "id": "analytics",
       "title": "Which operation is slow, and which one fails",
-      "summary": "analytics.operations totals the spans the local trace store already kept, one row per operation, busiest first: calls, failures, failure rate and the nearest-rank p50/p95 of the calls' own durations, over an optional since window, narrowed to one plugin and cut to a limit (default 20). The plugin column is the plugin the live generation says serves the operation today, so an operation written by a plugin that is no longer loaded reads as none instead of failing the report. One bounded query: the 200 busiest operations are totalled, and no span attribute is read, so no payload can reach the answer.",
+      "summary": "analytics.operations reads the local trace store as statistics, one row per operation, busiest first: calls, failures, failure rate and calls per caller kind (agent, human, service…) from hourly totals the store keeps for 400 days after the spans themselves are gone, and the nearest-rank p50/p95 of durations and answer sizes while the spans are kept; over an optional since window, narrowed to one plugin and cut to a limit (default 20). It also names the declared operations no call reached in the window (idle, prune candidates) and since when calls are counted. The plugin column is the plugin the live generation says serves the operation today. Observe › Usage › Tools draws the same rows with a Callers column and the idle operations at zero calls. No payload can reach the answer.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["analytics.operations"],
       "settings": ["tracing.enabled", "tracing.store"],
@@ -285,6 +285,11 @@
           "kind": "unit",
           "file": "plugins/observability/test/analytics.test.ts",
           "test": "narrows to one plugin, keeps the busiest first up to the limit, and windows by since"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/analytics.test.ts",
+          "test": "counts calls per caller after their spans are gone, and names the declared operations nobody called"
         },
         {
           "kind": "cli",
@@ -302,8 +307,8 @@
     {
       "id": "skill-loads",
       "title": "Which skill is loaded most, and by whom",
-      "summary": "analytics.skills totals the skills.get calls the local trace store kept, one row per skill, most loaded first: loads, how many of them an agent made rather than a person, failures and the last load, over an optional since window and cut to a limit (default 20). A load is a skills.get call and the span names only the skill it loaded, so no instructions, path or other input can reach the answer; a load that failed names no skill and is not a row.",
-      "surfaces": ["cli", "agent", "mcp"],
+      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe › Usage › Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["analytics.skills"],
       "settings": ["tracing.enabled", "tracing.store"],
       "proof": [
@@ -320,6 +325,16 @@
         {
           "kind": "cli",
           "recording": "plugins/observability/artifacts/analytics-skills.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/ui-usage.effect.test.ts",
+          "test": "Skills counts loads by agents and by people, and lists the installed skills nobody loaded"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/observability/artifacts/usage-skills-desktop.webp",
+          "phone": "plugins/observability/artifacts/usage-skills-phone.webp"
         }
       ],
       "evidence": {
@@ -327,6 +342,11 @@
           "scenes": [],
           "screenshots": [],
           "recordings": ["plugins/observability/artifacts/analytics-skills.txt"]
+        },
+        "web": {
+          "scenes": [],
+          "screenshots": ["plugins/observability/artifacts/usage-skills-desktop.webp", "plugins/observability/artifacts/usage-skills-phone.webp"],
+          "recordings": []
         }
       }
     },

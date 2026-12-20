@@ -1,5 +1,26 @@
 import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem } from 'effect'
+import { SqlClient } from 'effect/sql'
+
+/**
+ * Whether another connection has the database open: every open WAL connection that has read keeps a shared lock, so an
+ * exclusive transaction with no busy wait fails at once. Any other failure (a damaged file is a common reason to restore)
+ * does not hold the swap back.
+ */
+const heldElsewhere = (sqlite: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`PRAGMA busy_timeout = 0`
+    yield* sql`PRAGMA locking_mode = EXCLUSIVE`
+    yield* sql`BEGIN EXCLUSIVE`
+    yield* sql`COMMIT`
+
+    return false
+  }).pipe(
+    Effect.provide(SqlitePlatform.open({ filename: sqlite })),
+    Effect.catchTag('SqlError', error => Effect.succeed(error.reason._tag === 'LockTimeoutError')),
+  )
 
 /**
  * Swaps in a database `installation.restore` staged for this home's open database. Runs at boot before SQLite opens;
@@ -13,6 +34,12 @@ export const applyStagedRestore = Effect.fn('installation restore staged')(funct
   const fs = yield* FileSystem.FileSystem
   const staged = stagedDatabase(sqlite)
   if (!(yield* fs.exists(staged).pipe(Effect.orElseSucceed(() => false)))) return false
+  const current = yield* fs.exists(sqlite).pipe(Effect.orElseSucceed(() => false))
+  if (current && (yield* heldElsewhere(sqlite))) {
+    yield* Effect.logWarning(`restore stays staged: another process has ${sqlite} open; stop it and start again`)
+    return false
+  }
+  if (current) yield* fs.rename(sqlite, `${sqlite}.pre-restore`)
   yield* Effect.forEach([`${sqlite}-wal`, `${sqlite}-shm`], file => fs.remove(file, { force: true }), { discard: true })
   yield* fs.rename(staged, sqlite)
   yield* Effect.logInfo(`restored database swapped in: ${sqlite}`)

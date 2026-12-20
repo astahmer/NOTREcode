@@ -134,6 +134,15 @@ describe('markdown on Effect UI', () => {
     }),
   )
 
+  // 2026-12-18: a question's `*Friday*` stayed raw stars; `snake_case`, `a * b` and a glob stay text.
+  it.effect('draws *emphasis* and _emphasis_, and leaves snake_case, a spaced star and a glob as text', () =>
+    Effect.gen(function* () {
+      const s = yield* drawn('Ship on *Friday* or _Monday_, not foo_bar_baz, 2 * 3 * 4 or src/*.ts.')
+      s.expect(Locator.tag('em')).toHaveCount(2)
+      s.expect(Locator.tag('p')).toHaveText('Ship on Friday or Monday, not foo_bar_baz, 2 * 3 * 4 or src/*.ts.')
+    }),
+  )
+
   // QA 2026-12-12 #3: `QSF-WEB-1⏎alpha⏎beta` drew as `QSF-WEB-1 alpha beta` on one line.
   it.effect("draws an agent's single newlines as line breaks, and leaves code, lists and a person's Markdown as they were", () =>
     Effect.gen(function* () {

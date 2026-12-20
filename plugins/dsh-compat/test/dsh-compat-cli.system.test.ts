@@ -66,7 +66,7 @@ describe.skipIf(!hasDshfiles)('notre dsh: DSH plugins loaded unmodified', () => 
 
         const unsupported = yield* step('dsh-inspect-unsupported', 'dsh', 'inspect', `${dshfiles}/apply-patch`)
         assert.include(unsupported.output, 'skipped  service: fs')
-        assert.include(unsupported.output, 'migrate-dsh-plugin')
+        assert.include(unsupported.output, 'notre plugins create')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     boots,
   )

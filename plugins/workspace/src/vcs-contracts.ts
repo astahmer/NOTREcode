@@ -186,6 +186,13 @@ export const VcsFileChange = Schema.Struct({
 })
 export type VcsFileChange = typeof VcsFileChange.Type
 
+/** Neither the revision nor its fallback names a revision of the repository (abandoned, garbage-collected, never fetched). */
+export class VcsRevisionNotFound extends Schema.TaggedError<VcsRevisionNotFound>()('VcsRevisionNotFound', {
+  revision: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export const vcsShow = defineOperation({
   id: 'vcs.show',
   kind: 'query',
@@ -194,7 +201,9 @@ export const vcsShow = defineOperation({
     "One revision of a jj or git repository: its whole description and the files it changed, with each file's status and its added and removed line counts. Read-only.",
   input: Schema.Struct({ root: Root, thread: Thread, revision: RevisionRef }),
   output: Schema.Struct({ ...Located, changeId: Schema.String, commitId: Schema.String, description: Schema.String, files: Schema.Array(VcsFileChange) }),
-  error: VcsError,
+  error: Schema.Union([...VcsError.members, VcsRevisionNotFound]),
+  // A chip asks for any revision-shaped code in a message; "no such revision" answers it, it is not a failure.
+  outcomes: ['VcsRevisionNotFound'],
 })
 
 const WriteOutput = Schema.Struct({
@@ -264,13 +273,6 @@ export const vcsDiff = defineOperation({
   output: Schema.Struct({ ...Located, patch: Schema.String, truncated: Schema.Boolean }),
   error: VcsError,
 })
-
-/** Neither the revision nor its fallback names a revision of the repository (abandoned, garbage-collected, never fetched). */
-export class VcsRevisionNotFound extends Schema.TaggedError<VcsRevisionNotFound>()('VcsRevisionNotFound', {
-  revision: Schema.String,
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
 
 /** The path is no file of the revision: it did not exist yet, was removed, or names a folder. */
 export class VcsPathNotFound extends Schema.TaggedError<VcsPathNotFound>()('VcsPathNotFound', {

@@ -3,26 +3,6 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
- * The pending-reviews panel (`plans/work/plugin-ui.md` §4, row G `reviews`). Its own kind, next to the per-thread
- * `review` app island: this one lists every review waiting for a decision and opens that thread's `review` panel.
- * A single instance, because it lists the whole installation rather than one thread.
- */
-export const pendingReviewsPanel = {
-  _tag: 'PanelKind',
-  plugin: 'reviews',
-  id: 'reviews',
-  title: 'Reviews',
-  category: 'code',
-  description: 'Runs held for a person to accept or send back.',
-  icon: 'branch',
-  multiple: false,
-  // The reviews waiting for a decision (99+ past a hundred). A review asked for or settled is an inbox notice, so the
-  // inbox's stream is when the count changes.
-  badge: { operation: 'reviews.list', input: { status: 'pending', limit: 100 }, watch: 'inbox.watch' },
-  source: { _tag: 'Island', module: '@notrecode/reviews/ui/pending' },
-} satisfies UiContribution
-
-/**
  * DSH's diff stat in the thread's top bar (owner round 5): "+386 −347", opening the Review panel on the thread's change
  * set. In `thread.header.actions`, before the workspace chip it describes.
  */
@@ -41,7 +21,8 @@ export const diffStatChip = {
 
 /**
  * The thread's review waiting for a decision, as a context card that needs the person: the web column draws it, and the
- * TUI draws it as its thread card with the decisions on ctrl+1..3.
+ * TUI draws it as its thread card with the decisions on ctrl+1..3. This card is the whole of what waits for a person
+ * (owner, 2026-12-18: a card only while something waits), so no panel lists reviews across threads.
  */
 export const reviewCard = {
   _tag: 'ContextCard',
@@ -66,8 +47,7 @@ export const reviewPanel = {
   _tag: 'PanelKind',
   plugin: 'reviews',
   id: 'review',
-  workSurface: true,
-  title: 'Review',
+  title: 'Changes',
   category: 'code',
   icon: 'branch',
   multiple: true,
@@ -85,6 +65,8 @@ export const reviewCardItem = {
   id: 'reviews.card',
   title: 'Review',
   rank: 500,
+  // A new thread changed nothing yet: its page neither draws the card nor loads it (`threadScope`, thread-regions.ts).
+  when: [{ param: 'scope', not: 'draft' }],
   source: { _tag: 'Island', module: '@notrecode/reviews/ui/review-card' },
 } satisfies UiContribution
 

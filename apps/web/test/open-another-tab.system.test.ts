@@ -109,8 +109,15 @@ describe('web: open another in a tab', () => {
               yield* fill(page, `[data-wb-body="${copy}"] ${search}`, 'codex')
               yield* Effect.promise(() => copyList.waitFor({ state: 'detached', timeout: 10_000 }))
               yield* shoot('copy-searched')
-              // The first one, shown again from the switcher, kept its own empty search and its full list.
-              yield* Effect.promise(() => page.locator(`#wb-switch-${original}`).click())
+              // The first one, shown again from the More sheet's open pages (a phone has no tab strip), kept its own empty
+              // search and its full list. The bottom bar steps aside while the search has the caret.
+              yield* Effect.promise(async () => {
+                await page.locator(`[data-wb-body="${copy}"] ${search}`).blur()
+                await page.locator('#open-sidebar').click()
+                await page.locator('[data-sidebar="open"]').waitFor({ timeout: 5_000 })
+                await page.locator(`#sidebar [data-wb-tab-list-item="${original}"]`).click()
+                await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
+              })
               yield* Effect.promise(() =>
                 page.locator(`[data-wb-body="${original}"]`, { hasText: 'Claude Work' }).waitFor({ state: 'visible', timeout: 20_000 }),
               )

@@ -225,6 +225,30 @@ const serveInstall = Command.make(
     ),
 ).pipe(described('serve install'))
 
+const serveStatus = Command.make('status', {}, () =>
+  run(
+    () => import('./commands/serve-control.ts'),
+    module => module.serveControl.status(),
+  ),
+).pipe(described('serve status'))
+
+const serveStop = Command.make(
+  'stop',
+  {
+    drain: Flag.Boolean('drain').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        'Stop starting work and let the port go, then exit once every run finished its current step (at most NOTRECODE_SERVE_DRAIN_MS, 15 min).',
+      ),
+    ),
+  },
+  config =>
+    run(
+      () => import('./commands/serve-control.ts'),
+      module => module.serveControl.stop({ drain: config.drain }),
+    ),
+).pipe(described('serve stop'))
+
 const serve = Command.make(
   'serve',
   {
@@ -271,7 +295,7 @@ const serve = Command.make(
           profile: Option.getOrUndefined(config.profile),
         }),
     ),
-).pipe(described('serve'), Command.withSubcommands([serveInstall]))
+).pipe(described('serve'), Command.withSubcommands([serveInstall, serveStatus, serveStop]))
 
 /**
  * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the

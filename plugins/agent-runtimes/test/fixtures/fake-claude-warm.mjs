@@ -18,6 +18,9 @@
 //                         turn of the CLI's own (incident 2026-12-12-warm-unposted)
 // FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
 //                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
+// FAKE_WARM_HELD=<file>  a `--resume`d CLI holds the uuids this file lists (one per line, as FAKE_WARM_INPUTS writes them):
+//                         a user line naming one is echoed and completed, never started or answered, as a resumed claude
+//                         did in resume-same-uuid.ndjson (claude 2.1.332)
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
 //
@@ -27,7 +30,7 @@
 // word, as claude 2.1.314 did in incident 2026-12-12-stuck-warm (a second write of an answered message: no lifecycle, no
 // result).
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
-import { appendFileSync, existsSync, watch } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, watch } from 'node:fs'
 import { basename, dirname } from 'node:path'
 
 const spawns = process.env.FAKE_CLI_SPAWNS
@@ -56,6 +59,8 @@ const opened = () => gated(gate)
 const inputs = process.env.FAKE_WARM_INPUTS
 const queue = []
 const read = new Set()
+const heldFile = process.env.FAKE_WARM_HELD
+const held = new Set(resumed >= 0 && heldFile !== undefined && existsSync(heldFile) ? readFileSync(heldFile, 'utf8').split('\n').filter(Boolean) : [])
 let running = null
 let stdinEnded = false
 
@@ -184,6 +189,11 @@ process.stdin.on('data', chunk => {
       continue
     }
     if (line.type !== 'user') continue
+    if (held.has(line.uuid)) {
+      write({ type: 'user', uuid: line.uuid, session_id: session, message: line.message })
+      lifecycle(line.uuid, 'completed')
+      continue
+    }
     if (inputs !== undefined) appendFileSync(inputs, `${line.uuid}\n`)
     const images = process.env.FAKE_WARM_IMAGES
     if (images !== undefined) {

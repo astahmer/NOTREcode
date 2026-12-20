@@ -167,8 +167,8 @@ describe('lessons', () => {
           [],
           'Delete every lesson a check now enforces: the check is the rule, so the entry goes and `enforced-by:` only survives in the commit that removes it.',
         )
-        assert.include(check.files, 'apps/web/DESIGN.md', 'the walk reads DESIGN.md, where learn-taste writes rules')
-        assert.isAtLeast(check.files.length, 27, 'the walk reads every skill, its sibling lessons file and DESIGN.md')
+        assert.include(check.files, 'apps/web/DESIGN.md', 'the walk reads DESIGN.md, where design rules land')
+        assert.isAtLeast(check.files.length, 22, 'the walk reads every skill, its sibling lessons file and DESIGN.md')
         assert.isAtLeast(
           check.entries.filter(entry => entry.file === '.agents/skills/ask-council/SKILL.md').length,
           3,

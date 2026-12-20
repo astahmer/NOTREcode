@@ -6,7 +6,7 @@ import { composerValue, fill, openSession, platform, press, seeText, type Viewpo
 
 /**
  * Owner round 3, slice C4 (DSH's composer): a thread's unsent draft and its files survive a switch to another thread
- * and a reload; the files sit in a strip of tiles that scrolls with its ‹ › and opens the gallery on an image; and while a
+ * and a reload; the files sit in a rail of tiles that wraps and opens the gallery on an image; and while a
  * turn runs, Enter (and the seat) do what `web.busyEnter` says, queue by default, steer when set.
  */
 
@@ -19,6 +19,8 @@ const tiles = (page: Page) => Effect.promise(() => page.locator('#attachment-tra
 const draftOf = (page: Page) => Effect.promise(() => composerValue(page.locator('#message-draft')))
 const seatLabel = (page: Page) => Effect.promise(() => page.locator('[data-part="composer-seat"] button').getAttribute('aria-label'))
 
+/** Each attached picture writes its `@ImageN` token into the draft, so the kept words carry all twelve. */
+const keptDraft = ['kept words', ...Array.from({ length: 12 }, (_, index) => `@Image${index + 1}`)].join(' ')
 const longDraft = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n')
 
 const switchAwayAndBack = (page: Page) =>
@@ -32,7 +34,7 @@ const switchAwayAndBack = (page: Page) =>
 describe('web: the composer keeps its draft, strips its files and follows web.busyEnter', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'keeps a draft and its files across a thread switch and a reload, scrolls and opens them, and seats Queue or Steer',
+      'keeps a draft and its files across a thread switch and a reload, wraps and opens them, and seats Queue or Steer',
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(
@@ -74,12 +76,12 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           )
           yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').nth(11).waitFor())
 
-          // The strip scrolls: › shows while there is more to the right, and ‹ once it moved.
-          yield* Effect.promise(() => page.locator('[data-part="tray-next"]').waitFor({ state: 'visible', timeout: 5_000 }))
-          assert.isFalse(yield* Effect.promise(() => page.locator('[data-part="tray-back"]').isVisible()), 'nothing to go back to yet')
+          // DSH's rail wraps instead of scrolling, so every picture stays in view and Tab reaches it.
+          const clipped = yield* Effect.promise(() =>
+            page.locator('#attachment-tray ul').evaluate(list => list.scrollWidth > list.clientWidth || list.scrollHeight > list.clientHeight),
+          )
+          assert.isFalse(clipped, 'the rail shows all twelve pictures')
           yield* paths.shoot(page, 'web-thread-ux/composer-strip-desktop.png')
-          yield* Effect.promise(() => page.locator('[data-part="tray-next"]').click())
-          yield* Effect.promise(() => page.locator('[data-part="tray-back"]').waitFor({ state: 'visible', timeout: 5_000 }))
 
           // A tile opens the gallery on its picture.
           yield* Effect.promise(() => page.getByRole('button', { name: 'Open Image 12, shot-12.png' }).click())
@@ -93,14 +95,18 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           assert.strictEqual(yield* draftOf(page), '', 'the New thread page has its own (empty) draft')
           yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click())
           yield* Effect.promise(() =>
-            page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === 'kept words', null, { timeout: 10_000 }),
+            page.waitForFunction(expected => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value.trimEnd() === expected, keptDraft, {
+              timeout: 10_000,
+            }),
           )
           assert.strictEqual(yield* tiles(page), 12, 'the files came back with the draft')
 
           // A reload: the same.
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() =>
-            page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === 'kept words', null, { timeout: 15_000 }),
+            page.waitForFunction(expected => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value.trimEnd() === expected, keptDraft, {
+              timeout: 15_000,
+            }),
           )
           assert.strictEqual(yield* tiles(page), 12, 'the files survive a reload')
 

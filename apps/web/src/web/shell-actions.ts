@@ -1,6 +1,7 @@
 import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@notrecode/docklayout/tree'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
 import { viewer } from '@notrecode/web-plugin/viewer'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { GroupAction, LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
@@ -863,7 +864,11 @@ const panelActionAction = action({
   run: call => {
     const declared = registry.kind(call.input.kind)?.actions?.find(entry => entry.id === call.input.action)
     if (declared === undefined) return 'This panel no longer offers that action. Reopen the palette to choose one it offers now.'
-    return [call.m.PressedCommand({ command: { id: declared.command, input: declared.input ?? {} } })]
+    const focused = ShellRead.focusedPanel(call.model.panels.layout)
+    const panel = focused?.kind === call.input.kind ? focused : Object.values(call.model.panels.layout.panels).find(open => open.kind === call.input.kind)
+    if (panel === undefined && Object.values(declared.input ?? {}).includes('{panel}'))
+      return `This action acts on an open ${call.input.kind} panel: open one first (page.panel.open { kind: '${call.input.kind}' }).`
+    return [call.m.PressedCommand({ command: { id: declared.command, input: PanelActions.inputFor(declared.input, panel?.id ?? '') } })]
   },
   palette: query => {
     const commands = registry.pageCommands()
@@ -2020,8 +2025,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'thread.width',
     affects: [WebPaths.items(WebItems.column)],
     when: WebWhen.focused,
-    title: 'Set the conversation width',
-    description: "Sets the focused thread's conversation column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
+    title: 'Set the message column width',
+    description: "Sets the focused thread's message column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
     input: Schema.Struct({ width: Schema.Union([Schema.Literal('default'), Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 2400 }))]) }),
     webmcpLocal: true,
     run: call => {
@@ -2036,8 +2041,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         : [
             {
               key: 'wide',
-              page: 'Change conversation width…',
-              label: 'Wider conversation',
+              page: 'Change message column width…',
+              label: 'Wider message column',
               icon: 'expand',
               keywords: 'width column resize wide',
               input: { width: 1200 },
@@ -2045,8 +2050,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             },
             {
               key: 'default',
-              page: 'Change conversation width…',
-              label: 'Default conversation width',
+              page: 'Change message column width…',
+              label: 'Default message column width',
               icon: 'compact',
               keywords: 'width column resize reset',
               input: { width: 'default' as const },
@@ -2261,6 +2266,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             ],
       ),
     ],
+  }),
+  action({
+    name: 'hint.run',
+    affects: ['kernel', WebPaths.overlays],
+    paletteless: 'it takes the step a warning or error names, which its own button carries (`HintActions.buttons`)',
+    title: 'Take the step a warning names',
+    description:
+      'Takes one step a warning or error on the page names, as its button does: `ConfigSet` writes the setting (`config.set`), `PluginEnable` turns the plugin on (`plugins.enable`), `ServeRestart` restarts the server (`serve.restart`), `OpenSetting` opens Settings on that setting. The page says what changed. Run only when the user asked.',
+    input: Schema.Struct({ action: HintActions.HintAction }),
+    run: call =>
+      call.input.action._tag === 'OpenSetting'
+        ? [
+            call.m.OpenedSettings(),
+            call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'general', push: call.model.panels.phone }) }),
+            call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Filtered({ value: call.input.action.key }) }),
+          ]
+        : [call.m.RanHint({ action: call.input.action })],
   }),
   action({
     name: 'settings.tab',
@@ -2617,7 +2639,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
     palette: () => [
-      { label: 'Organize rail…', icon: 'sidebar', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
+      { label: 'Organize rail…', icon: 'pencil', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
     ],
   }),
   action({
@@ -2832,7 +2854,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [
       {
         label: 'Status bar items…',
-        icon: 'panel',
+        icon: 'gauge',
         keywords: 'status bar items chips add remove hide show host cpu memory disk',
         input: { open: true },
         onQuery: true,
@@ -2868,7 +2890,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Show or fold the context column',
     description:
-      "Shows the thread's context column (`open: true`) or folds it to its toggle (`false`; left out, it flips), as its fold button does: the cards plugins declare beside the conversation (where it runs, its changes, subagents, plan, checks; ui.contextCards lists them). Kept on this device.",
+      "Shows the thread's context column (`open: true`) or folds it to its toggle (`false`; left out, it flips), as its fold button does: the cards plugins declare beside the messages (where it runs, its changes, subagents, plan, checks; ui.contextCards lists them). Kept on this device.",
     input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
     run: call => [call.m.ToggledContextColumn({ open: call.input.open ?? call.model.contextColumn.open === false })],
     palette: () => [
@@ -2888,9 +2910,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Fold or open a context card',
     description:
-      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device.',
-    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean }),
-    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded })],
+      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device: a folded card stays folded until something new needs the person (`attention`, what needed them when it was folded; left out, anything that needs them opens it). Run only when the user asked.',
+    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean, attention: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded, attention: call.input.attention ?? null })],
+  }),
+  action({
+    name: 'context.arrange',
+    affects: ['kernel', 'context.column'],
+    paletteless: "it needs an order: the context column's Arrange drags, moves and hides its cards",
+    webmcpLocal: true,
+    title: 'Arrange the context cards',
+    description:
+      "Sets the person's order of the thread context column's cards (`order`, card ids as ui.contextCards lists them, first on top) and the cards taken off it (`hidden`), as the column's Arrange does; both empty give the column its own order back (what needs you first). A hidden card that needs the person still shows. Kept in web.regions, so every page and device follows.",
+    input: Schema.Struct({ order: Schema.Array(Schema.NonEmptyString), hidden: Schema.Array(Schema.NonEmptyString) }),
+    run: call => [call.m.ArrangedContextCards({ order: call.input.order, hidden: call.input.hidden })],
   }),
   action({
     name: 'context.width',
@@ -2899,7 +2932,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Resize the context column',
     description:
-      "Sets the thread context column's width in px (`width`, at least 240 and drawn at most half the window, leaving the conversation 400), or back to its default (`null`), as dragging its edge does. Kept on this device.",
+      "Sets the thread context column's width in px (`width`, at least 240 and drawn at most half the window, leaving the message column 400), or back to its default (`null`), as dragging its edge does. Kept on this device.",
     input: Schema.Struct({ width: Schema.NullOr(Schema.Number) }),
     run: call => [call.m.ResizedContextColumn({ width: call.input.width })],
   }),

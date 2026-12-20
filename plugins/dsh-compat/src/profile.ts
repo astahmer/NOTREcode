@@ -207,7 +207,7 @@ const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profil
       return Effect.succeed({
         ...common,
         action: 'skip',
-        target: 'a native DSH package with no notrecode equivalent yet: port it with the migrate-dsh-plugin skill',
+        target: 'a native DSH package with no notrecode equivalent yet: port it as a native plugin (notre plugins create <id>)',
       })
     const directory = path.join(options.pluginsRoot, DshNaming.shortName(row.name))
     return fs.exists(path.join(directory, 'package.json')).pipe(

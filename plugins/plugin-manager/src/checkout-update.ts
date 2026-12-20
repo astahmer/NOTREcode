@@ -1,6 +1,6 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
-import { Duration, Effect, FileSystem, Option, Path } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type { IncomingRevision, InstallationVersion, LocalChangesDropped, LocalChangesKept, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
@@ -259,7 +259,11 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
             )
       const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
       const repositoryUrl = yield* repositoryOf(directory)
-      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, repositoryUrl }
+      const headAt = yield* git(directory, ['log', '-1', '--format=%ct', 'HEAD']).pipe(
+        Effect.map(seconds => Number(seconds) * 1000),
+        Effect.orElseSucceed(() => null),
+      )
+      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, headAt, repositoryUrl }
       const commands = handCommands(vcs, directory)
       const fetchedAt = yield* fetchedAtOf(vcs, directory)
       if (known.exitCode !== 0)
@@ -381,7 +385,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       return { ran, problem: null, next: [restart] }
     })
 
-  const apply = Effect.fn('checkout update apply')(function* () {
+  /**
+   * `moved` hears the paths the update changed as soon as the checkout moved, before the install and the build: a `--hot`
+   * server serves a plugin-only land from them without waiting for a bundle it does not run.
+   */
+  const apply = Effect.fn('checkout update apply')(function* (input?: {
+    readonly moved?: ((files: ReadonlyArray<string>) => Effect.Effect<void>) | undefined
+  }) {
     if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
     const directory = options.checkout
     const missing = yield* missingOf(directory)
@@ -395,13 +405,21 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     yield* before.checkout?.vcs === 'jj'
       ? provide(text({ command: 'jj', args: ['new', `${options.branch}@${options.remote}`], cwd: directory }))
       : git(directory, ['merge', '--ff-only', '--quiet', tracking])
+    const from = before.checkout?.head ?? ''
+    // Unknown when git cannot name them: every reader then treats the land as touching everything.
+    const files = yield* git(directory, ['diff', '--name-only', from, 'HEAD']).pipe(
+      Effect.map((listing): ReadonlyArray<string> | null => listing.split('\n').filter(line => line !== '')),
+      Effect.orElseSucceed(() => null),
+    )
+    if (input?.moved !== undefined && files !== null) yield* input.moved(files)
     const finished = yield* finish(directory, before.installs)
     const after = yield* statusIn(directory, false)
 
     const applied: UpdateApplied = {
-      from: before.checkout?.head ?? '',
+      from,
       to: after.checkout?.head ?? '',
       count: before.behind,
+      files,
       ran: finished.ran,
       problem: finished.problem,
       next: finished.next,
@@ -462,7 +480,68 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return dropped
   })
 
-  return { status, fetch, apply, keep, drop, version: () => version }
+  /**
+   * A fetch or an update here may have moved refs: a nudge to compare them again, never an event of its own, since a fetch
+   * that brought nothing, or a build that finished after the checkout already moved, changes nothing `status` reads.
+   */
+  const refsTouched = yield* PubSub.unbounded<void>()
+  const touchingRefs = <A, E>(effect: Effect.Effect<A, E>) => Effect.tap(effect, () => PubSub.publish(refsTouched, undefined))
+  /** Local changes set aside or dropped here: the working copy moved, which no ref shows. */
+  const workingCopyChanged = yield* PubSub.unbounded<void>()
+  const changingWorkingCopy = <A, E>(effect: Effect.Effect<A, E>) => Effect.tap(effect, () => PubSub.publish(workingCopyChanged, undefined))
+
+  /** The two commits the counts in `status` come from; `''` while either cannot be read. */
+  const countedFrom = (checkout: string) => git(checkout, ['rev-parse', 'HEAD', `refs/remotes/${tracking}`]).pipe(Effect.orElseSucceed(() => ''))
+
+  /**
+   * What `status` reads moves when a ref does: the remote branch on a fetch (this server's, or another workspace's of the
+   * same repository), HEAD and the local branch on a commit or an update. Git writes each through a lock file renamed
+   * into place, which every platform's watcher reports. A shared repository rewrites refs all the time (jj writes HEAD
+   * on every operation of every workspace, other bookmarks and keep refs move), so a move counts only when HEAD or the
+   * tracked branch now names another commit. A checkout git cannot read has no refs to follow.
+   */
+  const refsWritten = (checkout: string): Stream.Stream<unknown> =>
+    Stream.unwrap(
+      Effect.map(git(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']), output => {
+        const common = output.trim()
+        const topLevel = new Set(['HEAD', 'FETCH_HEAD', 'packed-refs'])
+        return Stream.merge(
+          fs.watch(path.join(common, 'refs'), { recursive: true }),
+          fs.watch(common).pipe(Stream.filter(event => topLevel.has(path.basename(event.path)))),
+        )
+      }),
+    ).pipe(
+      Stream.catchCause(cause =>
+        Stream.fromEffectDrain(
+          Effect.logWarning('plugin-manager: the checkout refs are not watched; installation.watch follows only fetches and updates run here', cause),
+        ),
+      ),
+    )
+
+  const refsMoved = (checkout: string): Stream.Stream<void> =>
+    Stream.merge(refsWritten(checkout), Stream.fromPubSub(refsTouched)).pipe(
+      Stream.debounce('200 millis'),
+      Stream.mapEffect(() => countedFrom(checkout)),
+      stream => Stream.concat(Stream.fromEffect(countedFrom(checkout)), stream),
+      Stream.changes,
+      Stream.drop(1),
+      Stream.as(undefined),
+    )
+
+  const changes = Stream.merge(Stream.fromPubSub(workingCopyChanged), options.checkout === null ? Stream.empty : refsMoved(options.checkout)).pipe(
+    Stream.debounce('200 millis'),
+    Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, at => ({ at }))),
+  )
+
+  return {
+    status,
+    fetch: () => touchingRefs(fetch()),
+    apply: (input?: { readonly moved?: ((files: ReadonlyArray<string>) => Effect.Effect<void>) | undefined }) => touchingRefs(apply(input)),
+    keep: () => changingWorkingCopy(keep()),
+    drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
+    changes,
+    version: () => version,
+  }
 })
 
 const versionOf = (

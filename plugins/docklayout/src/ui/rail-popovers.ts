@@ -1,13 +1,16 @@
 import type { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
+import { KeyHints } from '../keys.ts'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'
 import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
-import type { LayoutChild } from './view.ts'
+import type { LayoutChild, PanelHeaderAction } from './view.ts'
 
 /**
  * What a rail popover holds once open: a folder's name field, views and actions, or the rail `+`'s search and list; and
@@ -96,6 +99,23 @@ const styles = {
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
     },
+  }),
+  // A sidebar's ⋯ menu (`actionsMenu`): the dock's menu surface, in the kit's top layer.
+  actionsPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    boxSizing: 'border-box',
+    minWidth: '200px',
+    maxHeight: 'calc(100vh - 16px)',
+    overflowY: 'auto',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    outline: 'none',
   }),
   field: css.class({
     boxSizing: 'border-box',
@@ -246,7 +266,6 @@ interface ListedKind {
   readonly needs?: ReadonlyArray<string>
   readonly opensIn?: string
   readonly rail?: boolean
-  readonly workSurface?: boolean
 }
 
 export interface RailPopoverInputs<M, R> {
@@ -791,10 +810,13 @@ interface RailPopoverShown<M, R> {
   readonly label: string
   readonly data: readonly [string, string]
   readonly trigger: string
-  readonly side: 'left' | 'right'
+  /** The rail it hangs from (beside it), or a menu button's edge: below a group's ⋯, above the status bar's chip. */
+  readonly side: 'left' | 'right' | 'below' | 'above'
   readonly open: boolean
   readonly contents: ReadonlyArray<LayoutChild<M, R>>
 }
+
+const popoverSide = { left: 'inline-end', right: 'inline-start', below: 'bottom', above: 'top' } as const
 
 /**
  * The kit's Popover around a rail popover's contents: beside its control (right of the left rail, left of the right
@@ -809,8 +831,8 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
       id: shown.id,
       triggerId: shown.trigger,
       anchor: shown.trigger,
-      side: shown.side === 'left' ? 'inline-end' : 'inline-start',
-      align: 'start',
+      side: popoverSide[shown.side],
+      align: shown.side === 'below' ? 'end' : 'start',
       sideOffset: 4,
       collisionPadding: 8,
       // A phone opens its sheet by a tap: the kit then focuses the sheet, not its search field, so the software keyboard
@@ -819,7 +841,13 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
     },
     onEmit: {
       RequestedOpen: () => undefined,
-      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : inputs.wrap(inputs.messages.ToggledMenu({ menu: null }))),
+      // Escape in a layout's naming form backs out of the form first, as the field's own Cancel does.
+      RequestedClose: ({ reason }) =>
+        reason === 'trigger-press'
+          ? undefined
+          : inputs.wrap(
+              reason === 'escape-key' && inputs.model.presetForm !== null ? inputs.messages.CancelledPresetForm() : inputs.messages.ToggledMenu({ menu: null }),
+            ),
       Settled: () => undefined,
     },
     view: parts => {
@@ -853,24 +881,21 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
 const newThreadKind = 'thread'
 
 /**
- * The group menu's views (owner 2026-12-18): New thread first, as on the new tab's launcher (the thread view is no work
- * surface, so the offers leave it out), then what the new tab offers, recent first, under one search (VS Code's quick
+ * The group menu's views (owner 2026-12-18): New thread first, as on the new tab's launcher (a thread view opens from its
+ * thread, so the offers leave it out), then what the new tab offers, recent first, under one search (VS Code's quick
  * open, Raycast). The list scrolls within its own height, so the group's actions and the layouts stay in view.
  */
-const groupViews = <M, R>(
-  inputs: RailPopoverInputs<M, R>,
-  options: { readonly group: string; readonly threadId: string | undefined },
-): ReadonlyArray<LayoutChild<M, R>> => {
+const groupViews = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly group: string }): ReadonlyArray<LayoutChild<M, R>> => {
   const { h, wrap, model, messages: LayoutMessage } = inputs
   const recent = model.recent.flatMap(id => model.layout.panels[id]?.kind ?? [])
   const newThread = inputs.kinds.flatMap(kind => (kind.id === newThreadKind ? [{ ...kind, title: 'New thread' }] : []))
-  const offered = PanelOffers.recentFirst(PanelOffers.of(inputs.kinds, { threadId: options.threadId }), recent)
+  const offered = PanelOffers.recentFirst(PanelOffers.of(inputs.kinds), recent)
   const views = PanelOffers.matching([...newThread, ...offered], model.menuText)
   const openView = (kind: ListedKind) =>
     wrap(
       LayoutMessage.OpenedPanel({
         kind: kind.id,
-        params: kind.workSurface === true && options.threadId !== undefined ? { threadId: options.threadId } : {},
+        params: {},
         to: { _tag: 'Center', group: options.group },
       }),
     )
@@ -911,8 +936,101 @@ const groupViews = <M, R>(
   ]
 }
 
+/** One entry of a sidebar's ⋯ menu: the message it runs, none while disabled, and the mark that names it. */
+export interface ActionsMenuEntry<M, R> {
+  readonly label: string
+  readonly icon: LayoutChild<M, R>
+  readonly mark: readonly [name: string, value: string]
+  readonly message: M | undefined
+  /** A tab list's row: whether it is the shown tab (`aria-current`). */
+  readonly current?: boolean
+}
+
+const entryValue = <M, R>(entry: ActionsMenuEntry<M, R>) => entry.mark.join('=')
+
+/**
+ * A dock menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its button
+ * (`${id}-button`), flipped or shifted to stay in the window, the arrows, typeahead and Escape from the kit, the focus
+ * back on the button when it closes. Its rows: a view's folded actions, a group's tabs, then the dock's own entries,
+ * each printing the keys that run it.
+ */
+const actionsMenu = <M, R>(
+  inputs: RailPopoverInputs<M, R>,
+  options: {
+    readonly id: string
+    readonly label: string
+    readonly actions?: ReadonlyArray<PanelHeaderAction<M>>
+    readonly tabs?: { readonly panels: ReadonlyArray<Panel>; readonly current: string }
+    readonly entries?: ReadonlyArray<ActionsMenuEntry<M, R>>
+  },
+): LayoutChild<M, R> => {
+  const { h } = inputs
+  const triggerId = `${options.id}-button`
+  const entries: ReadonlyArray<ActionsMenuEntry<M, R>> = [
+    ...(options.tabs?.panels ?? []).map(panel => ({
+      label: inputs.titleOf(panel),
+      icon: null,
+      mark: ['data-wb-tab-list-item', panel.id] as const,
+      message: inputs.wrap(inputs.messages.ActivatedTab({ panel: panel.id })),
+      current: panel.id === options.tabs?.current,
+    })),
+    ...(options.actions ?? []).map(action => ({
+      label: action.title,
+      icon: h.span
+        .class(inputs.classes.icon)
+        .attr('aria-hidden', 'true')
+        .children(action.icon !== undefined && h.span.class(action.icon)),
+      mark: ['data-wb-panel-action-item', action.id] as const,
+      message: action.disabled === undefined ? action.message : undefined,
+    })),
+    ...(options.entries ?? []),
+  ]
+  return Menu(h, {
+    key: options.id,
+    props: {
+      open: true,
+      id: options.id,
+      triggerId,
+      anchor: triggerId,
+      items: entries.map(entry => ({ value: entryValue(entry), label: entry.label, disabled: entry.message === undefined })),
+      side: 'bottom',
+      align: 'end',
+      sideOffset: 4,
+      collisionPadding: 8,
+      collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+    },
+    onEmit: {
+      Picked: ({ value }) => entries.find(entry => entryValue(entry) === value)?.message,
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      // The button's own click toggles it: a press on the button is not one outside.
+      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : inputs.wrap(inputs.messages.ToggledMenu({ menu: null }))),
+    },
+    view: menu =>
+      menu.positioner(h.div.class(headerChip.positioner)).children(
+        menu
+          .popup(h.div.class(styles.actionsPopup))
+          .attr('aria-label', options.label)
+          .children(
+            ...entries.map(entry =>
+              menu
+                .item({ element: h.div, value: entryValue(entry) })
+                .class(inputs.classes.menuItem)
+                .attr(entry.mark[0], entry.mark[1])
+                .attr('aria-current', entry.current === undefined ? undefined : String(entry.current))
+                .attr('data-wb-keys', KeyHints.entry(entry.mark))
+                .children(entry.icon, entry.label),
+            ),
+          ),
+      ),
+  })
+}
+
 /** The rail popovers' contents and the kit popover they hang in, loaded on first open. */
 export class RailPopovers {
+  static readonly actionsMenu = actionsMenu
   static readonly groupViews = groupViews
   static readonly folderContents = folderContents
   static readonly addContents = addContents

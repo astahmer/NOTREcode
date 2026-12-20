@@ -65,6 +65,7 @@ const AccountView = Schema.Struct({
     enabled: Schema.Boolean,
     priority: Schema.Int,
   }),
+  auth: Schema.optionalKey(Schema.NullOr(Schema.Struct({ state: Schema.String, detail: Schema.String }))),
 })
 type AccountView = typeof AccountView.Type
 
@@ -74,6 +75,16 @@ const accountsListFixture = defineOperation({
   description: 'Lists the AI accounts this fixture holds; the real one is @notrecode/ai-accounts.',
   input: Schema.Struct({ kind: Schema.optionalKey(Schema.String), host: Schema.optionalKey(Schema.String), enabled: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(AccountView),
+})
+
+const RefusalRecord = Schema.Struct({ account: Schema.String, refusal: Schema.String, message: Schema.String })
+
+const accountsMarkRefusedFixture = defineOperation({
+  id: 'accounts.markRefused',
+  kind: 'mutation',
+  description: 'Records a refused account in this fixture; the real one is @notrecode/ai-accounts.',
+  input: RefusalRecord,
+  output: Schema.Struct({}),
 })
 
 /** The keys an ambient shell could carry into the child: the documented one and the spelling an earlier port read. */
@@ -96,6 +107,11 @@ if (mode === 'text') {
   process.stdout.write('this release printed its answer as text, not as JSON\n')
 } else if (mode === 'events-only') {
   line({ type: 'event', event: { type: 'tool_running', toolCallId: 'call-1', toolName: 'read_file', description: 'README.md' } })
+} else if (mode === 'expired-key') {
+  line({ type: 'event', event: { type: 'run_error', error: { name: 'TransportError', message: 'POST /alpha/generate → 401 error: Your API key has expired.' } } })
+  line({ type: 'result', subtype: 'error', usage: {}, durationMs: 3, finalText: '', error: 'Error: Authentication failed. Please run "cmd login" first.' })
+  process.stderr.write('Error: Authentication failed. Please run "cmd login" first.\n')
+  process.exitCode = 1
 } else if (mode === 'error-result') {
   line({ type: 'result', subtype: 'error', usage: {}, durationMs: 3, finalText: '', error: 'the API key was rejected' })
 } else {
@@ -181,7 +197,9 @@ const apiAccount = (options: {
   readonly enabled?: boolean
   readonly provider?: string
   readonly secret?: string | null
+  readonly auth?: { readonly state: string; readonly detail: string }
 }): AccountView => ({
+  ...(options.auth === undefined ? {} : { auth: options.auth }),
   account: {
     id: options.id ?? 'commandcode-1',
     kind: 'api',
@@ -402,6 +420,76 @@ describe('Command Code (`cmd -p --output-format json`)', () => {
         }
       }),
     spawns(0) + 20_000,
+  )
+
+  live(
+    "a refused key is recorded through accounts.markRefused, and the turn names the server's reason",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fake = yield* writeFake(dirs)
+        yield* writeKey(dirs)
+        const runtime = withServices(commandcodeRuntime({ binary: fake.binary, args: [...fake.args, '--fake', 'expired-key'] }), NodeServices.layer)
+        const refusals: Array<typeof RefusalRecord.Type> = []
+        const refusalStore = definePlugin({
+          id: 'fixture-account-refusals',
+          version: '1.0.0',
+          operations: [accountsMarkRefusedFixture],
+          setup: Effect.succeed([
+            contribute(accountsMarkRefusedFixture).impl({
+              name: 'fixture',
+              run: input =>
+                Effect.sync(() => {
+                  refusals.push(input)
+                  return {}
+                }),
+            }),
+          ]),
+        })
+        yield* boot(
+          { dirs, runtime, accounts: [apiAccount({})], plugins: [refusalStore] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('go')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: commandcodeAgentId, wait: true })
+            assert.strictEqual(started.state, 'failed')
+            const reason = yield* reasonOf(started.runId)
+            assert.include(reason, 'Your API key has expired.')
+            assert.include(reason, 'Authentication failed')
+            assert.deepStrictEqual(
+              refusals.map(each => ({ account: each.account, refusal: each.refusal })),
+              [{ account: 'commandcode-1', refusal: 'auth' }],
+            )
+            assert.include(refusals[0]?.message ?? '', 'Your API key has expired.')
+          }),
+        )
+      }),
+    spawns(1),
+  )
+
+  live(
+    'an account the provider already refused is not run again',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fake = yield* writeFake(dirs)
+        yield* writeKey(dirs)
+        const runtime = withServices(commandcodeRuntime({ binary: fake.binary, args: fake.args }), NodeServices.layer)
+        const refused = apiAccount({ auth: { state: 'unauthenticated', detail: 'refused by the provider: Your API key has expired.' } })
+        yield* boot(
+          { dirs, runtime, accounts: [refused] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('go')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: commandcodeAgentId, wait: true })
+            assert.strictEqual(started.state, 'failed')
+            const reason = yield* reasonOf(started.runId)
+            assert.include(reason, 'commandcode-1 for commandcode cannot run')
+            assert.include(reason, 'Your API key has expired.')
+          }),
+        )
+      }),
+    spawns(1),
   )
 
   live(

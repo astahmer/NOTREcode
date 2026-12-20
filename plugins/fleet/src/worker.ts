@@ -1,5 +1,7 @@
 import { DropCryptoLayer, openEnvelope } from '@notrecode/drop/seal'
 import { Host } from '@notrecode/host'
+import { listProcesses } from '@notrecode/host-monitor/process-list'
+import { makeSampler } from '@notrecode/host-monitor/sampler'
 import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { WorkerHold } from '@notrecode/keep-awake/worker-hold'
 import { makeMasker } from '@notrecode/secret-sharing/mask'
@@ -179,6 +181,21 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     enabled: options.keepAwake ?? true,
     ...(options.inhibitor === undefined ? {} : { inhibitor: options.inhibitor }),
   })
+  /**
+   * This machine as the Host panel reads it, sampled only when the coordinator asks (`ReadHost`). A worker boots no
+   * kernel, so nothing here is attributed to a supervised process or an agent CLI; the worker's own runs still are.
+   */
+  const hostSampler = yield* makeSampler({
+    spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+    fs,
+    platform: host.platform,
+    selfPid: host.pid,
+    diskPath: options.homeDirectory,
+    intervalMs: 1000,
+    historySize: 120,
+    supervised: Effect.succeed([]),
+    harnesses: Effect.succeed([]),
+  })
   const cacheLimits = {
     maxBytes: options.cache?.maxBytes ?? defaultWorkerCacheLimits.maxBytes,
     maxRuns: options.cache?.maxRuns ?? defaultWorkerCacheLimits.maxRuns,
@@ -250,6 +267,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       platform: host.platform,
       arch: host.arch,
       streams: true,
+      readsHost: true,
       sealKey: sealing.publicKey,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
@@ -905,6 +923,17 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
                 : send({ _tag: 'WorkspaceFailed', requestId: message.requestId, error: result.error }),
             ),
           ),
+      ReadHost: message =>
+        Effect.flatMap(hostSampler.current, reading =>
+          send({
+            _tag: 'HostRead',
+            requestId: message.requestId,
+            answer:
+              message.ask._tag === 'Metrics'
+                ? { _tag: 'Metrics', metrics: reading.metrics }
+                : { _tag: 'Processes', processes: listProcesses(reading, message.ask.input, 'notrecode') },
+          }),
+        ),
       Welcome: () => Effect.void,
       Denied: () => Effect.void,
       Cancel: () => Effect.void,

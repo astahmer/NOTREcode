@@ -1,6 +1,6 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import type { ClientSession, ClientsView, HistorySession } from '../src/contracts.ts'
 import { ClientsPanelMessage, ClientsPanelNoDeps, Disconnect, LoadHistory, LoadLive, MarkNewDevicesRead, Revoke } from '../src/ui/clients-panel.ts'
 
@@ -97,20 +97,28 @@ const laptop = 'alice|cli|notre||laptop'
 const browser = 'alice|web|NOTREcode web||mac'
 const confirm = Locator.attr('data-client-revoke-confirm', '')
 
-/** A panel after its first reads; its next poll stays pending, so scenes start without the end check. */
+/** A panel after its first reads and the first answer of `server.activity`. */
 const loaded = (answer: ClientsView = live, sessions: ReadonlyArray<HistorySession> = history) =>
   HtmlScene.start(ClientsPanelNoDeps, {})
     .resolve(MarkNewDevicesRead, ClientsPanelMessage.Noted())
-    .resolve(LoadLive, ClientsPanelMessage.Seen({ view: answer, now }))
+    .subscription('activity', ClientsPanelMessage.Seen({ view: answer, now }))
     .resolve(LoadHistory, ClientsPanelMessage.HistorySeen({ sessions }))
 
 describe('the Clients panel', () => {
-  it('reads the live list and the history and marks the new-device notices read, drawing a loading state meanwhile', () => {
+  it('follows the live list, reads the history and marks the new-device notices read, drawing a loading state meanwhile', () => {
     const s = HtmlScene.start(ClientsPanelNoDeps, {})
-    s.expectHas(LoadLive.make({ delayMillis: 0 }))
+    assert.include(s.subscriptions, 'activity')
     s.expectHas(LoadHistory.make())
     s.expectHas(MarkNewDevicesRead.make())
     s.expect(Locator.attr('data-panel-loading', '')).toExist()
+  })
+
+  it('asks nothing more while nothing changes; Refresh reads the live list and the history again', () => {
+    const s = loaded()
+    s.expectNone()
+    s.click(Locator.text('Refresh'))
+    s.expectHas(LoadLive.make())
+    s.expectHas(LoadHistory.make())
   })
 
   it('lists one row per device, live first, and folds the closed sessions of one phone into a count', () => {
@@ -184,7 +192,10 @@ describe('the Clients panel', () => {
   it('says how to recover when the read is refused, instead of an empty list', () => {
     const s = HtmlScene.start(ClientsPanelNoDeps, {})
       .resolve(MarkNewDevicesRead, ClientsPanelMessage.Noted())
-      .resolve(LoadLive, ClientsPanelMessage.Failed({ message: 'Add "@admin" to server.expose for this token, or run notre server clients on the server.' }))
+      .subscription(
+        'activity',
+        ClientsPanelMessage.Failed({ message: 'Add "@admin" to server.expose for this token, or run notre server clients on the server.' }),
+      )
     s.expect(Locator.attr('data-server-clients-state', 'error')).toHaveText(
       'Add "@admin" to server.expose for this token, or run notre server clients on the server.',
     )

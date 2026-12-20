@@ -40,6 +40,7 @@ export {
   NotrecodeConfig,
   notreCommandFor,
   mergeConfig,
+  ServerBind,
   PluginSourceName,
   ActiveProfile,
   ProfileAccount,
@@ -108,7 +109,7 @@ export const server = (options: ProfileOptions = {}) => runtimeLayer('server', o
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)
 export { TriggersRuntime } from './triggers-builtin.ts'
 export { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
-export { OwnerTokens, ownerAuthorityOf, type OwnerAuthority, type OwnerToken } from './owner-token.ts'
+export { OwnerTokens, ownerAuthorityOf, ownerNamedLan, type OwnerAuthority, type OwnerToken } from './owner-token.ts'
 export { RestartFailures } from './restart-failure.ts'
 export { LocalSignIn } from './local-sign-in.ts'
 export { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'

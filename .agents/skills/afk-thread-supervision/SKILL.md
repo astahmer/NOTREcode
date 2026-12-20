@@ -9,7 +9,7 @@ Adapted from dshfiles' `afk-thread-supervision` (MIT) for NOTREcode: the command
 through the landing queue, and a thread's work lives in its own workspace.
 
 Use one dedicated supervisor thread for the user's monitoring request. Load `verify-notrecode` when runtime proof is
-needed and `migrate-dsh-plugin` when a thread ports a plugin; the shared `jj-recover` skill covers history recovery.
+needed; the shared `jj-recover` skill covers history recovery.
 If the user asks for a separate supervisor thread and this one is not suitable, create one with `notre threads new`
 and send its kickoff prompt with `notre threads send <id> -`. Do not create redundant supervisors.
 

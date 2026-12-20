@@ -7,7 +7,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
-import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, webmcpPairings, webmcpTab, WebMcpOptions } from './contracts.ts'
+import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpOffers, webmcpPage, webmcpPairings, webmcpTab, WebMcpOptions } from './contracts.ts'
 import { originAllowed } from './origins.ts'
 import { pairLauncher, settingsSection } from './ui-metadata.ts'
 import { makePageChannel } from './pages.ts'
@@ -73,6 +73,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: webmcpTab.id,
       reason: 'the pairing handshake of one authenticated browser connection: the page drives it, and a tool call has no tab to pair',
+    },
+    {
+      _tag: 'Internal',
+      operation: webmcpOffers.id,
+      reason: 'the requests waiting for one paired tab, followed by that tab’s own connection: a tool call has no tab to answer them',
     },
   ],
 })
@@ -163,6 +168,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
             }),
         }),
         contribute(webmcpTab).impl({ name: 'pairing', run: channel.tab }),
+        contribute(webmcpOffers).impl({ name: 'pairing', run: channel.offers }),
         contribute(webmcpPairings).impl({ name: 'pairing', run: channel.pairings }),
         contribute(pageToolsOp).impl({ name: 'pairing', run: channel.tools }),
         contribute(pageCallOp).impl({ name: 'pairing', run: channel.call }),

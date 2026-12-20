@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { renderOutput, RenderSpec } from '@notrecode/runtime-contracts/render'
+import { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { entries as inboxRows } from '@notrecode/inbox/exposures'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'

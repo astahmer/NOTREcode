@@ -463,6 +463,8 @@ export const UpdateCheckout = Schema.Struct({
   branch: Schema.String,
   /** The revision it runs, short. */
   head: Schema.String,
+  /** That revision's commit time, epoch milliseconds; `null` when git cannot say. */
+  headAt: Schema.NullOr(Schema.Int),
   /**
    * The web page of the repository this checkout follows, derived from its remote's URL (`https://github.com/<owner>/<repo>`):
    * a commit's page is that plus `/commit/<sha>`. `null` when the remote is not GitHub's, so nothing links a commit there.
@@ -534,6 +536,16 @@ export const installationUpdates = defineOperation({
   error: PluginManagerError,
 })
 
+export const installationWatch = defineOperation({
+  id: 'installation.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'Each time what `installation.updates` answers may have moved, with when it was seen: a fetch, an update or local changes set aside or dropped here, or a ref of the checkout moved by anyone (a `git fetch` in another workspace of the same repository, a commit). What a live view follows to read `installation.updates` again. Changes nothing.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ at: Schema.Number }),
+})
+
 export const installationFetchUpdates = defineOperation({
   id: 'installation.fetchUpdates',
   kind: 'mutation',
@@ -550,6 +562,8 @@ export const UpdateApplied = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   count: Schema.Int,
+  /** The paths the update changed; `null` when they could not be listed, which counts as touching everything. */
+  files: Schema.NullOr(Schema.Array(Schema.String)),
   /** The steps the update ran after moving the checkout: the install when the lockfile changed, then the build. */
   ran: Schema.Array(Schema.String),
   /** The step that failed, with its last output lines; `null` when every step ran. */
@@ -1553,6 +1567,7 @@ export const operations = [
   pluginsWhatsNewAck,
   installationVersion,
   installationUpdates,
+  installationWatch,
   installationFetchUpdates,
   installationUpdate,
   installationKeepLocalChanges,

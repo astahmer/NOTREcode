@@ -2,18 +2,19 @@ import { Command, Component } from '@effect/ui'
 import { Effect, Schema } from 'effect'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
+import { CardFolds, ContextCardFolds } from '../views/context-card-folds.ts'
 
 /**
  * The context column's presentation on this device (owner round 39): whether it is shown, folded, or as the pane's width
- * says, and which cards are folded to their one line. Kept per browser, as VS Code keeps its secondary side bar and
+ * says, and how the person left each card (`ContextCardFolds`). Kept per browser, as VS Code keeps its secondary side bar and
  * Linear its issue panel: a phone and a desk want different columns.
  */
 
 export const ContextColumnState = Schema.Struct({
   /** `true` shown, `false` folded to its toggle, `null` as the pane's width says (shown on a wide pane). */
   open: Schema.NullOr(Schema.Boolean),
-  /** The cards folded to their one line (`plugin.id`). */
-  folded: Schema.Array(Schema.String),
+  /** How the person left each card, by `plugin.id`: open or on its one line, and what needed them then. */
+  cards: CardFolds,
   /** The width the person dragged it to, in px; `null` is the default (`ContextColumnBounds.initial`). */
   width: Schema.NullOr(Schema.Number),
 })
@@ -21,17 +22,20 @@ export type ContextColumnState = typeof ContextColumnState.Type
 
 export const contextColumnKey = 'notrecode.context-column'
 
-export const contextColumnDefault: ContextColumnState = { open: null, folded: [], width: null }
+export const contextColumnDefault: ContextColumnState = { open: null, cards: {}, width: null }
 
 const store = deviceStore(contextColumnKey, ContextColumnState, contextColumnDefault)
 
 /** What this browser kept; the default when nothing is kept, the storage is refused or the value is not ours. */
 const readContextColumn = (): ContextColumnState => store.read()
 
-/** The next state after a card is folded or unfolded. */
-const foldedCard = (state: ContextColumnState, input: { readonly card: string; readonly folded: boolean }): ContextColumnState => ({
+/** The next state after the person folded or opened a card. */
+const foldedCard = (
+  state: ContextColumnState,
+  input: { readonly card: string; readonly folded: boolean; readonly attention: string | null },
+): ContextColumnState => ({
   ...state,
-  folded: input.folded ? [...state.folded.filter(card => card !== input.card), input.card] : state.folded.filter(card => card !== input.card),
+  cards: ContextCardFolds.pressed(state.cards, { card: input.card, open: !input.folded, attention: input.attention }),
 })
 
 /**

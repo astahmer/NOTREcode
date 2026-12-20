@@ -52,7 +52,7 @@ export const notificationsPanel = {
   icon: 'bell',
   multiple: false,
   // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one.
-  badge: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch', dangerField: 'needsAction' },
+  badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch', dangerField: 'needsAction' },
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 
@@ -97,7 +97,7 @@ export const unreadStatus = {
   plugin: 'inbox',
   id: 'unread',
   title: 'Unread for you',
-  query: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch' },
+  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
   label: ['inbox {count} unread · notre inbox'],
   rank: 100,
   hiddenByDefault: true,

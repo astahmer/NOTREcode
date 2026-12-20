@@ -81,6 +81,7 @@ budgets.remove
 budgets.resume
 budgets.set
 budgets.status
+budgets.watch
 capabilities.accept
 capabilities.grant
 capabilities.list
@@ -168,12 +169,17 @@ events.publish
 events.recent
 events.watch
 federation.installation.info
+fleet.candidates
 fleet.drain
 fleet.enroll
+fleet.hostForget
+fleet.hostSet
+fleet.hosts
 fleet.run
 fleet.workers
 fs.applyPatch
 fs.browseRoots
+fs.checkImages
 fs.edit
 fs.glob
 fs.grep
@@ -211,6 +217,7 @@ installation.keepLocalChanges
 installation.update
 installation.updates
 installation.version
+installation.watch
 instructions.list
 instructions.resolve
 integrations.cancel
@@ -353,6 +360,7 @@ processes.shutdown
 processes.start
 processes.statusLines
 processes.stop
+processes.watch
 projects.clone
 projects.cloneProgress
 prompts.list
@@ -412,6 +420,7 @@ sessions.settings.preview
 sessions.show
 sessions.sources
 shell.environment
+shell.guard
 shell.kill
 shell.output
 shell.run
@@ -420,6 +429,7 @@ skills.get
 skills.import
 skills.importable
 skills.list
+skills.loaded
 skills.remove
 spaces.create
 spaces.get
@@ -502,6 +512,7 @@ trust.revoke
 trust.status
 usage.dashboard
 usage.import
+usage.quotaRises
 usage.record
 usage.report
 usage.requests
@@ -532,6 +543,8 @@ watchtower.report
 watchtower.runs
 watchtower.scan
 watchtower.sources
+watchtower.watch
+webmcp.offers
 webmcp.page
 webmcp.pairings
 webmcp.tab

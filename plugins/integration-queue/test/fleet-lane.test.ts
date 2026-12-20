@@ -73,6 +73,7 @@ const fixture = Effect.gen(function* () {
   const lane = (
     overrides: Partial<typeof limits> = {},
     deleteLanded: Option.Option<{ readonly script: string; readonly repo: string; readonly log: string; readonly jjRepo: string }> = Option.none(),
+    spareFailed: Option.Option<(why: string) => Effect.Effect<void>> = Option.none(),
   ) =>
     Effect.gen(function* () {
       const pusher = yield* makeLandingPush({
@@ -90,7 +91,7 @@ const fixture = Effect.gen(function* () {
         directory: queue,
         ledger,
         pusher,
-        verdicts: makeLandingVerdicts({ ledger, guard: Option.none(), main: '' }),
+        verdicts: makeLandingVerdicts({ ledger, guard: Option.none(), main: '', spare: Option.isSome(spareFailed) }),
         lane: 1,
         host: { name: 'host-a', config: '/l/lander.conf', command: `bash ${script}`, ssh: 'host-a', local: true },
         limits: { ...limits, ...overrides },
@@ -114,6 +115,7 @@ const fixture = Effect.gen(function* () {
         remote: clone => clone,
         appendRemote: () => Effect.void,
         logFile: path.join(root, 'land-queue.log'),
+        spareFailed,
         deleteLanded,
       })
     })
@@ -133,6 +135,17 @@ describe('fleet lane', () => {
     assert.isTrue(command.startsWith('LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_SHARD_ABOVE=0 $(command -v systemd-inhibit'))
     assert.isTrue(command.includes('--why=landq-gate:l-a,l-b --mode=block)'))
     assert.isTrue(command.endsWith(' bash /b/land-git.sh l-a l-b '))
+    const stamped = LaneGate.command({
+      token: 't1',
+      host,
+      mode: 'alone',
+      branches: ['l-a', 'l-b'],
+      workItems: [
+        { branch: 'l-a', items: ['bbbb0002'] },
+        { branch: 'l-b', items: [] },
+      ],
+    })
+    assert.isTrue(stamped.startsWith("LAND_WORK_ITEMS='l-a=bbbb0002' LANDQ_TOKEN=t1 "))
     assert.deepStrictEqual(LaneGate.records('x\nGATE_RECORD {"verdict":"READY"}\ny', true), ['{"verdict":"PUSHED"}'])
     assert.strictEqual(LaneGate.over(600, ''), 'gate over its 600 s budget, after every step ended, after landing what it had')
   })
@@ -202,6 +215,29 @@ describe('fleet lane', () => {
         assert.deepStrictEqual(yield* events(2), ['host-failed lander host-a answered nothing (ssh 255)', 'queued requeued after a host failure'])
         assert.isFalse(yield* fs.exists(path.join(queue, 'probe', 'host-a')))
         assert.isTrue((yield* fs.readFileString(path.join(queue, 'down', 'host-a'))).endsWith(' ssh 255\n'))
+      }),
+    ),
+  )
+
+  it.live('a spare lander that answers nothing records its failure and requeues the line, never toward a refusal', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('silent')
+        const failures: Array<string> = []
+        const spare = yield* lane(
+          {},
+          Option.none(),
+          Option.some(why => Effect.sync(() => void failures.push(why))),
+        )
+        yield* spare.land('selected', [{ seq: 2, branch: 'l-b' }])
+        yield* spare.land('selected', [{ seq: 2, branch: 'l-b' }])
+        yield* spare.land('selected', [{ seq: 2, branch: 'l-b' }])
+        assert.deepStrictEqual(
+          failures,
+          Array.makeBy(3, () => 'lander host-a answered nothing (ssh 255)'),
+        )
+        assert.deepStrictEqual((yield* events(2)).at(-1), 'queued requeued after a spare lander failed')
       }),
     ),
   )

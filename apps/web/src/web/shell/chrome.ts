@@ -56,19 +56,29 @@ export const shellStyles = {
     // The insets sit inside the 100dvh, never on top of it: added to it they made the whole page scroll on an iPhone.
     boxSizing: 'border-box',
     phone: {
-      $raw: { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' },
+      position: 'relative',
+      $raw: {
+        paddingTop: 'calc(env(safe-area-inset-top) + var(--ios-top-extra, 0px))',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+        height: 'var(--app-height, 100dvh)',
+        top: 'var(--app-top, 0px)',
+      },
       // Whatever iOS leaves under the shell is the theme's background, and a theme's picture shows on a wide screen only.
       backgroundColor: 'bg',
       // iOS 26's home-screen app (measured on an iPhone 17 Pro: window 812, screen 874, insets 62/34) only paints the
       // 812-point window; the band under it, where the home indicator sits, belongs to iOS and no box reaches it (a shell
       // pinned to 100lvh was cut at 812). `theme-boot.js` marks that window short: the shell then adds no bottom inset.
       ':root[data-ios-short] &': { paddingBottom: 0 },
+      // The soft keyboard covers the home indicator: no inset under the composer (`theme-boot.js` sizes the shell to the
+      // visible viewport meanwhile).
+      ':root[data-keyboard] &': { paddingBottom: 0 },
       // The status bar's band is one solid strip, fixed over everything but dialogs (a theme's snowfall, z 25, included).
       // iOS 26 Safari tints that band from a fixed element touching the top edge and blurs whatever moves under it when
       // that element is see-through: a theme's full-window overlay (the Christmas snow) read as a blur over the top.
       '&::before': {
         content: '""',
-        position: 'fixed',
+        // Absolute, not fixed: iOS 26 blurs the content under a fixed strip touching the top edge (a soft edge over the first row).
+        position: 'absolute',
         top: 0,
         left: 0,
         right: 0,

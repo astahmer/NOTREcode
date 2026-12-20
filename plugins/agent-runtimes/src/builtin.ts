@@ -45,6 +45,13 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       "The window Claude Code auto-compacts against, in tokens (at least 100000), or 'auto' for the CLI's own (400k on Opus, compacting at ~367k). A smaller window compacts sooner, so each call re-reads fewer cached tokens. Default 200000.",
   }),
+  claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description:
+      "How long after a Claude Code turn its idle session's prompt cache is kept warm: at 90% of the cache's hour it resumes the session without saving to it, so the next message reads the cached prompt instead of writing it again at 2× input. 0 turns it off. Default 1 h (one ping, about a twentieth of one rewrite).",
+  }),
+  claudeCacheWarmMinTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description: 'The smallest prompt, in tokens, whose Claude Code session gets a keep-warm ping: below it a rewrite costs less than the ping. Default 50000.',
+  }),
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
   }),
@@ -64,6 +71,15 @@ export const AgentRuntimesConfig = Schema.Struct({
       "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  mcpGatewayTransport: Schema.optionalKey(Schema.Literals(['stdio', 'http'])).annotate({
+    description:
+      "With mcpGateway: how a Claude Code turn reaches it. `stdio` spawns `notre mcp serve` beside each session; `http` hands the session the running serve's own `/mcp`, so no process per session, and falls back to stdio when no serve recorded an address. Codex and OpenCode stay on stdio. Default stdio.",
+  }),
+  shellHook: Schema.Boolean.annotate({
+    description:
+      "With mcpGateway: run each command a Claude Code or Codex turn on this machine starts with its own shell tool past the guards notrecode's own shell tool has (the local main bookmark stays the landing queue's, the processes plugin's command limits), through a hook handed to that turn only. A command the guards refuse is refused in the CLI with the reason. Codex asks to trust a hook once: notrecode records that trust in the account's Codex config. Default true.",
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   globalInstructions: Schema.Boolean.annotate({
     description:
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",
@@ -72,6 +88,11 @@ export const AgentRuntimesConfig = Schema.Struct({
   waitForSignIn: Schema.Boolean.annotate({
     description:
       'Park a turn with no usable account as a durable wait for sign-in instead of failing, and resume the same turn once an account is signed in. Off by default. Default false.',
+    default: false,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  quotaResume: Schema.Boolean.annotate({
+    description:
+      'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. A thread sets its own from the composer, so one thread waits for a reset and another fails as before. Off by default. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' }))).annotate({
@@ -89,9 +110,11 @@ export type AgentRuntimesConfig = typeof AgentRuntimesConfig.Type
 export const agentRuntimesBuiltin = {
   id: 'agent-runtimes',
   description:
-    'Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
+    'Claude Code, Codex, OpenCode, Copilot, Vibe, pi, Antigravity and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
   enabledByDefault: false,
   config: AgentRuntimesConfig,
+  // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
+  threadSettings: ['quotaResume'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

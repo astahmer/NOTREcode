@@ -123,7 +123,6 @@ export const HistoryMenuView = HistoryMenuDef.make({
                 menu
                   .item({ element: h.div, value: item.value })
                   .class(styles.entry)
-                  .attr('role', 'menuitem')
                   .attr('aria-current', String(item.value === props.here))
                   .attr('data-history-menu-item', '')
                   .children(

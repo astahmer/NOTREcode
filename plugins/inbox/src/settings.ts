@@ -30,6 +30,25 @@ export const InboxConfig = Schema.Struct({
     description:
       'Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS sound plays (`null` = silent). A configured entry with a default id replaces that default; the remaining defaults follow. Absent = the six defaults (see `notifications.categories`).',
   }),
+  autoArchive: Schema.optionalKey(
+    Schema.Struct({
+      readHours: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+        description: 'Archive a read row that asks nothing of you this many hours after it was read. Default 24; 0 turns it off.',
+        default: 24,
+      }),
+      unreadDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+        description: 'Archive an unread row that asks nothing of you this many days after it arrived. Default 7; 0 turns it off.',
+        default: 7,
+      }),
+      failedReadDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+        description: 'Archive a read failure this many days after it was read; an unread failure stays. Default 7; 0 turns it off.',
+        default: 7,
+      }),
+    }),
+  ).annotate({
+    description:
+      'An hourly pass archives what nobody needs to see again. Nothing is deleted: archived rows stay listable, and a material new event brings a row back. Open approvals, snoozed rows and unread failures are never archived.',
+  }),
   webPush: Schema.optionalKey(WebPushConfig).annotate({
     description:
       "Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`, `push.unsubscribe` and `push.test` exist only while it is configured.",

@@ -1,10 +1,11 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Combobox } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import {
@@ -40,8 +41,6 @@ export const SecretPickerMessage = UiSchema.TaggedEnum({
   Toggled: {},
   PickerClosed: {},
   Filtered: { query: Schema.String },
-  Moved: { by: Schema.Number },
-  Entered: {},
   Picked: { alias: Schema.String },
   Unset: {},
   Creating: {},
@@ -136,11 +135,12 @@ const SecretPickerModel = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   query: Schema.String,
   form: Schema.NullOr(SecretForm),
-  /** The list is open, and the row the arrow keys moved to; Enter picks it. */
   open: Schema.Boolean,
-  active: Schema.Number,
 })
 type SecretPickerModel = typeof SecretPickerModel.Type
+
+const noneRow = ':none'
+const newRow = ':new'
 
 const pickableOf = (model: SecretPickerModel) => (model.entries ?? []).filter(entry => matchesQuery(entry, model.query))
 
@@ -187,7 +187,8 @@ const styles = {
     backgroundColor: 'transparent',
     color: 'fg',
   }),
-  options: css.class({ listStyle: 'none', margin: 0, padding: 0.5, maxHeight: '240px', overflowY: 'auto' }),
+  combobox: css.class({ display: 'flex', flexDirection: 'column' }),
+  options: css.class({ margin: 0, padding: 0.5, maxHeight: '240px', overflowY: 'auto' }),
   option: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -204,8 +205,10 @@ const styles = {
     textAlign: 'start',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
-    '&[aria-selected="true"], &[data-active="true"]': { backgroundColor: 'bg-active' },
-    '&[data-active="true"]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border' },
+    boxSizing: 'border-box',
+    phone: { minHeight: '44px' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
+    '&[data-highlighted]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border' },
   }),
   optionBody: css.class({ flex: '1 1 auto' }),
   muted: css.class({ padding: 1, color: 'fg-muted', fontSize: 'sm' }),
@@ -217,76 +220,87 @@ const SecretPickerDef = Html.component({ name: 'SecretPicker', model: SecretPick
 
 /** A pick (or the empty row, `''`) is the field's own write: the form saves it, as any control's value. */
 const picked = <R, L>($: Component.Step<SecretPickerModel, SecretPickerMessage, IslandEvents, R, L>, alias: string) =>
-  $.evolve({ open: false, query: '', active: 0, alias }).emit(IslandEvents.SettingChanged({ value: alias === '' ? null : `secret:${alias}` }))
+  $.evolve({ open: false, query: '', alias }).emit(IslandEvents.SettingChanged({ value: alias === '' ? null : `secret:${alias}` }))
 
 const pickerList = SecretPickerDef.fragment((h, model: SecretPickerModel, params: PickerParams) => {
   const shown = pickableOf(model)
   const listId = `secret-options-${params.id === '' ? params.setting : params.id}`
   const form = model.form
+  // "No secret" and "New secret…" are rows of the same list: values no alias can take (an alias is upper snake case).
+  const items = [
+    ...shown.map(entry => ({ value: entry.alias, label: entry.alias })),
+    ...(model.alias === '' ? [] : [{ value: noneRow, label: 'No secret' }]),
+    { value: newRow, label: 'New secret…' },
+  ]
   return h.div
     .attr('data-secret-picker', params.setting)
     .class(styles.panel)
     .children(
-      h.input
-        .attr('type', 'search')
-        .attr('data-secret-filter', '')
-        .attr('aria-label', 'Find a secret')
-        .attr('aria-controls', listId)
-        .attr('placeholder', 'Find a secret')
-        .attr('autocomplete', 'off')
-        .class(styles.filter)
-        .value(model.query)
-        .on('input', ({ value }) => SecretPickerMessage.Filtered({ query: value }))
-        .on('keydown', ({ key }) => {
-          if (key === 'ArrowDown') return SecretPickerMessage.Moved({ by: 1 })
-          if (key === 'ArrowUp') return SecretPickerMessage.Moved({ by: -1 })
-          return key === 'Enter' ? SecretPickerMessage.Entered() : undefined
-        }),
-      h.ul
-        .attr('id', listId)
-        .attr('role', 'listbox')
-        .attr('aria-label', `Secrets for ${params.label}`)
-        .class(styles.options)
-        .children(
-          ...shown.map((entry, index) =>
-            h.li.key(entry.alias).children(
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'option')
-                .attr('aria-selected', String(entry.alias === model.alias))
-                .attr('data-active', String(index === model.active))
-                .attr('data-secret-option', entry.alias)
-                .class(styles.option)
-                .on('click', SecretPickerMessage.Picked({ alias: entry.alias }))
-                .children(
-                  h.span
-                    .class(classes(entryStyles.stack, styles.optionBody))
-                    .children(entryHead(h, entry), usesLine(h, entry, entryStyles.meta), timesLine(h, entry, model.now)),
+      Combobox(h, {
+        key: 'secret-options',
+        props: {
+          open: true,
+          inputValue: model.query,
+          items,
+          value: model.alias === '' ? null : model.alias,
+          filter: 'none',
+          inline: true,
+          autoHighlight: true,
+          id: listId,
+        },
+        onEmit: {
+          RequestedOpen: () => undefined,
+          RequestedClose: ({ reason }) => (reason === 'escape-key' ? SecretPickerMessage.PickerClosed() : undefined),
+          Picked: ({ value }) => {
+            if (value === noneRow) return SecretPickerMessage.Unset()
+            if (value === newRow) return SecretPickerMessage.Creating()
+            return typeof value === 'string' ? SecretPickerMessage.Picked({ alias: value }) : undefined
+          },
+          RequestedInputValue: ({ inputValue, reason }) => (reason === 'input-change' ? SecretPickerMessage.Filtered({ query: inputValue }) : undefined),
+          Highlighted: () => undefined,
+          Settled: () => undefined,
+        },
+        view: combobox =>
+          h.div.class(styles.combobox).children(
+            combobox
+              .input(h.input)
+              .attr('data-secret-filter', '')
+              .attr('aria-label', 'Find a secret')
+              .attr('placeholder', 'Find a secret')
+              .attr('autocomplete', 'off')
+              .class(styles.filter),
+            combobox
+              .list(h.div)
+              .attr('aria-label', `Secrets for ${params.label}`)
+              .class(styles.options)
+              .children(
+                ...shown.map(entry =>
+                  combobox
+                    .item({ element: h.div, value: entry.alias })
+                    .attr('data-secret-option', entry.alias)
+                    .class(styles.option)
+                    .children(
+                      h.span
+                        .class(classes(entryStyles.stack, styles.optionBody))
+                        .children(entryHead(h, entry), usesLine(h, entry, entryStyles.meta), timesLine(h, entry, model.now)),
+                    ),
                 ),
-            ),
-          ),
-          model.entries === null || shown.length > 0 ? [] : h.li.class(styles.muted).children('No secret matches.'),
-          model.alias === ''
-            ? []
-            : h.li.children(
-                h.button
-                  .attr('type', 'button')
-                  .attr('role', 'option')
-                  .attr('aria-selected', 'false')
-                  .attr('data-secret-option-none', '')
+                model.entries === null || shown.length > 0 ? [] : h.p.class(styles.muted).children('No secret matches.'),
+                model.alias === ''
+                  ? []
+                  : combobox
+                      .item({ element: h.div, value: noneRow })
+                      .attr('data-secret-option-none', '')
+                      .class(styles.option)
+                      .children(h.span.class(entryStyles.meta).children('No secret')),
+                combobox
+                  .item({ element: h.div, value: newRow })
+                  .attr('data-secret-new', '')
                   .class(styles.option)
-                  .on('click', SecretPickerMessage.Unset())
-                  .children(h.span.class(entryStyles.meta).children('No secret')),
+                  .children(secretIcon(h, 'plus'), h.span.children('New secret…')),
               ),
-          h.li.children(
-            h.button
-              .attr('type', 'button')
-              .attr('data-secret-new', '')
-              .class(styles.option)
-              .on('click', SecretPickerMessage.Creating())
-              .children(secretIcon(h, 'plus'), h.span.children('New secret…')),
           ),
-        ),
+      }),
       form === null
         ? []
         : h.div.class(styles.formWrap).children(
@@ -299,13 +313,13 @@ const pickerList = SecretPickerDef.fragment((h, model: SecretPickerModel, params
               onCancel: SecretPickerMessage.FormClosed(),
             }),
           ),
-      form === null && model.error !== null ? h.p.attr('role', 'alert').class(classes(entryStyles.alert, styles.panelAlert)).children(model.error) : [],
+      form === null && model.error !== null ? h.p.attr('role', 'alert').class(classes(inlineError, styles.panelAlert)).children(model.error) : [],
     )
 })
 
 export const SecretPickerNoDeps = SecretPickerDef.make({
   init: $ =>
-    $.set({ params: null, alias: '', entries: null, now: 0, busy: true, error: null, query: '', form: null, open: false, active: 0 }).run(
+    $.set({ params: null, alias: '', entries: null, now: 0, busy: true, error: null, query: '', form: null, open: false }).run(
       LoadPickerParams.make({}),
       ReadPickable.make({}),
     ),
@@ -313,17 +327,9 @@ export const SecretPickerNoDeps = SecretPickerDef.make({
     ParamsRead: ($, { params }) => $.evolve({ params, alias: params.alias }),
     Loaded: ($, { entries, now }) => $.evolve({ entries: [...entries], now, busy: false, error: null }),
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
-    Toggled: $ => $.evolve({ open: !$.model.open, query: '', active: 0, form: null }),
-    PickerClosed: $ => $.evolve({ open: false, query: '', active: 0, form: null, error: null }),
-    Filtered: ($, { query }) => $.evolve({ query, active: 0 }),
-    Moved: ($, { by }) => {
-      const count = pickableOf($.model).length
-      return count === 0 ? $.evolve({}) : $.evolve({ active: ((($.model.active + by) % count) + count) % count })
-    },
-    Entered: $ => {
-      const entry = pickableOf($.model)[$.model.active]
-      return entry === undefined ? $.evolve({}) : picked($, entry.alias)
-    },
+    Toggled: $ => $.evolve({ open: !$.model.open, query: '', form: null }),
+    PickerClosed: $ => $.evolve({ open: false, query: '', form: null, error: null }),
+    Filtered: ($, { query }) => $.evolve({ query }),
     Picked: ($, { alias }) => picked($, alias),
     Unset: $ => picked($, ''),
     Creating: $ => {
@@ -366,7 +372,6 @@ export const SecretPickerNoDeps = SecretPickerDef.make({
     return h.div
       .attr('data-touch-targets', '')
       .class(classes(styles.root, phoneTargets))
-      .on('keydown', ({ key }) => (key === 'Escape' && model.open ? SecretPickerMessage.PickerClosed() : undefined))
       .children(
         h.button
           .attr('type', 'button')
@@ -385,7 +390,7 @@ export const SecretPickerNoDeps = SecretPickerDef.make({
             secretIcon(h, 'chevronDown'),
           ),
         model.open ? pickerList(h, model, params) : [],
-        !model.open && model.error !== null ? h.p.attr('role', 'alert').class(entryStyles.alert).children(model.error) : [],
+        !model.open && model.error !== null ? h.p.attr('role', 'alert').class(inlineError).children(model.error) : [],
       )
   },
 })

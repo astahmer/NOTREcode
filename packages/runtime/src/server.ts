@@ -47,8 +47,7 @@ export interface StartServerOptions extends ServerSettings {
 }
 
 /**
- * A listener handoff: the first bind found the port taken, so `ask` tells the server holding it to stop accepting, and
- * the bind is retried until it succeeds or `within` passes. The kernel is booted before the bind, so the port is closed
+ * A listener handoff: `ask` tells the server holding the port to stop accepting, then the bind is retried until it succeeds or `within` passes. The kernel is booted before the bind, so the port is closed
  * only for the moments between the old listener's close and this one's listen.
  */
 export interface ServerHandoff {
@@ -418,14 +417,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   const firstBind =
     handoff === undefined
       ? bind(options.config, first.web)
-      : bind(options.config, first.web).pipe(
-          Effect.catchIf(addressInUse, () =>
-            handoff.ask.pipe(
-              Effect.andThen(
-                bind(options.config, first.web).pipe(
-                  Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoff.within })) }),
-                ),
-              ),
+      : // Ask before binding: macOS lets a bind on another host (the Wi-Fi press moves loopback to the LAN) share the
+        // port with the old listener, so waiting for a collision left both servers serving.
+        handoff.ask.pipe(
+          Effect.andThen(
+            bind(options.config, first.web).pipe(
+              Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoff.within })) }),
             ),
           ),
           Effect.withSpan('runtime server handoff'),
@@ -454,7 +451,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           return { rebound, address: fresh.address }
         }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
       ),
-    release: lock.withPermit(Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void))).pipe(Effect.withSpan('runtime server release')),
+    // The close stops the listener at once, then waits on every request still answering, and a handler runs
+    // uninterruptibly to its end: a call left on an hours-long operation held a handed-off server here, attached to every
+    // warm session, while its successor waited for it to exit (2026-12-20). The rest of the close drains in the background.
+    release: lock
+      .withPermit(Effect.flatMap(Ref.get(current), each => Effect.forkIn(Scope.close(each.scope, Exit.void), runtimeScope)))
+      .pipe(Effect.asVoid, Effect.withSpan('runtime server release')),
     rebind: lock.withPermit(
       Effect.gen(function* () {
         const released = yield* Ref.get(current)

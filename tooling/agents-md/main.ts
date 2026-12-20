@@ -58,8 +58,8 @@ const problems = Effect.gen(function* () {
 
   // Every SKILL.md names its own directory and carries a description.
   const skills = yield* checkSkills({ root })
-  if (skills.files.length < 25)
-    found.push(`.agents/skills: read ${String(skills.files.length)} SKILL.md file(s), at least 25 expected: the walk found no skill`)
+  if (skills.files.length < 20)
+    found.push(`.agents/skills: read ${String(skills.files.length)} SKILL.md file(s), at least 20 expected: the walk found no skill`)
   for (const problem of skills.problems) found.push(`${problem.file}: ${problem.problem} ${problem.message}`)
 
   // AGENTS.md lists exactly the skills in .agents/skills/.

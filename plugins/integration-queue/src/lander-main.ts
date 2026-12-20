@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { answerOnBase } from './base-reds.ts'
 import { LanderBudget } from './lander-budget.ts'
 import { LanderChangeIds } from './lander-change-ids.ts'
 import { LanderDerived } from './lander-derived.ts'
@@ -11,9 +12,11 @@ import { LanderMapAge } from './lander-map-age.ts'
 import { LanderRebase } from './lander-rebase.ts'
 import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
+import { LanderSelection } from './lander-selection.ts'
 import { LanderStaticShadow } from './lander-static-shadow.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { LanderTriage } from './lander-triage.ts'
+import { WorkStamp } from './work-stamp.ts'
 
 /**
  * `node plugins/integration-queue/src/lander-main.ts <command> <arg>...`, run by `land-git.sh` on the lander
@@ -284,7 +287,44 @@ const derivedCommit = Effect.fn('lander derived commit')(function* (input: { rea
   return LanderDerived.note({ files: files.length, seconds: yield* elapsed })
 })
 
-const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: { readonly work: string; readonly base: string; readonly tip: string }) {
+const decodeGuards = Schema.decodeUnknownOption(Schema.Array(Schema.String))
+
+/** The gated tree's own tree guards among the files, by its own `tree-guards.ts`; none when the tree has no such module. */
+const ownTreeGuards = Effect.fn('lander own tree guards')(function* (input: { readonly gates: string; readonly files: ReadonlyArray<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const module = path.resolve('plugins/project-checks/src/tree-guards.ts')
+  if (!(yield* fs.exists(module).pipe(Effect.orElseSucceed(() => false)))) return []
+  const loaded: { readonly treeGuardsIn?: unknown } = yield* Effect.tryPromise(() => import(module)).pipe(Effect.orElseSucceed(() => ({})))
+  const found = typeof loaded.treeGuardsIn === 'function' ? decodeGuards(loaded.treeGuardsIn(input.files)) : Option.none()
+  const guards = Option.getOrElse(found, () => [])
+  yield* fs.makeDirectory(input.gates, { recursive: true })
+  yield* fs.writeFileString(path.join(input.gates, 'own-guards.txt'), guards.map(guard => `${guard}\n`).join(''))
+
+  return guards
+})
+
+const recordAnswer = Effect.fn('lander record answer')(function* (input: {
+  readonly map: string
+  readonly base: string
+  readonly repo: string
+  readonly gates: string
+  readonly files: ReadonlyArray<string>
+}) {
+  const ownGuards = yield* ownTreeGuards({ gates: input.gates, files: input.files })
+
+  return yield* answerOnBase({ mapDir: input.map, base: input.base, repo: input.repo, ownGuards, files: input.files }).pipe(
+    Effect.orElseSucceed(() => input.files.map(file => `unknown ${file}`)),
+  )
+})
+
+const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: {
+  readonly work: string
+  readonly base: string
+  readonly tip: string
+  /** WH25: `Work-Item` ids for each replayed commit that names no work, from the queuing thread's links. */
+  readonly items: ReadonlyArray<string>
+}) {
   const lines = (text: string) => text.split('\n').filter(line => line !== '')
   const identity = (sha: string) => LanderGit.gitOrFail({ work: input.work, args: ['log', '-1', '--format=%an%x1f%ae%x1f%at%x1f%B', sha] })
   const originals = yield* Effect.forEach(lines(yield* LanderGit.gitOrFail({ work: input.work, args: ['rev-list', `origin/main..${input.tip}`] })), sha =>
@@ -303,8 +343,9 @@ const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: { 
         const id = ids.get(yield* identity(sha))
         const commit = yield* LanderGit.gitOrFail({ work: input.work, args: ['cat-file', 'commit', sha] })
         const parent = (yield* LanderGit.gitOrFail({ work: input.work, args: ['rev-parse', `${sha}^`] })).trim()
-        if (parent === next && (id === undefined || LanderChangeIds.of(commit) !== undefined)) return sha
-        const rewritten = LanderChangeIds.rewrite({ commit, parent: next, id })
+        const stamps = LanderChangeIds.stamps(commit, input.items)
+        if (parent === next && (id === undefined || LanderChangeIds.of(commit) !== undefined) && !stamps) return sha
+        const rewritten = LanderChangeIds.rewrite({ commit, parent: next, id, items: input.items })
 
         return (yield* LanderGit.gitOrFail({ work: input.work, args: ['hash-object', '-t', 'commit', '-w', '--stdin'], stdin: rewritten })).trim()
       }),
@@ -447,6 +488,45 @@ const redLine = Effect.fn('lander red line')(function* (input: { readonly gate: 
   })
 })
 
+const existing = Effect.fn('lander existing files')(function* (files: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+
+  return yield* Effect.filter(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+})
+
+/** A selection's files with the guards and re-gate files that exist, and the note the verdict carries; a refused one fails. */
+const selectFiles = Effect.fn('lander select files')(function* (input: {
+  readonly gates: string
+  readonly fileMax: string
+  readonly treeGuards: string
+  readonly regate: ReadonlyArray<string>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const selection = LanderSelection.decode(yield* readLog(`${input.gates}/select.json`))
+  if (selection._tag === 'None' || selection.value._tag === 'Full') {
+    return yield* new LanderRefused({ gate: 'select', hint: 'The selector refused: select-reason names why.' })
+  }
+  const files = LanderSelection.files({
+    files: selection.value.files,
+    added: selection.value.added,
+    treeGuards: yield* existing(yield* readLines(input.treeGuards)),
+    regate: yield* existing(input.regate),
+  })
+  yield* fs.writeFileString(
+    `${input.gates}/select.note`,
+    `${LanderSelection.note({
+      count: files.length,
+      fileMax: input.fileMax,
+      added: selection.value.added,
+      bounded: selection.value.bounded,
+      deferred: selection.value.deferred,
+      fallbacks: selection.value.fallbacks,
+    })}\n`,
+  )
+
+  return files
+})
+
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
 
 const program = Effect.gen(function* () {
@@ -541,7 +621,28 @@ const program = Effect.gen(function* () {
   if (command === 'derived-commit') return yield* Console.log(yield* derivedCommit({ work: '.', start: Number(first) }))
   if (command === 'derived-rerun-files')
     return yield* printLines(LanderDerived.rerunFiles(yield* readLines(yield* gateFile({ gates: first, name: 'tests.new' }))))
-  if (command === 'carry-change-ids') return yield* Console.log(yield* carryChangeIds({ work: '.', base: first, tip: second }))
+  if (command === 'select-files') return yield* printLines(yield* selectFiles({ gates: first, fileMax: second, treeGuards: third, regate: rest }))
+  if (command === 'select-reason') return yield* Console.log(LanderSelection.reason(LanderSelection.decode(yield* readLog(`${first}/select.json`))))
+  if (command === 'shard-work') {
+    return yield* Console.log(LanderSelection.work({ durations: LanderBudget.durationsOf(yield* readLog(first)), files: logs.slice(2), speed: Number(second) }))
+  }
+  if (command === 'cache-hits') return yield* Console.log(LanderSelection.cacheHits(yield* readLog(first)))
+  if (command === 'listed-files') {
+    const files = LanderSelection.listedFiles({ json: yield* readLog(first), root: second })
+    if (files.length === 0) return yield* new LanderRefused({ gate: 'list', hint: 'vitest listed no file: the gate runs the floor only.' })
+
+    return yield* printLines(files)
+  }
+  if (command === 'record-answer') {
+    const [gates = '', ...files] = rest
+
+    return yield* printLines(yield* recordAnswer({ map: first, base: second, repo: third, gates, files }))
+  }
+  if (command === 'carry-change-ids') {
+    const stamped = third === '' ? '' : Option.getOrElse(yield* Config.option(Config.String(WorkStamp.envName)), () => '')
+
+    return yield* Console.log(yield* carryChangeIds({ work: '.', base: first, tip: second, items: WorkStamp.itemsOf(stamped, third) }))
+  }
   if (command === 'map-age-note') {
     const note = yield* mapAgeNote({ work: first, map: second, stale: Number(third) })
 
@@ -578,7 +679,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-commit, derived-rerun-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

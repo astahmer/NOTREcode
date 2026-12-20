@@ -3,6 +3,8 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { documentColumnClass } from './document-column.ts'
 import { gripGlyph } from './grip.ts'
+import { HintActions } from './hint-actions.ts'
+import { statusDot } from './status-dot.ts'
 
 /**
  * One look for every panel (owner round 9, after DSH's AI accounts, Agent toolkit and Settings): a page inset from the
@@ -229,6 +231,9 @@ export const panelClasses = {
     minHeight: '32px',
   }),
   segment,
+  segmentIcon: css.class({ width: '14px', height: '14px', flex: 'none' }),
+  segmentCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
+  segmentLabelNarrow: css.class({ phone: { display: 'none' }, paneCompact: { display: 'none' } }),
   /** A labelled checkbox: the whole row is the target, the box is the preset's (`input[type="checkbox"]`). */
   check: css.class({
     display: 'inline-flex',
@@ -414,7 +419,6 @@ export const panelClasses = {
   errorRecovery: css.class({ margin: 0, color: 'fg' }),
   /** Not read yet: the word and its quiet mark, never a blank or a `0`. */
   unknown: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, color: 'fg-subtle', fontSize: 'sm' }),
-  unknownDot: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round', backgroundColor: 'fg-subtle' }),
   /** Loading: the shape of the rows that are coming, not a spinner. */
   skeleton: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, paddingBlock: 1 }),
   skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
@@ -492,13 +496,27 @@ interface ErrorOptions<M> {
   readonly action?: { readonly label: string; readonly onPress: M } | undefined
 }
 
-interface SegmentedOptions<M> {
+interface SegmentedOptions<M, V extends string> {
   readonly label: string
   readonly value: string
-  readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
-  readonly onPick: (value: string) => M
+  /**
+   * `count`: how many rows the segment holds, drawn after its label (All 47 · Plugins 38); `icon`: an icon mask drawn
+   * before it; `tip`: its hover tip; `labelHidden`: the label left to the icon, always or in a phone or narrow pane,
+   * and kept as the segment's accessible name.
+   */
+  readonly options: ReadonlyArray<{
+    readonly value: V
+    readonly label: string
+    readonly count?: number
+    readonly icon?: string
+    readonly tip?: string
+    readonly labelHidden?: 'always' | 'narrow'
+  }>
+  readonly onPick: (value: V) => M
   /** The attribute each segment carries its value in (`data-activity-since`), for tests and the URL readers. */
   readonly marker?: string
+  /** A form's one-of choice (Light · Dark · System) rather than a list filter: a radiogroup whose picked segment is checked. */
+  readonly choice?: boolean
 }
 
 /**
@@ -543,21 +561,24 @@ export class PanelParts {
 
   /**
    * A failed read: what failed and, given one, how to recover and the one action that does (DESIGN.md, "Four states").
-   * Without a recovery it is the one line.
+   * Without a recovery it is the one line. A step its text names (`notre plugins enable runs`) is a button the page runs
+   * itself (`HintActions.buttons`), so no caller wires the owner's rule on its own.
    */
-  static readonly error = <M>(h: Html.H<M>, options: ErrorOptions<M>) =>
-    options.recovery === undefined
-      ? h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
-      : h.div
-          .attr('role', 'alert')
-          .attr('id', options.id)
-          .class(panelClasses.error)
-          .children(
-            h.p.attr('data-panel-error-message', '').class(panelClasses.emptyTitle).children(options.message),
-            h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
-            options.action !== undefined &&
-              h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
-          )
+  static readonly error = <M>(h: Html.H<M>, options: ErrorOptions<M>) => {
+    const said = `${options.message} ${options.recovery ?? ''}`
+    if (options.recovery === undefined && HintActions.of(said).length === 0)
+      return h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
+    return h.div
+      .attr('role', 'alert')
+      .attr('id', options.id)
+      .class(panelClasses.error)
+      .children(
+        h.p.attr('data-panel-error-message', '').class(panelClasses.emptyTitle).children(options.message),
+        options.recovery !== undefined && h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
+        HintActions.buttons(h, said),
+        options.action !== undefined && h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
+      )
+  }
 
   /** Prose whose `command` spans are code: a hint's backticks are markup, never characters a person reads. */
   static readonly inlineCode = <M>(h: Pick<Html.H<M>, 'code'>, text: string) =>
@@ -572,7 +593,7 @@ export class PanelParts {
       .attr('data-panel-unknown', '')
       .class(panelClasses.unknown)
       .children(
-        h.span.attr('aria-hidden', 'true').class(panelClasses.unknownDot),
+        h.span.attr('aria-hidden', 'true').class(statusDot.unknown),
         h.span.children(options.label ?? 'Unknown'),
         h.button.attr('type', 'button').class(segmentAction).on('click', options.retry).children('Retry'),
       )
@@ -590,9 +611,9 @@ export class PanelParts {
         ),
       )
 
-  static readonly segmented = <M>(h: Html.H<M>, options: SegmentedOptions<M>) =>
+  static readonly segmented = <M, V extends string = string>(h: Html.H<M>, options: SegmentedOptions<M, V>) =>
     h.div
-      .attr('role', 'group')
+      .attr('role', options.choice === true ? 'radiogroup' : 'group')
       .attr('aria-label', options.label)
       .class(panelClasses.segmented)
       .children(
@@ -600,11 +621,19 @@ export class PanelParts {
           h.button
             .key(option.value === '' ? '(all)' : option.value)
             .attr('type', 'button')
-            .attr('aria-pressed', String(option.value === options.value))
+            .attr('role', options.choice === true ? 'radio' : undefined)
+            .attr(options.choice === true ? 'aria-checked' : 'aria-pressed', String(option.value === options.value))
             .attr(options.marker ?? 'data-segment', option.value)
+            .attr('aria-label', option.labelHidden === undefined ? undefined : option.label)
+            .attr('data-tip', option.tip)
             .class(panelClasses.segment)
             .on('click', options.onPick(option.value))
-            .children(option.label),
+            .children(
+              option.icon !== undefined && h.span.class(`${option.icon} ${panelClasses.segmentIcon}`).attr('aria-hidden', 'true'),
+              option.labelHidden === undefined && option.label,
+              option.labelHidden === 'narrow' && h.span.class(panelClasses.segmentLabelNarrow).attr('aria-hidden', 'true').children(option.label),
+              option.count !== undefined && h.span.class(panelClasses.segmentCount).children(String(option.count)),
+            ),
         ),
       )
 }

@@ -137,13 +137,18 @@
       "title": "How many processes run, for the Processes panel's pill",
       "summary": "processes.count answers how many processes run now and how many failed; the Processes panel wears the running count on its rail item, tab and launcher row.",
       "surfaces": ["agent"],
-      "operations": ["processes.count"],
+      "operations": ["processes.count", "processes.watch"],
       "settings": [],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/processes/test/processes.test.ts",
           "test": "counts the running and the failed processes the list holds, for the Processes pill"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/processes/test/processes-watch.system.test.ts",
+          "test": "the Processes badge reads its count again when a process starts and when it exits on its own, with no poll"
         }
       ]
     },

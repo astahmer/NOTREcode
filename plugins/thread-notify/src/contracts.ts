@@ -61,6 +61,8 @@ export const SubscriptionEntry = Schema.Struct({
   muted: Schema.Boolean,
   /** `create` when `threads.create` recorded it, `prompt` when `messages.send { watch: true }` did, `manual` for `threads.subscribe`. */
   source: Schema.String,
+  /** Why the subscriber hears the target, in words, from the side the entry is listed on (`created here`). */
+  origin: Schema.String,
   /** The events it reports. */
   events: Schema.Array(ThreadEvent),
   /** When it was recorded, in epoch milliseconds. */

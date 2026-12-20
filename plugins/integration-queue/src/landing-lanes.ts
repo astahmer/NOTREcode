@@ -157,10 +157,11 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     )
   const candidates = (first: Option.Option<string>) => Array.dedupe([...Option.toArray(first), ...input.landers]).filter(host => host !== 'local')
 
-  /** `running_branches`: the lines the lanes gate now, from `lane1` and `lane2`. */
+  /** `running_branches`: the lines the lanes gate now, from each `lane<n>` file. */
   const running = Effect.fnUntraced(function* () {
     const out: Array<string> = []
-    for (const lane of ['lane1', 'lane2']) {
+    const names = yield* fs.readDirectory(input.directory).pipe(Effect.orElseSucceed(() => []))
+    for (const lane of Array.filter(names, name => /^lane\d+$/u.test(name)).sort()) {
       const text = yield* read(path.join(input.directory, lane))
       for (const line of Option.getOrElse(text, () => '').split('\n')) {
         const [host = '', , lines = ''] = line.split('\t')

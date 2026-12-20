@@ -5,12 +5,15 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
-import { pageShown } from '@notrecode/web-plugin/visibility'
+import { followRead } from '@notrecode/web-plugin/followed-reads'
+import { PageVisibility, pageShown } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
+  AccountChange,
   AccountKind,
   accountsDisable,
   accountsEnable,
@@ -30,6 +33,7 @@ import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
+import { accountChanges } from './account-changes.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -108,10 +112,14 @@ const offKey = 'ai-accounts.statusBarOff'
 const defaultOff: OffMode = 'hide'
 
 const Message = UiSchema.TaggedEnum({
-  /** `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). */
+  /**
+   * `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). `dueAt`: the
+   * earliest `readDueAt` of the accounts, null when none would be read.
+   */
   Loaded: {
     chips: Schema.Array(Chip),
     now: Schema.Number,
+    dueAt: Schema.NullOr(Schema.Number),
     thread: Schema.String,
     prefs: Prefs,
     edits: Schema.Number,
@@ -120,8 +128,11 @@ const Message = UiSchema.TaggedEnum({
   },
   Failed: {},
   Refreshed: {},
-  /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
-  Ticked: {},
+  /** A run started or ended for a thread an account serves (`accounts.watch` `working`): only the counts move. */
+  WorkingChanged: {},
+  LoadedWorking: { working: Schema.Array(Schema.Struct({ account: Schema.String, count: Schema.Number })) },
+  /** A minute passed, or the person came back: the readings are refreshed once one is due, else only the clock moves. */
+  Ticked: { now: Schema.Number },
   /** The budget rules on accounts, as sentences: read apart from the chips (budgets may be off). */
   LoadedRules: { rules: Schema.Array(AccountRule) },
   /** A press on a chip: the cards open against the bar, or close when they are open for that chip. */
@@ -198,8 +209,10 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
       const prefs = Option.getOrElse(Option.flatMap(valueOf(0), Schema.decodeUnknownOption(Prefs)), () => defaultPrefs)
       const bar = Option.getOrElse(Option.flatMap(valueOf(1), Schema.decodeUnknownOption(BarMode)), () => defaultBar)
       const off = Option.getOrElse(Option.flatMap(valueOf(2), Schema.decodeUnknownOption(OffMode)), () => defaultOff)
+      const due = views.flatMap(view => (view.readDueAt === null ? [] : [view.readDueAt]))
       return Message.Loaded({
         now,
+        dueAt: due.length === 0 ? null : Math.min(...due),
         thread,
         prefs,
         bar,
@@ -230,8 +243,22 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
   )
 })
 
+/**
+ * Which `accounts.watch` changes each read follows. The server announces `working` when a run starts or ends for a
+ * thread an account serves, so the chips no longer follow `runs.watch` (live: 669 events in 5 minutes, mostly tool calls
+ * and progress). A `checked` reading only moved its time; a renamed account (`updated`) routes nobody.
+ */
+const changedBy = (accept: (change: AccountChange['change']) => boolean) => (event: Schema.Json) => Schema.is(AccountChange)(event) && accept(event.change)
+const routingChanges = (change: AccountChange['change']) => change !== 'updated' && change !== 'checked'
+const chipFollows = [
+  { read: accountsList.id, changes: accountsWatch.id, changedBy: changedBy(change => change !== 'working'), writes: 'accounts.' },
+  ...[accountsWorking.id, accountsThread.id].map(read => ({ read, changes: accountsWatch.id, changedBy: changedBy(routingChanges), writes: 'accounts.' })),
+]
+
 const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean) {
   const context = yield* Effect.context<KernelClient | IslandParams | FocusedThread>()
+  const client = yield* KernelClient
+  yield* Effect.forEach(chipFollows, follow => followRead({ client, follow }), { discard: true })
 
   return ({ edits }: { readonly edits: number }) => readChips(refresh, edits).pipe(Effect.provide(context))
 })
@@ -255,6 +282,21 @@ export class RefreshAccounts extends Command.Service<RefreshAccounts>()('ai-acco
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(chipReader(true))
+}
+
+/** Only the working counts, read again when a run started or ended for a thread an account serves. */
+class LoadWorking extends Command.Service<LoadWorking>()('ai-accounts-status/LoadWorking', { args: {}, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(accountsWorking, {}).pipe(
+          Effect.map(working => Message.LoadedWorking({ working: working.map(entry => ({ account: entry.account, count: entry.threads.length })) })),
+          Effect.orElseSucceed(() => Message.LoadedWorking({ working: [] })),
+        )
+    }),
+  )
 }
 
 /**
@@ -561,7 +603,7 @@ const unreadWords = (chip: Chip) => {
 }
 
 /** The provider tabs' order, as dshfiles' KIND_GROUPS. */
-const accountKinds = ['claude', 'codex', 'copilot', 'opencode', 'vibe', 'api'] as const
+const accountKinds = ['claude', 'codex', 'copilot', 'opencode', 'vibe', 'antigravity', 'api'] as const
 
 /**
  * dshfiles' `byRemaining` (b:4v6p): grouped by provider, the provider with the most constrained account first, and the
@@ -579,7 +621,15 @@ const byRemaining = (chips: ReadonlyArray<Chip>, now: number) => {
   return kinds.flatMap(kind => chips.filter(chip => chip.kind === kind).toSorted((left, right) => remaining(left) - remaining(right)))
 }
 
-const kindNames = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', copilot: 'GitHub Copilot', vibe: 'Mistral Vibe', api: 'API key' } as const
+const kindNames = {
+  claude: 'Claude',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  copilot: 'GitHub Copilot',
+  vibe: 'Mistral Vibe',
+  antigravity: 'Antigravity',
+  api: 'API key',
+} as const
 
 const toneText = QuotaWindowView.toneText
 const toneFill = {
@@ -753,26 +803,6 @@ const styles = {
     borderBottomColor: 'border',
   }),
   providers: css.class({ display: 'flex', flex: 1, minWidth: 0, gap: 0.25, overflowX: 'auto' }),
-  providerTab: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: '28px',
-    height: '28px',
-    paddingInline: 0.75,
-    borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
-    touch: { minWidth: '44px', height: '44px' },
-  }),
   // A refresh in flight: a still accent dot in its icon's place (owner 2026-12-16: no spinner anywhere).
   refreshing: css.class({ width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'accent' }),
   toolGlyph: css.class({ width: '14px', height: '14px' }),
@@ -952,6 +982,8 @@ const styles = {
 const Model = Schema.Struct({
   chips: Schema.Array(Chip),
   now: Schema.Number,
+  /** When the next reading is due (`Loaded.dueAt`): a tick before it asks the server nothing. */
+  dueAt: Schema.NullOr(Schema.Number),
   /** The account cards are open, against the chip in `cardsFor`. */
   open: Schema.Boolean,
   cardsFor: Schema.String,
@@ -972,6 +1004,8 @@ const Model = Schema.Struct({
   provider: Schema.String,
   /** A refresh the person asked for runs: its icon spins until the readings land. */
   refreshing: Schema.Boolean,
+  /** A chips read in flight (`reading`), and whether a change since asks for one more once it answers (`again`). */
+  listing: Schema.Literals(['idle', 'reading', 'again']),
   /** The list of accounts hidden by the person is unfolded. */
   hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
@@ -1112,13 +1146,26 @@ export class QuotaCard {
 /** One account's card data: what `QuotaCard.card` draws. */
 export type QuotaChip = Chip
 
+const listingAfter = (model: typeof Model.Type) => (model.listing === 'again' ? 'reading' : 'idle')
+const readAgain = (model: typeof Model.Type) => (model.listing === 'again' ? [LoadAccounts.make({ edits: model.prefsEdits })] : [])
+
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
+
+const ticked = Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })))
+
+/**
+ * A minute is the countdown's grain, while the page is visible. Idle for 5 minutes, a tick that refreshed every minute
+ * re-read nothing 4 times in 5 (the readings outlive the plugin's TTLs) yet sent the whole list back each time: a tick
+ * now refreshes only once the server's `readDueAt` passed.
+ */
+export const refreshTicks = PageVisibility.tick('60 seconds').pipe(ticked)
 
 export const AccountStatusNoDeps = StatusDef.make({
   init: $ =>
     $.set({
       chips: [],
       now: 0,
+      dueAt: null,
       open: false,
       cardsFor: '',
       tip: '',
@@ -1131,6 +1178,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       adding: false,
       provider: 'all',
       refreshing: false,
+      listing: 'reading',
       hiddenOpen: false,
       rules: [],
       bar: defaultBar,
@@ -1141,16 +1189,18 @@ export const AccountStatusNoDeps = StatusDef.make({
     }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
     // A read that started before the page's last change answers with the preferences that change replaced.
-    Loaded: ($, { chips, now, thread, prefs, edits, bar, off }) =>
+    Loaded: ($, { chips, now, dueAt, thread, prefs, edits, bar, off }) =>
       $.evolve({
         chips,
         now,
+        dueAt,
         thread,
         prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs,
         bar: bar ?? defaultBar,
         off: off ?? defaultOff,
         refreshing: false,
-      }),
+        listing: listingAfter($.model),
+      }).run(...readAgain($.model)),
     // The bar measured its own line: the chips past that count fold into "+N".
     Fitted: ($, { shown }) => $.evolve({ fit: shown }),
     ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
@@ -1184,9 +1234,17 @@ export const AccountStatusNoDeps = StatusDef.make({
       open || $.model.pending === null
         ? $.evolve({})
         : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs: $.model.pending })),
-    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false }),
-    Refreshed: $ => $.run(LoadAccounts.make({ edits: $.model.prefsEdits })),
-    Ticked: $ => $.run(RefreshAccounts.make({ edits: $.model.prefsEdits })),
+    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false, listing: listingAfter($.model) }).run(...readAgain($.model)),
+    // A change while a read runs waits for its answer, then reads once: live, the list took 15 to 40 s to answer while a
+    // quota reading moved every few seconds, so each restart cancelled the read before it answered (owner 2026-12-19:
+    // 24 of 27 accounts.list cancelled in 5 min, each one still read in full by the server).
+    Refreshed: $ =>
+      $.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' }),
+    Ticked: ($, { now }) =>
+      $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
+    WorkingChanged: $ => $.run(LoadWorking.make()),
+    LoadedWorking: ($, { working }) =>
+      $.evolve({ chips: $.model.chips.map(chip => ({ ...chip, working: working.find(entry => entry.account === chip.id)?.count ?? 0 })) }),
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account
         ? $.evolve({ open: false })
@@ -1211,20 +1269,21 @@ export const AccountStatusNoDeps = StatusDef.make({
     },
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
   },
-  // A minute is the countdown's grain; the refresh re-reads only accounts whose reading outlived the plugin's quota TTL.
   subscriptions: () => [
-    Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Ticked()))),
+    Subscription.make('tick', refreshTicks),
     // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
-    Subscription.make('shown', pageShown.pipe(Stream.map(() => Message.Ticked()))),
+    Subscription.make('shown', pageShown.pipe(ticked)),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
     // A write anywhere (the AI accounts panel, the CLI, an agent, another page) shows here at once: the accounts' own
-    // writes, and the two settings the bar draws from.
+    // writes, and the settings the bar draws from. A reading that only moved its time changes no chip.
     Subscription.make(
       'changes',
-      changeSignals({ watch: [accountsWatch.id], settings: key => key === prefsKey || key === barKey || key === offKey }).pipe(
-        Stream.map(() => Message.Refreshed()),
-      ),
+      Stream.merge(
+        changeSignals({ settings: key => key === prefsKey || key === barKey || key === offKey }),
+        accountChanges(change => change !== 'checked' && change !== 'working'),
+      ).pipe(Stream.map(() => Message.Refreshed())),
     ),
+    Subscription.make('working', accountChanges(change => change === 'working').pipe(Stream.map(() => Message.WorkingChanged()))),
   ],
   view: (h, model) => {
     const ordered = orderedChips(model.chips, model.prefs, model.now)
@@ -1430,21 +1489,6 @@ export const AccountStatusNoDeps = StatusDef.make({
     // its own (Opus, council r1: every card repeated the same line).
     const newest = Math.max(0, ...shownCards.map(each => each.checkedAt ?? 0))
     const lags = (each: Chip) => each.checkedAt !== null && newest - each.checkedAt > lagAllowance
-    const providerTab = (provider: 'all' | AccountKind) =>
-      h.button
-        .key(provider)
-        .attr('type', 'button')
-        .attr('aria-pressed', String(activeProvider === provider))
-        .attr('aria-label', provider === 'all' ? 'All' : kindNames[provider])
-        .attr('data-tip', provider === 'all' ? undefined : kindNames[provider])
-        .attr('data-account-provider', provider)
-        .class(styles.providerTab)
-        .on('click', Message.PickedProvider({ provider }))
-        .children(
-          provider === 'all'
-            ? 'All'
-            : BrandMarks.mark(h, { brand: BrandMarks.of({ kind: provider, provider: null }) ?? 'key', size: 'sm', label: kindNames[provider] }),
-        )
     // The account cards: a popover in the top layer, against the row as DSH's opens against its strip.
     const cards = Popover(h, {
       key: 'account-cards',
@@ -1499,11 +1543,24 @@ export const AccountStatusNoDeps = StatusDef.make({
                             return step === undefined ? undefined : Message.NudgedSize(step)
                           }),
                         h.div.class(styles.cardsHead).children(
-                          h.div
-                            .class(styles.providers)
-                            .attr('role', 'group')
-                            .attr('aria-label', 'Provider')
-                            .children(providerTab('all'), ...providers.map(providerTab)),
+                          h.div.class(styles.providers).children(
+                            PanelParts.segmented(h, {
+                              label: 'Provider',
+                              value: activeProvider,
+                              options: [
+                                { value: 'all', label: 'All' },
+                                ...providers.map(provider => ({
+                                  value: provider,
+                                  label: kindNames[provider],
+                                  icon: BrandMarks.classes[BrandMarks.of({ kind: provider, provider: null }) ?? 'key'],
+                                  tip: kindNames[provider],
+                                  labelHidden: 'always' as const,
+                                })),
+                              ],
+                              onPick: provider => Message.PickedProvider({ provider }),
+                              marker: 'data-account-provider',
+                            }),
+                          ),
                           h.button
                             .attr('type', 'button')
                             .attr('aria-label', model.refreshing ? 'Refreshing usage' : 'Refresh usage')
@@ -1693,6 +1750,7 @@ export const AccountStatus = AccountStatusNoDeps.pipe(
       RefreshAccounts.layer.pipe(Layer.provide(FocusedThread.layer)),
       FocusedThread.layer,
       LoadRules.layer,
+      LoadWorking.layer,
       SetEnabled.layer,
       SavePrefs.layer,
       UseForThread.layer,

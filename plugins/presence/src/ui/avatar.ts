@@ -1,5 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { classes } from '@notrecode/web-plugin/design'
 import { Identity } from '@notrecode/web-plugin/identity'
 import type { RowWatcher } from '../contracts.ts'
@@ -99,13 +100,7 @@ export class Avatar {
 
   static readonly isAgent = (face: Face) => face.kind === 'agent'
 
-  static readonly initials = (face: Face) => {
-    const words = Avatar.labelOf(face)
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter(Boolean)
-    const [first = '?', second] = words
-    return (second === undefined ? first.slice(0, 2) : `${first.slice(0, 1)}${second.slice(0, 1)}`).toUpperCase()
-  }
+  static readonly initials = (face: Face) => TextKit.initials(Avatar.labelOf(face)) || '?'
 
   /** The initials a face of this size holds: two from 24 px, one (the name's first letter) below. */
   static readonly initialsAt = (face: Face, size: AvatarSize) => (size === 'header' ? Avatar.initials(face) : Avatar.initials(face).slice(0, 1))

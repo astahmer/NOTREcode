@@ -50,7 +50,7 @@ import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
-import { diffStatChip, pendingReviewsPanel, reviewCard, reviewCardItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
+import { diffStatChip, reviewCard, reviewCardItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
@@ -750,11 +750,10 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsComment).admit({ name: 'humans-decide', guard: () => Humans.only('comment on a review') }),
         contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
         contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
-        // The panel that lists what waits for a decision (`plans/work/plugin-ui.md` §4, row G).
+        // The per-thread view, the bar's diff stat, and the cards that carry what waits for a person.
         contributeUi({
           plugin: 'reviews',
           entries: [
-            pendingReviewsPanel,
             reviewPanel,
             diffStatChip,
             reviewCardItem,
@@ -766,7 +765,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               plugin: 'reviews',
               id: 'reviews.diffs',
               slash: 'diffs',
-              title: 'Diffs',
+              title: 'Changes',
               description: "Review this thread's changes",
               icon: 'branch',
               section: 'commands',

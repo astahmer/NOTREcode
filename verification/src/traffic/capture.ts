@@ -18,6 +18,8 @@ export interface RecordTrafficOptions {
   readonly seconds: number
   /** Extra browser tabs, each open on one thread, beside the main tab (thread list + Host panel). */
   readonly threadTabs: number
+  /** Leave the Host panel closed, so the recording shows what an idle page reads without it. */
+  readonly hostPanelClosed?: boolean | undefined
   /** Where the artifact directory goes. */
   readonly out: string
   /** Optional: click a thread row on the main tab this often while recording, exercising a real switch. */
@@ -189,16 +191,17 @@ const captureSession = async (options: RecordTrafficOptions & { readonly rawHar:
     )
 
     let hostPanelOpened = false
-    try {
-      await mainPage.keyboard.press(`${modKey}+k`)
-      await mainPage.locator('#palette-input').waitFor({ state: 'visible', timeout: 10_000 })
-      await mainPage.locator('#palette-input').fill('Host')
-      await mainPage.locator('#palette-list [data-value="action:panel.open:host"]').first().click({ timeout: 15_000 })
-      await mainPage.locator('[data-host-tiles], [data-host-loading], [data-host-unreadable]').first().waitFor({ state: 'attached', timeout: 15_000 })
-      hostPanelOpened = true
-    } catch {
-      hostPanelOpened = false
-    }
+    if (options.hostPanelClosed !== true)
+      try {
+        await mainPage.keyboard.press(`${modKey}+k`)
+        await mainPage.locator('#palette-input').waitFor({ state: 'visible', timeout: 10_000 })
+        await mainPage.locator('#palette-input').fill('Host')
+        await mainPage.locator('#palette-list [data-value="action:panel.open:host"]').first().click({ timeout: 15_000 })
+        await mainPage.locator('[data-host-tiles], [data-host-loading], [data-host-unreadable]').first().waitFor({ state: 'attached', timeout: 15_000 })
+        hostPanelOpened = true
+      } catch {
+        hostPanelOpened = false
+      }
 
     const wanted = Math.max(0, Math.min(options.threadTabs, threadIds.length))
     for (let index = 0; index < wanted; index++) {

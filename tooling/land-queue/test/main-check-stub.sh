@@ -58,6 +58,7 @@ conf "$T/push.git" --main-check-wt /l/wt --main-check-out /l/out --main-check-re
 rm -f "$T/remote-calls"; run
 check "a complete landq.conf checks main's tip on the lander it names" 'grep -q "main-check $MAIN" "$T/out" && grep -q "^ssh .*lander-alias" "$T/remote-calls"'
 check "the run uses the worktree, out folder, reserve and lander.conf from the config" 'grep -q "W=/l/wt" "$T/remote-calls" && grep -q "O=/l/out" "$T/remote-calls" && grep -q "SHARD_RESERVE=m1" "$T/remote-calls" && grep -q "/l/lander.conf" "$T/remote-calls"'
+check "a reserve host takes shards only when no other host answers" 'grep -q "SHARD_RESERVE=m1 SHARD_MIN_CAPACITY=1 " "$T/remote-calls"'
 check "a run whose output never came back leaves the map alone and the lock released" '! grep -q "test-map\|LANDER_TEST_MAP" "$T/remote-calls" && [ ! -d "$T/fleet/main-check/.lock" ]'
 # An incomplete run names the step that ended it and retries once (2026-12-14: a bare `rc=128` refused l-landq-bg-spawn
 # twice on a red main had already fixed, because the record said only "INCOMPLETE (rc=128)").
@@ -137,7 +138,7 @@ REAL_NODE=$(command -v node)
 cat >"$L/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
-  -e) exec $REAL_NODE "\$@" ;;
+  -e | tooling/land-shard/shard-unit.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
   tooling/land-queue/static-diff-main.ts)
     step=""; prev=""
     for a in "\$@"; do [ "\$prev" = --step ] && step=\$a; prev=\$a; done

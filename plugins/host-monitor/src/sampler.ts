@@ -1,4 +1,3 @@
-import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Duration, Effect, FileSystem, Ref, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { HostOwners, type ProcessOwner, type RecordedHarness, type SupervisedProcess } from './attribute.ts'
@@ -37,7 +36,8 @@ interface Previous {
   readonly traffic: Traffic | undefined
 }
 
-export interface SamplerOptions {
+/** `R` is what reading the supervised processes and harnesses needs: the kernel in a server, nothing on a fleet worker. */
+export interface SamplerOptions<R> {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly fs: FileSystem.FileSystem
   readonly platform: string
@@ -49,9 +49,9 @@ export interface SamplerOptions {
   /** Points of history kept. */
   readonly historySize: number
   /** The processes the supervisor runs, with the thread that started each; empty when the processes plugin is off. */
-  readonly supervised: Effect.Effect<ReadonlyArray<SupervisedProcess>, never, Kernel>
+  readonly supervised: Effect.Effect<ReadonlyArray<SupervisedProcess>, never, R>
   /** The harness CLIs the agent runtimes run, with their threads; empty when no runtime is loaded. */
-  readonly harnesses: Effect.Effect<ReadonlyArray<RecordedHarness>, never, Kernel>
+  readonly harnesses: Effect.Effect<ReadonlyArray<RecordedHarness>, never, R>
 }
 
 const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,stat=,args=']
@@ -61,7 +61,7 @@ const platformHint = (platform: string, program: string) =>
     ? `Check that \`${program}\` answers in a shell on this machine and that /proc is mounted; until then this reading stays empty.`
     : `Check that \`${program}\` answers in a shell on this machine (it ships with macOS); until then this reading stays empty.`
 
-export const makeSampler = Effect.fn('host sampler make')(function* (options: SamplerOptions) {
+export const makeSampler = Effect.fn('host sampler make')(function* <R>(options: SamplerOptions<R>) {
   const run = (started: Set<number>, probe: string, command: string, args: ReadonlyArray<string>): Effect.Effect<string, ProbeFailure> =>
     Effect.gen(function* () {
       const hint = platformHint(options.platform, command)

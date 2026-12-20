@@ -122,4 +122,25 @@ describe('accounts.detect and accounts.adopt', () => {
       }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
     }),
   )
+
+  it.effect("an antigravity account is this machine's agy profile, run on the person's own home; a second one is refused", () =>
+    Effect.gen(function* () {
+      const home = yield* fakeHome([])
+      yield* Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel()
+        // agy keeps its sign-in in the OS keychain, so a private profile could not hold a login of its own.
+        const added = yield* kernel.invoke(accountsAdd, { kind: 'antigravity' })
+        assert.strictEqual(added.profileDir, `${home}/.gemini/antigravity-cli`)
+        const fs = yield* FileSystem.FileSystem
+        assert.isTrue(yield* fs.exists(`${home}/.gemini/antigravity-cli`))
+        const login = yield* kernel.invoke(accountsLogin, { account: added.id })
+        assert.deepStrictEqual(login.environment, {})
+        assert.notInclude(login.shell, 'HOME=')
+        const second = yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'antigravity' }))
+        assert.strictEqual(second._tag, 'AccountExists')
+        assert.strictEqual(second._tag === 'AccountExists' ? second.account : '', added.id)
+        assert.isFalse((yield* kernel.invoke(accountsRemove, { account: added.id, confirm: true, deleteProfile: true })).profileDeleted)
+      }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
+    }),
+  )
 })

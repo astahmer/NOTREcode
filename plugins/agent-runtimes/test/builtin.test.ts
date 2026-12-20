@@ -16,12 +16,14 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: true,
+        shellHook: true,
         globalInstructions: true,
         claudeSessions: true,
         claudeBuiltinSubagents: false,
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'no auth setting bills the subscription',
     )
@@ -30,12 +32,14 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'cli',
         mcpGateway: true,
+        shellHook: true,
         globalInstructions: true,
         claudeSessions: true,
         claudeBuiltinSubagents: false,
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'an explicit cli stays explicit',
     )
@@ -44,12 +48,14 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: false,
+        shellHook: true,
         globalInstructions: true,
         claudeSessions: true,
         claudeBuiltinSubagents: false,
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'the MCP gateway turns off',
     )
@@ -58,12 +64,14 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: true,
+        shellHook: true,
         globalInstructions: false,
         claudeSessions: false,
         claudeBuiltinSubagents: false,
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       "a person's global instructions can be left out",
     )
@@ -72,12 +80,14 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: true,
+        shellHook: true,
         globalInstructions: true,
         claudeSessions: true,
         claudeBuiltinSubagents: true,
         claudePruneTools: false,
         claudeNonessentialTraffic: true,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'each Claude Code token-diet default has its opt-out',
     )
@@ -95,7 +105,7 @@ describe('the agent-runtimes entry', () => {
       const plugins = yield* builtin(agentRuntimesBuiltin).resolve({})
       assert.deepStrictEqual(
         plugins.map(plugin => plugin.id).sort(),
-        ['claude-code', 'codex', 'commandcode', 'copilot', 'keeper', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
+        ['antigravity', 'claude-code', 'codex', 'commandcode', 'copilot', 'keeper', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
       )
     }),
   )

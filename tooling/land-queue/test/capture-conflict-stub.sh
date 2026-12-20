@@ -61,5 +61,14 @@ check "the line's source change is kept" 'grep -q "a = 2" "$W/plugins/demo/src/u
 check "the staged tree has no conflict left" '[ -z "$(git -C "$W" diff --name-only --diff-filter=U)" ] && [ -z "$(git -C "$W" status --porcelain)" ]'
 out=$(stage_lines line-source)
 check "a source conflict still refuses with CONFLICTS" 'echo "$out" | grep -q "^VERDICT agent-imp-line-source CONFLICTS plugins/demo/src/ui/other.ts"'
+main_sha=$(git -C "$T/dev" log -1 --format=%h main -- plugins/demo/src/ui/other.ts)
+check "a conflict with main names the main commit that changed the file" 'echo "$out" | grep -qF "CONFLICTS plugins/demo/src/ui/other.ts (with main $main_sha)"'
+# Two lines of one batch edit the same new file: the second names the first (2026-12-19: a bare file list left the
+# refused line's agent guessing which landing it clashed with).
+cd "$T/dev" && git checkout -q main
+git checkout -q -b line-peer-a && printf 'a\n' >plugins/demo/src/ui/peer.ts && git add -A && git commit -qm a && git push -q origin line-peer-a
+git checkout -q main && git checkout -q -b line-peer-b && printf 'b\n' >plugins/demo/src/ui/peer.ts && git add -A && git commit -qm b && git push -q origin line-peer-b
+out=$(stage_lines line-peer-a line-peer-b)
+check "a conflict with an earlier batch member names that member and the file" 'echo "$out" | grep -qF "VERDICT agent-imp-line-peer-b CONFLICTS plugins/demo/src/ui/peer.ts (with line-peer-a)"'
 echo "--- $pass ok, $fail failed"
 [ "$fail" = 0 ]

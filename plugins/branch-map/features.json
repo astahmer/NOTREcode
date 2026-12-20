@@ -46,7 +46,7 @@
         {
           "kind": "unit",
           "file": "plugins/branch-map/test/branch-map-ui.effect.test.ts",
-          "test": "scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread"
+          "test": "scene: a picked branch opens its details — state, question, stack and revisions — and Open thread opens its thread"
         },
         {
           "kind": "unit",

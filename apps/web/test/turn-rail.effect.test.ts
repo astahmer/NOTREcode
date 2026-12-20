@@ -34,6 +34,8 @@ describe('the turn rail', () => {
       // One filter control: the scope menu, wearing the filter icon (owner 2026-12-14), no separate toggle beside it.
       s.expect(Locator.attr('data-part', 'turn-filter')).toBeAbsent()
       s.expect(Locator.attr('data-part', 'turn-scopes')).toHaveText('All turns')
+      // The filter icon alone, no chevron under it (owner 2026-12-19: "this icon doesnt need the down arrow").
+      s.expect(Locator.inside(Locator.attr('data-part', 'turn-scopes'), Locator.attr('aria-hidden', 'true'))).toHaveCount(1)
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-description', /1970/u)
       // No turn in view yet: ↑ goes to the last, ↓ to the first.
       s.click(Locator.attr('data-part', 'turn-previous')).emitted({ _tag: 'Pressed', elementId: 'c' })

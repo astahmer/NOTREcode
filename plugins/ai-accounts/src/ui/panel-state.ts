@@ -2,6 +2,7 @@ import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -17,7 +18,11 @@ import {
   accountsModelSettingsUpdate,
   accountsMove,
   accountsRecovery,
+  accountsGuardHook,
+  accountsGuardHookRevoke,
+  accountsGuardHookTrust,
   accountsUpdate,
+  GuardHookAnswer,
   RecoveryEntry,
 } from '../panel-contracts.ts'
 import { AccountRule, RuleWords } from './rule-words.ts'
@@ -53,6 +58,10 @@ export const PanelModel = Schema.Struct({
   query: Schema.String,
   tab: Tab,
   settings: Schema.NullOr(AccountModelSettings),
+  /** The selected Codex account's guard hook as Codex reports it, read when Settings shows. */
+  guardHook: Schema.NullOr(GuardHookAnswer),
+  /** The guard hook action running now (`status`, `trust`, `revoke`), or empty. */
+  guardPending: Schema.String,
   modelQuery: Schema.String,
   expanded: Schema.Boolean,
   addingModel: Schema.Boolean,
@@ -63,6 +72,8 @@ export const PanelModel = Schema.Struct({
   nameDraft: Schema.String,
   recoveryOpen: Schema.Boolean,
   menu: Schema.NullOr(OpenMenu),
+  /** The account a row drag carries and where it would land. */
+  drag: DragPreview,
   /** The budget rules on accounts, as sentences (`budgets.list` and `budgets.status`), read when Usage shows. */
   rules: Schema.Array(AccountRule),
   busy: Schema.Boolean,
@@ -74,12 +85,18 @@ export const PanelModel = Schema.Struct({
 export type PanelModel = typeof PanelModel.Type
 
 /** The kinds `accounts.adopt` finds a login of on this machine. */
-const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'])
+
+const GuardAction = Schema.Literals(['status', 'trust', 'revoke'])
+type GuardAction = typeof GuardAction.Type
 
 export const PanelMessage = UiSchema.TaggedEnum({
   Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), now: Schema.Number, focus: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
   LoadedRules: { rules: Schema.Array(AccountRule) },
+  LoadedGuardHook: { answer: GuardHookAnswer },
+  /** Settings' Shell guard: trust or revoke the Codex guard hook, or ask Codex again. */
+  PressedGuardHook: { account: Schema.String, action: GuardAction },
   /** Usage's Budgets: Settings › Budgets, where the account's rules are configured. */
   PressedBudgets: {},
   Changed: { notice: Schema.String },
@@ -119,6 +136,12 @@ export const PanelMessage = UiSchema.TaggedEnum({
   PressedAddAccount: {},
   ClosedAddAccount: { added: Schema.String },
   PressedMove: { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) },
+  /** A row dropped in front of `before` in its kind, or at its end when `before` is null. */
+  DroppedAccount: { account: Schema.String, before: Schema.NullOr(Schema.String) },
+  DraggedAccount: { account: Schema.String },
+  DraggedOver: { account: Schema.String, edge: DropEdge },
+  DragLeft: { account: Schema.String },
+  DragEnded: {},
 })
 export type PanelMessage = typeof PanelMessage.Type
 
@@ -170,6 +193,29 @@ export class LoadSettings extends Command.Service<LoadSettings>()('ai-accounts-p
   )
 }
 
+/** One Codex account's guard hook: read, trusted or revoked through `accounts.guardHook*`; the answer is Codex's own status after it. */
+export class GuardHook extends Command.Service<GuardHook>()('ai-accounts-panel/GuardHook', {
+  args: { account: Schema.String, action: GuardAction },
+  success: PanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const answer = (account: string, action: GuardAction) => {
+        if (action === 'trust') return client.invoke(accountsGuardHookTrust, { account })
+        if (action === 'revoke') return client.invoke(accountsGuardHookRevoke, { account, confirm: true })
+        return client.invoke(accountsGuardHook, { account })
+      }
+
+      return ({ account, action }: { readonly account: string; readonly action: GuardAction }) =>
+        answer(account, action).pipe(
+          Effect.map(answer => PanelMessage.LoadedGuardHook({ answer })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
 /** The budget rules on accounts (by id: budgets depends on this plugin); nothing when budgets is off. */
 export class LoadRules extends Command.Service<LoadRules>()('ai-accounts-panel/LoadRules', { args: {}, success: PanelMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -215,6 +261,7 @@ const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Rename', { account: Schema.String, displayName: Schema.String }),
   Schema.TaggedStruct('ExtraUsage', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
+  Schema.TaggedStruct('Place', { account: Schema.String, before: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct('Check', { account: Schema.String }),
   Schema.TaggedStruct('LiftHold', { account: Schema.String }),
   Schema.TaggedStruct('Adopt', { kind: CliKind }),
@@ -246,6 +293,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
             )
           },
           Move: write => Effect.as(client.invoke(accountsMove, { account: write.account, direction: write.direction }), ''),
+          Place: write => Effect.as(client.invoke(accountsMove, { account: write.account, before: write.before }), ''),
           Check: write => {
             return Effect.gen(function* () {
               yield* client.invoke(accountsStatus, { account: write.account })
@@ -313,4 +361,4 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
   )
 }
 
-export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, LoadRules.layer, ChangeSettings.layer, WriteAccount.layer] as const
+export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, LoadRules.layer, ChangeSettings.layer, WriteAccount.layer, GuardHook.layer] as const

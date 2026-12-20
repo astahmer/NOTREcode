@@ -75,6 +75,9 @@ const jjLandedRevset = `(${jjFullRevset}) ~ (${jjWorkRevset})`
 /** Every revision the trunk holds: their first description lines name the work the land queue landed under new ids. */
 const jjTrunkHistoryRevset = `::${jjTrunk} ~ root()`
 
+/** Trunks whose descriptions stay cached: a few repositories open at once, each read again only when its trunk moves. */
+const trunkDescriptionsKept = 4
+
 /**
  * The most revisions the current view reads to fill `limit` once landed copies leave: three in four of a busy repository's
  * work tips can be copies, so the read grows by four until the view is full or this bound is reached.
@@ -301,6 +304,8 @@ const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 /** Git's uncommitted changes as a revision: jj's name for the working copy, the one id no git commit takes in the log. */
 const workingCopyId = '@'
+/** What `git show` prints for a name no commit answers: an unknown name, or a full id it does not hold. */
+const gitMissingRevision = /unknown revision|bad object|bad revision/u
 const uncommittedTitle = 'Uncommitted changes'
 /** Untracked files each need their own `git diff --no-index`: past this many, the patch lists the first ones only. */
 const untrackedPatches = 200
@@ -461,15 +466,19 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
 
   const landedCopiesOf = makeLandedCopies(jj)
 
-  /** Each repository's trunk descriptions, under its trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. */
-  const trunkDescriptionsByRoot = new Map<string, { readonly heads: string; readonly descriptions: ReadonlySet<string> }>()
+  /**
+   * Trunk descriptions under the trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. Every
+   * workspace of a repository has the same heads, so they share one entry (keyed by root, serve held one 1.35 MB copy
+   * per workspace the panel opened). The oldest entry leaves past `trunkDescriptionsKept`: a moved trunk's old heads.
+   */
+  const trunkDescriptionsByHeads = new Map<string, ReadonlySet<string>>()
 
   /** The trunk's heads and every first description line it holds, read again only when a head moved. */
   const jjTrunkDescriptions = Effect.fn('vcs trunk descriptions jj')(function* (root: string) {
     const heads = lines(yield* jj.text(['log', '--no-graph', '-r', jjTrunk, '-T', 'commit_id ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true }))
     const key = heads.toSorted().join(' ')
-    const cached = trunkDescriptionsByRoot.get(root)
-    if (cached?.heads === key) return { heads: new Set(heads), descriptions: cached.descriptions }
+    const cached = trunkDescriptionsByHeads.get(key)
+    if (cached !== undefined) return { heads: new Set(heads), descriptions: cached }
 
     const output = yield* jj.text(['log', '--no-graph', '-r', jjTrunkHistoryRevset, '-T', 'description.first_line() ++ "\\n"'], {
       cwd: root,
@@ -477,7 +486,9 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       maxOutputBytes: logOutputBytes,
     })
     const descriptions = new Set(lines(output).map(line => line.trim()))
-    trunkDescriptionsByRoot.set(root, { heads: key, descriptions })
+    trunkDescriptionsByHeads.set(key, descriptions)
+    const oldest = trunkDescriptionsByHeads.keys().next()
+    if (trunkDescriptionsByHeads.size > trunkDescriptionsKept && oldest.done !== true) trunkDescriptionsByHeads.delete(oldest.value)
 
     return { heads: new Set(heads), descriptions }
   })
@@ -754,13 +765,18 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     return paths.filter(path => files.has(path))
   })
 
+  const revisionNotFound = (root: string, revision: string) =>
+    new VcsRevisionNotFound({ revision, message: `No revision ${revision} in ${root}.`, hint: 'Pick a revision the graph lists, or refresh it.' })
+
   const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
     // A row of the graph names a frozen revision: three reads, none of which may snapshot. The uncommitted row is `@`.
     const frozen = revision !== workingCopyId
-    const head = yield* jj.text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', jjShowTemplate], {
-      cwd: root,
-      ignoreWorkingCopy: frozen,
-    })
+    const head = yield* jj.text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root, ignoreWorkingCopy: frozen }).pipe(
+      Effect.catchIf(
+        failed => failed.kind === 'missing-revision',
+        () => Effect.fail(revisionNotFound(root, revision)),
+      ),
+    )
     const decoded = decodeJjShow(head)
     if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`, 'Pick a revision the graph lists, or refresh it.')
     const summary = yield* jj.text(['diff', '--summary', '-r', decoded.value.commitId], {
@@ -775,7 +791,12 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   })
 
   const gitShow = Effect.fn('vcs show git')(function* (root: string, revision: string) {
-    const head = yield* git.text(['show', '--no-patch', '--no-color', '--format=%H%x1f%B', '--end-of-options', revision], { cwd: root })
+    const head = yield* git.text(['show', '--no-patch', '--no-color', '--format=%H%x1f%B', '--end-of-options', revision], { cwd: root }).pipe(
+      Effect.catchIf(
+        failed => gitMissingRevision.test(failed.stderr),
+        () => Effect.fail(revisionNotFound(root, revision)),
+      ),
+    )
     const [commitId = '', ...body] = head.split('\u001f')
     const changes = yield* git.text(['diff-tree', '--no-commit-id', '--name-status', '-r', '-M', '--root', '--end-of-options', commitId], {
       cwd: root,

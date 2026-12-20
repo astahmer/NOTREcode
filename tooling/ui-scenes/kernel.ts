@@ -119,13 +119,16 @@ export class SceneKernel {
         }),
       )
 
-    const resolve = (operation: string): SceneReply | undefined =>
-      input.fixtures.find(fixture => fixture.operation === operation)?.reply ?? input.call?.(operation)
+    const resolve = (operation: string, callInput: SceneRefusal['input']): SceneReply | undefined =>
+      input.fixtures.find(
+        fixture => fixture.operation === operation && (fixture.input === undefined || JSON.stringify(fixture.input) === JSON.stringify(callInput)),
+      )?.reply ?? input.call?.(operation)
 
     // A fixture's answer is the operation's own value; a refusal is what a client can see fail (never the plugin's error).
     const invoke = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, callInput: I): Effect.Effect<O, E | InvokeError> => {
       if (input.park?.(operation.id) === true) return Effect.never
-      const reply = resolve(operation.id)
+      // SAFETY: every operation input crosses the transport as JSON (the wire encodes it with its input Schema).
+      const reply = resolve(operation.id, callInput as SceneRefusal['input'])
       if (reply === undefined) {
         const reason = `${operation.id} is not in this scene's fixtures`
         // SAFETY: every operation input crosses the transport as JSON (the wire encodes it with its input Schema), and
@@ -143,7 +146,7 @@ export class SceneKernel {
       participant: fixtureParticipant,
       invoke,
       invokeById: (operation, callInput) => {
-        const reply = resolve(operation)
+        const reply = resolve(operation, callInput)
         if (reply === undefined) {
           const reason = `${operation} is not in this scene's fixtures`
           return Effect.andThen(logRefusal(operation, callInput, reason), Effect.fail(unanswered(operation, input.scene, reason)))
@@ -151,8 +154,9 @@ export class SceneKernel {
         return reply.ok ? Effect.succeed(reply.output) : Effect.fail(unanswered(operation, input.scene, reply.error))
       },
       // A stream the scene answers sends its fixture once, decoded as one element, and stays open as a live watch does.
-      stream: (operation, _input) => {
-        const reply = resolve(operation.id)
+      stream: (operation, streamInput) => {
+        // SAFETY: as `invoke`: a stream's input crosses the transport as JSON.
+        const reply = resolve(operation.id, streamInput as SceneRefusal['input'])
         if (reply === undefined) return emptyStream()
         if (!reply.ok) return Stream.fail(unanswered(operation.id, input.scene, reply.error))
         return Stream.concat(

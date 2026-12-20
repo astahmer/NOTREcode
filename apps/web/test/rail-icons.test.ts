@@ -10,10 +10,10 @@ import { Effect, FileSystem, Path } from 'effect'
  */
 
 /**
- * The generic glyphs the shell and the launcher draw for a view that names none: the rail's split-panel square
- * (`rail-organize.ts`) and the launcher's box (`panel.ts`, `panelIcons.box`).
+ * The generic glyphs the shell and the launcher draw for a view that names none: the rail's and the thread header's tab
+ * (`rail-organize.ts`, `shell-view.ts`) and the launcher's box (`panel.ts`, `panelIcons.box`).
  */
-const genericIcons = ['panel', 'box'] as const
+const genericIcons = ['tab', 'box'] as const
 
 /** One `PanelKind`, as a plugin's source declares it: the file, the id it sits on and the glyph it names, if any. */
 interface DeclaredKind {
@@ -71,11 +71,112 @@ const declaredIcons = Effect.gen(function* () {
   return icons
 })
 
+/**
+ * The web's own sources: the page, the shared plugin kit, the runtime's built-ins (their composer commands) and every
+ * plugin's `src`, generated tables left out.
+ */
+const webSources = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const repo = path.resolve(import.meta.dirname, '../../..')
+  const roots = [
+    'apps/web/src',
+    'packages/web-plugin/src',
+    'packages/runtime/src',
+    ...(yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => `plugins/${plugin}/src`),
+  ]
+  const found: Array<{ readonly file: string; readonly text: string }> = []
+  for (const root of roots.toSorted()) {
+    if (!(yield* fs.exists(path.join(repo, root)))) continue
+    for (const name of (yield* fs.readDirectory(path.join(repo, root), { recursive: true })).toSorted())
+      if (name.endsWith('.ts') && !name.endsWith('.gen.ts'))
+        found.push({ file: `${root}/${name}`, text: yield* fs.readFileString(path.join(repo, root, name)) })
+  }
+
+  return found
+})
+
+/**
+ * Names a source draws from a glyph table of its own: the dock's menus type theirs against `MenuGlyph`, and the
+ * composer's mention rows resolve `skill` from the mention masks before the page's.
+ */
+const ownGlyphs = new Map([
+  ['plugins/docklayout/src/ui/view.ts', ['openCopy', 'rename', 'revert', 'remove', 'reset']],
+  ['plugins/docklayout/src/ui/rail-popovers.ts', ['layout']],
+  ['plugins/threads/src/ui/mention-rows.ts', ['skill']],
+])
+
+/** Every `icon: '<name>'` the web's sources write. */
+const iconNames = Effect.map(webSources, sources =>
+  sources.flatMap(each => [...each.text.matchAll(/\bicon: '([^']+)'/gu)].map(match => ({ file: each.file, icon: match[1] ?? '' }))),
+)
+
+/** The controls that draw the side column's glyph, per file: each shows, hides or moves something into a side column. */
+const sideColumnControls = {
+  // Show or fold the context column, from its strip, its head and the palette.
+  'apps/web/src/web/shell-actions.ts': 1,
+  'apps/web/src/web/views/context-column-component.ts': 4,
+  // The left sidebar's toggle and the right sidebar's.
+  'apps/web/src/web/shell/chrome.ts': 2,
+  // Move to or add to the left or right sidebar.
+  'packages/web-plugin/src/tab-menu-view.ts': 6,
+  // Hide the left or right sidebar from its own top bar.
+  'plugins/docklayout/src/ui/view.ts': 1,
+  // Show or hide the Files panel's tree column.
+  'plugins/tools-core/src/ui/files.ts': 1,
+  // Show a thread in the side thread panel.
+  'plugins/threads/src/ui/thread-list.ts': 1,
+}
+
 describe('the glyphs plugins declare', () => {
   it.effect('every icon name a plugin declares is one of the page’s masks', () =>
     Effect.gen(function* () {
       const unknown = (yield* declaredIcons).filter(entry => !isMask(entry.icon)).map(entry => `${entry.file} ${entry.id}: ${entry.icon}`)
       assert.deepStrictEqual(unknown, [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-19: the Changes card's Review verb drew an empty box: its `diff` icon had no mask, and a head verb
+  // hides its words behind its icon. A name the page lacks falls back to a generic glyph at run time, so it fails here.
+  it.effect('every icon name the web’s sources write is one of the page’s masks', () =>
+    Effect.gen(function* () {
+      const unknown = (yield* iconNames).filter(each => !isMask(each.icon) && !ownGlyphs.get(each.file)?.includes(each.icon))
+      assert.deepStrictEqual(
+        unknown.map(each => `${each.file}: ${each.icon}`),
+        [],
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-19: Status, Doctor and Context drew the slash menu's `dots` fallback: they named no icon.
+  it.effect('every slash command a built-in declares names its own icon', () =>
+    Effect.gen(function* () {
+      const iconless = (yield* webSources).flatMap(each =>
+        each.text
+          .split("_tag: 'ComposerCommand',")
+          .slice(1)
+          .map(declaration => declaration.slice(0, declaration.indexOf('run:')))
+          .filter(declaration => !/\bicon: /u.test(declaration))
+          .map(declaration => `${each.file}: /${/slash: ['`]([^'`]+)/u.exec(declaration)?.[1] ?? '?'}`),
+      )
+      assert.deepStrictEqual(iconless, [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-19: See all questions, Split right and Status bar items drew the side column's square, which says
+  // "open the side column" and nothing else.
+  it.effect('the side column’s glyph is drawn only by controls that show, hide or move into a side column', () =>
+    Effect.gen(function* () {
+      const drawn: Record<string, number> = {}
+      for (const each of yield* webSources) {
+        const count = [...each.text.matchAll(/icon: '(?:sidebar|panel)'|iconMasks\.(?:sidebar|panel)\b|glyph\('sidebar'\)/gu)].length
+        if (count > 0) drawn[each.file] = count
+      }
+      assert.deepStrictEqual(
+        drawn,
+        sideColumnControls,
+        'a new use of the side column’s glyph: give it a glyph of its own, or list it here if it opens a side column',
+      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

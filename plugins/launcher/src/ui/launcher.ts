@@ -6,7 +6,6 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Link, type LinkIntent } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
-import { focusedThread } from '@notrecode/web-plugin/focused-thread'
 import { type OpenableView, PagePanels } from '@notrecode/web-plugin/page-panels'
 import { panelIcons } from '@notrecode/web-plugin/panel'
 import { viewToneClassOf } from '@notrecode/web-plugin/view-tint'
@@ -16,8 +15,8 @@ import { Effect, Layer, Option, Schema } from 'effect'
 /**
  * DSH's "Choose a view" (owner round 8, item 6): the views this page can open, each with its glyph, name and one line,
  * a search over them, and a pick that opens the view in this tab's place. The list comes from the same `panelOffers`
- * policy as the rail `+`: a view of one thread is offered while a thread is focused and opens on it. A view whose plugin
- * is off is left out. Each glyph wears its plugin's subtle identity tone, the one its Discover card has.
+ * policy as the rail `+`: a view of one thread opens from its thread, never from here. A view whose plugin is off is left
+ * out. Each glyph wears its plugin's subtle identity tone, the one its Discover card has.
  */
 
 const View = Schema.Struct({
@@ -29,8 +28,6 @@ const View = Schema.Struct({
   plugin: Schema.NullOr(Schema.String),
   /** More words the view matches on (`PanelKind.keywords`). */
   keywords: Schema.optionalKey(Schema.String),
-  /** Whether it shows one thread, so a pick hands it the focused thread. */
-  thread: Schema.optionalKey(Schema.Boolean),
   /** How many things wait in it (its kind's badge); 0 draws no pill. */
   count: Schema.Int,
   tone: PanelBadgeTone,
@@ -72,7 +69,6 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
                   icon: view.icon ?? null,
                   plugin: view.plugin ?? null,
                   keywords: view.keywords ?? '',
-                  thread: view.thread === true,
                   count: 0,
                   tone: view.badge?.tone ?? 'accent',
                 }))
@@ -107,7 +103,7 @@ export class Refine extends Command.Service<Refine>()('launcher/Refine', { args:
         const none = { count: 0, tone: badge?.tone ?? 'accent' } as const
         return badge === undefined
           ? Effect.succeed(none)
-          : client.invokeById(badge.operation, badge.input ?? {}).pipe(
+          : client.invokeById(badge.operation, badge.input ?? {}, { readOnly: true }).pipe(
               Effect.map(answer => PanelBadges.pillOf(answer, badge)),
               Effect.orElseSucceed(() => none),
             )
@@ -271,19 +267,13 @@ const shown = (model: Model): ReadonlyArray<View> => {
 
 const Def = Html.component({ name: 'Launcher', model: Model, message: LauncherMessage, events: IslandEvents })
 
-/** A pick replaces this tab with the view: the launcher was only the way there, on the focused thread when it shows one. */
-const opened = (
-  view: { readonly kind: string; readonly thread?: boolean | undefined },
-  input: { readonly background?: boolean | undefined; readonly beside?: boolean | undefined } = {},
-) => {
-  const threadId = view.thread === true ? focusedThread.current() : ''
-  const params = threadId === '' ? {} : { threadId }
-  return input.beside === true
-    ? IslandEvents.OpenPanel({ kind: view.kind, params, beside: true })
+/** A pick replaces this tab with the view: the launcher was only the way there. */
+const opened = (view: { readonly kind: string }, input: { readonly background?: boolean | undefined; readonly beside?: boolean | undefined } = {}) =>
+  input.beside === true
+    ? IslandEvents.OpenPanel({ kind: view.kind, params: {}, beside: true })
     : input.background === true
-      ? IslandEvents.OpenPanel({ kind: view.kind, params, background: true })
-      : IslandEvents.OpenPanel({ kind: view.kind, params, replace: true })
-}
+      ? IslandEvents.OpenPanel({ kind: view.kind, params: {}, background: true })
+      : IslandEvents.OpenPanel({ kind: view.kind, params: {}, replace: true })
 
 const picked = (kind: string, intent: LinkIntent): typeof LauncherMessage.Type =>
   intent === 'current' ? LauncherMessage.Picked({ kind }) : LauncherMessage.Picked({ kind, ...(intent === 'split' ? { beside: true } : { background: true }) })
@@ -303,7 +293,7 @@ const startEntries = (views: ReadonlyArray<View>): ReadonlyArray<Start> => [
   {
     key: 'thread',
     title: 'New thread',
-    description: 'A conversation with an agent.',
+    description: 'A thread with an agent.',
     icon: views.find(view => view.kind === newThreadKind)?.icon ?? panelIcons.inbox,
   },
   {
@@ -462,10 +452,8 @@ export const LauncherNoDeps = Def.make({
     const views = shown(model)
     const words = model.query.trim().toLowerCase()
     const start = startEntries(model.views).filter(entry => `${entry.title} ${entry.description}`.toLowerCase().includes(words))
-    // A view of one thread opens pinned to the focused one: it is listed apart from the views of the whole installation.
-    const thread = views.filter(view => view.thread === true && view.kind !== newThreadKind)
-    const own = views.filter(view => view.thread !== true && view.plugin === null && view.kind !== newThreadKind)
-    const plugins = views.filter(view => view.thread !== true && view.plugin !== null)
+    const own = views.filter(view => view.plugin === null && view.kind !== newThreadKind)
+    const plugins = views.filter(view => view.plugin !== null)
     return h.section
       .attr('data-launcher', '')
       .attr('aria-busy', String(!model.loaded))
@@ -501,7 +489,6 @@ export const LauncherNoDeps = Def.make({
                 .class(styles.sections)
                 .children(
                   start.length !== 0 && startSection(h, start),
-                  section(h, { key: 'thread', title: 'This thread', views: thread }),
                   section(h, { key: 'own', title: 'Views', views: own }),
                   section(h, { key: 'plugins', title: 'From plugins', views: plugins }),
                 ),

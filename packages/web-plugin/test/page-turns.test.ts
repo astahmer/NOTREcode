@@ -13,7 +13,7 @@ describe('the page turns a plugin view reads', () => {
         Stream.take(1),
         Stream.runCollect,
       )
-      assert.deepStrictEqual(Array.from(steps), [{ threadId: 'thread-1', state: 'running', refresh: false }])
+      assert.deepStrictEqual(Array.from(steps), [{ threadId: 'thread-1', state: 'running' }])
     }),
   )
 })

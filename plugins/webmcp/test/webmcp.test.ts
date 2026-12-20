@@ -12,10 +12,21 @@ import { type ToolDescriptor, toolsExposed } from '@notrecode/runtime-contracts/
 import { ToolSurfaces } from '@notrecode/mcp'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { human } from '@notrecode/kernel-test/invocation'
-import { Effect, FileSystem, Fiber, Layer, Path, Schema } from 'effect'
+import { Effect, FileSystem, Fiber, Layer, Option, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type ModelContextTool, WebMcpBridge } from '../src/bridge.ts'
-import { defaultOrigins, type PageTool, pageAction, pageCallOp, pageToolsOp, webmcpPage, webmcpPairings, webmcpTab, WebMcpOptions } from '../src/contracts.ts'
+import {
+  defaultOrigins,
+  type PageTool,
+  pageAction,
+  pageCallOp,
+  pageToolsOp,
+  webmcpOffers,
+  webmcpPage,
+  webmcpPairings,
+  webmcpTab,
+  WebMcpOptions,
+} from '../src/contracts.ts'
 import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
@@ -238,7 +249,7 @@ describe('current WebMCP authority', () => {
     setup: Effect.succeed([]),
   })
   const owner = { id: 'owner', kind: 'human' } as const
-  const exact = new Set([webmcpTab.id, pageToolsOp.id, pageCallOp.id, 'tools.call', 'runs.approve', 'reviews.accept'])
+  const exact = new Set([webmcpTab.id, webmcpOffers.id, pageToolsOp.id, pageCallOp.id, 'tools.call', 'runs.approve', 'reviews.accept'])
   /** One browser connection: the shape only matters for identity, never for authority. */
   type Connection = { readonly pairedAt: number }
   const source = {}
@@ -296,7 +307,7 @@ describe('current WebMCP authority', () => {
       const substitute = yield* Effect.flip(
         withSession(
           credential(() => authority(), { pairedAt: 0 }),
-          kernel.invoke(webmcpTab, { _tag: 'Poll', pairing }),
+          Stream.runHead(kernel.stream(webmcpOffers, { pairing })),
         ),
       )
       assert.include(JSON.stringify(substitute), 'different browser connection')
@@ -372,8 +383,8 @@ describe('current WebMCP authority', () => {
       assert.strictEqual((yield* as(guestCli, guest, kernel.invoke(webmcpPairings, {}))).pairings.length, 1)
       // No pairing named: the owner's only tab answers.
       const call = yield* as(ownerCli, owner, kernel.invoke(pageCallOp, { tool: 'page.state' })).pipe(Effect.forkScoped)
-      const offered = yield* as(ownerTab, owner, kernel.invoke(webmcpTab, { _tag: 'Poll', pairing: first.pairing }))
-      assert.strictEqual(offered._tag, 'Offered', 'the call reached the owner’s only tab')
+      const offered = yield* as(ownerTab, owner, Stream.runHead(kernel.stream(webmcpOffers, { pairing: first.pairing })))
+      assert.isTrue(Option.isSome(offered), 'the call reached the owner’s only tab')
       yield* Fiber.interrupt(call)
       // A second owner tab: omitting the pairing is ambiguous, and the refusal names both and the list command.
       const second = yield* open(
@@ -403,15 +414,20 @@ describe('current WebMCP authority', () => {
       const opened = yield* tab({ _tag: 'Open', origin: 'http://127.0.0.1' })
       if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
       const pairing = opened.pairing
+      const offer = Effect.flatMap(
+        Stream.runHead(kernel.stream(webmcpOffers, { pairing })).pipe(
+          Effect.provideService(CallerSession, browser),
+          Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })),
+        ),
+        Effect.fromOption,
+      )
       const listing = yield* withSession(caller, kernel.invoke(pageToolsOp, { pairing })).pipe(Effect.forkScoped)
-      const listed = yield* tab({ _tag: 'Poll', pairing })
-      if (listed._tag !== 'Offered') return yield* Effect.die('fixture did not offer a list')
+      const listed = yield* offer
       yield* tab({ _tag: 'Claim', pairing, ticket: listed.ticket })
       yield* tab({ _tag: 'Finish', pairing, ticket: listed.ticket, result: { _tag: 'Listed', tools: [] } })
       yield* Fiber.join(listing)
       yield* withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })).pipe(Effect.forkScoped)
-      const offered = yield* tab({ _tag: 'Poll', pairing })
-      if (offered._tag !== 'Offered') return yield* Effect.die('fixture did not offer a call')
+      const offered = yield* offer
       grant = new Set([pageToolsOp.id])
       const revoked = yield* Effect.flip(tab({ _tag: 'Claim', pairing, ticket: offered.ticket }))
       assert.include(JSON.stringify(revoked), 'caller session is no longer authorized')
@@ -422,7 +438,7 @@ describe('current WebMCP authority', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('lasts while the paired tab keeps polling, and expires only once nobody polls it', () =>
+  it.effect('lasts while the paired tab follows its offers, and expires only once nobody follows them', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
       const browser = credential(() => authority(), { pairedAt: 0 })
@@ -435,21 +451,21 @@ describe('current WebMCP authority', () => {
       if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
       assert.notProperty(opened, 'expiresAt', 'no end time to count down to')
       const pairing = opened.pairing
-      /** One idle poll, as the open tab sends it: it waits up to 12 s for a request. */
-      const idlePoll = Effect.gen(function* () {
-        const polling = yield* tab({ _tag: 'Poll', pairing }).pipe(Effect.forkScoped)
-        yield* TestClock.adjust('12 seconds')
-        yield* Fiber.join(polling)
-      })
-      // Twenty minutes, four past the old five-minute lease: each poll renews it.
-      for (let minute = 0; minute < 20; minute += 4) {
-        yield* TestClock.adjust('4 minutes')
-        yield* idlePoll
-      }
+      const following = yield* kernel
+        .stream(webmcpOffers, { pairing })
+        .pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.provideService(CallerSession, browser),
+          Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })),
+          Effect.forkScoped,
+        )
+      // Twenty minutes, four times the five-minute abandonment: the open follow holds the pairing with no request.
+      yield* TestClock.adjust('20 minutes')
       yield* withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })).pipe(Effect.forkScoped)
-      const offered = yield* tab({ _tag: 'Poll', pairing })
-      assert.strictEqual(offered._tag, 'Offered', 'the pairing still carries calls after twenty minutes of polling')
-      // The tab closed: nobody polls, and the server lets the abandoned pairing go.
+      const offered = yield* Fiber.join(following)
+      assert.strictEqual(offered.length, 1, 'the pairing still carries calls after twenty idle minutes of following')
+      // The tab closed: nobody follows, and the server lets the abandoned pairing go.
       yield* TestClock.adjust('5 minutes')
       const abandoned = yield* Effect.flip(withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })))
       assert.include(JSON.stringify(abandoned), 'revoked, expired or from an earlier kernel generation')
@@ -464,7 +480,7 @@ describe('page reads', () => {
   it.effect('are listed and called only when the installation opted in, and are refused otherwise', () =>
     Effect.gen(function* () {
       const owner = { id: 'owner', kind: 'human' } as const
-      const exact = new Set([webmcpTab.id, pageToolsOp.id, pageCallOp.id, 'tools.call'])
+      const exact = new Set([webmcpTab.id, webmcpOffers.id, pageToolsOp.id, pageCallOp.id, 'tools.call'])
       const authority = { participant: owner, scope: {}, owner: true, grant: exact }
       /** One transport: the tab and the caller must come from the same authenticated connection source. */
       const source = {}
@@ -485,8 +501,7 @@ describe('page reads', () => {
       /** The tab's answer to a list or a call: what a browser would send back. */
       const answerOnce = (kernel: Kernel, pairing: string, result: Extract<typeof webmcpTab.input.Type, { _tag: 'Finish' }>['result']) =>
         Effect.gen(function* () {
-          const offered = yield* asTab(kernel.invoke(webmcpTab, { _tag: 'Poll', pairing }))
-          if (offered._tag !== 'Offered') return yield* Effect.die('fixture did not offer a request')
+          const offered = yield* Effect.flatMap(asTab(Stream.runHead(kernel.stream(webmcpOffers, { pairing }))), Effect.fromOption)
           yield* asTab(kernel.invoke(webmcpTab, { _tag: 'Claim', pairing, ticket: offered.ticket }))
           yield* asTab(kernel.invoke(webmcpTab, { _tag: 'Finish', pairing, ticket: offered.ticket, result }))
         })

@@ -164,6 +164,28 @@ describe('tailscale serve', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.live('an entry this process started survives a plugin reload and is removed only when the kernel stops', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ours = JSON.stringify({ Web: { 'box-a.tail0000.ts.net:8444': { Handlers: { '/': { Proxy: 'http://127.0.0.1:7340' } } } } })
+        const fake = yield* fakeTailscale({ status: yield* fixture('status.json') })
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const kernel = yield* kernelOf({ binary: fake.binary, serverPort: 7340 })
+            yield* kernel.invoke(tailscaleServeStart, {})
+            yield* fake.setServeStatus(ours)
+            yield* kernel.refresh()
+            // A config change or a hot reload hands the kernel a new plugin value, built from a fresh closure.
+            yield* kernel.reload([configFixture(7340), makeTailscalePlugin({ binary: fake.binary, timeoutSeconds: 5 })])
+            assert.notInclude(invoked(yield* fake.calls), 'serve --https=8444 off', 'a reload removed the serve it should hand over')
+            assert.isTrue((yield* kernel.invoke(tailscaleServeStatus, {})).entries.some(entry => entry.mine))
+          }),
+        )
+        assert.include(invoked(yield* fake.calls), 'serve --https=8444 off', 'the reloaded generation still removes it on shutdown')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.live('stop removes only our entry, and refuses an entry that proxies another target', () =>
     Effect.scoped(
       Effect.gen(function* () {

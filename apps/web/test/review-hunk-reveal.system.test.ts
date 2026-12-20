@@ -94,9 +94,8 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
   })
 
 /**
- * Opens the palette by keyboard, types `query` and clicks the Review row once it is drawn. The row is named by its
- * key, not its text: since the Review panel moved into the reviews plugin (90bd08cb5) its "Open Review" row sits after
- * the plugin's "Open Reviews" (the pending-reviews list), which the same words also match.
+ * Opens the palette by keyboard, types `query` and clicks the Changes row once it is drawn. The row is named by its
+ * key as well as its text, so a row of another panel the same words match is never the one pressed.
  */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
@@ -311,7 +310,7 @@ describe('web: review hunk keys reveal the hunk', () => {
             const title = `Hunk reveal (${viewport.name})`
             yield* fixture({ page, project, title })
             yield* openThread(page, viewport, title)
-            yield* openFromPalette(page, 'Open Review')
+            yield* openFromPalette(page, 'Open Changes')
             yield* seeAttached(page, '[data-review-panel]')
             // A phone folds the file tree behind the header's own toggle (the pane is under 721 px wide): a person
             // opens it to pick the file, and the pick folds it back.
@@ -404,14 +403,14 @@ describe('web: review hunk keys reveal the hunk', () => {
           // panel kind keyed by its threadId), so each pane shows its own thread's change set, both with the same file.
           // The first moves into its own group; the second opens beside it from the other thread.
           yield* openThread(page, viewport, titles[0])
-          yield* openFromPalette(page, 'Open Review')
+          yield* openFromPalette(page, 'Open Changes')
           yield* seeAttached(page, '[data-review-panel]')
           yield* clickSelector(page, '[data-wb-center] [data-wb-menu]')
           yield* clickSelector(page, '[data-wb-center] [data-wb-action="splitRight"]')
           // Back to the left group, which still holds the first thread's tab: what opens next lands there.
           yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: titles[0] }).first().click())
           yield* openThread(page, viewport, titles[1])
-          yield* openFromPalette(page, 'Open Review')
+          yield* openFromPalette(page, 'Open Changes')
           yield* Effect.promise(() => page.locator('[data-review-panel]').nth(1).waitFor({ state: 'attached', timeout: 15_000 }))
 
           const panes = page.locator('[data-review-panel]')

@@ -13,7 +13,7 @@
  * *warm* is a `workspaces.create` on a kernel built once, after the fixture is in memory. *cold* is the same call in a
  * fresh Node process (`--once`), so process start and kernel build land in `processMs`. Both always make a brand-new
  * workspace directory and delete it again, so `dstAllocBytes` is what one workspace wrote. Nothing flushes the page cache:
- * this is a cold start with a warm OS cache, the definition verification/bench/forge/README.md uses.
+ * this is a cold start with a warm OS cache, the definition verification/bench/boot/README.md uses.
  *
  * The copy comparison runs the same `vendor/` copy directly with the box's `cp`: plain, and cloning when the filesystem
  * offers it (`cp --reflink=auto` on btrfs/XFS, `cp -c` — clonefile(2) — on APFS). That is what `copyInto` would pay if it

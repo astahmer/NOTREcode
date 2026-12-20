@@ -673,7 +673,7 @@ const failingCheck = (row: CheckedRow): FailingCheck => {
 
     return { short: conflicts, full: conflicts }
   }
-  if (detail === '') return { short: 'Refused, and the ledger carries no reason.', full: 'Refused, and the ledger carries no reason.' }
+  if (detail === '') return { short: 'Refused, and the landing log carries no reason.', full: 'Refused, and the landing log carries no reason.' }
   if (detail.startsWith('NOT_PUSHED') || detail.includes('gate=') || detail.includes('first={'))
     return { short: `${gate} failed${also}`, full: `${gate} failed${also}` }
 
@@ -1658,12 +1658,12 @@ export const LandingFleetNoDeps = Def.make({
                   .on('input', ({ value }) => LandingFleetMessage.Drafted({ field: 'queue', value })),
               ),
               h.label.class(panelClasses.field).children(
-                'Ledger file',
+                'Log file',
                 h.input
                   .class(panelClasses.input)
                   .attr('type', 'text')
                   .attr('data-fleet-ledger-input', '')
-                  .attr('aria-label', 'Ledger file')
+                  .attr('aria-label', 'Log file')
                   .attr('autocomplete', 'off')
                   .attr('spellcheck', 'false')
                   .value(setup.ledger)

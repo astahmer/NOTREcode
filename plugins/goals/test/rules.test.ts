@@ -120,3 +120,64 @@ describe('goal rules', () => {
     }
   })
 })
+
+describe('done-when rules', () => {
+  const { checksToRetry, combineProbe, judgeKey, nextAction } = GoalRules
+  const met = { status: 'met' as const, residual: 'receipt r1 passed' }
+  const unmet = { status: 'unmet' as const, residual: 'check test failed' }
+  const unknown = { status: 'unknown' as const, residual: 'no checks loaded' }
+
+  it('a confirmed failure wins over an unknown, an unknown over a pass, and nothing proves nothing', () => {
+    assert.deepStrictEqual(combineProbe([met, unknown, unmet]), { status: 'unmet', residual: 'no checks loaded\ncheck test failed' })
+    assert.deepStrictEqual(combineProbe([met, unknown]), { status: 'unknown', residual: 'no checks loaded' })
+    assert.deepStrictEqual(combineProbe([met, met]), { status: 'met', residual: 'receipt r1 passed\nreceipt r1 passed' })
+    assert.strictEqual(combineProbe([]).status, 'unknown')
+  })
+
+  it('reruns only transient required checks, and failures only when opted in', () => {
+    const result = (checkId: string, status: string, required = true) => ({ checkId, status, required })
+    assert.deepStrictEqual(checksToRetry({ results: [result('a', 'passed'), result('b', 'timed-out'), result('c', 'error')], retryFailed: false }), ['b', 'c'])
+    assert.deepStrictEqual(
+      checksToRetry({ results: [result('b', 'timed-out'), result('c', 'failed')], retryFailed: false }),
+      [],
+      'a real red is not hidden by a retry',
+    )
+    assert.deepStrictEqual(checksToRetry({ results: [result('b', 'timed-out'), result('c', 'failed')], retryFailed: true }), ['b', 'c'])
+    assert.deepStrictEqual(checksToRetry({ results: [result('d', 'failed', false)], retryFailed: false }), [], 'an optional check is never retried')
+  })
+
+  it('the judge memo key moves with the criteria, the evidence and the model, and only with them', () => {
+    const base = { criteria: 'The review is approved.', evidence: 'Objective: ship', model: undefined }
+    assert.strictEqual(judgeKey(base), judgeKey({ ...base }))
+    assert.notStrictEqual(judgeKey(base), judgeKey({ ...base, evidence: 'Objective: ship it' }))
+    assert.notStrictEqual(judgeKey(base), judgeKey({ ...base, criteria: 'The review is rejected.' }))
+    assert.notStrictEqual(judgeKey(base), judgeKey({ ...base, model: 'scripted/default' }))
+  })
+
+  it('met completes even on the last round, the cap stops, anything else turns', () => {
+    assert.strictEqual(nextAction({ verdict: 'met', rounds: 5, maxRounds: 5 }), 'complete')
+    assert.strictEqual(nextAction({ verdict: 'unknown', rounds: 5, maxRounds: 5 }), 'round-limit')
+    assert.strictEqual(nextAction({ verdict: 'unmet', rounds: 4, maxRounds: 5 }), 'turn')
+    assert.strictEqual(nextAction({ verdict: null, rounds: 0, maxRounds: 5 }), 'turn')
+  })
+
+  it('a refused claim makes the round idle, so claims alone stall the goal', () => {
+    const said = { fingerprint: 'f1', signals: 2 }
+    assert.deepStrictEqual(accountRound({ previousFingerprint: null, idleRounds: 2, output: said, threshold: 3, claimRefused: true }), {
+      idle: true,
+      idleRounds: 3,
+      stalled: true,
+    })
+  })
+
+  it('the round prompt carries what is still failing', () => {
+    const prompt = roundPrompt({
+      objective: 'Ship it.',
+      round: 1,
+      maxRounds: 5,
+      blockedAfterRounds: 3,
+      residual: { status: 'unmet', residual: 'check test failed' },
+    })
+    assert.include(prompt, 'Still failing: check test failed')
+  })
+})

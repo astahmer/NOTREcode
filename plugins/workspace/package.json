@@ -43,9 +43,11 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/processes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },

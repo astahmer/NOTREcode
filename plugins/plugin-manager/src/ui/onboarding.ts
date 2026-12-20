@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { MarketEntry, OnboardingReport, type OnboardingStepStatus, onboardingPlace, onboardingSkip, onboardingStatus, pluginsCatalog } from '../contracts.ts'
-import { Context, Effect, Option, Record, Schema, Stream } from 'effect'
+import { Effect, Option, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -95,9 +95,13 @@ const OnboardingModel = Schema.Struct({
   report: Schema.NullOr(OnboardingReport),
   /**
    * The marketplace entries by plugin id (`plugins.catalog`): a plugin step shows its plugin's own feature lines from
-   * here, the catalog Discover reads. Empty until it answered.
+   * here, the catalog Discover reads. `null` until it answered; read only once a step that draws them is on screen.
    */
-  features: Schema.Record(Schema.String, MarketEntry),
+  features: Schema.NullOr(Schema.Record(Schema.String, MarketEntry)),
+  /** `LoadFeatures` is in flight: the expanded card waits for it rather than drawing its steps without their lines. */
+  readingFeatures: Schema.Boolean,
+  /** The line's button asked to open the card at this step (`''`: where it was) while the catalog was still read. */
+  opening: Schema.NullOr(Schema.String),
   /** Prompt answers by `<plugin>/<step>/<key>`. */
   answers: Schema.Record(Schema.String, Schema.String),
   /** The step whose action runs now (`<plugin>/<step>`). */
@@ -149,15 +153,16 @@ export const OnboardingEvents = UiSchema.TaggedEnum({ Dismissed: {} })
 type OnboardingEvents = typeof OnboardingEvents.Type
 
 export const OnboardingMessage = UiSchema.TaggedEnum({
-  /** The checklist, and the marketplace entries by plugin id (absent when `plugins.catalog` refused). */
+  /** The checklist. */
   Loaded: {
     report: OnboardingReport,
-    features: Schema.optionalKey(Schema.Record(Schema.String, MarketEntry)),
-    /** The themes to offer, from `ui.contributions` (absent when it refused: the built-in ones stay). */
-    themes: Schema.optionalKey(Schema.Array(ThemeCard)),
     /** The theme this browser painted last, which the theme screen shows picked. */
     painted: Schema.optionalKey(Schema.Struct({ mode: ThemeMode, name: Schema.String })),
   },
+  /** The marketplace entries by plugin id; none when `plugins.catalog` refused. */
+  FeaturesLoaded: { features: Schema.Record(Schema.String, MarketEntry) },
+  /** The themes to offer, from `ui.contributions`; the built-in ones alone when it refused. */
+  ThemesLoaded: { themes: Schema.Array(ThemeCard) },
   Failed: { message: Schema.String },
   Answered: { key: Schema.String, value: Schema.String },
   Toggled: { key: Schema.String },
@@ -200,39 +205,11 @@ type OnboardingMessage = typeof OnboardingMessage.Type
 
 const failed = (error: unknown) => Effect.succeed(OnboardingMessage.Failed({ message: describeError(error) }))
 
-type Kernel = Context.Service.Shape<typeof KernelClient>
-
 /**
- * The whole checklist, and the catalog its steps read (`plugins.catalog`, the marketplace Discover shows): a plugin step
- * then says what its plugin does for you, in the lines Discover shows (`VISION.md` §2.12) — one catalog, never a second
- * list written for the card. A generation change means a plugin was enabled or configured, which may complete a step.
- * A catalog refusal keeps the checklist, without the plugins' lines.
+ * The checklist alone (`onboarding.status`), with the theme this browser painted last. What a step draws beside it — the
+ * catalog's feature lines, the theme screen's cards — is read by `LoadFeatures` and `LoadThemes` only once something on
+ * screen shows it: a card the page keeps hidden or folded to its line reads nothing more (the catalog is ~500 kB).
  */
-const readReport = (client: Kernel, theme: Context.Service.Shape<typeof PageThemeHost>) =>
-  Effect.all(
-    {
-      report: client.invoke(onboardingStatus, {}),
-      catalog: client.invoke(pluginsCatalog, {}).pipe(Effect.result),
-      // The theme screen's cards, as Settings › Appearance reads them.
-      themes: client.invoke(uiContributions, {}).pipe(
-        Effect.map(entries => ThemeCards.of(entries)),
-        Effect.orElseSucceed(() => ThemeCards.of([])),
-      ),
-    },
-    { concurrency: 'unbounded' },
-  ).pipe(
-    Effect.match({
-      onSuccess: ({ report, catalog, themes }) => {
-        const stored = theme.stored()
-        const painted = { mode: stored.mode, name: stored.name }
-        return catalog._tag === 'Success'
-          ? OnboardingMessage.Loaded({ report, themes, painted, features: Object.fromEntries(catalog.success.entries.map(entry => [entry.id, entry])) })
-          : OnboardingMessage.Loaded({ report, themes, painted })
-      },
-      onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
-    }),
-  )
-
 export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboarding/Load', {
   args: {},
   success: OnboardingMessage,
@@ -243,8 +220,58 @@ export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboardin
       const client = yield* KernelClient
       const theme = yield* PageThemeHost
 
-      return () => readReport(client, theme)
+      return () =>
+        client.invoke(onboardingStatus, {}).pipe(
+          Effect.match({
+            onSuccess: report => {
+              const stored = theme.stored()
+              return OnboardingMessage.Loaded({ report, painted: { mode: stored.mode, name: stored.name } })
+            },
+            onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
+          }),
+        )
     }),
+  )
+}
+
+/**
+ * The catalog the open steps read (`plugins.catalog`, the marketplace Discover shows): a plugin step then says what its
+ * plugin does for you, in the lines Discover shows (`VISION.md` §2.12) — one catalog, never a second list written for the
+ * card. A refusal answers no entries, so the checklist still opens, without the plugins' lines.
+ */
+export class LoadFeatures extends Command.Service<LoadFeatures>()('onboarding/LoadFeatures', {
+  args: {},
+  success: OnboardingMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => () =>
+        client.invoke(pluginsCatalog, {}).pipe(
+          Effect.map(catalog => Object.fromEntries(catalog.entries.map(entry => [entry.id, entry]))),
+          Effect.orElseSucceed(() => ({})),
+          Effect.map(features => OnboardingMessage.FeaturesLoaded({ features })),
+        ),
+    ),
+  )
+}
+
+/** The theme screen's cards, as Settings › Appearance reads them (`ui.contributions`); a refusal keeps the built-in ones. */
+export class LoadThemes extends Command.Service<LoadThemes>()('onboarding/LoadThemes', {
+  args: {},
+  success: OnboardingMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => () =>
+        client.invoke(uiContributions, {}).pipe(
+          Effect.map(entries => OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of(entries) })),
+          Effect.orElseSucceed(() => OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) })),
+        ),
+    ),
   )
 }
 
@@ -940,7 +967,7 @@ const surfaceReads = new Map([
  * hint always stands alone.
  */
 const featureLines = (model: Model, step: Step, h: H) => {
-  const entry = model.features[step.plugin]
+  const entry = model.features?.[step.plugin]
   if (entry === undefined) return []
   if (entry.features.length === 0)
     return entry.description === '' ? [] : [h.p.attr('data-features', step.plugin).class(styles.featureSummary).children(entry.description)]
@@ -1392,7 +1419,7 @@ const actsItself = (model: Model, screen: SetupScreen) => {
 
 const pageView = (h: H, model: Model) => {
   // Until the report answers, the screen the address bar names may not exist yet: a quiet frame, never the wrong screen.
-  if (model.report === null && model.error === '')
+  if ((model.report === null || model.features === null) && model.error === '')
     return h.div
       .attr('id', 'setup-page')
       .attr('data-setup-loading', '')
@@ -1588,6 +1615,8 @@ const view = (h: H, model: Model) => {
           .children('Skip'),
       )
   }
+  // The open card waits for the catalog rather than drawing its steps without their plugins' lines.
+  if (model.features === null) return h.section.attr('id', 'onboarding').attr('hidden', '').children()
   return h.section
     .attr('id', 'onboarding')
     .attr('aria-labelledby', 'onboarding-title')
@@ -1659,19 +1688,37 @@ const leave = (model: Model) => {
   return LeaveSetup.make({ thread: model.thread, screen: at === undefined || at.kind === 'done' ? '' : at.id })
 }
 
+/** The open checklist (not the setup page, which reads its catalog at once) is on screen without the catalog it draws. */
+const opensWithoutFeatures = (model: Pick<Model, 'layout' | 'report' | 'dismissed' | 'features' | 'readingFeatures'>, collapsed: boolean) =>
+  model.layout !== 'page' &&
+  model.report !== null &&
+  !model.report.complete &&
+  !model.dismissed &&
+  !collapsed &&
+  model.features === null &&
+  !model.readingFeatures
+
 export const OnboardingNoDeps = OnboardingDef.make({
-  init: $ =>
-    $.set({
-      report: decodeProps($.props).report,
-      features: {},
+  init: $ => {
+    const report = decodeProps($.props).report
+    const page = $.props.page === true
+    const dismissed = $.props.dismissed === true
+    const collapsed = $.props.compact === true || (!page && report?.resume !== undefined)
+    const layout = page ? 'page' : 'steps'
+    const reading = opensWithoutFeatures({ layout, report, dismissed, features: null, readingFeatures: false }, collapsed)
+    const started = $.set({
+      report,
+      features: null,
+      readingFeatures: page || reading,
+      opening: null,
       answers: {},
       running: '',
       expanded: '',
       showDone: false,
       showExtras: false,
-      dismissed: $.props.dismissed === true,
-      collapsed: $.props.compact === true || ($.props.page !== true && decodeProps($.props).report?.resume !== undefined),
-      layout: $.props.page === true ? 'page' : 'steps',
+      dismissed,
+      collapsed,
+      layout,
       error: '',
       screen: $.props.screen ?? '',
       theme: 'system',
@@ -1685,24 +1732,30 @@ export const OnboardingNoDeps = OnboardingDef.make({
       cloning: null,
       thread: '',
       after: '',
-      // An address that names a screen wins over the saved place.
-      resumed: ($.props.screen ?? '') !== '',
-    }).run(LoadOnboarding.make()),
+      // An address that names a screen wins over the saved place; a handed checklist with a saved place is already folded.
+      resumed: ($.props.screen ?? '') !== '' || (!page && report?.resume !== undefined),
+    })
+    if (page) return started.run(LoadOnboarding.make(), LoadFeatures.make(), LoadThemes.make())
+    // The shell hands the checklist it read: the card reads it again only when it was handed none.
+    if (report === null) return started.run(LoadOnboarding.make())
+    return reading ? started.run(LoadFeatures.make()) : started
+  },
   update: {
-    Loaded: ($, { report, features, themes, painted }) => {
+    Loaded: ($, { report, painted }) => {
+      const saved = report.resume?.screen ?? ''
+      const folds = $.model.layout !== 'page' && !$.model.resumed && saved !== ''
+      const reading = opensWithoutFeatures({ ...$.model, report }, folds || $.model.collapsed)
       const loaded = $.evolve({
         report,
-        features: features ?? {},
         running: '',
         error: '',
-        themes: current => themes ?? current,
+        readingFeatures: current => current || reading,
         theme: current => painted?.mode ?? current,
         themeName: current => painted?.name ?? current,
-      })
-      const saved = report.resume?.screen ?? ''
+      }).run(...(reading ? [LoadFeatures.make()] : []))
       if ($.model.resumed || saved === '') return loaded
       // Finish later left a place: the card starts as one line, and stays open once the person opens it.
-      if ($.model.layout !== 'page') return loaded.evolve({ collapsed: true, resumed: true })
+      if (folds) return loaded.evolve({ collapsed: true, resumed: true })
       // A saved screen whose steps are settled since would land on a finished question: open the first one still to do.
       const screens = SetupScreens.of(report)
       const at = screens[SetupScreens.index(screens, saved)]
@@ -1711,7 +1764,19 @@ export const OnboardingNoDeps = OnboardingDef.make({
       return loaded.evolve({ screen: place, resumed: true }).run(ResumeSetup.make({ screen: place }))
     },
     // The setup line has no room for an error: a step it ran or skipped that failed opens the card, which says why.
-    Failed: ($, { message }) => $.evolve({ running: '', after: '', error: message, collapsed: collapsed => collapsed && $.model.running === '' }),
+    Failed: ($, { message }) => {
+      const collapsed = $.model.collapsed && $.model.running === ''
+      const reading = opensWithoutFeatures($.model, collapsed)
+      return $.evolve({ running: '', after: '', error: message, collapsed, readingFeatures: current => current || reading }).run(
+        ...(reading ? [LoadFeatures.make()] : []),
+      )
+    },
+    FeaturesLoaded: ($, { features }) => {
+      const opening = $.model.opening
+      if (opening === null) return $.evolve({ features, readingFeatures: false })
+      return $.evolve({ features, readingFeatures: false, opening: null, collapsed: false, expanded: current => (opening === '' ? current : opening) })
+    },
+    ThemesLoaded: ($, { themes }) => $.evolve({ themes }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
     Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),
     ToggledDone: $ => $.evolve({ showDone: open => !open }),
@@ -1743,9 +1808,16 @@ export const OnboardingNoDeps = OnboardingDef.make({
       return $.evolve({ thread: created, screen: 'done' }).run(LoadOnboarding.make(), PlaceSetupScreen.make({ screen: 'done' }))
     },
     Dismissed: $ => $.evolve({ dismissed: true }).emit(OnboardingEvents.Dismissed()),
-    Expanded: ($, { step }) => $.evolve({ collapsed: false, expanded: current => step ?? current }),
+    // The line stays until the catalog answers, so the card opens with its plugins' lines in place.
+    Expanded: ($, { step }) => {
+      if ($.model.features !== null) return $.evolve({ collapsed: false, expanded: current => step ?? current })
+      const opening = $.evolve({ opening: step ?? '' })
+      return $.model.readingFeatures ? opening : opening.evolve({ readingFeatures: true }).run(LoadFeatures.make())
+    },
     LayoutPicked: ($, { layout }) => $.evolve({ layout, expanded: '' }),
-    Generation: $ => $.run(LoadOnboarding.make()),
+    // A new generation may add or drop plugins: what was read is read again; a catalog not read yet waits to be shown.
+    Generation: $ =>
+      $.run(LoadOnboarding.make(), ...($.model.features === null ? [] : [LoadFeatures.make()]), ...($.model.layout === 'page' ? [LoadThemes.make()] : [])),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
     Moved: ($, { screen }) => $.evolve({ screen, error: '', resumed: true }).run(PlaceSetupScreen.make({ screen })),
     UrlMoved: ($, { screen }) => $.evolve({ screen, error: '' }),
@@ -1817,6 +1889,8 @@ export const OnboardingNoDeps = OnboardingDef.make({
 export const Onboarding = OnboardingNoDeps.pipe(
   Component.provide([
     LoadOnboarding.layer,
+    LoadFeatures.layer,
+    LoadThemes.layer,
     RunOnboardingAction.layer,
     SkipOnboardingStep.layer,
     PlaceSetupScreen.layer,

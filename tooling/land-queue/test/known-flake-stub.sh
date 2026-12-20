@@ -2,7 +2,7 @@
 # known-flake-stub.sh [<land-git.sh>]: a new red whose id is already in flakes.txt is a flake without the rerun (2026-12-13,
 # owner cut 9: a batch lands in 5 min; the rerun cost 30-120 s inside the gate, 82 events in three days and 14 refusals
 # carrying flaky>0). The rerun stays the answer for a red nobody recorded yet, for a row older than LAND_FLAKE_DAYS, and
-# for a test file the line itself edited; and every flake is rewritten to flakes.txt with today's line, so it still gets
+# for a test file the line itself edited or a tree guard (floor.files); and every flake is rewritten to flakes.txt with today's line, so it still gets
 # fixed or quarantined. Runs the real `triage` against a fake checkout, so the rerun stub says whether it was called.
 # Pass a path to check an older lander: against the pre-cut script every "no rerun" case fails.
 set -u
@@ -88,6 +88,12 @@ check "LAND_KNOWN_FLAKES=off reruns a recorded flake" '[ -s "$T/rr.called" ]'
 # 6. The system gate reads the same log: a recorded system flake passes without a rerun.
 known_rows; run_triage system ""
 check "a recorded system flake costs no rerun" '[ ! -s "$T/rr.called" ] && [ "$TRIAGE_RC" = 0 ]'
+
+# 7. A tree guard (the gate's floor.files) reads every file a line can change: a line that drops a linked file turns it red
+# for good, so a recorded row is no proof of a flake there. It reruns, and a red that fails alone refuses.
+known_rows; printf 'apps/flaky.test.ts\n' >"$G/floor.files"; RR_PASS=0 run_triage tests ""; RR_PASS=1; rm -f "$G/floor.files"
+check "a recorded flake in a tree guard still reruns" '[ -s "$T/rr.called" ]'
+check "a tree guard red that fails alone refuses" '[ "$TRIAGE_RC" != 0 ] && [ -s "$G/tests.new" ]'
 
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- note"; cat "$T/note"; echo "--- flakes"; cat "$FLAKES"; }
 echo "pass=$pass fail=$fail"

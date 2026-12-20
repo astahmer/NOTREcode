@@ -1,5 +1,7 @@
 import { Config, Effect, FileSystem, Option, Path, type PlatformError, Result, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
+import { processState } from '@notrecode/kernel/process-state'
 import { embeddedAssets } from './embedded-assets.ts'
 
 /**
@@ -16,6 +18,8 @@ import { embeddedAssets } from './embedded-assets.ts'
 export interface WebAsset {
   /** The file's bytes, gzip-compressed. */
   readonly gz: Uint8Array
+  /** A weak validator over those bytes: a file whose name carries no hash revalidates to a 304 instead of downloading again. */
+  readonly etag: string
 }
 
 export type WebAssets = ReadonlyMap<string, WebAsset>
@@ -43,13 +47,20 @@ const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAss
     catch: cause => corruptAsset(`the built file ${path} could not be compressed: ${String(cause)}`),
   }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
+const asset = Effect.fn('asset hash')(function* (gz: Uint8Array) {
+  const digest = yield* Digest.Digest
+  const hex = yield* digest.digestHex(Digest.sha256, gz).pipe(Effect.orDie)
+
+  return { gz, etag: `W/"${hex.slice(0, 24)}"` } satisfies WebAsset
+}, Effect.provide(Digest.layerWebCrypto))
+
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
 const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<string, string>): Effect.fn.Return<WebAssets, WebAssetsFailure> {
   const map = new Map<string, WebAsset>()
   for (const [path, encoded] of Object.entries(assets)) {
     const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
     if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
-    map.set(normalizePath(path), { gz: decoded.success })
+    map.set(normalizePath(path), yield* asset(decoded.success))
   }
 
   return map
@@ -57,6 +68,22 @@ const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<st
 
 /** The file `node apps/web/src/build.ts` writes beside a build: the Git commit it was built from. Never served. */
 const sourceStamp = '.source-commit'
+
+const digestOf = Effect.fn('asset digest')(function* (bytes: Uint8Array) {
+  const digest = yield* Digest.Digest
+  return yield* digest.digestHex(Digest.sha256, bytes).pipe(Effect.orDie)
+}, Effect.provide(Digest.layerWebCrypto))
+
+/**
+ * Each directory's last read, by file: its bytes' digest and the asset served for them. `notre serve --hot` reads the
+ * build again on every save (a new generation), and compressing all of it held the page's first request after the save
+ * for over a second; a file whose bytes did not change keeps its gzip and ETag. Only digests and the assets are kept, and
+ * each read replaces its directory's entry, so a file the build removed goes with it.
+ */
+const lastReads = processState({
+  key: '@notrecode/web-app/assets-source#lastReads',
+  make: () => new Map<string, ReadonlyMap<string, { readonly digest: string; readonly asset: WebAsset }>>(),
+})
 
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
 export const loadAssetsFrom = Effect.fn('assets from load')(function* (
@@ -66,20 +93,40 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   const path = yield* Path.Path
   if (!(yield* fs.exists(directory))) return Option.none()
   const map = new Map<string, WebAsset>()
+  const previous = lastReads.get(directory)
+  const read = new Map<string, { readonly digest: string; readonly asset: WebAsset }>()
   const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const entries = yield* fs.readDirectory(path.join(directory, relative))
-      for (const entry of entries) {
-        const child = relative === '' ? entry : `${relative}/${entry}`
-        // The build's stamp says which source it came from (`webBuildCommit`); it is not a page file.
-        if (child === sourceStamp) continue
-        const absolute = path.join(directory, child)
-        const info = yield* fs.stat(absolute)
-        if (info.type === 'Directory') yield* walk(child)
-        else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
-      }
+      yield* Effect.forEach(
+        entries,
+        entry =>
+          Effect.gen(function* () {
+            const child = relative === '' ? entry : `${relative}/${entry}`
+            // The build's stamp says which source it came from (`webBuildCommit`); it is not a page file.
+            if (child === sourceStamp) return
+            // A name under `assets/` carries its content's hash (the route caches it forever): read once, it is never read again.
+            const hashed = child.startsWith('assets/') ? previous?.get(child) : undefined
+            if (hashed !== undefined) {
+              read.set(child, hashed)
+              map.set(`/${child}`, hashed.asset)
+              return
+            }
+            const absolute = path.join(directory, child)
+            const info = yield* fs.stat(absolute)
+            if (info.type === 'Directory') return yield* walk(child)
+            const bytes = yield* fs.readFile(absolute)
+            const digest = yield* digestOf(bytes)
+            const kept = previous?.get(child)
+            const served = kept?.digest === digest ? kept.asset : yield* asset(yield* gzip(`/${child}`, bytes))
+            read.set(child, { digest, asset: served })
+            map.set(`/${child}`, served)
+          }),
+        { concurrency: 8, discard: true },
+      )
     })
   yield* walk('')
+  lastReads.set(directory, read)
 
   return Option.some(map)
 })

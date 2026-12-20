@@ -109,7 +109,9 @@ const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { 
   const nodes: Array<Omit<ThreadTreeNode, 'messages' | 'lastSeq'>> = []
   const seen = new Set<string>()
   let truncated = false
-  // Depth-first, pre-order, siblings oldest first: a node always follows its parent.
+  const asked = new Set(chain.map(link => link.linked.thread.id))
+  // Depth-first, pre-order, siblings oldest first: a node always follows its parent. Children that do not fit leave the
+  // oldest out, never the newest (the ones still working) nor the thread the tree was asked from.
   const visit = (linked: LinkedThread, parent: ThreadParent | null, depth: number): Effect.Effect<void, ThreadsStorageFailure> =>
     Effect.gen(function* () {
       if (seen.has(linked.thread.id)) return
@@ -121,12 +123,22 @@ const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { 
       nodes.push({ thread: yield* scopedThread(linked.thread, visibility), parent, depth })
       if (depth >= maxDepth) return
       const candidates = yield* store.childCandidates(linked.thread.id)
-      for (const candidate of candidates) {
-        // Denied children are filtered before anything they hold is read: they never count toward `limit`.
-        if (!(yield* visibility.visible(candidate.thread.id))) continue
-        const edge = yield* parentWithin(store, candidate, visibility)
-        if (edge?.threadId === linked.thread.id) yield* visit(candidate, edge, depth + 1)
-      }
+      const childGroups = yield* Effect.forEach(candidates, candidate =>
+        Effect.gen(function* () {
+          // Denied children are filtered before anything they hold is read: they never count toward `limit`.
+          if (!(yield* visibility.visible(candidate.thread.id))) return []
+          const edge = yield* parentWithin(store, candidate, visibility)
+
+          return edge?.threadId === linked.thread.id ? [{ candidate, edge }] : []
+        }),
+      )
+      const children = childGroups.flat()
+      const room = limit - nodes.length
+      const newest = Math.max(0, room - children.filter(child => asked.has(child.candidate.thread.id)).length)
+      if (children.length > room) truncated = true
+      for (const [index, child] of children.entries())
+        if (children.length <= room || asked.has(child.candidate.thread.id) || index >= children.length - newest)
+          yield* visit(child.candidate, child.edge, depth + 1)
     })
   yield* visit(root.linked, null, 0)
   const counts = yield* store.messageCounts(nodes.map(node => node.thread.id))

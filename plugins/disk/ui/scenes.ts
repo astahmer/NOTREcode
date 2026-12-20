@@ -23,6 +23,7 @@ const thread = (id: string, title: string, state: 'stale' | 'idle' | 'running' |
   sharedBytes: total - unique,
   roles: { checkout: Math.round(total * 0.1), dependencies: Math.round(total * 0.7), scratch: Math.round(total * 0.05), artifacts: Math.round(total * 0.15) },
   lastWriteAt: state === 'stale' ? at - 12 * 24 * 3_600_000 : at - 3 * 60_000,
+  complete: true,
 })
 
 const scan = {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story, TestHost } from '@effect/ui/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -73,6 +74,8 @@ const fresh = () => Effect.map(HtmlScene.make(WorkspacesNoDeps, {}), s => s.reso
 const inRow = (thread: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-workspace', thread), locator)
 const inProject = (path: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-project', path), locator)
 const button = (name: string) => HtmlLocator.role('button', { name })
+
+const menuOpened = (thread: string) => MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: `workspace-row-menu-${thread}` })
 
 describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: before the first read it shows the rows coming; with no workspace it says how one is made', () =>
@@ -333,20 +336,20 @@ describe('Workspaces landing board on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBoard, loaded([notrecode]))
-        .click(inRow('r1', Locator.attr('data-action', 'menu')))
+        .childEmit(Menu, 'row-menu-r1', menuOpened('r1'))
         .expect(inRow('r1', HtmlLocator.role('menuitem')))
         .toHaveCount(4)
-        .click(inRow('r1', Locator.attr('data-action', 'diff')))
+        .childEmit(Menu, 'row-menu-r1', MenuEvents.Picked({ value: 'diff' }))
         .expectExact(LoadDiff.make({ thread: 'r1' }))
         .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 'r1', patch: 'diff --git a/a b/a', truncated: false }))
         .expect(Locator.attr('data-diff'))
         .toHaveText('diff --git a/a b/a')
-        .click(inRow('r1', Locator.attr('data-action', 'menu')))
-        .click(inRow('r1', Locator.attr('data-action', 'copy-path')))
+        .childEmit(Menu, 'row-menu-r1', menuOpened('r1'))
+        .childEmit(Menu, 'row-menu-r1', MenuEvents.Picked({ value: 'copy-path' }))
         .expectExact(CopyPath.make({ path: '/p/threads/thread-r1' }))
         .resolve(CopyPath, WorkspacesMessage.Copied({ message: 'Copied /p/threads/thread-r1' }))
-        .click(inRow('r1', Locator.attr('data-action', 'menu')))
-        .click(inRow('r1', Locator.attr('data-action', 'remove')))
+        .childEmit(Menu, 'row-menu-r1', menuOpened('r1'))
+        .childEmit(Menu, 'row-menu-r1', MenuEvents.Picked({ value: 'remove' }))
         .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         .expectExact(Remove.make({ thread: 'r1' }))
         .resolve(Remove, WorkspacesMessage.Removed({ name: 'thread-r1' }))
@@ -412,8 +415,8 @@ describe('Workspaces landing board on Effect UI', () => {
         .resolve(workspacesUrl.writing, undefined)
         .click(Locator.attr('data-filter', 'ready'))
         .resolve(workspacesUrl.writing, undefined)
-        .click(inRow('d1', Locator.attr('data-action', 'menu')))
-        .click(inRow('d1', Locator.attr('data-action', 'diff')))
+        .childEmit(Menu, 'row-menu-d1', menuOpened('d1'))
+        .childEmit(Menu, 'row-menu-d1', MenuEvents.Picked({ value: 'diff' }))
         .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 'd1', patch: 'diff --git a/a b/a', truncated: false }))
         .expect(Locator.attr('data-workspace'))
         .toHaveCount(1)

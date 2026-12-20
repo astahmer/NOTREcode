@@ -24,7 +24,7 @@ import {
   threadsUnsubscribe,
 } from './contracts.ts'
 import { makeWatchStore, type WatchRecord } from './store.ts'
-import { subscriptionsCommand, subscriptionsMenuItem, subscriptionsPanel } from './ui-metadata.ts'
+import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, unsubscribeCommand } from './ui-metadata.ts'
 import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
@@ -102,11 +102,14 @@ const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
 })
 
 /**
- * The plugin's UI (`plans/work/plugin-ui.md` §7): one panel kind, drawn by its own Effect UI island, which the shell
- * loads when the panel is first opened — the Subscriptions panel (`ui/subscriptions.ts`) lists both directions and
- * mutes or stops one pair.
+ * The plugin's UI (`plans/work/plugin-ui.md` §7): one context card drawn by the shared column reader, plus the commands
+ * around it. A thread's subscriptions are about that thread, so they sit beside it rather than in a panel that had to be
+ * opened on one (owner, 2026-12-18).
  */
-const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel, subscriptionsCommand, subscriptionsMenuItem] })
+const subscriptionsUi = contributeUi({
+  plugin: 'thread-notify',
+  entries: [subscriptionsCard, subscriptionsCommand, unsubscribeCommand, subscriptionsMenuItem],
+})
 
 /**
  * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one
@@ -216,7 +219,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         })
 
       /** Each end's title, read once per entry: a thread that is gone or unreadable still lists, with its id and no title. */
-      const titled = (kernel: KernelShape, records: ReadonlyArray<WatchRecord>) =>
+      const titled = (kernel: KernelShape, records: ReadonlyArray<WatchRecord>, side: 'watching' | 'watchers') =>
         Effect.gen(function* () {
           const entries: Array<SubscriptionEntry> = []
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one title lookup per listed subscription
@@ -227,6 +230,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               title: thread?.title ?? null,
               muted: record.muted,
               source: record.source,
+              origin: WatchModel.originOf({ source: record.source, side }),
               since: record.since,
               events: [...record.events],
             })
@@ -245,8 +249,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
 
             return {
               thread,
-              watching: yield* titled(kernel, yield* store.watchingOf(thread)),
-              watchers: yield* titled(kernel, yield* store.watchersOf(thread)),
+              watching: yield* titled(kernel, yield* store.watchingOf(thread), 'watching'),
+              watchers: yield* titled(kernel, yield* store.watchersOf(thread), 'watchers'),
             }
           }),
       })

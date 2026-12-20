@@ -20,7 +20,7 @@ import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApproval
 import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import type { Client, Pending, Tokens } from './oauth.ts'
-import { toolsExposed, toolsList } from '@notrecode/runtime-contracts/exposure'
+import { exposeTools, toolsExposed, toolsList } from '@notrecode/runtime-contracts/exposure'
 import {
   eventsPublish,
   eventsRecent,
@@ -66,6 +66,7 @@ export interface McpPluginOptions {
   readonly retainEvents?: number
   /** Mark the harness's own reads, `threads.create`, `messages.send` and the live lists as exposed. Default true. */
   readonly defaultExposures?: boolean
+  readonly exposeReadToolsFrom?: ReadonlyArray<string>
   /**
    * MCP callers (`kind: 'mcp'`) changing anything: `ask` (default) asks before every mutation unless the effective
    * approval mode is `full-access`; `guards` leaves it to the other guards alone.
@@ -661,6 +662,14 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         contribute(eventsWatch).impl({ name: 'hub', run: events.watch }),
         contribute(eventsRecent).impl({ name: 'hub', run: events.recent }),
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
+        exposeTools({
+          name: 'configured-server-reads',
+          entries: leased
+            .filter(lease => options.exposeReadToolsFrom?.includes(lease.status.name))
+            .flatMap(lease => lease.bindings)
+            .filter(binding => binding.operation.kind === 'query')
+            .map(binding => ({ _tag: 'Tool' as const, operation: binding.operation.id })),
+        }),
         ...bindings.map(binding => binding.contribution),
       ]
       const serversCommand = contributeUi({ plugin: 'mcp', entries: [mcpServersCommand, mcpServersPopover, mcpServersSettingsSection] })

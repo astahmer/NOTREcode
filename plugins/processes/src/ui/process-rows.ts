@@ -1,7 +1,7 @@
+import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
@@ -121,7 +121,7 @@ export class StopProcessRow extends Command.Service<StopProcessRow>()('process-r
 
 /** The thread's own messages: a tool call that started or stopped a process ends in one, so the rows read again. */
 const watchThread = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
+  threadChanged({ thread: threadId, changes: () => true }).pipe(
     Stream.map(() => ProcessRowsMessage.Refresh()),
     Stream.catchCause(() => Stream.empty),
   )

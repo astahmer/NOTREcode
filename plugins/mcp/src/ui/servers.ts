@@ -25,6 +25,7 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts, panelIcons } from '@notrecode/web-plugin/panel'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { type FormField, ServerForm, ServerModel } from './server-model.ts'
 import { mcpServersSettingsSection } from '../ui-metadata.ts'
@@ -546,30 +547,6 @@ const styles = {
     phone: { minHeight: '44px', fontSize: 'md' },
   }),
   mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
-  segments: css.class({
-    display: 'grid',
-    gridAutoColumns: 'minmax(0, 1fr)',
-    gridAutoFlow: 'column',
-    padding: 0.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-  }),
-  segment: css.class({
-    minHeight: '28px',
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-checked="true"]': { backgroundColor: 'bg-muted', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
   refRow: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr) auto', gap: 0.5, alignItems: 'center' }),
   runs: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   code: css.class({ fontFamily: 'mono', color: 'fg' }),
@@ -779,7 +756,7 @@ const listView = McpServersDef.fragment((h, model: McpServersModel) => {
   if (model.error !== '' && model.servers.length === 0) return []
   if (model.loading) return h.p.attr('data-mcp-loading', '').attr('role', 'status').class(styles.empty).children('Reading the MCP servers…')
   if (model.servers.length > 0) return h.p.attr('data-mcp-nomatch', '').class(styles.empty).children(`No server matches “${model.search.trim()}”.`)
-  return h.p.attr('data-mcp-empty', '').class(styles.empty).children('No MCP server yet. Add one to give agents its tools.')
+  return PanelParts.empty(h, { icon: panelIcons.bolt, title: 'No MCP server yet', text: 'Add one to give agents its tools.', marker: 'data-mcp-empty' })
 })
 
 const messages = McpServersDef.fragment((h, model: McpServersModel) =>
@@ -903,27 +880,17 @@ const formScreen = McpServersDef.fragment((h, model: McpServersModel) => {
         .class(styles.form)
         .on('submit', McpServersMessage.ClickedSave())
         .children(
-          h.div
-            .class(styles.segments)
-            .attr('role', 'radiogroup')
-            .attr('aria-label', 'How it runs')
-            .children(
-              ...(
-                [
-                  ['http', 'URL'],
-                  ['stdio', 'Command'],
-                ] as const
-              ).map(([transport, label]) =>
-                h.button
-                  .attr('type', 'button')
-                  .attr('role', 'radio')
-                  .attr('data-mcp-transport-choice', transport)
-                  .attr('aria-checked', String(form.transport === transport))
-                  .class(styles.segment)
-                  .on('click', McpServersMessage.ChoseTransport({ transport }))
-                  .children(label),
-              ),
-            ),
+          PanelParts.segmented(h, {
+            label: 'How it runs',
+            value: form.transport,
+            options: [
+              { value: 'http', label: 'URL' },
+              { value: 'stdio', label: 'Command' },
+            ],
+            marker: 'data-mcp-transport-choice',
+            choice: true,
+            onPick: transport => McpServersMessage.ChoseTransport({ transport }),
+          }),
           textField(h, model, {
             field: 'name',
             label: 'Name',

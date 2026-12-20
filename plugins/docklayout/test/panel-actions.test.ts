@@ -9,7 +9,7 @@ import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layou
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
 import { FocusSelector, LoadLayout, LoadPresets, makeLayoutPart } from '../src/ui/update.ts'
-import { LayoutMenus, makeLayoutView, type PanelHeaderAction } from '../src/ui/view.ts'
+import { makeLayoutView, type PanelHeaderAction, RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
 
 /**
@@ -94,6 +94,7 @@ const dock = Locator.attr('data-wb-dock', 'left')
 describe('panel header actions', () => {
   it.effect('draws a panel’s primary actions in its title row in the main area and in its sidebar bar, and folds the rest into ⋯', () =>
     Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
       const s = yield* HtmlScene.make(host(), {})
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: arranged(), states: {} }, notice: '' }))
         // The main area's title row fits three primaries, the strip draws none; the sidebar's bar two.
@@ -122,16 +123,15 @@ describe('panel header actions', () => {
         .toBeAbsent()
         // The sidebar's ⋯ lists what its bar has no room for, before its own entries.
         .click(Locator.inside(dock, Locator.attr('data-wb-menu', 'g3')))
-        .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.inside(dock, Locator.attr('data-wb-panel-action-item', 'extra')))
-        .toExist()
+        .toHaveAttribute('data-menu-item', 'data-wb-panel-action-item=extra')
         .expect(Locator.inside(dock, Locator.attr('data-wb-panel-action-item', 'restart')))
         .toExist()
         .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
-        .mounted(LayoutMenus.place)
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))
-        .toExist()
+        .toHaveAttribute('data-menu-item', 'data-wb-panel-action-item=restart')
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'start')))
         .toBeAbsent()
     }),
@@ -156,6 +156,7 @@ describe('panel header actions', () => {
 
   it.effect('on a phone, draws the shown view’s first two primaries in its title row and the rest behind its ⋯', () =>
     Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
       const s = yield* HtmlScene.make(host({ phone: true }), {})
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: arranged(), states: {} }, notice: '' }))
         .expect(inline(title))
@@ -163,9 +164,9 @@ describe('panel header actions', () => {
         .expect(Locator.inside(Locator.attr('data-wb-switcher'), Locator.attr('data-wb-panel-action')))
         .toBeAbsent()
         .click(Locator.inside(title, Locator.attr('data-wb-menu', 'panel-actions')))
-        .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'restart')))
-        .toExist()
+        .toHaveAttribute('data-menu-item', 'data-wb-panel-action-item=restart')
         .expect(Locator.inside(title, Locator.attr('data-wb-panel-action-item', 'extra')))
         .toExist()
     }),

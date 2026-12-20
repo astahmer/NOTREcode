@@ -32,13 +32,15 @@ interface TableSort {
 interface Sorts {
   readonly requests: TableSort
   readonly tools: TableSort
+  readonly skills: TableSort
   readonly quota: TableSort
 }
 
-/** The order a panel opens with: newest call first, busiest operation first, accounts A to Z. */
+/** The order a panel opens with: newest call first, busiest operation first, most loaded skill first, accounts A to Z. */
 const opening: Sorts = {
   requests: { column: 'when', direction: 'desc' },
   tools: { column: 'calls', direction: 'desc' },
+  skills: { column: 'loads', direction: 'desc' },
   quota: { column: 'name', direction: 'asc' },
 }
 
@@ -87,10 +89,32 @@ const requestsLoaded = () =>
 
 /** Three operations whose call order (`usage.record` busiest) is not their p95 order, nor their size order. */
 const operations = [
-  { operationId: 'runs.start', plugin: 'runs', calls: 10, failures: 1, p50Ms: 5, p95Ms: 2, bytesOut: 2_048, p50Bytes: 200, p95Bytes: 400 },
+  {
+    operationId: 'runs.start',
+    plugin: 'runs',
+    calls: 10,
+    failures: 1,
+    callers: { agent: 1 },
+    p50Ms: 5,
+    p95Ms: 2,
+    bytesOut: 2_048,
+    p50Bytes: 200,
+    p95Bytes: 400,
+  },
   // A server that does not measure answers yet sends no sizes.
-  { operationId: 'usage.record', plugin: 'observability', calls: 100, failures: 0, p50Ms: 1, p95Ms: 40 },
-  { operationId: 'threads.list', plugin: 'threads', calls: 50, failures: 0, p50Ms: 3, p95Ms: 9, bytesOut: 900_000, p50Bytes: 18_000, p95Bytes: 20_000 },
+  { operationId: 'usage.record', plugin: 'observability', calls: 100, failures: 0, callers: { agent: 1 }, p50Ms: 1, p95Ms: 40 },
+  {
+    operationId: 'threads.list',
+    plugin: 'threads',
+    calls: 50,
+    failures: 0,
+    callers: { agent: 1 },
+    p50Ms: 3,
+    p95Ms: 9,
+    bytesOut: 900_000,
+    p50Bytes: 18_000,
+    p95Bytes: 20_000,
+  },
 ] as const
 
 const toolsLoaded = () => UsageMessage.LoadedTools({ key: UsageUrl.toolsKey(defaultFilters), operations })
@@ -239,6 +263,11 @@ describe('Usage tables sort by their headers', () => {
       // Accounts read A to Z until someone asks otherwise.
       assert.include(shown(s, 'usage-account')[0] ?? '', 'Alpha')
       s.expect(Locator.attr('data-usage-sort', 'name')).toHaveText('Account ↑')
+      // A window warns from 80 % used, so Zed's 95 % reads warning while Alpha's 10 % stays accent.
+      s.expect(Locator.inside(HtmlLocator.role('meter', { name: 'Session: 95% used' }), Locator.attr('data-tone', 'warning')))
+        .toExist()
+        .expect(Locator.inside(HtmlLocator.role('meter', { name: 'Session: 10% used' }), Locator.attr('data-tone', 'accent')))
+        .toExist()
       s.click(Locator.attr('data-usage-sort', 'used')).expect(Locator.attr('data-usage-sort', 'used')).toHaveText('Used ↓')
       assert.include(shown(s, 'usage-account')[0] ?? '', 'Zed')
       writeBack(s, view, { ...opening, quota: { column: 'used', direction: 'desc' } })

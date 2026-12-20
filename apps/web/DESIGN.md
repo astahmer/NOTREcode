@@ -2,8 +2,8 @@
 
 The rules every view follows. Values live in [`packages/design/src/preset.ts`](../../packages/design/src/preset.ts)
 (`@notrecode/design`); a value this file names and the preset disagree on is a bug in one of them. Skills that apply
-these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `review-animations` (motion), `mobile-native`
-(phone), `break-ui` (worst-case data), `learn-taste` (adding a rule here). Provenance:
+these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `animations` (motion), `mobile-native`
+(phone). Provenance:
 [.agents/skills/adopt-from-reference/references/ui-skills.md](../../.agents/skills/adopt-from-reference/references/ui-skills.md).
 
 Provenance of the page, pane and state rules: [dshfiles PR 271](https://github.com/astahmer/dshfiles/pull/271) (pinned
@@ -351,7 +351,7 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
 
 ## Adding a rule
 
-Run `learn-taste` at the end of a session that corrected the UI; a rule lands here with its why, and a rule a check can
+At the end of a session that corrected the UI, a rule lands here with its why, and a rule a check can
 enforce lands as a check (`test/styles.test.ts`, `test/theme-tokens.test.ts`, `test/redesign.system.test.ts`,
 `test/control-radius.test.ts` for radii and pills, `test/sentence-case-guard.test.ts` for uppercase labels and weights
 above 600).

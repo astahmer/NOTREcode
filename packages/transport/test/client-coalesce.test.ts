@@ -6,73 +6,115 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Layer, PubSub, Queue, Ref, Schema, Stream } from 'effect'
-import { connect } from '../src/client.ts'
+import { type ConnectOptions, connect } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
 
 class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.String }) {}
 
 const read = defineOperation({ id: 'coalesce.read', kind: 'query', input: Schema.Struct({ key: Schema.String }), output: Schema.String, error: Refused })
 const write = defineOperation({ id: 'coalesce.write', kind: 'mutation', input: Schema.Struct({ key: Schema.String }), output: Schema.String })
+const writeElsewhere = defineOperation({
+  id: 'coalesce.writeElsewhere',
+  kind: 'mutation',
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.String,
+  invalidates: ['other.*'],
+})
+const writeRead = defineOperation({
+  id: 'coalesce.writeRead',
+  kind: 'mutation',
+  input: Schema.Struct({ key: Schema.String }),
+  output: Schema.String,
+  invalidates: ['coalesce.*'],
+})
 const feed = defineOperation({ id: 'coalesce.feed', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
+/** A change feed with no snapshot (`agent.events`): nothing is sent until something happens. */
+const events = defineOperation({ id: 'coalesce.events', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.feed']
+const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.writeElsewhere', 'coalesce.writeRead', 'coalesce.feed', 'coalesce.events']
 
 /** Counts every run the server makes; reads wait on `release` so the test decides when they answer. */
-const start = Effect.gen(function* () {
-  const reads = yield* Ref.make(0)
-  const writes = yield* Ref.make(0)
-  const feeds = yield* Ref.make(0)
-  const readStarted = yield* Queue.unbounded<string>()
-  const feedStarted = yield* Queue.unbounded<string>()
-  const feedEnded = yield* Queue.unbounded<string>()
-  const release = yield* Deferred.make<void>()
-  const bus = yield* PubSub.unbounded<number>()
-  const plugin = definePlugin({
-    id: 'coalesce',
-    version: '1.0.0',
-    operations: [read, write, feed],
-    setup: Effect.succeed([
-      contribute(read).impl({
-        name: 'impl',
-        run: input =>
-          Ref.update(reads, count => count + 1).pipe(
-            Effect.andThen(Queue.offer(readStarted, input.key)),
-            Effect.andThen(Deferred.await(release)),
-            Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
-          ),
-      }),
-      contribute(write).impl({
-        name: 'impl',
-        run: input =>
-          Effect.as(
-            Ref.update(writes, count => count + 1),
-            `wrote ${input.key}`,
-          ),
-      }),
-      contribute(feed).impl({
-        name: 'impl',
-        run: input =>
-          Stream.unwrap(
-            Effect.gen(function* () {
-              const live = yield* PubSub.subscribe(bus)
-              yield* Ref.update(feeds, count => count + 1)
-              yield* Queue.offer(feedStarted, input.key)
+const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
+  Effect.gen(function* () {
+    const reads = yield* Ref.make(0)
+    const writes = yield* Ref.make(0)
+    const feeds = yield* Ref.make(0)
+    const readStarted = yield* Queue.unbounded<string>()
+    const feedStarted = yield* Queue.unbounded<string>()
+    const feedEnded = yield* Queue.unbounded<string>()
+    const release = yield* Deferred.make<void>()
+    const bus = yield* PubSub.unbounded<number>()
+    const plugin = definePlugin({
+      id: 'coalesce',
+      version: '1.0.0',
+      operations: [read, write, writeElsewhere, writeRead, feed, events],
+      setup: Effect.succeed([
+        contribute(read).impl({
+          name: 'impl',
+          run: input =>
+            Ref.update(reads, count => count + 1).pipe(
+              Effect.andThen(Queue.offer(readStarted, input.key)),
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
+            ),
+        }),
+        contribute(write).impl({
+          name: 'impl',
+          run: input =>
+            Effect.as(
+              Ref.update(writes, count => count + 1),
+              `wrote ${input.key}`,
+            ),
+        }),
+        ...[writeElsewhere, writeRead].map(operation =>
+          contribute(operation).impl({
+            name: 'impl',
+            run: input =>
+              Effect.as(
+                Ref.update(writes, count => count + 1),
+                `wrote ${input.key}`,
+              ),
+          }),
+        ),
+        contribute(feed).impl({
+          name: 'impl',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const live = yield* PubSub.subscribe(bus)
+                yield* Ref.update(feeds, count => count + 1)
+                yield* Queue.offer(feedStarted, input.key)
 
-              // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
-              return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
-            }),
-          ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
-      }),
-    ]),
+                // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
+                return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
+              }),
+            ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
+        }),
+        contribute(events).impl({
+          name: 'impl',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const live = yield* PubSub.subscribe(bus)
+                yield* Ref.update(feeds, count => count + 1)
+                yield* Queue.offer(feedStarted, input.key)
+
+                return Stream.fromSubscription(live)
+              }),
+            ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
+        }),
+      ]),
+    })
+    const kernel = yield* makeKernel([plugin])
+    const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
+    const client = yield* connect(server.wsUrl, { ...connectOptions, token: 'alice-token' })
+
+    return { client, kernel, plugin, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
   })
-  const kernel = yield* makeKernel([plugin])
-  const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
-  const client = yield* connect(server.wsUrl, { token: 'alice-token' })
 
-  return { client, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
-})
+const start = startWith({})
 
 describe('the client merges identical calls in flight', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor), { excludeTestServices: true })(it => {
@@ -120,6 +162,105 @@ describe('the client merges identical calls in flight', () => {
         yield* Fiber.join(before)
         yield* Fiber.join(after)
         assert.strictEqual(yield* Ref.get(t.reads), 2, 'the read after the write went to the server')
+      }),
+    )
+
+    it.effect('ten readers that order the same input differently share one request', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const inputs: ReadonlyArray<Schema.Json> = Array.from({ length: 10 }, (_, index) =>
+          index % 2 === 0 ? { key: 'a', page: { size: 50, after: null } } : { page: { after: null, size: 50 }, key: 'a' },
+        )
+        const ten = yield* Effect.forkScoped(
+          Effect.all(
+            inputs.map(input => t.client.invokeById('coalesce.read', input, { readOnly: true })),
+            { concurrency: 'unbounded' },
+          ),
+        )
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Fiber.join(ten)
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'one Invoke reached the server')
+      }),
+    )
+
+    it.effect('a write that names what it invalidates keeps every other read in flight and ends the matching ones', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* t.client.invoke(writeElsewhere, { key: 'x' })
+        const joined = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* t.client.invokeById('coalesce.write', { key: 'y' }, { invalidates: ['other.thing'] })
+        const joinedById = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        const fresh = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Effect.forEach([first, joined, joinedById, fresh], Fiber.join)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'only the write naming coalesce.* sent the next read to the server')
+      }),
+    )
+
+    it.effect('an optimistic write shows at once in every view of the read, and a failure takes it back in each', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
+        const watch = t.client.watch
+        const optimistic = t.client.optimistic
+        assert.isDefined(watch)
+        assert.isDefined(optimistic)
+        const views = yield* Effect.forEach([1, 2], () =>
+          Effect.gen(function* () {
+            const seen = yield* Queue.unbounded<Schema.Json | undefined>()
+            yield* Effect.forkScoped(Stream.runForEach(watch('coalesce.read', { key: 'a' }), value => Queue.offer(seen, value)))
+            assert.strictEqual(yield* Queue.take(seen), 'value of a')
+
+            return seen
+          }),
+        )
+        const gate = yield* Deferred.make<void>()
+        const writing = yield* Effect.forkScoped(
+          optimistic({
+            patches: [{ operation: 'coalesce.read', input: { key: 'a' }, update: () => 'answered' }],
+            write: Deferred.await(gate).pipe(Effect.andThen(Effect.fail('refused'))),
+          }).pipe(Effect.flip),
+        )
+        for (const seen of views) assert.strictEqual(yield* Queue.take(seen), 'answered', 'the guess shows before the server answers')
+        yield* Deferred.succeed(gate, undefined)
+        assert.strictEqual(yield* Fiber.join(writing), 'refused')
+        for (const seen of views) assert.strictEqual(yield* Queue.take(seen), 'value of a', 'the failure rolls the guess back')
+      }),
+    )
+
+    it.effect('an answer that arrives during an optimistic write is drawn under the guess, and the next answer after it succeeds replaces it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const remember = t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
+        yield* remember
+        const watch = t.client.watch
+        const optimistic = t.client.optimistic
+        assert.isDefined(watch)
+        assert.isDefined(optimistic)
+        const seen = yield* Queue.unbounded<Schema.Json | undefined>()
+        yield* Effect.forkScoped(Stream.runForEach(watch('coalesce.read', { key: 'a' }), value => Queue.offer(seen, value)))
+        assert.strictEqual(yield* Queue.take(seen), 'value of a')
+        const gate = yield* Deferred.make<void>()
+        const writing = yield* Effect.forkScoped(
+          optimistic({
+            patches: [{ operation: 'coalesce.read', input: { key: 'a' }, update: answer => `${String(answer)}, answered` }],
+            write: Deferred.await(gate).pipe(Effect.andThen(t.client.invoke(write, { key: 'a' }))),
+          }),
+        )
+        assert.strictEqual(yield* Queue.take(seen), 'value of a, answered')
+        yield* remember
+        assert.strictEqual(yield* Queue.take(seen), 'value of a, answered', 'a read answered mid-write keeps the guess on top')
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(writing)
+        yield* remember
+        assert.strictEqual(yield* Queue.take(seen), 'value of a', 'the first answer after the write is the truth')
       }),
     )
 
@@ -234,6 +375,67 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('a lingering stream is read on by its view mounted again: no Cancel, one subscription, nothing lost in between', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const linger = { key: 'panel-1', duration: '1 minute' } as const
+        assert.deepStrictEqual(yield* Stream.runCollect(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(1))), [0], 'the snapshot')
+        yield* Queue.take(t.feedStarted)
+        yield* PubSub.publish(t.bus, 1)
+        yield* PubSub.publish(t.bus, 2)
+        assert.deepStrictEqual(
+          yield* Stream.runCollect(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(2))),
+          [1, 2],
+          'the view mounted again reads on from where the last one stopped',
+        )
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+        assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
+
+        const other = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' }, { linger: { key: 'panel-2', duration: '1 minute' } })))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Ref.get(t.feeds), 2, 'another panel never reads this panel’s stream')
+        yield* Fiber.interrupt(other)
+      }),
+    )
+
+    // A thread tab's view lingers on `agent.events` while the tab's context column reads it plainly: one request, not two.
+    it.effect('a lingering view and a plain reader share one request; the view mounted again still reads what it missed', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const linger = { key: 'panel-1', duration: '1 minute' } as const
+        const view = yield* Queue.unbounded<number>()
+        const column = yield* Queue.unbounded<number>()
+        const mounted = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }, { linger }), value => Queue.offer(view, value)))
+        assert.strictEqual(yield* Queue.take(t.feedStarted), 'e')
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }), value => Queue.offer(column, value)))
+        // The column reads once its subscription is live, whichever request carries it.
+        yield* Effect.raceFirst(Queue.take(column), Effect.forever(PubSub.publish(t.bus, 1).pipe(Effect.andThen(Effect.yieldNow))))
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'the plain reader joined the lingering request')
+
+        // The 1s still on the wire arrive too: each reader reads up to the 2 sent while the view is away.
+        const takeUntil = (queue: Queue.Queue<number>, wanted: number) => Queue.take(queue).pipe(Effect.repeat({ until: value => value === wanted }))
+        yield* Fiber.interrupt(mounted)
+        yield* PubSub.publish(t.bus, 2)
+        assert.strictEqual(yield* takeUntil(column, 2), 2, 'the column reads on while the view is away')
+        const again = yield* Queue.unbounded<number>()
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }, { linger }), value => Queue.offer(again, value)))
+        assert.strictEqual(yield* takeUntil(again, 2), 2, 'the view mounted again gets what arrived while it was away')
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+        assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
+      }),
+    )
+
+    it.effect('a lingering stream nobody mounts again is cancelled once its time is up', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const linger = { key: 'panel-1', duration: '20 millis' } as const
+        yield* Stream.runDrain(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(1)))
+        assert.strictEqual(yield* Queue.take(t.feedEnded), 'f', 'the server sees the stream end')
+        yield* Stream.runDrain(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(1)))
+        assert.strictEqual(yield* Ref.get(t.feeds), 2, 'a mount after it ended opens a new subscription')
+      }),
+    )
+
     it.effect('a stream with its own correlation id is not shared', () =>
       Effect.gen(function* () {
         const t = yield* start
@@ -256,9 +458,116 @@ describe('the client merges identical calls in flight', () => {
         yield* t.client.invokeById('coalesce.read', { key: 'b' }, { readOnly: true })
         yield* t.client.invoke(write, { key: 'a' })
         assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'a' }), 'value of a')
-        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'b' }), undefined, 'a read that did not ask is not kept')
+        // `b` finished before any write, so it is in memory too: `remembered` reports the last answer of every read. It is
+        // never answered as a read, which is the property that matters (`memory never stands in for a read`, below).
         yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'remembering never stands in for the read')
+      }),
+    )
+
+    it.effect('views that read the same page within its max age share one answer, until a write that can change it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const page = { readOnly: true, maxAge: 60_000 }
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, page), 'value of a')
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invoke(read, { key: 'a' }, { maxAge: 60_000 }), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'three views by id and three typed ones walked the page once')
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true })
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a read without a max age always asks the server')
+        yield* t.client.invoke(writeElsewhere, { key: 'a' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, page)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a write that cannot change the page keeps its answer')
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, page)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that can change the page sends the next view to the server')
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, maxAge: 0 })
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a max age of 0 takes nothing kept')
+      }),
+    )
+
+    it.effect('a catalog is read once per kernel generation by every view, and again after a reload or a write that names it', () =>
+      Effect.gen(function* () {
+        const t = yield* startWith({ catalogs: ['coalesce.*'] })
+        yield* Deferred.succeed(t.release, undefined)
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invoke(read, { key: 'a' }), 'value of a')
+        assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'four views one after another read the catalog once, by id unvouched included')
+        yield* t.client.invoke(read, { key: 'b' })
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'another input is another catalog')
+
+        const reloaded = yield* t.kernel.reload([t.plugin])
+        yield* t.client.generations.pipe(
+          Stream.filter(generation => generation.id === reloaded.id),
+          Stream.runHead,
+        )
+        yield* t.client.invoke(read, { key: 'a' })
+        yield* t.client.invoke(read, { key: 'a' })
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a new generation reads the catalog again, once')
+
+        // A cold page load measured `ui.contributions` read 3 times more after `docklayout.set` and `webmcp.page`.
+        yield* t.client.invoke(write, { key: 'a' })
+        yield* t.client.invokeById('coalesce.write', { key: 'a' })
+        yield* t.client.invoke(read, { key: 'a' })
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that names nothing leaves the catalog to its generation')
+
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        yield* t.client.invoke(read, { key: 'a' })
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that names it reads it again')
+      }),
+    )
+
+    // The live server measured 1 513 `messages.list` calls / 693 MB in 5 min: every view of one thread walked the same
+    // page again, on every render. An answer `invalidate` drops is read again; one nobody dropped is reused.
+    it.effect('a read the client keeps on invalidation is answered again only when invalidated, and `invalidate` by id drops the matching keys alone', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'three views walked the page once')
+        assert.strictEqual(
+          yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, maxAge: 60_000 }),
+          'value of a',
+          'a timed view is answered from the kept one',
+        )
+        assert.strictEqual(yield* Ref.get(t.reads), 1)
+        yield* t.client.invokeById('coalesce.read', { key: 'b' }, kept)
+
+        const invalidate = t.client.invalidate
+        assert.isDefined(invalidate, 'a connected client drops answers by pattern')
+
+        yield* invalidate?.({ operations: ['coalesce.write'] })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a pattern naming no read drops nothing: the page is still held')
+
+        yield* invalidate?.({ operations: ['coalesce.read'] })
+        for (const _view of [1, 2]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'the invalidated page is read again, once, then kept again')
+
+        yield* t.client.invoke(write, { key: 'elsewhere' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that names nothing does not make a kept page stale: the agent writes all the time')
+        yield* t.client.invoke(writeRead, { key: 'a' })
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that names the read drops it, and the next view reads it again')
+      }),
+    )
+
+    // A thread's message event dropped every thread's kept pages: each open view walked its pages again.
+    it.effect("`invalidate` with key fields drops only the reads whose input holds them: one thread's event keeps another's pages", () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        for (const key of ['a', 'b']) yield* t.client.invokeById('coalesce.read', { key }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2)
+
+        yield* t.client.invalidate?.({ operations: ['coalesce.read'], where: { key: 'a' } }) ?? Effect.void
+        yield* t.client.invokeById('coalesce.read', { key: 'b' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, "the other key's page is still held")
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'the named key is read again')
       }),
     )
   })
