@@ -1609,7 +1609,15 @@ const styles = {
   /** The row's two lines: what the thread is, then where and what it does. */
   // A phone reads the rows at arm's length: 14 px titles over 13 px meta, a 56 px row (visual council round 1).
   lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug', phone: { gap: 0.25, fontSize: 'field' } }),
-  line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  line: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    // A plugin's badge with nothing to show (no unread, no audience, nobody here) keeps its slot but takes no gap: three
+    // of them took 24 px from every title.
+    '& > [data-slot-item]:not(:has(> :not([hidden])))': { display: 'none' },
+  }),
   meta: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1622,8 +1630,8 @@ const styles = {
   }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
   metaIndent: css.class({ flex: 'none', width: '14px', phone: { width: '18px' } }),
-  /** The creator's face's width (`row-creator.ts`), when the first line draws one: the second line still starts at the title. */
-  metaFaceIndent: css.class({ flex: 'none', width: '16px' }),
+  /** The room the creator's face (`row-creator.ts`) takes, its 16 px less the 4 px it tucks under the glyph's gap: the second line still starts at the title. */
+  metaFaceIndent: css.class({ flex: 'none', width: '12px' }),
   metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
   avatar: css.class({
     flex: 'none',

@@ -84,8 +84,10 @@ export const readCreators = (ids: string): Stream.Stream<CreatorRead, never, Ker
       )
 
 const styles = {
-  // 16 px before a 13 px title: a row is the quietest place a face is drawn.
+  // 16 px before a 13 px title: a row is the quietest place a face is drawn. It sits 4 px after the state glyph, half the
+  // line's gap, so the two read as one lead before the title instead of two icons taking its room (owner 2026-12-20).
   face: css.class({
+    $raw: { marginLeft: '-4px' },
     position: 'relative',
     display: 'inline-flex',
     flex: 'none',
@@ -100,10 +102,12 @@ const styles = {
     lineHeight: 'none',
   }),
   square: css.class({ borderRadius: 'sm' }),
+  // The tinted tones the row's project avatar wears, not the header's solid ones: a full colour disc on every row
+  // outweighed the title beside it. The ring of a picture keeps the same tint.
   color: {
-    cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
-    green: css.class({ backgroundColor: 'success', color: 'bg' }),
-    ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
+    cobalt: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+    green: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
+    ink: css.class({ backgroundColor: 'border-strong', color: 'fg' }),
   },
   photo: css.class({
     position: 'absolute',
