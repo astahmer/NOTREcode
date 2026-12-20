@@ -8,7 +8,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeParticipantsPlugin } from '@notrecode/participants'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
+import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import type { Profile } from '../src/contracts.ts'
 import { LoadMe, LoadPeople, ProfileMessage, ProfileSettingsNoDeps, ReadPicture, SaveNickname, SaveProfile } from '../src/ui/profile.ts'
 
@@ -158,5 +161,57 @@ describe('Profile settings on Effect UI', () => {
         .expect(Locator.attr('id', 'profile-name'))
         .toExist()
     }),
+  )
+})
+
+// M37: a picture saved here shows at once in every card and panel already open on this page (a comment's author, a team
+// member), without reopening them: a save tells `ProfilePictures` to read again, a refused one does not.
+describe('a saved profile refreshes the faces already drawn', () => {
+  it.live('Save reads every open face again; a refused save reads nothing', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      let refuse = false
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: (operation, input) => {
+          asked.push(operation.id)
+          if (operation.id === 'participants.set')
+            return refuse
+              ? Effect.fail(new OperationDenied({ operationId: operation.id, by: 'guard', reason: 'not allowed' }))
+              : Effect.succeed({ ...me, ...(input as object) } as never)
+          return Effect.die(`unexpected ${operation.id}`)
+        },
+        invokeById: operation => {
+          asked.push(operation)
+          return Effect.succeed({ profiles: [me] })
+        },
+        stream: () => Stream.die('no watch'),
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(2),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      const resolves = () => asked.filter(operation => operation === 'participants.resolve').length
+      const until = (count: number) => Effect.sleep('5 millis').pipe(Effect.repeat({ until: () => resolves() >= count }), Effect.timeout('2 seconds'))
+      yield* ProfilePictures.watch([{ id: 'local', installation: null }], pictures => pictures).stream.pipe(
+        Stream.runDrain,
+        Effect.provideService(KernelClient, client),
+        Effect.forkScoped,
+      )
+      yield* until(1)
+      const save = yield* SaveProfile.pipe(Effect.provide(SaveProfile.layer), Effect.provideService(KernelClient, client))
+
+      refuse = true
+      yield* save({ change: { name: 'Alex' } })
+      yield* Effect.sleep('200 millis')
+      assert.strictEqual(resolves(), 1, 'a refused save changed nothing, so nothing is read again')
+
+      refuse = false
+      yield* save({ change: { name: 'Alex' } })
+      yield* until(2)
+      assert.strictEqual(resolves(), 2)
+    }).pipe(Effect.scoped),
   )
 })
