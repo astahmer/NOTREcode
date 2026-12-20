@@ -71,6 +71,25 @@ describe('the thread header reach chip', () => {
     }),
   )
 
+  it.effect('beside the Share of a person who manages the thread, a quiet Private or Organization draws nothing; more comes back', () =>
+    Effect.gen(function* () {
+      for (const quiet of [summary({ manages: true }), summary({ manages: true, line: 'Organization', reach: 'organization' })]) {
+        const s = yield* HtmlScene.make(ReachChipNoDeps, {})
+        s.resolve(LoadReach, ReachChipMessage.Loaded({ summary: quiet }))
+        s.expect(chip).toHaveAttribute('data-multiplayer-reach', 'quiet')
+        s.expect(chip).toHaveAttribute('hidden', '')
+      }
+      const s = yield* HtmlScene.make(ReachChipNoDeps, {})
+      s.resolve(
+        LoadReach,
+        ReachChipMessage.Loaded({
+          summary: summary({ manages: true, line: '1 person', reach: 'shared', counts: { people: 1, guests: 0, invitations: 0, publicPages: 0 } }),
+        }),
+      )
+      s.expect(chip).toHaveText('1 person')
+    }),
+  )
+
   it.effect('draws nothing when the thread cannot be summarized (a guest, or multiplayer refused)', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReachChipNoDeps, {})

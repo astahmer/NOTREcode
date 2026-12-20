@@ -375,6 +375,8 @@ describe('multiplayer.exposure', () => {
         assert.isNull(inventory.rows.find(row => row.id === 'max')?.expiresAt)
         const summary = yield* kernel.invoke(multiplayerSummary, { thread: 't2' }).pipe(asSam)
         assert.strictEqual(summary.counts.people, 2)
+        // Sam manages t2: the header draws Share beside the chip, which then keeps a quiet reach to itself.
+        assert.strictEqual(summary.manages, true)
       }),
     ),
   )

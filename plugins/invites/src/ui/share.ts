@@ -167,6 +167,14 @@ const orgSuggestions = (orgs: ReadonlyArray<OrgChoice>, typed: string, access: T
   return orgs.filter(org => !granted.has(`org:${org.id}`) && (org.name.toLowerCase().includes(needle) || org.id.toLowerCase().includes(needle))).slice(0, 5)
 }
 
+/**
+ * Nobody but its creator reaches the thread: not its organization, nor a person, team or invitation (each invitation is
+ * a `guest:` grant). Share then wears a padlock, as Docs' Share does on a restricted file, and the header's reach chip
+ * stays quiet instead of saying `Private` beside it (owner 2026-12-20: "Organization 2 fois et share, ça multiplie trop").
+ */
+export const keptToCreator = (access: ThreadAccess) =>
+  !(access.enforced && access.visibility === 'shared' && access.org !== null) && access.grants.every(grant => grant.participant === access.createdBy)
+
 const membersText = (count: number | null) => (count === null ? 'team' : count === 1 ? '1 member' : `${count} members`)
 
 /** What a person asked for before the server was reachable: done the moment it is. */
@@ -1651,8 +1659,14 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
               .attr('id', triggerId)
               .class(headerChip.outlined)
               .attr('data-share', 'open')
+              .attr('data-share-reach', keptToCreator(access) ? 'private' : 'shared')
               .attr('aria-label', 'Share')
-              .children(h.span.class(classes(headerChip.icon, iconMasks.users)).attr('aria-hidden', 'true'), h.span.class(headerChip.label).children('Share')),
+              .attr('data-tip', keptToCreator(access) ? 'Private: not shared with anyone' : 'Shared: see who has access')
+              .attr('data-tip-side', 'bottom')
+              .children(
+                h.span.class(classes(headerChip.icon, keptToCreator(access) ? iconMasks.lock : iconMasks.users)).attr('aria-hidden', 'true'),
+                h.span.class(headerChip.label).children('Share'),
+              ),
           }),
           !(portal === undefined || !model.open) &&
             portal.children(

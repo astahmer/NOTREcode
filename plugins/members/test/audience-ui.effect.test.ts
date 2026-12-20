@@ -135,7 +135,7 @@ describe('the header and row chips', () => {
     }),
   )
 
-  it.effect('scene: Keep private on this page makes the thread’s header read again and say "Private"', () =>
+  it.effect('scene: Keep private on this page makes the thread’s header read again and drop the rule; Private is the reach chip’s to say', () =>
     Effect.gen(function* () {
       const badgeOf = (access: ThreadAccess) => {
         const audience = audienceLabel(access)
@@ -146,7 +146,7 @@ describe('the header and row chips', () => {
       header.expect(Locator.attr('data-audience', 'rule')).toHaveText('Backend · via project rule')
       header.subscription('audience', AudienceBadgeMessage.Changed())
       header.resolve(LoadBadge, AudienceBadgeMessage.Loaded({ badge: badgeOf(kept) }))
-      header.expect(Locator.attr('data-audience', 'private')).toHaveText('Private')
+      header.expect(Locator.attr('data-audience', 'none')).toHaveAttribute('hidden', '')
     }),
   )
 
@@ -164,6 +164,20 @@ describe('the header and row chips', () => {
       assert.strictEqual((yield* Fiber.join(heard)).length, 1)
       // The stream that ended took its listener with it, so a later change has nobody to tell.
       yield* audienceChanged('t1')
+    }),
+  )
+
+  it.effect('scene: a header the rule did not share stays quiet, Private or Organization alike', () =>
+    Effect.gen(function* () {
+      for (const access of [kept, base]) {
+        const audience = audienceLabel(access)
+        const header = yield* HtmlScene.make(HeaderAudienceNoDeps, {})
+        header.resolve(
+          LoadBadge,
+          AudienceBadgeMessage.Loaded({ badge: { kind: audience.kind, label: audience.label, row: audience.row, detail: audience.detail } }),
+        )
+        header.expect(Locator.attr('data-audience', 'none')).toExist()
+      }
     }),
   )
 

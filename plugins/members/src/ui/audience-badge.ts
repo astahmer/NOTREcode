@@ -11,9 +11,10 @@ import { threadsAccess } from '../contracts.ts'
 import { ownThreadChanges } from './audience-signal.ts'
 
 /**
- * A thread's audience as a small chip (multiplayer D74): in its header "Backend · via project rule", "Private" or
- * "Organization"; on its row in the list only "via project rule", so rows stay quiet unless a rule shared them. The
- * words come from `audienceLabel`. Read when drawn and again when this page changes the thread's audience (Keep private):
+ * A thread's audience as a small chip (multiplayer D74): "Backend · via project rule" in its header, only "via project
+ * rule" on its row in the list. Both stay quiet unless a rule shared the thread: "Private" and "Organization" are the
+ * header's reach chip and Share's own icon (owner 2026-12-20: "Organization 2 fois et share, ça multiplie trop"), so the
+ * header says who reaches the thread once. The words come from `audienceLabel`. Read when drawn and again when this page changes the thread's audience (Keep private):
  * nothing polls, and with no organization nothing is drawn.
  */
 
@@ -72,7 +73,7 @@ const make = (place: 'header' | 'row') =>
     update: { Loaded: ($, { badge }) => $.evolve({ badge }), Changed: $ => $.run(LoadBadge.make()) },
     view: (h, model) => {
       const badge = model.badge
-      const text = badge === null ? '' : place === 'header' ? badge.label : badge.row
+      const text = badge === null ? '' : place === 'header' ? (badge.kind === 'rule' ? badge.label : '') : badge.row
       if (badge === null || text === '') return h.span.attr('data-audience', 'none').attr('hidden', '')
       const icon = badge.kind === 'private' ? iconMasks.eyeOff : iconMasks.users
       return place === 'header'

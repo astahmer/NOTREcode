@@ -31,7 +31,7 @@ export const composerAudience = {
   source: { _tag: 'Island', module: '@notrecode/members/ui/composer-audience' },
 } satisfies UiContribution
 
-/** The header's audience chip, "Backend · via project rule", "Private" or "Organization" (D74): after the backlog item (62). */
+/** The header's audience chip, "Backend · via project rule" (D74), only when a rule shared the thread: after the backlog item (62). */
 export const headerAudience = {
   _tag: 'SlotItem',
   plugin: 'members',

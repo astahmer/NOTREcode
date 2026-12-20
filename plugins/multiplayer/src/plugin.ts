@@ -134,6 +134,8 @@ const Access = Schema.Struct({
     }),
   ),
   enforced: Schema.Boolean,
+  /** What the caller may do on the thread; read only to tell the header chip whether Share is drawn beside it. */
+  rights: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 type Access = typeof Access.Type
 const ThreadTitle = Schema.Struct({ title: Schema.optionalKey(Schema.NullOr(Schema.String)) })
@@ -623,7 +625,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           const setting = publicUrl._tag === 'Read' ? publicUrl.value.settings[0]?.value : undefined
           const setUrl = typeof setting === 'string' && setting !== '' ? setting : null
 
-          return summaryOf({
+          const summarized = summaryOf({
             thread: input.thread,
             people,
             guests,
@@ -634,6 +636,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             // Unread setting: say the internet rather than under-warn.
             internet: address !== null && (setUrl === null || originOf(setUrl) !== originOf(address)),
           })
+          return accessed?.rights?.includes('manage') === true ? { ...summarized, manages: true } : summarized
         })
 
       const exposures = exposeTools({

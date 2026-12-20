@@ -394,7 +394,7 @@
         {
           "kind": "scene",
           "file": "plugins/members/test/audience-ui.effect.test.ts",
-          "test": "scene: Keep private on this page makes the thread’s header read again and say \"Private\""
+          "test": "scene: Keep private on this page makes the thread’s header read again and drop the rule; Private is the reach chip’s to say"
         },
         {
           "kind": "scene",

@@ -146,6 +146,23 @@ describe('Share', () => {
     }),
   )
 
+  it.effect('Share wears a padlock while nobody but its creator reaches the thread, the people once it is shared', () =>
+    Effect.gen(function* () {
+      const trigger = Locator.attr('data-share', 'open')
+      const s = yield* HtmlScene.make(shareComponent, {})
+      s.resolve(LoadShare, ShareMessage.Loaded({ ...shared, access: { ...manager, grants: [] } }))
+      s.expect(trigger).toHaveAttribute('data-share-reach', 'private')
+      s.expect(trigger).toHaveAttribute('data-tip', 'Private: not shared with anyone')
+      const shown = yield* HtmlScene.make(shareComponent, {})
+      shown.resolve(LoadShare, shared)
+      shown.expect(trigger).toHaveAttribute('data-share-reach', 'shared')
+      // Its organization reaches it with nobody named: shared too, so the header never says Organization twice.
+      const org = yield* HtmlScene.make(shareComponent, {})
+      org.resolve(LoadShare, ShareMessage.Loaded({ ...shared, access: { ...manager, grants: [], org: 'acme' } }))
+      org.expect(trigger).toHaveAttribute('data-share-reach', 'shared')
+    }),
+  )
+
   it.effect('someone who may prompt agents wears Needs approval while the thread asks for them (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet

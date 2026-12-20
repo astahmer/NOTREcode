@@ -12,6 +12,11 @@ import { multiplayerSummary, ThreadSummary } from '../contracts.ts'
  * Share button, Notion's "Shared" mark): `Private`, `Organization`, `2 guests · 1 public page`, `Reachable from the
  * internet`. Read once when the header draws, from `multiplayer.summary`; nothing polls. A press opens Share, where the
  * reach is changed. A thread the caller may not summarize draws nothing.
+ *
+ * Beside Share it says only what Share does not (owner 2026-12-20: "Organization 2 fois et share, ça multiplie trop"):
+ * for a person who manages the thread, Share's own icon is the padlock or the people, so a quiet `Private` or
+ * `Organization` draws nothing and the chip comes back when people, guests, links or the internet reach the thread. A
+ * member who may not manage it has no Share, so the chip names its reach for them.
  */
 
 export const ReachChipMessage = UiSchema.TaggedEnum({
@@ -84,6 +89,8 @@ export const ReachChipNoDeps = Definition.make({
   view: (h, model) => {
     const summary = model.summary
     if (summary === null) return h.span.attr('data-multiplayer-reach', model.loaded ? 'none' : 'loading').attr('hidden', '')
+    if (summary.manages === true && (summary.reach === 'private' || summary.reach === 'organization'))
+      return h.span.attr('data-multiplayer-reach', 'quiet').attr('hidden', '')
     const icon = summary.reach === 'private' ? styles.private : summary.reach === 'internet' ? styles.internet : styles.people
     const tip = summary.detail === '' ? `${summary.line}. Open Share to change who can reach it.` : `${summary.detail}. Open Share to change it.`
     return h.button
