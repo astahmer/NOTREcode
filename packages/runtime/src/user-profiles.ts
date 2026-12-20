@@ -591,6 +591,21 @@ const declaredIn = (
 const rank = (mode: ApprovalMode) => (ApprovalModes.isFullAccess(mode) ? approvalModes.indexOf('full-auto') : approvalModes.indexOf(mode))
 
 /**
+ * The built-in team profile's config without the switches the installation file already decided (multiplayer D115):
+ * `notre sharing start --team` selects it to turn the team set on in one key, not to undo a person's own
+ * `enabled: false` (presence a person found noisy stays off). Any other profile keeps winning over the installation, as
+ * a profile a person wrote or picked by name is itself their decision.
+ */
+const teamUndecided = (profile: ResolvedProfile | null, installation: InstallationConfigFile): ProfileConfig => {
+  if (profile === null) return {}
+  const builtin = profile.config.plugins?.builtin
+  if (profile.active.name !== 'team' || profile.active.source !== 'builtin' || builtin === undefined) return profile.config
+  const decided = installation.plugins?.builtin ?? {}
+  const kept = Record.filter(builtin, (settings, id) => !(settings.enabled === true && decided[id]?.enabled === false))
+  return { ...profile.config, plugins: { ...profile.config.plugins, builtin: kept } }
+}
+
+/**
  * The installation document with the distribution's default profile and the selected profile laid over it, so
  * `mergeConfig` then applies the project as usual: distribution defaults, installation, user profile, project. The
  * approval mode a person chose a profile for (flag, environment, installation) replaces the installation's; one a
@@ -614,7 +629,7 @@ const overlay = (options: {
   const listed = distribution.plugins?.builtin ?? {}
   const switched = Record.filterMap(listed, settings => (settings.config === undefined ? Result.failVoid : Result.succeed({ config: settings.config })))
   const defaults = distribution.plugins === undefined ? distribution : { ...distribution, plugins: { ...distribution.plugins, builtin: switched } }
-  const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), options.profile?.config ?? {})
+  const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), teamUndecided(options.profile, installation))
   const installationMode = installation.approvals?.mode ?? defaults.approvals?.mode
   const profileMode = options.profile?.config.approvals?.mode
   const suggested = options.profile?.active.selectedBy === 'project'

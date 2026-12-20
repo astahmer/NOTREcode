@@ -157,6 +157,17 @@ describe('sharing: solo by default', () => {
     }),
   )
 
+  it.live('the team profile only switches on what the person has not decided: a built-in the installation turns off stays off', () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadedOn({
+        config: { sharing: true, profile: { default: 'team' }, plugins: { builtin: { presence: { enabled: false }, multiplayer: { enabled: false } } } },
+      })
+      assert.notInclude(loaded, 'presence', 'switched off by hand in the installation file')
+      assert.notInclude(loaded, 'multiplayer', 'switched off by hand in the installation file')
+      for (const id of ['comments', 'members', 'invites']) assert.include(loaded, id, `${id} still comes with the team profile`)
+    }),
+  )
+
   it.live(
     'sharingHolds names every people row and every other person’s token: what switching back to solo would strand',
     () =>
