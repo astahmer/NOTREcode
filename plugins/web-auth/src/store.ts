@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type AccessRequest, WebFailure, WebGuestSession, WebParticipant, WebSession } from './contracts.ts'
+import { type AccessRequest, AccessRequestRole, WebFailure, WebGuestSession, WebParticipant, WebSession } from './contracts.ts'
 import { deviceOf } from './device.ts'
 import { guestJoinsMigration } from './guest-joins.ts'
 
@@ -105,6 +105,20 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(Effect.all([sql`ALTER TABLE web_sessions ADD COLUMN browser_hash TEXT`, sql`ALTER TABLE web_sessions ADD COLUMN removed_at INTEGER`])),
     ),
   },
+  {
+    // A request asks for a role on one thread (multiplayer D91): `role` is what was asked (NULL on older rows: owner),
+    // `thread` the thread it names, and `ceiling` what an approval as a guest sets on the session it mints (D92).
+    id: '007-web-access-request-role',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE web_access_requests ADD COLUMN role TEXT`,
+          sql`ALTER TABLE web_access_requests ADD COLUMN thread TEXT`,
+          sql`ALTER TABLE web_access_requests ADD COLUMN ceiling TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const SessionRow = Schema.Struct({
@@ -164,10 +178,15 @@ const AccessRequestRow = Schema.Struct({
   expires_at: Schema.Int,
   decided_at: Schema.NullOr(Schema.Int),
   claimed_at: Schema.NullOr(Schema.Int),
+  role: Schema.NullOr(AccessRequestRole),
+  thread: Schema.NullOr(Schema.String),
+  ceiling: Schema.NullOr(Schema.String),
 })
 type AccessRequestRow = typeof AccessRequestRow.Type
 
 const getAccessRequests = Schema.decodeUnknownEffect(Schema.Array(AccessRequestRow))
+const accessColumns =
+  'id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at, role, thread, ceiling'
 const decodeParticipant = Schema.decodeUnknownEffect(Schema.fromJsonString(WebParticipant))
 const encodeParticipant = Schema.encodeEffect(Schema.fromJsonString(WebParticipant))
 
@@ -494,6 +513,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     matchCode: row.match_code,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
+    role: row.role ?? 'owner',
+    thread: row.thread,
   })
 
   /**
@@ -508,6 +529,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     readonly address: string
     readonly host: string
     readonly matchCode: string
+    readonly role: AccessRequestRole
+    readonly thread: string | null
     readonly createdAt: number
     readonly expiresAt: number
     readonly perAddressLimit: number
@@ -525,8 +548,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
           if (pending.from_address >= input.perAddressLimit) return 'address' as const
           if (pending.total >= input.limit) return 'total' as const
           yield* sql`INSERT INTO web_access_requests
-            (id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at)
-            VALUES (${input.id}, ${input.requestHash}, ${input.name}, ${input.userAgent}, ${input.address}, ${input.host}, ${input.matchCode}, 'pending', NULL, NULL, ${input.createdAt}, ${input.expiresAt})`
+            (id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, role, thread)
+            VALUES (${input.id}, ${input.requestHash}, ${input.name}, ${input.userAgent}, ${input.address}, ${input.host}, ${input.matchCode}, 'pending', NULL, NULL, ${input.createdAt}, ${input.expiresAt}, ${input.role}, ${input.thread})`
 
           return 'inserted' as const
         }),
@@ -541,7 +564,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
   /** The pending requests the owner sees, oldest first; an expired row is never listed. */
   const pendingAccessRequests = (at: number) =>
-    sql`SELECT id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at
+    sql`SELECT ${sql.literal(accessColumns)}
       FROM web_access_requests WHERE status = 'pending' AND expires_at > ${at} ORDER BY created_at, rowid LIMIT 100`.pipe(
       Effect.flatMap(getAccessRequests),
       Effect.map(rows => rows.map(accessRequestOf)),
@@ -553,7 +576,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
    * who answers late learns the request existed and expired rather than reading "nobody is waiting".
    */
   const lastExpiredAccessRequest = (at: number) =>
-    sql`SELECT id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at
+    sql`SELECT ${sql.literal(accessColumns)}
       FROM web_access_requests WHERE status = 'pending' AND expires_at <= ${at} ORDER BY expires_at DESC, rowid DESC LIMIT 1`.pipe(
       Effect.flatMap(getAccessRequests),
       Effect.map(rows => {
@@ -589,7 +612,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
   /** What one status poll reads: the derived status, and the participant/days an approved request will mint with. */
   const accessRequestByHash = (input: { readonly requestHash: string; readonly at: number }) =>
-    sql`SELECT id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at
+    sql`SELECT ${sql.literal(accessColumns)}
       FROM web_access_requests WHERE request_hash = ${input.requestHash}`.pipe(
       Effect.flatMap(getAccessRequests),
       Effect.map(rows => {
@@ -606,22 +629,40 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
   /**
    * Approve one pending, unexpired request: the conditional UPDATE is the decision, so a denied, expired or already
-   * decided request changes no row however many callers race. The participant is the owner who approved.
+   * decided request changes no row however many callers race. The participant is the owner who approved, or the guest
+   * an approval as View or Comment admitted, whose session then carries `ceiling` (D92).
    */
-  const approveAccessRequest = (input: { readonly id: string; readonly participant: WebParticipant; readonly sessionDays: number; readonly at: number }) =>
+  const approveAccessRequest = (input: {
+    readonly id: string
+    readonly participant: WebParticipant
+    readonly sessionDays: number
+    readonly ceiling?: string | undefined
+    readonly at: number
+  }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
       const rows = yield* sql`UPDATE web_access_requests
-        SET status = 'approved', participant = ${participant}, session_days = ${input.sessionDays}, decided_at = ${input.at}
+        SET status = 'approved', participant = ${participant}, session_days = ${input.sessionDays}, ceiling = ${input.ceiling ?? null}, decided_at = ${input.at}
         WHERE id = ${input.id} AND status = 'pending' AND expires_at > ${input.at}
-        RETURNING id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at`.pipe(
-        Effect.mapError(storageFailure),
-      )
+        RETURNING ${sql.literal(accessColumns)}`.pipe(Effect.mapError(storageFailure))
       const decoded = yield* getAccessRequests(rows).pipe(Effect.mapError(corrupt))
       const row = decoded[0]
       if (row === undefined) return { approved: false as const, reason: yield* accessRequestRefusal(input.id, input.at) }
 
       return { approved: true as const, request: accessRequestOf(row) }
+    })
+
+  /**
+   * The request an approval is about to decide, while it still waits: an approval as View or Comment admits a guest
+   * before its conditional UPDATE, so a request already decided or expired is refused before anything is granted.
+   */
+  const pendingAccessRequest = (input: { readonly id: string; readonly at: number }) =>
+    Effect.gen(function* () {
+      const rows = yield* sql`SELECT ${sql.literal(accessColumns)} FROM web_access_requests WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+      const row = (yield* getAccessRequests(rows).pipe(Effect.mapError(corrupt)))[0]
+      if (row !== undefined && row.status === 'pending' && row.expires_at > input.at) return { pending: true as const, request: accessRequestOf(row) }
+
+      return { pending: false as const, reason: yield* accessRequestRefusal(input.id, input.at) }
     })
 
   /** Why an approval changed no row: a missing id, a decision already made, or an expiration. */
@@ -643,9 +684,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     Effect.gen(function* () {
       const rows = yield* sql`UPDATE web_access_requests SET status = 'denied', decided_at = ${input.at}
         WHERE id = ${input.id} AND status = 'pending' AND expires_at > ${input.at}
-        RETURNING id, request_hash, name, user_agent, address, host, match_code, status, participant, session_days, created_at, expires_at, decided_at, claimed_at`.pipe(
-        Effect.mapError(storageFailure),
-      )
+        RETURNING ${sql.literal(accessColumns)}`.pipe(Effect.mapError(storageFailure))
       const decoded = yield* getAccessRequests(rows).pipe(Effect.mapError(corrupt))
       const row = decoded[0]
       if (row === undefined) return { denied: false as const, reason: yield* accessRequestRefusal(input.id, input.at) }
@@ -661,9 +700,11 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     sql<{
       readonly participant: string | null
       readonly session_days: number | null
+      readonly ceiling: string | null
+      readonly thread: string | null
     }>`UPDATE web_access_requests SET status = 'claimed', claimed_at = ${input.at}
       WHERE request_hash = ${input.requestHash} AND status = 'approved' AND expires_at > ${input.at}
-      RETURNING participant, session_days`.pipe(
+      RETURNING participant, session_days, ceiling, thread`.pipe(
       Effect.flatMap(rows =>
         Effect.gen(function* () {
           const row = rows[0]
@@ -672,7 +713,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
           const sessionDays = row.session_days
           if (participant === null || sessionDays === null) return null
-          return { participant, sessionDays }
+          // A guest's session opens its one thread; an owner session reaches everything and opens wherever the page is.
+          return { participant, sessionDays, ceiling: row.ceiling, thread: row.ceiling === null ? null : row.thread }
         }),
       ),
       Effect.mapError(storageFailure),
@@ -702,6 +744,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     lastExpiredAccessRequest,
     resolveAccessId,
     accessRequestByHash,
+    pendingAccessRequest,
     approveAccessRequest,
     denyAccessRequest,
     claimAccessRequest,

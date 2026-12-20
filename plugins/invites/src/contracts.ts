@@ -330,6 +330,28 @@ export const invitesJoinRequested = defineOperation({
   error: InviteFailure,
 })
 
+/**
+ * In-process (multiplayer D92): the installation owner approved a sign-in page's request to view or comment on one
+ * thread, so web-auth admits that browser as this invitation's one guest. The same grant and Share row as a named
+ * person's invitation, with no link: the browser already waits, and Remove in Share ends its session.
+ */
+export const invitesAdmit = defineOperation({
+  id: 'invites.admit',
+  kind: 'mutation',
+  description:
+    'In-process: admit the browser behind an approved View or Comment request as the one guest of a new invitation to that thread, listed in Share with no link. Needs manage on the thread, or the installation owner while no organization exists.',
+  input: Schema.Struct({
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+    role: Schema.Literals(['viewer', 'commenter']),
+    /** The name the person gave on the sign-in page, shown in Share. */
+    name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+    /** When the session the request mints ends at the latest: the invitation stays live in Share until then. */
+    expiresAt: Schema.Int,
+  }),
+  output: Schema.Struct({ invite: Schema.String, participant: Schema.String, thread: Schema.String }),
+  error: InviteFailure,
+})
+
 export const operations = [
   invitesCreate,
   invitesList,
@@ -343,4 +365,5 @@ export const operations = [
   invitesDeny,
   invitesCode,
   invitesJoinRequested,
+  invitesAdmit,
 ] as const

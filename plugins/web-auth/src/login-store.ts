@@ -7,6 +7,11 @@ import { Option, Schema } from 'effect'
  * never caches it.
  */
 const storageKey = 'notrecode.session'
+/**
+ * Set when the session this origin last kept was a full sign-in, not a guest's: its sign-in page then asks to sign in
+ * again even on a thread's address, rather than to view it (multiplayer D91). Never a credential, only which page to draw.
+ */
+const endedKey = 'notrecode.signedInBefore'
 
 const LoginParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
@@ -36,11 +41,26 @@ export class LoginStore {
   }
 
   static save(session: StoredSession): void {
+    globalThis.localStorage?.removeItem(endedKey)
     globalThis.localStorage?.setItem(storageKey, encodeStored(session))
   }
 
+  /**
+   * Forgets the session, remembering whether it was a full sign-in: an owner whose phone signs out on a thread's address
+   * (the idle timer, a revoke) asks to sign in again as before, while a guest who is removed or expires asks to view.
+   */
   static clear(): void {
+    const kept = LoginStore.stored()
+    if (Option.isSome(kept)) {
+      if (kept.value.participant.id.startsWith('guest:')) globalThis.localStorage?.removeItem(endedKey)
+      else globalThis.localStorage?.setItem(endedKey, '1')
+    }
     globalThis.localStorage?.removeItem(storageKey)
+  }
+
+  /** Whether the last session this origin kept, and lost, was a full sign-in (see `clear`). */
+  static endedSignedIn(): boolean {
+    return globalThis.localStorage?.getItem(endedKey) === '1'
   }
 
   /**

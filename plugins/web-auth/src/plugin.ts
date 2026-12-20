@@ -13,6 +13,9 @@ import { Base64Url } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { renderUnicodeCompact } from 'uqr'
 import {
+  type AccessRequest,
+  type AccessRequestRole,
+  accessRoleRank,
   GuestWaiting,
   WebFailure,
   WebRateLimited,
@@ -214,6 +217,48 @@ const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
 
 const participantOf = (participant: Participant): WebParticipant => ({ id: participant.id, kind: participant.kind })
 
+/** What each role lets the browser do, as a refusal or a notification says it. */
+const verbOf = (role: AccessRequestRole): string => (role === 'viewer' ? 'view' : role === 'commenter' ? 'comment' : 'sign in as you')
+
+/** "view “Review”": what a thread request asks for, by the thread's title when the owner can read it, else its id. */
+const askedPhrase = (request: {
+  readonly role: AccessRequestRole
+  readonly thread: string | null
+  readonly threadTitle?: string | null | undefined
+}): string => {
+  const where = request.threadTitle ?? request.thread
+  if (request.role === 'owner') return where === null ? 'sign in' : `sign in from “${where}”`
+  return `${request.role === 'viewer' ? 'view' : 'comment on'} “${where ?? 'a thread'}”`
+}
+
+/** `invites.admit`'s answer: the invitation that lists the guest in Share, and the participant its session acts as. */
+const Admitted = Schema.Struct({ invite: Schema.String, participant: Schema.String, thread: Schema.String })
+const ThreadTitle = Schema.Struct({ title: Schema.String })
+const Explained = Schema.Struct({ message: Schema.String, hint: Schema.String })
+const WithMessage = Schema.Struct({ message: Schema.String })
+
+/** The kernel wraps a plugin's refusal in `OperationFailed`, whose own message is empty: the answer is the inner one. */
+const Wrapped = Schema.Struct({ error: Explained })
+
+/**
+ * Why `invites.admit` refused, as the approver reads it: its own message and hint (no manage right, members off), or
+ * the plain fact that invites is off, which a View or Comment approval needs. Never an empty message.
+ */
+const admitFailure = (error: unknown): WebFailure => {
+  const explained = Option.orElse(
+    Option.map(Schema.decodeUnknownOption(Wrapped)(error), wrapped => wrapped.error),
+    () => Schema.decodeUnknownOption(Explained)(error),
+  )
+  if (Option.isSome(explained) && explained.value.message.trim() !== '') return failure(explained.value.message, explained.value.hint)
+  const message = Option.match(Schema.decodeUnknownOption(WithMessage)(error), { onNone: () => '', onSome: found => found.message.trim() })
+  return failure(
+    `the guest for this request could not be admitted${message === '' ? '' : `: ${message}`}`,
+    Option.isSome(explained)
+      ? 'Check that the thread it names still exists (`notre web requests` shows it, `notre threads get <id>` reads it); if not, deny the request.'
+      : 'View and Comment need the invites and members plugins (`notre plugins enable invites members`); or approve as the owner.',
+  )
+}
+
 /** A browser on a named link waits this long for its sharer; then the page says the request expired. */
 const joinTtlMillis = 10 * 60 * 1000
 /** An in-person code lives fifteen minutes and works once. */
@@ -337,6 +382,8 @@ const exposures = exposeTools({
           { label: 'who', value: '{name|default:unnamed}' },
           { label: 'from', value: '{address|default:unknown}' },
           { label: 'client', value: '{userAgent|default:unknown}' },
+          { label: 'asks', value: '{role}' },
+          { label: 'thread', value: '{thread|default:—}' },
           { label: 'match', value: '{matchCode}' },
           { label: 'expires', value: '{expiresAt|time}' },
         ],
@@ -887,14 +934,23 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         readonly host: string
         readonly name: string | null
         readonly matchCode: string
+        readonly role: AccessRequestRole
+        readonly thread: string | null
         readonly at: number
         readonly expiresAt: number
       }) =>
         Effect.gen(function* () {
-          if (options.ownerParticipant === undefined) {
+          const owner = options.ownerParticipant
+          if (owner === undefined) {
             yield* Effect.logDebug('web-auth: no owner participant configured, so the sign-in request is not notified', { host: input.host })
             return
           }
+          // The thread's title as the owner reads it, so the row says what is asked for; never sent back to the browser.
+          const title =
+            input.thread === null
+              ? null
+              : yield* threadTitleOf(input.thread).pipe(withInvocation({ participant: owner, scope: {}, correlationId: 'web-access-request' }))
+          const asks = askedPhrase({ role: input.role, thread: input.thread, threadTitle: title })
           const receipt = yield* asProducer(
             NotificationKinds.publish({
               kind: webAccessRequestKind,
@@ -903,8 +959,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               eventId: webAccessDedupeKey(input.accessId),
               dedupeKey: webAccessDedupeKey(input.accessId),
               subject: { kind: webAccessRequestKind.id, id: input.accessId, label: input.matchCode },
-              title: `Someone asks to sign in to ${input.host} · ${input.matchCode}`,
-              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${notreCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
+              title: input.role === 'owner' ? `Someone asks to sign in to ${input.host} · ${input.matchCode}` : `Someone asks to ${asks} · ${input.matchCode}`,
+              body: `${input.name ?? 'A visitor'} asks to ${input.role === 'owner' ? 'sign in' : asks}. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${notreCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
               actions: webAccessActions,
               occurredAt: input.at,
               expiresAt: input.expiresAt,
@@ -934,8 +990,18 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         readonly userAgent?: string | undefined
         readonly address?: string | undefined
         readonly host?: string | undefined
+        readonly thread?: string | undefined
+        readonly role?: AccessRequestRole | undefined
       }) =>
         Effect.gen(function* () {
+          const thread = input.thread?.trim() === '' ? null : (input.thread?.trim() ?? null)
+          // D91: least privilege. A page on a thread that names no role asks to view it; one on no thread signs in.
+          const role = input.role ?? (thread === null ? 'owner' : 'viewer')
+          if (role !== 'owner' && thread === null)
+            return yield* failure(
+              `a request to ${role === 'viewer' ? 'view' : 'comment'} names no thread`,
+              'Ask the person who shared it to send the thread’s link, open the thread’s link, then ask again from that page.',
+            )
           const at = yield* now
           const address = input.address ?? 'unknown'
           const host = input.host ?? 'this machine'
@@ -954,6 +1020,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             address,
             host,
             matchCode,
+            role,
+            thread,
             createdAt: at,
             expiresAt,
             perAddressLimit: settings.requestLimitPerAddress,
@@ -969,7 +1037,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               hint: 'Approve or deny one with `notre web requests`, or wait five minutes for them to expire, then ask again.',
             })
           }
-          yield* notifyOwner({ accessId, host, name, matchCode, at, expiresAt })
+          yield* notifyOwner({ accessId, host, name, matchCode, role, thread, at, expiresAt })
 
           return { requestId, matchCode, host, expiresAt, ...pageHintOf(matchCode) }
         }).pipe(Effect.withSpan('web access request'))
@@ -1016,10 +1084,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                   expiresAt,
                   userAgent: found.row.user_agent,
                   address: found.row.address,
-                  ceiling: null,
+                  ceiling: claim.ceiling,
                 })
 
-                return { participant: claim.participant, sessionId, expiresAt }
+                return { participant: claim.participant, sessionId, expiresAt, thread: claim.thread }
               }),
             )
             .pipe(
@@ -1035,7 +1103,14 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             )
 
           if (claimed === null) return { _tag: 'Used' as const }
-          return { _tag: 'Approved' as const, token, sessionId: claimed.sessionId, participant: claimed.participant, expiresAt: claimed.expiresAt }
+          return {
+            _tag: 'Approved' as const,
+            token,
+            sessionId: claimed.sessionId,
+            participant: claimed.participant,
+            expiresAt: claimed.expiresAt,
+            ...(claimed.thread === null ? {} : { thread: claimed.thread }),
+          }
         }).pipe(Effect.withSpan('web access status'))
 
       /** A guest join's poll: the sharer's name on every answer, and on approval the one `@guest` session for its thread. */
@@ -1118,24 +1193,78 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           return yield* decisionHints[resolved._tag === 'Ambiguous' ? 'ambiguous' : 'missing'](input.id)
         })
 
-      /** The owner's explicit approval: only a pending, unexpired request changes, and the session speaks for the approver. */
-      const approveAccess = (input: { readonly id: string; readonly as?: 'owner' | 'viewer' | undefined }) =>
+      /**
+       * The owner's explicit approval: only a pending, unexpired request changes. An owner grant speaks for the approver;
+       * View or Comment (D92) admits a numbered guest of the request's one thread through `invites.admit`, so the person
+       * is listed in that thread's Share, where Remove ends the session. The role asked is the ceiling (D91).
+       */
+      const approveAccess = (input: { readonly id: string; readonly as?: AccessRequestRole | undefined }) =>
         Effect.gen(function* () {
-          if ((input.as ?? 'owner') === 'viewer')
-            return yield* failure(
-              'a viewer session needs a read-only exposure group this installation does not have yet',
-              'Approve as the owner with `--as owner`, or invite someone to one thread with `notre invites create` for read-only access.',
-            )
           const invocation = yield* CurrentInvocation
           const at = yield* now
-          const participant = participantOf(invocation.participant)
           const id = yield* requestIdOf({ id: input.id, at })
-          const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, at })
-          if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
+          const found = yield* store.pendingAccessRequest({ id, at })
+          if (!found.pending) return yield* decisionHints[found.reason](input.id)
+          const asked = found.request
+          const role = input.as ?? asked.role
+          if (accessRoleRank[role] > accessRoleRank[asked.role])
+            return yield* failure(
+              `this request asked to ${verbOf(asked.role)}, so it cannot be approved to ${verbOf(role)}`,
+              `Approve it as asked, or as less; for more, ask them to request it again from the page.`,
+            )
+          if (role === 'owner') {
+            const participant = participantOf(invocation.participant)
+            const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, at })
+            if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
+            yield* closeNotification(id, at)
+
+            return { request: decided.request, participant }
+          }
+          if (asked.thread === null)
+            return yield* failure(
+              'this request names no thread, so there is nothing to view or comment on',
+              'Approve it as the owner, or deny it and send them the thread’s link to ask from.',
+            )
+          const admitted = yield* admit({ thread: asked.thread, role, name: asked.name, expiresAt: asked.expiresAt + settings.sessionDays * dayMillis })
+          const participant = { id: admitted.participant, kind: 'human' as const }
+          const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, ceiling: '@guest', at })
+          if (!decided.approved) {
+            // Someone decided first: the guest admitted for nobody is removed again, best effort.
+            yield* Kernel.pipe(
+              Effect.flatMap(kernel => kernel.invokeEncoded('invites.revoke', { id: admitted.invite, confirm: true })),
+              Effect.catchCause(cause => Effect.logWarning('web-auth: an unused admission stays in Share until it is removed there', { cause: String(cause) })),
+            )
+            return yield* decisionHints[decided.reason](input.id)
+          }
           yield* closeNotification(id, at)
 
           return { request: decided.request, participant }
         }).pipe(Effect.withSpan('web access approve'))
+
+      /** D92: the guest a View or Comment approval becomes, granted and listed by invites; its refusal is the answer. */
+      const admit = (input: { readonly thread: string; readonly role: 'viewer' | 'commenter'; readonly name: string | null; readonly expiresAt: number }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel
+            .invokeEncoded('invites.admit', {
+              thread: input.thread,
+              role: input.role,
+              expiresAt: input.expiresAt,
+              ...(input.name === null ? {} : { name: input.name }),
+            })
+            .pipe(Effect.catch(error => Effect.fail(admitFailure(error))))
+          return yield* Schema.decodeUnknownEffect(Admitted)(output).pipe(
+            Effect.mapError(() => failure('invites.admit returned an unexpected answer', 'Retry; if it keeps failing, run `notre doctor`.')),
+          )
+        })
+
+      /** The thread's title as the caller reads it; null when it is gone, unreadable, or threads is off. */
+      const threadTitleOf = (thread: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('threads.get', { thread })
+          return Option.getOrNull(Option.map(Schema.decodeUnknownOption(ThreadTitle)(output), found => found.title))
+        }).pipe(Effect.orElseSucceed(() => null))
 
       const denyAccess = (input: { readonly id: string }) =>
         Effect.gen(function* () {
@@ -1148,11 +1277,19 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           return { request: decided.request }
         }).pipe(Effect.withSpan('web access deny'))
 
+      /** A request naming a thread carries its title as the listing owner reads it, so they know what they let someone see. */
+      const withTitle = (request: AccessRequest) =>
+        request.thread === null
+          ? Effect.succeed(request)
+          : Effect.map(threadTitleOf(request.thread), title => (title === null ? request : { ...request, threadTitle: title }))
+
       const listAccessRequests = () =>
         Effect.gen(function* () {
           const at = yield* now
+          const requests = yield* Effect.forEach(yield* store.pendingAccessRequests(at), withTitle, { concurrency: 4 })
+          const last = yield* store.lastExpiredAccessRequest(at)
 
-          return { requests: yield* store.pendingAccessRequests(at), lastExpired: yield* store.lastExpiredAccessRequest(at) }
+          return { requests, lastExpired: last === null ? null : yield* withTitle(last) }
         }).pipe(Effect.withSpan('web access list'))
 
       return [

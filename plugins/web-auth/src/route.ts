@@ -3,7 +3,7 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'
+import { AccessRequestRole, AccessRequestThread, webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'
 
 /**
  * The sign-in endpoints of the served page: `POST /web/login` trades a one-time code for a browser session token,
@@ -24,7 +24,12 @@ const loginBody = Schema.Struct({
   /** The page's browser id (`notrecode.device`), so a guest removed from a link is known there again. */
   browser: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
 })
-const requestBody = Schema.Struct({ name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))) })
+const requestBody = Schema.Struct({
+  name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
+  /** The thread the page was opened on, and what the person asks to do there (D91). */
+  thread: Schema.optionalKey(AccessRequestThread),
+  role: Schema.optionalKey(AccessRequestRole),
+})
 const statusBody = Schema.Struct({ requestId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) })
 const maxLoginBodyBytes = 1024
 const serviceInvocation: Invocation = { participant: { id: 'web-login', kind: 'service' }, scope: {}, correlationId: 'web-login' }
@@ -91,9 +96,11 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
   )
 })
 
-/** What the route hands `web.requestAccess`: the body's name plus whatever the transport knows about the caller. */
+/** What the route hands `web.requestAccess`: the body's name, thread and role plus what the transport knows about the caller. */
 interface AccessRequestInput {
   name?: string
+  thread?: string
+  role?: AccessRequestRole
   userAgent?: string
   address?: string
   host?: string
@@ -112,8 +119,12 @@ const bodyTooLarge = () =>
     hint: 'Send only what the form holds, like {"name": "<your name>"}.',
   })
 
-const accessRequestBody = (body: string): Option.Option<{ readonly name?: string }> =>
-  Option.map(Schema.decodeUnknownOption(Schema.fromJsonString(requestBody))(body), decoded => (decoded.name === undefined ? {} : { name: decoded.name }))
+const accessRequestBody = (body: string): Option.Option<{ readonly name?: string; readonly thread?: string; readonly role?: AccessRequestRole }> =>
+  Option.map(Schema.decodeUnknownOption(Schema.fromJsonString(requestBody))(body), decoded => ({
+    ...(decoded.name === undefined ? {} : { name: decoded.name }),
+    ...(decoded.thread === undefined ? {} : { thread: decoded.thread }),
+    ...(decoded.role === undefined ? {} : { role: decoded.role }),
+  }))
 
 /** `POST /web/request`: create one pending request, or tell the browser why it may not. */
 const askAccess = Effect.fn('ask access')(function* (options: { readonly kernel: KernelShape }) {
@@ -123,7 +134,10 @@ const askAccess = Effect.fn('ask access')(function* (options: { readonly kernel:
   if (new TextEncoder().encode(body).byteLength > maxLoginBodyBytes) return bodyTooLarge()
   const decoded = accessRequestBody(body)
   if (Option.isNone(decoded))
-    return json(400, { error: 'the request body is not {"name": "<your name>"}', hint: 'Leave the name field empty or send at most 40 characters.' })
+    return json(400, {
+      error: 'the request body is not {"name": "<your name>", "thread": "<thread id>", "role": "viewer"}',
+      hint: 'Leave the name field empty or send at most 40 characters; role is viewer, commenter or owner.',
+    })
   const input: AccessRequestInput = { ...decoded.value }
   const userAgent = request.headers['user-agent']
   if (userAgent !== undefined) input.userAgent = userAgent

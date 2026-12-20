@@ -20,6 +20,7 @@ import {
   type InviteRole,
   type InviteStatus,
   type InviteTarget,
+  invitesAdmit,
   invitesApprove,
   invitesAudit,
   invitesCode,
@@ -362,6 +363,11 @@ const exposures = exposeTools({
         _tag: 'Text',
         lines: ['code {code} · open {joinUrl} and type it · until {expiresAt|time}', 'Send the code by a different channel than the link.'],
       },
+    },
+    {
+      _tag: 'Internal',
+      operation: invitesAdmit.id,
+      reason: 'invite plumbing: web-auth admits the browser an owner approved to view or comment on one thread; in-process only, never a tool',
     },
     {
       _tag: 'Internal',
@@ -760,6 +766,55 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
+       * D92: the installation owner approved a sign-in page's request to view or comment on one thread. The browser
+       * already waits, so nothing is minted: the grant and the named Share row of a one-person invitation, whose one guest
+       * (`guest:<id>:1`) the approved request signs in as. Remove or Revoke in Share then ends that session as for any guest.
+       */
+      const admit = (input: typeof invitesAdmit.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const at = yield* now
+          const refuseWith = (cause: InviteFailure) => refuse({ thread: input.thread, participant: invocation.participant.id, at, cause })
+          yield* requireManage(input.thread).pipe(Effect.catch(error => refuseWith(error)))
+          const id = yield* inviteId
+          const prefix = prefixOf(id)
+          const thread = input.thread
+          const rights = rightsOf(input.role)
+          const name = input.name?.trim() === '' ? undefined : input.name?.trim()
+          minting.set(id, 'person')
+          yield* grant({ thread, pattern: patternOf(id), rights }).pipe(Effect.ensuring(Effect.sync(() => minting.delete(id))))
+          if (name !== undefined)
+            yield* Effect.gen(function* () {
+              const kernel = yield* Kernel
+              // Best effort like create: without participants the person shows as a guest, which is no reason to refuse.
+              yield* kernel
+                .invokeEncoded('participants.setFor', { participant: guestOf(id), name })
+                .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.void : Effect.fail(storage(messageOf(error))))))
+            }).pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
+          yield* store
+            .create(
+              {
+                id,
+                thread,
+                role: input.role,
+                target: 'person',
+                name: name ?? null,
+                rights,
+                createdBy: invocation.participant.id,
+                createdAt: at,
+                expiresAt: input.expiresAt,
+                maxUses: 1,
+                link: null,
+              },
+              { invite: id, thread, kind: 'created', participant: invocation.participant.id, reason: null, at },
+              settings.auditEvents,
+            )
+            .pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
+
+          return { invite: id, participant: guestOf(id), thread }
+        })
+
+      /**
        * Without a thread: the installation owner reads every live invitation, anyone else the ones they made (each made
        * it holding manage on its thread). A guest is refused, as on one thread.
        */
@@ -1149,6 +1204,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesDeny).impl({ name: 'invites', strength: 'default', run: decide('deny') }),
         contribute(invitesCode).impl({ name: 'invites', strength: 'default', run: code }),
         contribute(invitesJoinRequested).impl({ name: 'invites', strength: 'default', run: joinRequested }),
+        contribute(invitesAdmit).impl({ name: 'invites', strength: 'default', run: admit }),
         whenLoaded(contribute(threadsShare).admit({ name: 'guest-role-caps', guard: guardShare })),
         whenLoaded(exposures),
       ]

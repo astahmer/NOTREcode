@@ -13,7 +13,7 @@ import { AccessMessage, AccessRequestsNoDeps, Approve, Load } from '../src/ui/ac
  */
 
 /** One waiting request, as `web.accessRequests` lists it: the owner's handle, the two words and when it stops waiting. */
-const request = (id: string): AccessRequest => ({
+const request = (id: string, over: Partial<AccessRequest> = {}): AccessRequest => ({
   id,
   name: null,
   userAgent: null,
@@ -22,6 +22,9 @@ const request = (id: string): AccessRequest => ({
   matchCode: 'blue otter',
   createdAt: 1_760_000_000_000,
   expiresAt: 1_760_000_300_000,
+  role: 'owner',
+  thread: null,
+  ...over,
 })
 
 const loaded = (requests: ReadonlyArray<AccessRequest>) => AccessMessage.Loaded({ requests: [...requests] })
@@ -71,6 +74,34 @@ describe('Sign-in requests read truth', () => {
         .toHaveAttribute('disabled', '')
       // Settle the decision so the record is whole; its failure is the alert, not a new read.
       s.resolve(Approve, AccessMessage.Failed({ message: 'OperationDenied: web.approveAccess' }))
+    }),
+  )
+
+  it.effect('a thread request says what it asks; Approve grants that, and View only grants less', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccessRequestsNoDeps, {})
+      s.resolve(
+        Load,
+        loaded([
+          request('r1', { name: 'Bea', role: 'viewer', thread: 'thr_review', threadTitle: 'Review' }),
+          request('r2', { name: 'Cy', role: 'commenter', thread: 'thr_review', threadTitle: 'Review' }),
+          request('r3'),
+        ]),
+      )
+      const inRow = (id: string, locator: ReturnType<typeof Locator.attr>) => Locator.inside(Locator.attr('data-access-request', id), locator)
+      s.expect(inRow('r1', Locator.attr('data-access-asks'))).toHaveText('Asks to view “Review”')
+      s.expect(inRow('r2', Locator.attr('data-access-asks'))).toHaveText('Asks to comment on “Review”')
+      s.expect(inRow('r3', Locator.attr('data-access-asks'))).toBeAbsent()
+      // Nothing below View: a View request has no lesser button; an installation sign-in has no thread to view.
+      s.expect(inRow('r1', Locator.attr('data-access-action', 'approve-viewer'))).toBeAbsent()
+      s.expect(inRow('r3', Locator.attr('data-access-action', 'approve-viewer'))).toBeAbsent()
+
+      s.click(inRow('r2', Locator.attr('data-access-action', 'approve-viewer'))).expectHas(Approve.make({ id: 'r2', as: 'viewer' }))
+      s.resolve(Approve, AccessMessage.Decided({ notice: 'Approved Cy to view “Review”. Remove them in that thread’s Share.' }))
+      s.resolve(Load, loaded([request('r1', { name: 'Bea', role: 'viewer', thread: 'thr_review', threadTitle: 'Review' })]))
+      s.click(approveIn('r1')).expectHas(Approve.make({ id: 'r1' }))
+      s.resolve(Approve, AccessMessage.Decided({ notice: 'Approved Bea to view “Review”.' }))
+      s.resolve(Load, loaded([]))
     }),
   )
 

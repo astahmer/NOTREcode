@@ -45,7 +45,7 @@ describe('a generated flag describes itself', () => {
     // `notre approve` and `notre deny` are the one-use sign-in gate: an owner comparing the two-word match code reads these.
     assert.deepStrictEqual(described('web.approveAccess'), {
       id: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
-      as: 'owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner).',
+      as: 'viewer reads the request’s thread, commenter also comments on it, owner signs the browser in as you; at most the role asked (default: the role asked).',
     })
     assert.deepStrictEqual(described('web.denyAccess'), {
       id: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',

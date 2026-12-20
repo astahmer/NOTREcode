@@ -10,7 +10,8 @@ const decisions = [
   NotificationKinds.action({
     descriptor: { id: 'approve', label: 'Approve', fields: [], style: 'primary' },
     target: webApproveAccess,
-    fixed: subject => ({ id: subject.id, as: 'owner' as const }),
+    // No `as`: Approve grants exactly what was asked (D91), so a View request never becomes an owner session from here.
+    fixed: subject => ({ id: subject.id }),
     outcome: 'resolve',
   }),
   NotificationKinds.action({

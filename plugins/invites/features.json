@@ -344,7 +344,7 @@
     {
       "id": "guest-join",
       "title": "An outsider signs in with a code: a named link waits for the sharer, or a six-character code on /join",
-      "summary": "A named person's link is single-use and binds to the first browser that opens it, which reads \"Waiting for <sharer> to let you in\" with two words; Share's People with access (and a notification) list \"Ana is waiting · amber-otter\" with Approve and Deny, as do `notre invites pending` and `notre invites approve <code>`. Approve signs that browser in with the invitation's role on that thread only; Deny or ten silent minutes says so on the page, and a second browser reads \"This link was already used — ask <sharer> for a new one\". In person, Share shows a six-character code (32 symbols, 15 minutes, single use, stored hashed) with the QR of <origin>/join, where the guest types it with no separate approval; five wrong codes or a burst is rate limited. A link for anyone is View or Comment only, Prompt agents needs a named approved guest, and no link ever approves. A joined guest's row names the browser on its device and when it joined.",
+      "summary": "A named person's link is single-use and binds to the first browser that opens it, which reads \"Waiting for <sharer> to let you in\" with two words; Share's People with access (and a notification) list \"Ana is waiting · amber-otter\" with Approve and Deny, as do `notre invites pending` and `notre invites approve <code>`. Approve signs that browser in with the invitation's role on that thread only; Deny or ten silent minutes says so on the page, and a second browser reads \"This link was already used — ask <sharer> for a new one\". In person, Share shows a six-character code (32 symbols, 15 minutes, single use, stored hashed) with the QR of <origin>/join, where the guest types it with no separate approval; five wrong codes or a burst is rate limited. A link for anyone is View or Comment only, Prompt agents needs a named approved guest, and no link ever approves. A joined guest's row names the browser on its device and when it joined. A browser the owner approved from a thread's sign-in page to View or Comment joins the same way: the numbered guest of a one-use invitation for that thread with the asker's name, listed in Share, so Remove there ends its live view; a viewer's page has no composer or comment bar and the server refuses its writes (multiplayer D92).",
       "surfaces": ["web", "server"],
       "operations": ["invites.pending", "invites.approve", "invites.deny", "invites.code"],
       "proof": [
@@ -402,6 +402,36 @@
           "kind": "screenshot",
           "desktop": "plugins/invites/artifacts/guest-join/desktop-03-waiting-row.webp",
           "phone": "plugins/invites/artifacts/guest-join/phone-02-waiting.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "a thread request with no role asks to view; approving it lets that browser read the one thread and write nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "the owner grants what was asked or less, never more"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "removing the admitted person in Share ends their session"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "an approver who may not invite to the thread reads why, and nothing is granted"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/access-request.system.test.ts",
+          "test": "Bea asks to view; Sam approves from his inbox; she reads live, never writes, and Remove in Share ends her view"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/access-request/desktop-05-share.webp",
+          "phone": "plugins/invites/artifacts/access-request/phone-04-viewing.webp"
         }
       ],
       "evidence": {
@@ -414,7 +444,12 @@
             "plugins/invites/artifacts/guest-join/phone-04-commented.webp",
             "plugins/invites/artifacts/guest-join/phone-05-used.webp",
             "plugins/invites/artifacts/guest-join/desktop-06-code.webp",
-            "plugins/invites/artifacts/guest-join/phone-07-joined.webp"
+            "plugins/invites/artifacts/guest-join/phone-07-joined.webp",
+            "plugins/invites/artifacts/access-request/phone-01-ask.webp",
+            "plugins/invites/artifacts/access-request/phone-02-waiting.webp",
+            "plugins/invites/artifacts/access-request/desktop-03-inbox.webp",
+            "plugins/invites/artifacts/access-request/phone-04-viewing.webp",
+            "plugins/invites/artifacts/access-request/desktop-05-share.webp"
           ],
           "recordings": []
         }
