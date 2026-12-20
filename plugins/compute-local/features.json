@@ -4,10 +4,10 @@
     {
       "id": "local-machines",
       "title": "A machine on this computer, one directory each",
-      "summary": "The `local` provider runs a worker as its own OS process from a directory per machine under `compute.local.homeRoot`, hands its one-time token through the environment, and destroys the directory on release (idempotently). A relative `compute.local.nodePath` leaves the provider listed but not configured, with the setting that fixes it.",
+      "summary": "The `local` provider runs a worker as its own OS process from a directory per machine under `compute-local.homeRoot`, hands its one-time token through the environment, and destroys the directory on release (idempotently). A relative `compute-local.nodePath` leaves the provider listed but not configured, with the setting that fixes it.",
       "surfaces": ["cli", "agent"],
       "operations": ["compute.provision", "compute.release"],
-      "settings": ["compute.local.homeRoot", "compute.local.nodePath", "compute.local.costMicrosPerHour"],
+      "settings": ["compute-local.homeRoot", "compute-local.nodePath", "compute-local.costMicrosPerHour"],
       "proof": [
         {
           "kind": "unit",

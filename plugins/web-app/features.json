@@ -39,7 +39,7 @@
           "phone": "plugins/web-app/artifacts/served-phone-02-list.png"
         }
       ],
-      "settings": ["plugins.builtin.web-auth.config.publicUrl"]
+      "settings": ["web-auth.publicUrl"]
     },
     {
       "id": "triggers-settings",

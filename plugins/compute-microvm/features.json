@@ -7,7 +7,7 @@
       "summary": "The `microvm` provider prefers a jailed Firecracker microVM on a complete Linux KVM host, picks smolvm on Apple Silicon (libkrun, no /dev/kvm) and microsandbox when smolvm is missing, and falls back to a gVisor container (`docker --runtime runsc`) with a warning saying why. Plain docker is refused by default with a hint naming gVisor and the opt-in, and runs only with `allowPlainDocker: true` and a WEAK ISOLATION warning; `isolation: microvm` refuses instead of silently using a container.",
       "surfaces": ["cli", "agent"],
       "operations": ["compute.provision", "compute.microvm.probe"],
-      "settings": ["compute.microvm.engines", "compute.microvm.isolation", "compute.microvm.allowPlainDocker"],
+      "settings": ["compute-microvm.engines", "compute-microvm.isolation", "compute-microvm.allowPlainDocker"],
       "proof": [
         {
           "kind": "unit",
@@ -36,7 +36,7 @@
       "summary": "compute.microvm.probe asks each configured host over ssh (or locally) only read-only questions — uname, test, command -v, and docker info or sudo behind their conditions — and reports whether it is reachable, which engine and isolation a provision would choose there, and whether it can fork. A host without a usable engine says what is missing instead of failing later.",
       "surfaces": ["cli", "agent"],
       "operations": ["compute.microvm.probe"],
-      "settings": ["compute.microvm.hosts", "compute.microvm.sshPath", "compute.microvm.connectTimeoutSeconds"],
+      "settings": ["compute-microvm.hosts", "compute-microvm.sshPath", "compute-microvm.connectTimeoutSeconds"],
       "proof": [
         {
           "kind": "unit",
@@ -94,7 +94,7 @@
       "summary": "compute.fork copies a Firecracker machine from one snapshot of the paused source: each copy hard-links the memory, loads paused on its own tap, gets its own MMDS document and resumes, while the source keeps running. smolvm copies from a warm pool slot without booting, the refill holds the slot under a mkdir lock, and a batch is one `--count`. Each copy enrolls its own worker.",
       "surfaces": ["cli", "agent"],
       "operations": ["compute.fork"],
-      "settings": ["compute.microvm.warmPool", "compute.microvm.warmPoolRefills"],
+      "settings": ["compute-microvm.warmPool", "compute-microvm.warmPoolRefills"],
       "proof": [
         {
           "kind": "unit",
@@ -146,7 +146,7 @@
       "summary": "The `docker` engine on a host with `transport: local` runs a container per machine on the local daemon (Docker, OrbStack). The enrollment token goes through docker's environment by name only, never its argv. A loopback coordinator URL is rewritten to the host's `hostAlias` (`host.docker.internal` by default on a local host) with `--add-host …:host-gateway`; any other URL is kept. Only exit 0 or docker's own `No such container` answer counts as a removal, so a daemon error fails start and destroy instead of leaving a container behind.",
       "surfaces": ["agent"],
       "operations": ["compute.provision", "compute.release"],
-      "settings": ["compute.microvm.hosts", "compute.microvm.allowPlainDocker", "compute.microvm.workerCommand"],
+      "settings": ["compute-microvm.hosts", "compute-microvm.allowPlainDocker", "compute-microvm.workerCommand"],
       "proof": [
         {
           "kind": "unit",

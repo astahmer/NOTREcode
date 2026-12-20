@@ -4,10 +4,10 @@
     {
       "id": "servers",
       "title": "A Hetzner Cloud server that enrolls its worker and is deleted on release",
-      "summary": "The `hetzner` provider creates a server (`compute.hetzner.serverType`, location, image, optional ssh keys) whose cloud-init starts the worker, waits for it to join, and deletes it on release, recording the server's cost for budgets. Its API token is a `secret:ALIAS` reference resolved server-side, never the token itself.",
+      "summary": "The `hetzner` provider creates a server (`compute-hetzner.serverType`, location, image, optional ssh keys) whose cloud-init starts the worker, waits for it to join, and deletes it on release, recording the server's cost for budgets. Its API token is a `secret:ALIAS` reference resolved server-side, never the token itself.",
       "surfaces": ["agent"],
       "operations": ["compute.provision", "compute.release"],
-      "settings": ["compute.hetzner.token", "compute.hetzner.serverType", "compute.hetzner.location", "compute.hetzner.image"],
+      "settings": ["compute-hetzner.token", "compute-hetzner.serverType", "compute-hetzner.location", "compute-hetzner.image"],
       "proof": [
         {
           "kind": "unit",
@@ -27,7 +27,7 @@
       "summary": "A server that never reaches `running` fails provisioning with a hint and the compensation deletes it, destroying every labelled server once and succeeding with none left or a null handle. A token that does not resolve, or that Hetzner refuses, fails as `ComputeNotConfigured` naming the secret to set.",
       "surfaces": ["agent"],
       "operations": ["compute.release", "compute.provision"],
-      "settings": ["compute.hetzner.token", "compute.hetzner.bootTimeoutMs"],
+      "settings": ["compute-hetzner.token", "compute-hetzner.bootTimeoutMs"],
       "proof": [
         {
           "kind": "unit",

@@ -7,11 +7,7 @@
       "summary": "Mint a single-use link for the web UI, trade it for a revocable browser session that acts as the person who minted it, and end the session on its next call.",
       "surfaces": ["web"],
       "operations": [],
-      "settings": [
-        "plugins.builtin.web-auth.config.publicUrl",
-        "plugins.builtin.web-auth.config.loginTtlSeconds",
-        "plugins.builtin.web-auth.config.sessionDays"
-      ],
+      "settings": ["web-auth.publicUrl", "web-auth.loginTtlSeconds", "web-auth.sessionDays"],
       "proof": [
         {
           "kind": "unit",
@@ -100,11 +96,7 @@
       "summary": "The sign-in page's Request access button creates a five-minute request with a two-word match code and shows it while polling, with the command the owner runs on the server (`notre approve <match code>`) and a copy button; for a non-default home it says to run it as the user and home that run the server, never showing the path (the serve log and the owner's inbox name `NOTRECODE_HOME`). The owner sees the request as a `web.access-request` notification with Approve and Deny actions (closed once the request is decided), as one line in the `notre serve` log naming the exact approve command, and in `notre web requests` (or the Access requests panel) from any CLI on that installation, compares the code, and approves or denies by the request id or the match code itself with `notre approve` / `notre deny` (`notre web requests approve` stays an alias). One home runs one `notre serve`: a second one refuses and names the running server (pid, address) and how to open or stop it. An empty list names the home it read, whether that home's `notre serve` is up, and the request that last expired unanswered. Approving hands the browser a session token on its next poll, acting as the approving owner; denying or expiring says so and falls back to a login link. Pending requests are bounded per address (5) and overall (20), the browser's request id never appears on any owner screen, and no request is granted without the owner's explicit action.",
       "surfaces": ["web", "cli", "server"],
       "operations": ["web.requestAccess", "web.requestStatus", "web.accessRequests", "web.approveAccess", "web.denyAccess"],
-      "settings": [
-        "plugins.builtin.web-auth.config.requestTtlSeconds",
-        "plugins.builtin.web-auth.config.requestLimitPerAddress",
-        "plugins.builtin.web-auth.config.requestLimit"
-      ],
+      "settings": ["web-auth.requestTtlSeconds", "web-auth.requestLimitPerAddress", "web-auth.requestLimit"],
       "proof": [
         {
           "kind": "unit",
@@ -192,7 +184,7 @@
       "summary": "A browser session's lifetime is visible and extendable: Settings › Session says when this browser signs out and pushes it out by a day or a week, `notre web extend <id> --days N` does the same for any session, and an agent may ask for a longer one, but past the server's sessionMaxDays a person approves it and a session that already ended cannot be extended.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["web.extend"],
-      "settings": ["plugins.builtin.web-auth.config.sessionMaxDays"],
+      "settings": ["web-auth.sessionMaxDays"],
       "vision": ["10.49"],
       "proof": [
         {
@@ -331,7 +323,7 @@
       "summary": "With web-auth on and a loopback bind, the page at this machine opens straight into the app on the per-process owner credential; `/web/local` answers only a loopback Host with no proxy header and refuses a foreign Origin with 403, while every other request (a tailnet proxy, a rebinding page, an invitation, a login link) signs in as before. `web-auth.localSignIn` (or a `publicUrl`) asks for sign-in here too.",
       "surfaces": ["web", "server"],
       "operations": [],
-      "settings": ["plugins.builtin.web-auth.config.localSignIn"],
+      "settings": ["web-auth.localSignIn"],
       "proof": [
         {
           "kind": "unit",

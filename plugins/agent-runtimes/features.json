@@ -7,7 +7,7 @@
       "summary": "claude-code and codex are agents like any other: agent.run starts a durable agent.external.<id> run in the thread's workspace, the CLI's output becomes thread messages, and the CLI session id is stored so the next turn resumes it instead of resending the history. Several runtimes load side by side, each with its own run kind, and resume: false always starts a fresh CLI session.",
       "surfaces": ["agent", "server"],
       "operations": ["agent.run", "runs.body", "runs.kinds", "agents.list", "agents.get"],
-      "settings": ["agent-runtimes.config"],
+      "settings": [],
       "proof": [
         {
           "kind": "system",

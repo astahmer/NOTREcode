@@ -47,7 +47,7 @@
       "summary": "The credentials a join keeps carry the address that won, so the next connection races it before the relay: a thread resumed on the same network stays direct, and an address that went stale costs its dial timeout before the relay answers. Credentials stored before the carriers existed resume over the relay unchanged.",
       "surfaces": ["server"],
       "operations": ["relay.status"],
-      "settings": ["carrier-lan.dialTimeoutMs", "relay.headStarts"],
+      "settings": ["carrier-lan.dialTimeoutMs"],
       "proof": [
         {
           "kind": "unit",
@@ -67,7 +67,7 @@
       "summary": "The `notre-portal:` link lists the addresses the owner answers on, and `notre portals attach` races them before the relay, so a viewer on the same network forwards the owner's app directly. The channel, its handshake and the owner's access check are the same either way, and the audit names the carrier that carried the connection.",
       "surfaces": ["server"],
       "operations": ["portals.attach", "portals.link", "portals.audit"],
-      "settings": ["carrier-lan.dialTimeoutMs", "relay.headStarts"],
+      "settings": ["carrier-lan.dialTimeoutMs"],
       "proof": [
         {
           "kind": "unit",
