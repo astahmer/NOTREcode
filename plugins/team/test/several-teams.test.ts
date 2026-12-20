@@ -93,25 +93,27 @@ describe('several teams for one person (M39)', () => {
       Effect.gen(function* () {
         const { a, b, owner, bob, alpha, beta } = yield* twoTeams('notrecode-team-orgs-')
 
+        const alphaOrg = yield* orgIdOf(alpha)
+        const betaOrg = yield* orgIdOf(beta)
         const listed = yield* a.kernel.invoke(orgsList, {}).pipe(as(owner))
         assert.isFalse(listed.enforced, 'a team never turns membership on')
         assert.deepStrictEqual(
           listed.orgs.map(org => [org.id, org.name, org.team]),
           [
-            [orgIdOf(alpha), 'Alpha', alpha],
-            [orgIdOf(beta), 'Beta', beta],
+            [alphaOrg, 'Alpha', alpha],
+            [betaOrg, 'Beta', beta],
           ],
         )
         const views = yield* a.kernel.invoke(teamList, {}).pipe(as(owner))
         assert.deepStrictEqual(
           views.map(view => view.org),
-          [orgIdOf(alpha), orgIdOf(beta)],
+          [alphaOrg, betaOrg],
         )
 
         // Joining by the team's own link records it on the joiner as well, with the roster's people.
         const link = yield* a.kernel.invoke(teamLink, { team: alpha }).pipe(as(owner))
         yield* b.kernel.invoke(teamJoin, { link: link.link, name: 'bob' }).pipe(as(bob))
-        const joined = yield* b.kernel.invoke(orgsGet, { org: orgIdOf(alpha) }).pipe(as(bob))
+        const joined = yield* b.kernel.invoke(orgsGet, { org: alphaOrg }).pipe(as(bob))
         assert.strictEqual(joined.org.team, alpha)
         assert.deepStrictEqual(
           joined.members.map(row => [row.participant, row.role, row.source]).sort(),
@@ -121,12 +123,12 @@ describe('several teams for one person (M39)', () => {
           ].sort(),
         )
         // Its members follow the roster: an edit here is refused with the team command that makes it.
-        const edit = failureOf(yield* b.kernel.invoke(membersAdd, { org: orgIdOf(alpha), participant: 'mallory', role: 'admin' }).pipe(as(bob), Effect.exit))
+        const edit = failureOf(yield* b.kernel.invoke(membersAdd, { org: alphaOrg, participant: 'mallory', role: 'admin' }).pipe(as(bob), Effect.exit))
         assert.include(edit, 'is a team')
 
         // The owner's next read picks up the joiner from the new roster version.
         yield* a.kernel.invoke(teamList, {}).pipe(as(owner))
-        const owned = yield* a.kernel.invoke(orgsGet, { org: orgIdOf(alpha) }).pipe(as(owner))
+        const owned = yield* a.kernel.invoke(orgsGet, { org: alphaOrg }).pipe(as(owner))
         assert.sameMembers(
           owned.members.map(row => row.participant),
           [owner.id, b.did],
@@ -143,10 +145,11 @@ describe('several teams for one person (M39)', () => {
     () =>
       Effect.gen(function* () {
         const { a, b, owner, alpha } = yield* twoTeams('notrecode-team-taken-')
-        // The id is the team id's last segment, which its owner picks: here people made that organization first.
+        const alphaOrg = yield* orgIdOf(alpha)
+        // Here people made an organization under the very id the team proposes first.
         const root = yield* b.participant('root')
-        yield* b.kernel.invoke(orgsCreate, { id: orgIdOf(alpha), name: 'Ours' }).pipe(as({ id: 'local', kind: 'human' }))
-        yield* b.kernel.invoke(membersAdd, { org: orgIdOf(alpha), participant: root.id, role: 'owner' }).pipe(as({ id: 'local', kind: 'human' }))
+        yield* b.kernel.invoke(orgsCreate, { id: alphaOrg, name: 'Ours' }).pipe(as({ id: 'local', kind: 'human' }))
+        yield* b.kernel.invoke(membersAdd, { org: alphaOrg, participant: root.id, role: 'owner' }).pipe(as({ id: 'local', kind: 'human' }))
         const link = yield* a.kernel.invoke(teamLink, { team: alpha }).pipe(as(owner))
         yield* b.kernel.invoke(teamJoin, { link: link.link, name: 'root' }).pipe(as(root))
         const views = yield* b.kernel.invoke(teamList, {}).pipe(as(root))
@@ -155,7 +158,7 @@ describe('several teams for one person (M39)', () => {
           [[alpha, undefined]],
         )
         yield* b.kernel.invoke(teamLeave, { team: alpha }).pipe(as(root))
-        const kept = yield* b.kernel.invoke(orgsGet, { org: orgIdOf(alpha) }).pipe(as(root))
+        const kept = yield* b.kernel.invoke(orgsGet, { org: alphaOrg }).pipe(as(root))
         assert.strictEqual(kept.org.name, 'Ours')
         assert.isUndefined(kept.org.team)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -167,12 +170,13 @@ describe('several teams for one person (M39)', () => {
     () =>
       Effect.gen(function* () {
         const { a, b, owner, bob, beta } = yield* twoTeams('notrecode-team-code-')
+        const betaOrg = yield* orgIdOf(beta)
         const invite = yield* a.kernel.invoke(teamInvite, { team: beta }).pipe(as(owner))
         yield* b.kernel.invoke(teamJoin, { url: a.url, code: invite.code, name: 'bob' }).pipe(as(bob))
         const listed = yield* b.kernel.invoke(orgsList, {}).pipe(as(bob))
         assert.deepStrictEqual(
           listed.orgs.map(org => [org.id, org.team]),
-          [[orgIdOf(beta), beta]],
+          [[betaOrg, beta]],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

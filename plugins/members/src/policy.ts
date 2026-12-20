@@ -387,9 +387,13 @@ const asksApproval = (
   return !decide({ ...options, operation: 'runs.approve', right: 'approve', project: options.thread.project }).allowed
 }
 
-/** The member and the role an administrative call acts with in an organization. */
+/**
+ * The role an administrative call acts with in an organization. A team's organization (M39, D104) answers none (M43): its
+ * roles come from a roster another installation signs, so being a team's owner or admin there must never pass for owning
+ * or administering anything here (candidates, hiring, join requests); the roster's own commands manage the team.
+ */
 const roleIn = (options: { readonly snapshot: Snapshot; readonly org: string; readonly subject: string }) =>
-  membershipOf(options.snapshot, { org: options.org, subject: options.subject, project: null })?.role
+  teamOrgs(options.snapshot).has(options.org) ? undefined : membershipOf(options.snapshot, { org: options.org, subject: options.subject, project: null })?.role
 
 /** Who `from` reports to, then who that one reports to, up the organization-wide lines; stops at a repeat so a bad row cannot loop. */
 const reportingChain = (options: {

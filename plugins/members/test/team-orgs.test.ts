@@ -4,12 +4,14 @@ import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import {
   membersAdd,
+  membersCandidates,
   membersMe,
   membersRemove,
   membersRequest,
   membersRequests,
   orgsCreate,
   orgsGet,
+  orgsHiringSet,
   orgsList,
   orgsRemove,
   orgsTeamsForget,
@@ -153,6 +155,73 @@ describe('a team recorded as an organization (M39, D104)', () => {
       yield* kernel.invoke(orgsTeamsRecord, alpha).pipe(withInvocation(alice))
       assert.isTrue((yield* kernel.invoke(orgsTeamsForget, { org: 'team-alpha' }).pipe(withInvocation(alice))).removed)
       assert.lengthOf((yield* kernel.invoke(orgsList, {}).pipe(withInvocation(root))).orgs, 0)
+    }).pipe(Effect.provide(database)),
+  )
+  it.effect('a role from a roster manages nothing here: neither candidates nor who hires into the organization (M43)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+      // Alice owns the team and Bob is its admin: the roster says so, and it says nothing about this installation.
+      const roster = { ...alpha, members: [...alpha.members, { participant: 'bob', name: 'Bob', role: 'admin' as const, source: 'local' as const }] }
+      yield* kernel.invoke(orgsTeamsRecord, roster).pipe(withInvocation(alice))
+      for (const who of [alice, bob]) {
+        assert.include(failed(yield* kernel.invoke(membersCandidates, {}).pipe(withInvocation(who), Effect.exit)), 'is not an owner or admin')
+        assert.include(
+          failed(yield* kernel.invoke(membersCandidates, { org: 'team-alpha' }).pipe(withInvocation(who), Effect.exit)),
+          'is not an owner or admin',
+        )
+      }
+      assert.include(
+        failed(yield* kernel.invoke(orgsHiringSet, { org: 'team-alpha', policy: 'approval' }).pipe(withInvocation(alice), Effect.exit)),
+        'is a team',
+      )
+      // The installation's owner is refused too: a team's organization hires nobody, so its hiring policy would mean nothing.
+      assert.include(
+        failed(yield* kernel.invoke(orgsHiringSet, { org: 'team-alpha', policy: 'approval' }).pipe(withInvocation(root), Effect.exit)),
+        'is a team',
+      )
+      // The installation's owner still lists candidates, as before.
+      assert.isTrue(Exit.isSuccess(yield* kernel.invoke(membersCandidates, {}).pipe(withInvocation(root), Effect.exit)))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a team keeps the organization id it was first recorded under, whatever id a later record proposes (M43)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      // Recorded before M43 under the bare segment; the team plugin now proposes an id that names the whole team.
+      yield* kernel.invoke(orgsTeamsRecord, alpha).pipe(withInvocation(alice))
+      const again = yield* kernel.invoke(orgsTeamsRecord, { ...alpha, org: 'team-alpha-0123456789ab', name: 'Alpha 2' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(again, { org: 'team-alpha', recorded: true })
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(orgsList, {}).pipe(withInvocation(alice))).orgs.map(org => [org.id, org.name, org.team]),
+        [['team-alpha', 'Alpha 2', alpha.team]],
+      )
+      // Forgetting names the team: its organization goes under whichever id it holds.
+      const gone = yield* kernel.invoke(orgsTeamsForget, { org: 'team-alpha-0123456789ab', team: alpha.team }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(gone, { org: 'team-alpha', removed: true })
+      assert.lengthOf((yield* kernel.invoke(orgsList, {}).pipe(withInvocation(root))).orgs, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('two teams whose ids end alike are both recorded, each under its own id (M43)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const other = {
+        ...alpha,
+        org: 'team-alpha-fedcba987654',
+        team: 'notre://did:key:zOther/team/alpha',
+        name: 'Other alpha',
+        members: [{ participant: 'did:key:zOther', name: 'Olga', role: 'owner' as const, source: 'peer' as const }],
+      }
+      yield* kernel.invoke(orgsTeamsRecord, { ...alpha, org: 'team-alpha-0123456789ab' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* kernel.invoke(orgsTeamsRecord, other).pipe(withInvocation(alice)), { org: other.org, recorded: true })
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(orgsList, {}).pipe(withInvocation(root))).orgs.map(org => [org.id, org.team]),
+        [
+          ['team-alpha-0123456789ab', alpha.team],
+          [other.org, other.team],
+        ],
+      )
     }).pipe(Effect.provide(database)),
   )
 })

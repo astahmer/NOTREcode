@@ -550,6 +550,8 @@ export const requestsContributions = Effect.fn('requests contributions')(functio
             })
             const known = yield* snapshot
             const org = yield* orgOf(known, input.org)
+            // A team's organization hires nobody here (its members follow the roster), so its policy would mean nothing (M43).
+            yield* requireNotTeam(known, org.id)
             if (!isOwner(known, org.id, who.subject.id))
               return yield* failure(
                 'forbidden',
