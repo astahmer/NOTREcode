@@ -19,6 +19,8 @@ describe('the Share scenes', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/invites/ui/scenes.ts', scenes }]), [
       'invites-empty',
       'invites-error',
+      'invites-link-guests',
+      'invites-link-guests-phone',
       'invites-loading',
       'invites-phone',
       'invites-populated',
@@ -27,6 +29,17 @@ describe('the Share scenes', () => {
       'invites-waiting-phone',
     ])
   })
+
+  it.effect('the link-guests scene decodes as invites.list: one link for anyone that two browsers joined (D86)', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('invites-link-guests')
+      const page = yield* kernel.client.invoke(invitesList, { thread: 't1' })
+      assert.deepStrictEqual(
+        page.invites.map(invite => [invite.id, invite.target, invite.joined.map(guest => guest.participant)]),
+        [['inv_link', 'anyone', ['guest:inv_link:1', 'guest:inv_link:2']]],
+      )
+    }),
+  )
 
   it.effect('the populated scene decodes as threads.access, invites.list and participants.resolve', () =>
     Effect.gen(function* () {

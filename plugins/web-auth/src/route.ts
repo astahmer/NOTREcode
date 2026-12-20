@@ -19,7 +19,11 @@ const noStore = {
   'cache-control': 'no-store',
 } as const
 
-const loginBody = Schema.Struct({ code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) })
+const loginBody = Schema.Struct({
+  code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  /** The page's browser id (`notrecode.device`), so a guest removed from a link is known there again. */
+  browser: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
+})
 const requestBody = Schema.Struct({ name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))) })
 const statusBody = Schema.Struct({ requestId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) })
 const maxLoginBodyBytes = 1024
@@ -40,6 +44,7 @@ interface RedeemInput {
   code: string
   userAgent?: string
   address?: string
+  browser?: string
 }
 
 const login = Effect.fn('web-auth login')(function* (options: { readonly kernel: KernelShape }) {
@@ -59,6 +64,7 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
       hint: 'Copy the whole link; the page sends its fragment back as `code`.',
     })
   const input: RedeemInput = { code: decoded.value.code }
+  if (decoded.value.browser !== undefined) input.browser = decoded.value.browser
   const userAgent = request.headers['user-agent']
   if (userAgent !== undefined) input.userAgent = userAgent
   const address = Option.getOrNull(request.remoteAddress)

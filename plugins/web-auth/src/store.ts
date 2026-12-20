@@ -97,6 +97,14 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   guestJoinsMigration,
+  {
+    // One guest of a link for anyone can be removed alone (D86): its session keeps the hash of the browser id the page
+    // sent, so that browser is refused on the same link (D87), and `removed_at` tells a removal from a whole-link revoke.
+    id: '006-web-guest-removal',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(Effect.all([sql`ALTER TABLE web_sessions ADD COLUMN browser_hash TEXT`, sql`ALTER TABLE web_sessions ADD COLUMN removed_at INTEGER`])),
+    ),
+  },
 ]
 
 const SessionRow = Schema.Struct({
@@ -133,6 +141,7 @@ const GuestSessionRow = Schema.Struct({
   created_at: Schema.Int,
   last_seen_at: Schema.NullOr(Schema.Int),
   revoked_at: Schema.NullOr(Schema.Int),
+  removed_at: Schema.NullOr(Schema.Int),
 })
 type GuestSessionRow = typeof GuestSessionRow.Type
 
@@ -337,11 +346,13 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     readonly address: string | null
     /** The ceiling name the credential carries, when its login named one. */
     readonly ceiling: string | null
+    /** The SHA-256 hex of the browser id the page sent, so a removed guest's browser is known on its link again. */
+    readonly browserHash?: string | null | undefined
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address)
-        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address})`
+      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address, browser_hash)
+        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address}, ${input.browserHash ?? null})`
     }).pipe(Effect.mapError(storageFailure))
 
   /** The resolver's lookup by token hash; `null` when no row has it. Carries the ceiling name the credential must resolve. */
@@ -412,7 +423,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
    * `_` is a wildcard there, and `guest:inv_a` must not answer for `guest:inv_ab`.
    */
   const guestSessions = (prefix: string) =>
-    sql`SELECT participant, user_agent, created_at, last_seen_at, revoked_at FROM web_sessions
+    sql`SELECT participant, user_agent, created_at, last_seen_at, revoked_at, removed_at FROM web_sessions
       WHERE substr(json_extract(participant, '$.id'), 1, length(${prefix}) + 1) = ${`${prefix}:`}
       ORDER BY created_at, rowid LIMIT 500`.pipe(
       Effect.flatMap(getGuestSessions),
@@ -423,6 +434,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
             createdAt: row.created_at,
             lastSeenAt: row.last_seen_at,
             revokedAt: row.revoked_at,
+            removedAt: row.removed_at,
             device: deviceOf(row.user_agent),
           })),
         ),
@@ -442,6 +454,35 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
       return { logins: logins.length, sessions: sessions.length }
     })
+
+  /**
+   * Ends one guest of an invitation, and marks it removed so its browser is refused on the same link. `null` when that
+   * guest never signed in; `0` when it was already removed, so a second press is a quiet no-op.
+   */
+  const removeGuest = (input: { readonly participant: string; readonly at: number }) =>
+    Effect.gen(function* () {
+      const known = yield* sql<{ readonly id: string }>`SELECT id FROM web_sessions
+        WHERE json_extract(participant, '$.id') = ${input.participant} LIMIT 1`
+      if (known.length === 0) return null
+      const removed = yield* sql`UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at}), removed_at = ${input.at}
+        WHERE json_extract(participant, '$.id') = ${input.participant} AND removed_at IS NULL
+        RETURNING id`
+
+      return removed.length
+    }).pipe(Effect.mapError(storageFailure))
+
+  /**
+   * Whether this browser was removed from the invitation a link signs in to: some for the link's sharer, so the refusal
+   * names who can invite it again. Reads only, so a refused browser spends no use of the link.
+   */
+  const removedOnLink = (input: { readonly codeHash: string; readonly browserHash: string }) =>
+    sql<{ readonly sharer: string | null }>`SELECT l.sharer AS sharer FROM web_logins l JOIN web_sessions s
+      ON s.browser_hash = ${input.browserHash} AND s.removed_at IS NOT NULL
+        AND substr(json_extract(s.participant, '$.id'), 1, length(l.participant_prefix) + 1) = l.participant_prefix || ':'
+      WHERE l.code_hash = ${input.codeHash} AND l.participant_prefix IS NOT NULL LIMIT 1`.pipe(
+      Effect.map(rows => (rows[0] === undefined ? Option.none<string | null>() : Option.some(rows[0].sharer))),
+      Effect.mapError(storageFailure),
+    )
 
   /** The owner-facing view of one row: never its request hash, never the browser's request id. */
   const accessRequestOf = (row: AccessRequestRow): AccessRequest => ({
@@ -653,6 +694,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     extendSession,
     guestSessions,
     revokeGuests,
+    removeGuest,
+    removedOnLink,
     insertAccessRequest,
     pruneAccessRequests,
     pendingAccessRequests,

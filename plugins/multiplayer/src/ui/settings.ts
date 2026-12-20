@@ -134,6 +134,9 @@ const kindLabel = {
   tunnel: 'Public URL',
 } satisfies Record<ExposureKind, string>
 
+/** A rule and a guest are removed (one guest leaves, its link may stay live, D86); everything else is revoked. */
+const verbOf = (kind: ExposureKind) => (kind === 'rule' || kind === 'guest' ? 'Remove' : 'Revoke')
+
 /** The row a Revoke names. */
 const Target = Schema.Struct({
   kind: ExposureKind,
@@ -231,12 +234,14 @@ export class AskRevoke extends Command.Service<AskRevoke>()('multiplayer-setting
       return ({ target }: { readonly target: Target }) =>
         askPerson<MultiplayerMessage>(dialogs, {
           plugin: 'multiplayer',
-          title: target.kind === 'rule' ? `Remove the rule for ${target.label}?` : `Revoke ${target.label}?`,
+          title: target.kind === 'rule' ? `Remove the rule for ${target.label}?` : `${verbOf(target.kind)} ${target.label}?`,
           body:
             target.kind === 'rule'
               ? 'New threads of this project stop being shared with the organization. Threads already shared stay shared.'
-              : 'Whoever it reached loses access now.',
-          confirmLabel: target.kind === 'rule' ? 'Remove' : 'Revoke',
+              : target.kind === 'guest'
+                ? 'This guest loses the thread now and cannot rejoin with the same link from that browser. A link for anyone stays live for everyone else.'
+                : 'Whoever it reached loses access now.',
+          confirmLabel: verbOf(target.kind),
           tone: 'danger',
           yes: MultiplayerMessage.RevokeConfirmed({ target }),
           no: MultiplayerMessage.Cancelled(),
@@ -285,7 +290,8 @@ export class RunRevoke extends Command.Service<RunRevoke>()('multiplayer-setting
           })
           .pipe(
             Effect.match({
-              onSuccess: () => MultiplayerMessage.Changed({ notice: `Revoked ${target.label}.` }),
+              onSuccess: () =>
+                MultiplayerMessage.Changed({ notice: `${target.kind === 'rule' || target.kind === 'guest' ? 'Removed' : 'Revoked'} ${target.label}.` }),
               onFailure: error => MultiplayerMessage.Failed({ message: `Could not revoke ${target.label} (${describeError(error)}).` }),
             }),
           )
@@ -505,11 +511,11 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
             h.button
               .attr('type', 'button')
               .attr('data-exposure-revoke', `${row.kind}/${row.id}`)
-              .attr('aria-label', `Revoke ${labelOf(row)}`)
+              .attr('aria-label', `${verbOf(row.kind)} ${labelOf(row)}`)
               .attr('disabled', model.busy ? '' : undefined)
               .class(buttonClasses.danger)
               .on('click', MultiplayerMessage.RevokePressed({ target: targetOf(row) }))
-              .children(row.kind === 'rule' ? 'Remove' : 'Revoke'),
+              .children(verbOf(row.kind)),
           ),
         ),
     )

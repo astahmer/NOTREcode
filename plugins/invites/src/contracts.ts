@@ -58,17 +58,20 @@ export const Invite = Schema.Struct({
   createdAt: Schema.Int,
   expiresAt: Schema.Int,
   maxUses: Schema.Int,
-  /** How many browsers signed in so far (revoked sessions still count). */
+  /** How many browsers signed in so far (revoked and removed guests still count: each spent a use of the link). */
   uses: Schema.Int,
   revokedAt: Schema.NullOr(Schema.Int),
   status: InviteStatus,
-  /** Who signed in: `guest:<inviteId>:<n>` and its profile name, newest first. Never a token, a code or an address. */
+  /**
+   * Who signed in and was not removed: `guest:<inviteId>:<n>` and its profile name, newest first. Never a token, a code
+   * or an address.
+   */
   joined: Schema.Array(JoinedGuest),
 })
 export type Invite = typeof Invite.Type
 
-/** What happened to one thread's invitations: creating, joining, revoking, and a refused attempt. */
-export const InviteEventKind = Schema.Literals(['created', 'joined', 'revoked', 'refused'])
+/** What happened to one thread's invitations: creating, joining, revoking, removing one guest, and a refused attempt. */
+export const InviteEventKind = Schema.Literals(['created', 'joined', 'revoked', 'removed', 'refused'])
 export type InviteEventKind = typeof InviteEventKind.Type
 
 export const InviteEvent = Schema.Struct({
@@ -78,7 +81,7 @@ export const InviteEvent = Schema.Struct({
   kind: InviteEventKind,
   /** The participant who acted; never an address or a user agent. */
   participant: Schema.NullOr(Schema.String),
-  /** Why a `refused` attempt was refused; `null` for the other kinds. */
+  /** Why a `refused` attempt was refused, or the guest a `removed` event ended; `null` for the other kinds. */
   reason: Schema.NullOr(Schema.String),
   at: Schema.Int,
 })
@@ -182,12 +185,29 @@ export const invitesRevoke = defineOperation({
   error: InviteFailure,
 })
 
+export const invitesRemoveGuest = defineOperation({
+  id: 'invites.removeGuest',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Remove one guest of an invitation and keep the link live for the others (D86): that guest is refused on its next call, its open views end, and its browser cannot sign in with the same link again. The other guests keep the thread. Needs manage on the thread or the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }),
+    guest: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)).annotate({
+      description: 'The guest to remove, `guest:<inviteId>:<n>` as invites.list shows under joined.',
+    }),
+    confirm: Schema.Literal(true).annotate({ description: 'Required: this guest loses access to the thread. Re-run with --yes.' }),
+  }),
+  output: Invite,
+  error: InviteFailure,
+})
+
 export const invitesAudit = defineOperation({
   id: 'invites.audit',
   kind: 'query',
   exposure: ['admin'],
   description:
-    'What happened to one thread’s invitations, newest first: created, joined, revoked, refused (with its reason), bounded to the newest events per thread. Participant ids only, never addresses or user agents. @admin, and the same manage check as the other invitation operations; read-only.',
+    'What happened to one thread’s invitations, newest first: created, joined, revoked, removed (with the guest), refused (with its reason), bounded to the newest events per thread. Participant ids only, never addresses or user agents. @admin, and the same manage check as the other invitation operations; read-only.',
   input: Schema.Struct({ thread: ThreadRef }),
   output: Schema.Struct({ thread: Schema.String, events: Schema.Array(InviteEvent) }),
   error: InviteFailure,
@@ -314,6 +334,7 @@ export const operations = [
   invitesCreate,
   invitesList,
   invitesRevoke,
+  invitesRemoveGuest,
   invitesAudit,
   invitesLink,
   invitesReset,

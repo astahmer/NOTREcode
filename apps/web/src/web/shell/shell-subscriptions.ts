@@ -27,7 +27,7 @@ import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
-import { LayoutDevice } from './layout-device.ts'
+import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { Regions } from './regions.ts'
 import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
@@ -466,7 +466,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   // the stored one (saving now would overwrite it with the default).
   pageLayout.provide(
     Effect.suspend(() => {
-      const device = viewer.guest() ? '' : LayoutDevice.current()
+      const device = viewer.guest() ? '' : BrowserDevice.current()
       if (device === '' || latest?.panels.restored !== true) return Effect.succeed(device)
       const document = options.shell.layout.helpers.deviceDocument(latest.panels)
       return KernelClient.use(client => kernelStore({ device, invoke: client.invoke }).save(document)).pipe(Effect.as(device))

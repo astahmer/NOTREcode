@@ -42,6 +42,7 @@ import {
   invitesLink,
   invitesList,
   invitesPending,
+  invitesRemoveGuest,
   invitesReset,
   invitesRevoke,
   JoinRequest,
@@ -107,6 +108,8 @@ export const ShareChange = Schema.Union([
   /** D43's Reset link: a new code for the invitation, every session opened through the old one ended. */
   Schema.TaggedStruct('Reset', { thread: Schema.String, id: Schema.String, label: Schema.String }),
   Schema.TaggedStruct('Unshare', { thread: Schema.String, participant: Schema.String, label: Schema.String }),
+  /** One guest of the link for anyone (D86): that guest leaves, the link stays for everyone else. */
+  Schema.TaggedStruct('RemoveGuest', { thread: Schema.String, invite: Schema.String, guest: Schema.String, label: Schema.String }),
   /** One guest's invitation, or every live link for anyone (General access back to Restricted). */
   Schema.TaggedStruct('Revoke', { thread: Schema.String, ids: Schema.Array(Schema.String), label: Schema.String }),
   Schema.TaggedStruct('Role', { thread: Schema.String, participant: Schema.String, label: Schema.String, role: RoleChoice }),
@@ -507,6 +510,12 @@ const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
       body: 'The old link stops working, and everyone who joined through it loses the thread now. Copy the new link to invite people again.',
       confirmLabel: 'Reset link',
     }
+  if (change._tag === 'RemoveGuest')
+    return {
+      title: `Remove ${change.label} from this thread?`,
+      body: 'They lose the thread now and cannot rejoin with this link from the same browser. Everyone else keeps the link.',
+      confirmLabel: 'Remove',
+    }
   if (change._tag === 'Revoke' && change.label === anyoneLabel)
     return {
       title: 'Restrict this thread to people with access?',
@@ -548,6 +557,7 @@ const changed = (change: ShareChange): string =>
   Match.valueTags(change, {
     Reset: () => 'Link reset: the old one no longer works. Copy the new link to share it.',
     Unshare: unshare => `Removed ${unshare.label}.`,
+    RemoveGuest: remove => `Removed ${remove.label}. The link still works for everyone else.`,
     Revoke: revoke => (revoke.label === anyoneLabel ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
     Role: role => `${role.label}: ${roleOptions.find(option => option.value === role.role)?.label ?? role.role}.`,
     Approvals: approvals => `Needs approval: ${policyLabel[approvals.policy]}.`,
@@ -576,6 +586,7 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
               Effect.forEach(revoke.ids, id => client.invoke(invitesRevoke, { id, confirm: true }), { discard: true }),
             ),
           Unshare: unshare => settled(unshare, client.invoke(threadsUnshare, { thread: unshare.thread, with: unshare.participant })),
+          RemoveGuest: remove => settled(remove, client.invoke(invitesRemoveGuest, { id: remove.invite, guest: remove.guest, confirm: true })),
           Role: role => settled(role, client.invoke(threadsShare, { thread: role.thread, with: role.participant, rights: [...roleRights[role.role]] })),
           Approvals: approvals => settled(approvals, client.invoke(threadsApprovalsSet, { thread: approvals.thread, policy: approvals.policy })),
           Org: org => settled(org, client.invoke(threadsShare, { thread: org.thread, with: `org:${org.org}`, rights: [...roleRights[org.role]] })),
@@ -803,7 +814,7 @@ const personRow = (
   h: Html.H<ShareMessage>,
   row: {
     readonly key: string
-    readonly attr: 'data-share-person' | 'data-share-invite'
+    readonly attr: 'data-share-person' | 'data-share-invite' | 'data-share-guest'
     readonly label: string
     readonly facts: string
     readonly needsApproval: boolean
@@ -1069,6 +1080,9 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       : `Invited · not joined · ends in ${until(model.now, invite.expiresAt)}`
   const link = links[0]
   const linkRights = link === undefined ? [] : grantOf(link)
+  // D86: everyone who joined through a link for anyone is a person here too, each removable alone; the role is the link's.
+  const linkGuests = links.flatMap(each => each.joined.map(guest => ({ invite: each, guest })))
+  const roleLabelOf = (invite: Invite) => roleOptions.find(option => option.value === choiceOf(grantOf(invite)))?.label ?? ''
   // The link for anyone Copy link hands out: the server keeps it (D43), so it is there after a reload too.
   const linkInHand = anyoneLinkOf(model)
   const generalFacts =
@@ -1271,6 +1285,35 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                   removeLabel: 'Revoke',
                   disabled: model.busy,
                 }),
+              ),
+            })
+          }),
+          ...linkGuests.map(({ invite, guest }) => {
+            const label = guest.name ?? `Guest ${guest.participant.slice(guest.participant.lastIndexOf(':') + 1)}`
+            return personRow(h, {
+              key: guest.participant,
+              attr: 'data-share-guest',
+              label,
+              facts: [
+                'Guest',
+                ...(guest.device === undefined || guest.device === null ? [] : [guest.device]),
+                `joined ${TextKit.age({ now: model.now, at: guest.at, style: 'detail' })}`,
+              ].join(' · '),
+              needsApproval: false,
+              role: choiceOf(grantOf(invite)),
+              control: h.span.class(styles.controls).children(
+                h.span.class(styles.fixed).children(roleLabelOf(invite)),
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.ghostSm)
+                  .attr('data-share', 'remove-guest')
+                  .attr('aria-label', `Remove ${label}`)
+                  .disabled(model.busy)
+                  .on(
+                    'click',
+                    ShareMessage.Asked({ change: { _tag: 'RemoveGuest', thread: model.threadId, invite: invite.id, guest: guest.participant, label } }),
+                  )
+                  .children('Remove'),
               ),
             })
           }),

@@ -58,9 +58,9 @@
     {
       "id": "guest-login",
       "title": "Invite a guest into one thread",
-      "summary": "An invitation mints a capped, expiring browser link; each use signs in the next guest:<inviteId>:<n> participant, whose session carries the @guest ceiling, so it reaches only the thread its invitation shared and only that operation family. The owner sees who joined and can end every session of one invitation.",
+      "summary": "An invitation mints a capped, expiring browser link; each use signs in the next guest:<inviteId>:<n> participant, whose session carries the @guest ceiling, so it reaches only the thread its invitation shared and only that operation family. The owner sees who joined and can end every session of one invitation, or end one guest alone (web.guestRemove, D86): its open views end and its browser is refused on the same link (D87), while the link and the other guests stay.",
       "surfaces": ["web"],
-      "operations": ["web.guestLogin", "web.guestRevoke", "web.guestSessions"],
+      "operations": ["web.guestLogin", "web.guestRevoke", "web.guestRemove", "web.guestSessions"],
       "proof": [
         {
           "kind": "unit",
@@ -81,6 +81,21 @@
           "kind": "unit",
           "file": "plugins/web-auth/test/guests.test.ts",
           "test": "is refused on its next call once revoked, and its open stream ends with the invitation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guests.test.ts",
+          "test": "removing one guest ends only that session, keeps the link live, and refuses that browser on the link"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guests.test.ts",
+          "test": "removed alone, it is refused on its next call and its open stream ends, while the other guest keeps watching"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/route.test.ts",
+          "test": "a login carries the page browser id, so a removed guest is refused on the same link from that browser"
         },
         {
           "kind": "unit",

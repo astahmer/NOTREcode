@@ -9,7 +9,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { webAccessRequests, webApproveAccess, webAuthPlugin, webAuthRoute, webLogin, webSessions } from '../src/index.ts'
+import { webAccessRequests, webApproveAccess, webAuthPlugin, webAuthRoute, webGuestLogin, webGuestRemove, webLogin, webSessions } from '../src/index.ts'
 
 /** Alice mints the login link the browser redeems. */
 const alice = human('alice')
@@ -39,8 +39,8 @@ const codeOf = (link: string): string => {
   return at === -1 ? '' : link.slice(at + marker.length)
 }
 
-const loginRequest = (url: string, code: string, origin?: string) => {
-  const withBody = HttpClientRequest.bodyJsonUnsafe({ code })
+const loginRequest = (url: string, code: string, origin?: string, browser?: string) => {
+  const withBody = HttpClientRequest.bodyJsonUnsafe(browser === undefined ? { code } : { code, browser })
   return origin === undefined
     ? HttpClientRequest.post(`${url}/web/login`).pipe(withBody)
     : HttpClientRequest.post(`${url}/web/login`).pipe(withBody, HttpClientRequest.setHeader('origin', origin))
@@ -91,6 +91,26 @@ describe('web sign-in route', () => {
       assert.strictEqual(replayed.status, 401, 'a code works once')
       const refused = yield* decodeRefusal(replayed.body)
       assert.include(refused.hint, 'notre web login')
+    }),
+  )
+
+  scenario('a login carries the page browser id, so a removed guest is refused on the same link from that browser', ({ client, url, kernel }) =>
+    Effect.gen(function* () {
+      const minted = yield* kernel
+        .invoke(webGuestLogin, { prefix: 'guest:inv_route', ceiling: '@guest', maxUses: 3, ttlSeconds: 300, thread: 'th_route', origin: url })
+        .pipe(withInvocation(alice))
+      const code = codeOf(minted.link)
+      const browser = 'web-0123456789abcdef01234567'
+      const first = yield* answer(client, loginRequest(url, code, url, browser))
+      assert.strictEqual(first.status, 200)
+      const guest = yield* decodeRedeemed(first.body)
+      yield* kernel.invoke(webGuestRemove, { prefix: 'guest:inv_route', participant: guest.participant.id }).pipe(withInvocation(alice))
+
+      const again = yield* answer(client, loginRequest(url, code, url, browser))
+      assert.strictEqual(again.status, 401)
+      assert.strictEqual((yield* decodeRefusal(again.body)).error, 'You were removed from this thread')
+      const other = yield* answer(client, loginRequest(url, code, url, 'web-ffffffffffffffffffffffff'))
+      assert.strictEqual(other.status, 200, 'another browser still joins with the live link')
     }),
   )
 

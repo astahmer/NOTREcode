@@ -15,6 +15,7 @@
     "./runtime-info": "./src/runtime-info.ts",
     "./design": "./src/design.ts",
     "./identity": "./src/identity.ts",
+    "./browser-device": "./src/browser-device.ts",
     "./agent-tile": "./src/agent-tile.ts",
     "./reference-chip": "./src/reference-chip.ts",
     "./anchored-panel": "./src/anchored-panel.ts",

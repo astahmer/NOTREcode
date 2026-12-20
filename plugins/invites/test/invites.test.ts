@@ -24,9 +24,11 @@ import {
   invitesKernelWithoutWebApp,
   listInvites,
   mac,
+  openFrom,
   origin,
   reasonOf,
   redeem,
+  removeGuest,
   revokeInvite,
   root,
   send,
@@ -411,6 +413,94 @@ describe('invites: revoke', () => {
       const text = failureText(refused)
       assert.strictEqual(reasonOf(text), 'not-found')
       assert.include(text, 'invites list', 'the hint says how to find the id')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('invites: remove one guest of a link for anyone (D86, D87)', () => {
+  it.effect('ends that guest alone: the others keep the thread, the link stays live, that browser cannot rejoin', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Drop in')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 4 })
+      const first = yield* openFrom(kernel, created.link, 'web-aaaaaaaaaaaaaaaaaaaaaaaa')
+      const second = yield* openFrom(kernel, created.link, 'web-bbbbbbbbbbbbbbbbbbbbbbbb')
+
+      const after = yield* removeGuest(kernel, root, created.invite.id, first.participant.id)
+      assert.strictEqual(after.status, 'joined', 'the invitation stays live')
+      assert.isNull(after.revokedAt)
+      assert.deepStrictEqual(
+        after.joined.map(guest => guest.participant),
+        [second.participant.id],
+        'the removed guest leaves the list',
+      )
+      assert.strictEqual(after.uses, 2, 'the removed guest still spent one sign-in of the cap')
+
+      const sessions = yield* guestSessions(kernel, created.invite.id)
+      assert.deepStrictEqual(
+        sessions.sessions.map(session => [session.participant.id, session.removedAt !== null, session.revokedAt !== null]),
+        [
+          [first.participant.id, true, true],
+          [second.participant.id, false, false],
+        ],
+      )
+      const pattern = `guest:${created.invite.id}:*`
+      assert.include(
+        (yield* grants(kernel, root, thread.id)).grants.map(grant => grant.participant),
+        pattern,
+        'the grant of the link stays for its other guests',
+      )
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(as(second.participant.id)))).id, thread.id)
+
+      const again = yield* Effect.exit(openFrom(kernel, created.link, 'web-aaaaaaaaaaaaaaaaaaaaaaaa'))
+      assert.include(failureText(again), 'You were removed from this thread')
+      const newcomer = yield* openFrom(kernel, created.link, 'web-cccccccccccccccccccccccc')
+      assert.strictEqual(newcomer.participant.id, `guest:${created.invite.id}:3`)
+
+      const { events } = yield* audit(kernel, root, thread.id)
+      const removed = events.filter(event => event.kind === 'removed')
+      assert.lengthOf(removed, 1)
+      assert.strictEqual(removed[0]?.participant, 'root', 'who removed')
+      assert.strictEqual(removed[0]?.reason, first.participant.id, 'and which guest')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('only a manager removes, only a guest of that invitation, and a second remove is a quiet no-op', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Guarded')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 3 })
+      const other = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 3 })
+      const guest = yield* openFrom(kernel, created.link, 'web-aaaaaaaaaaaaaaaaaaaaaaaa')
+      const stranger = yield* openFrom(kernel, other.link, 'web-bbbbbbbbbbbbbbbbbbbbbbbb')
+
+      assert.strictEqual(reasonOf(failureText(yield* Effect.exit(removeGuest(kernel, mac, created.invite.id, guest.participant.id)))), 'forbidden')
+      const byGuest = yield* Effect.exit(removeGuest(kernel, as(stranger.participant.id), created.invite.id, guest.participant.id))
+      assert.strictEqual(reasonOf(failureText(byGuest)), 'forbidden', 'a guest never removes another guest')
+      const wrongInvite = yield* Effect.exit(removeGuest(kernel, root, created.invite.id, stranger.participant.id))
+      assert.strictEqual(reasonOf(failureText(wrongInvite)), 'not-found', 'a guest of another invitation is not this one to remove')
+      const unknown = yield* Effect.exit(removeGuest(kernel, root, created.invite.id, `guest:${created.invite.id}:7`))
+      assert.strictEqual(reasonOf(failureText(unknown)), 'not-found')
+      assert.isNull((yield* guestSessions(kernel, created.invite.id)).sessions[0]?.revokedAt ?? null, 'no refusal ended anything')
+
+      // A named person's invitation is that one guest: Revoke ends it whole (D29), Remove would leave a live invitation nobody holds.
+      const named = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bea' })
+      yield* redeem(kernel, named.link)
+      const namedGuest = `guest:${named.invite.id}:1`
+      const onNamed = yield* Effect.exit(removeGuest(kernel, root, named.invite.id, namedGuest))
+      assert.strictEqual(reasonOf(failureText(onNamed)), 'invalid')
+      assert.include(failureText(onNamed), 'notre invites revoke')
+      assert.isNull((yield* guestSessions(kernel, named.invite.id)).sessions[0]?.removedAt ?? null, 'the named guest was not removed')
+
+      yield* removeGuest(kernel, root, created.invite.id, guest.participant.id)
+      const twice = yield* removeGuest(kernel, root, created.invite.id, guest.participant.id)
+      assert.lengthOf(twice.joined, 0)
+      const { events } = yield* audit(kernel, root, thread.id)
+      assert.lengthOf(
+        events.filter(event => event.kind === 'removed'),
+        1,
+        'a second remove writes no event',
+      )
     }).pipe(Effect.provide(database)),
   )
 })

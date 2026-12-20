@@ -28,6 +28,7 @@ import {
   webOrigins,
   type OriginReach,
   webGuestLogin,
+  webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
   webGuestSessions,
@@ -242,6 +243,13 @@ const alreadyUsed = (sharer: string | null) =>
     'A link for one person opens in the first browser only. They can send you a new link, or show you a code to type on /join.',
   )
 
+/** A guest the sharer removed, opening the same link again from the same browser (D87): who can let them back in. */
+const removedFromLink = (sharer: string | null) =>
+  failure(
+    'You were removed from this thread',
+    `Ask ${sharer ?? 'the person who shared it'} to invite you again: they can send you a new link, or show you a code to type on /join.`,
+  )
+
 const invalidCode = () =>
   failure('this login link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web login` for a fresh one-use link.')
 
@@ -375,6 +383,11 @@ const exposures = exposeTools({
       operation: webGuestRevoke.id,
       reason: 'invite plumbing: invites.revoke ends the guests after unsharing the thread; in-process only',
     },
+    {
+      _tag: 'Internal',
+      operation: webGuestRemove.id,
+      reason: 'invite plumbing: invites.removeGuest ends one guest after checking the manage right; in-process only',
+    },
     { _tag: 'Internal', operation: webGuestRequests.id, reason: 'invite plumbing: invites.pending reads the browsers waiting on named links; in-process only' },
     {
       _tag: 'Internal',
@@ -407,6 +420,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webGuestLogin,
       webGuestSessions,
       webGuestRevoke,
+      webGuestRemove,
       webGuestRequests,
       webGuestDecide,
       webGuestCode,
@@ -576,7 +590,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           }
         }).pipe(Effect.withSpan('web login'))
 
-      const redeemCode = (input: { readonly code: string; readonly userAgent?: string | undefined; readonly address?: string | undefined }) =>
+      const redeemCode = (input: {
+        readonly code: string
+        readonly userAgent?: string | undefined
+        readonly address?: string | undefined
+        readonly browser?: string | undefined
+      }) =>
         Effect.gen(function* () {
           const at = yield* now
           const address = input.address ?? 'unknown'
@@ -591,6 +610,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const short = shortCodeOf(input.code)
           if (short !== null) return yield* redeemShort({ ...input, code: short, address, at })
           const codeHash = yield* hash(input.code)
+          // Read before the use is taken: a removed guest's browser is refused without spending the link (D87).
+          if (input.browser !== undefined) {
+            const removed = yield* store.removedOnLink({ codeHash, browserHash: yield* hash(input.browser) })
+            if (Option.isSome(removed)) return yield* removedFromLink(removed.value)
+          }
           const consumed = yield* store.consumeLogin({ codeHash, at })
           if (Option.isNone(consumed)) {
             remember(misses, address, [...recent, at])
@@ -606,7 +630,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       /** One redeemed link or code becomes one session, carrying the link's ceiling and naming its thread for a guest. */
       const startSession = (options: {
         readonly consumed: Consumed
-        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined }
+        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined; readonly browser?: string | undefined }
         readonly at: number
       }) =>
         Effect.gen(function* () {
@@ -623,6 +647,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             userAgent: input.userAgent ?? null,
             address: input.address ?? null,
             ceiling: consumed.ceiling,
+            browserHash: input.browser === undefined || consumed.prefix === null ? null : yield* hash(input.browser),
           })
 
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
@@ -634,7 +659,13 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
        * An in-person code typed on `/join`: the sharer showing it is the approval, so it signs in at once. Five wrong codes
        * from one address, or a burst from everywhere, are refused before the store is read (HTTP 429).
        */
-      const redeemShort = (input: { readonly code: string; readonly userAgent?: string | undefined; readonly address: string; readonly at: number }) =>
+      const redeemShort = (input: {
+        readonly code: string
+        readonly userAgent?: string | undefined
+        readonly address: string
+        readonly browser?: string | undefined
+        readonly at: number
+      }) =>
         Effect.gen(function* () {
           const { at, address } = input
           const recent = withinWindow(codeMisses.get(address) ?? [], at, codeWindowMillis)
@@ -791,6 +822,20 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         Effect.flatMap(now, at => Effect.tap(store.revokeGuests({ prefix: input.prefix, at }), () => joins.revoke({ prefix: input.prefix, at }))).pipe(
           Effect.withSpan('web guest revoke'),
         )
+
+      /** One guest of an invitation, never another invitation's: the participant must sit on the prefix's own boundary. */
+      const removeOneGuest = (input: { readonly prefix: string; readonly participant: string }) =>
+        Effect.gen(function* () {
+          const noGuest = failure(
+            `no guest ${input.participant} on ${input.prefix}`,
+            'List who joined with `notre invites list`, then remove one of those guests.',
+          )
+          if (!input.participant.startsWith(`${input.prefix}:`)) return yield* noGuest
+          const sessions = yield* store.removeGuest({ participant: input.participant, at: yield* now })
+          if (sessions === null) return yield* noGuest
+
+          return { sessions }
+        }).pipe(Effect.withSpan('web guest remove'))
 
       const listGuestRequests = (input: { readonly prefixes: ReadonlyArray<string> }) =>
         Effect.flatMap(now, at => Effect.map(joins.pending({ prefixes: input.prefixes, at }), requests => ({ requests }))).pipe(
@@ -1150,6 +1195,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
+        contribute(webGuestRemove).impl({ name: 'sqlite', strength: 'default', run: removeOneGuest }),
         contribute(webGuestRequests).impl({ name: 'sqlite', strength: 'default', run: listGuestRequests }),
         contribute(webGuestDecide).impl({ name: 'sqlite', strength: 'default', run: decideGuest }),
         contribute(webGuestCode).impl({ name: 'web', strength: 'default', run: mintGuestCode }),

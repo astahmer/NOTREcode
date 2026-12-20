@@ -502,11 +502,22 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
               yield* call('invites.revoke', { id: row.id, confirm: true }, 'invites')
               break
             case 'guest': {
-              // A guest is one browser of an invitation (`guest:<invite>:<n>`): ending it ends the invitation.
+              // A guest is one browser of an invitation (`guest:<invite>:<n>`). A link for anyone keeps its other guests:
+              // this one alone leaves (D86). A named person's invitation is that one guest, so it ends with it.
               const invite = /^guest:([^:]+):/u.exec(row.id)?.[1]
               if (invite === undefined)
                 return yield* failure('invalid', `${row.id} is not a guest of an invitation`, 'Use an id from `notre multiplayer exposure`.')
-              yield* call('invites.revoke', { id: invite, confirm: true }, 'invites')
+              // The invitation's target picks the call; one that cannot be read is refused, never widened to the whole link.
+              const listed = yield* read('invites.list', thread === null ? {} : { thread }, decodeInvites)
+              if (listed._tag === 'Absent')
+                return yield* failure('unavailable', offReason('invites', 'invites'), 'Enable it with `notre plugins enable invites`, then retry.')
+              if (listed._tag === 'Refused') return yield* failure('failed', `invites.list refused: ${listed.message}`, 'Read the reason, then retry.')
+              const found = listed.value.invites.find(each => each.id === invite)
+              if (found === undefined)
+                return yield* failure('not-found', `no invitation ${invite} for ${row.id}`, 'Use an id from `notre multiplayer exposure`.')
+              yield* found.target === 'anyone'
+                ? call('invites.removeGuest', { id: invite, guest: row.id, confirm: true }, 'invites')
+                : call('invites.revoke', { id: invite, confirm: true }, 'invites')
               break
             }
             case 'grant':

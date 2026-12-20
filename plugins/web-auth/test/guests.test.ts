@@ -29,7 +29,7 @@ import {
 } from '../../threads/src/contracts.ts'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { exposureOf, guestExposure } from '../../../packages/runtime/src/exposure.ts'
-import { WebSessions, webAuthPlugin, webGuestLogin, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
+import { WebSessions, webAuthPlugin, webGuestLogin, webGuestRemove, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
 
 /**
  * A browser guest is `guest:<inviteId>:<n>`: the invite plugin shares the thread with the pattern
@@ -115,6 +115,12 @@ const guestLink = (kernel: KernelShape, options: GuestLink) =>
     .pipe(withInvocation(root))
 
 const redeem = (kernel: KernelShape, code: string) => kernel.invoke(webRedeem, { code, address, userAgent: 'test-browser' })
+
+/** A redeem from one named browser: the page sends its device id, so a removed guest's browser is known on the link. */
+const redeemFrom = (kernel: KernelShape, code: string, browser: string) => kernel.invoke(webRedeem, { code, address, userAgent: 'test-browser', browser })
+
+const removeGuest = (kernel: KernelShape, prefix: string, participant: string) =>
+  kernel.invoke(webGuestRemove, { prefix, participant }).pipe(withInvocation(root))
 
 const guestSessions = (kernel: KernelShape, prefix: string) => kernel.invoke(webGuestSessions, { prefix }).pipe(withInvocation(root))
 
@@ -207,6 +213,49 @@ describe('web guest logins', () => {
     }),
   )
 
+  scenario('removing one guest ends only that session, keeps the link live, and refuses that browser on the link', ({ kernel, capped }) =>
+    Effect.gen(function* () {
+      const minted = yield* guestLink(kernel, { prefix: inviteA, thread: 'th_invited', maxUses: 4 })
+      const other = yield* guestLink(kernel, { prefix: inviteB, thread: 'th_other', maxUses: 2 })
+      const code = codeOf(minted.link)
+      const removed = yield* redeemFrom(kernel, code, 'web-aaaaaaaaaaaaaaaaaaaaaaaa')
+      const kept = yield* redeemFrom(kernel, code, 'web-bbbbbbbbbbbbbbbbbbbbbbbb')
+      const elsewhere = yield* redeemFrom(kernel, codeOf(other.link), 'web-aaaaaaaaaaaaaaaaaaaaaaaa')
+      assert.isTrue(Option.isSome(yield* capped(removed.token)))
+
+      const answer = yield* removeGuest(kernel, inviteA, `${inviteA}:1`)
+      assert.deepStrictEqual(answer, { sessions: 1 })
+
+      assert.isTrue(Option.isNone(yield* capped(removed.token)), 'the removed guest is refused on its next call')
+      assert.isTrue(Option.isSome(yield* capped(kept.token)), 'the other guest of the link keeps access')
+      assert.isTrue(Option.isSome(yield* capped(elsewhere.token)), 'the same browser on another invitation is untouched')
+
+      const listed = yield* guestSessions(kernel, inviteA)
+      assert.deepStrictEqual(
+        listed.sessions.map(session => [session.participant.id, session.revokedAt, session.removedAt]),
+        [
+          [`${inviteA}:1`, start, start],
+          [`${inviteA}:2`, null, null],
+        ],
+      )
+
+      // The same browser cannot rejoin with the same link, and the refusal spends no use of it.
+      const again = yield* Effect.flip(redeemFrom(kernel, code, 'web-aaaaaaaaaaaaaaaaaaaaaaaa'))
+      assert.include(again.message, 'removed')
+      assert.include(again._tag === 'WebFailure' ? again.hint : '', 'invite you again')
+      const newcomer = yield* redeemFrom(kernel, code, 'web-cccccccccccccccccccccccc')
+      assert.strictEqual(newcomer.participant.id, `${inviteA}:3`, 'the link stays live for everyone else')
+
+      // Only a guest of that invitation can be removed through it, and only one that exists.
+      const outside = yield* Effect.flip(removeGuest(kernel, inviteA, `${inviteB}:1`))
+      assert.include(outside.message, 'no guest')
+      const unknown = yield* Effect.flip(removeGuest(kernel, inviteA, `${inviteA}:9`))
+      assert.include(unknown.message, 'no guest')
+      // Removing twice is a no-op answer, not a second revoke.
+      assert.deepStrictEqual(yield* removeGuest(kernel, inviteA, `${inviteA}:1`), { sessions: 0 })
+    }),
+  )
+
   scenario('web.guestSessions never returns a token, a code or an address', ({ kernel }) =>
     Effect.gen(function* () {
       const minted = yield* guestLink(kernel, { prefix: inviteA, thread: 'th_invited' })
@@ -217,7 +266,7 @@ describe('web guest logins', () => {
       assert.notInclude(text, codeOf(minted.link))
       assert.notInclude(text, address)
       assert.notInclude(text, 'test-browser')
-      assert.deepStrictEqual(Object.keys(listed.sessions[0] ?? {}).sort(), ['createdAt', 'device', 'lastSeenAt', 'participant', 'revokedAt'])
+      assert.deepStrictEqual(Object.keys(listed.sessions[0] ?? {}).sort(), ['createdAt', 'device', 'lastSeenAt', 'participant', 'removedAt', 'revokedAt'])
       assert.strictEqual(listed.sessions[0]?.device, 'a browser', 'only a summary of the user agent, never the raw string')
     }),
   )
@@ -283,9 +332,9 @@ describe('web guest logins', () => {
 })
 
 describe('guest login exposure', () => {
-  const guestLoginOperations = ['web.guestLogin', 'web.guestRevoke', 'web.guestSessions'] as const
+  const guestLoginOperations = ['web.guestLogin', 'web.guestRevoke', 'web.guestRemove', 'web.guestSessions'] as const
 
-  it('keeps the three guest operations in no group: the invites plugin calls them in-process', () => {
+  it('keeps the guest operations in no group: the invites plugin calls them in-process', () => {
     const operations = webAuthPlugin().operations ?? []
     const expand = (expose: ReadonlyArray<string>) => exposureOf({ expose, operations })
     for (const group of ['@default', '@ui', '@admin', '@guest'])
@@ -295,6 +344,7 @@ describe('guest login exposure', () => {
     for (const operation of guestLoginOperations) assert.notInclude(served, operation)
     assert.notInclude(expand([guestExposure]), 'web.guestLogin', 'a guest can never mint an invitation')
     assert.notInclude(expand([guestExposure]), 'web.guestRevoke', 'a guest can never revoke one either')
+    assert.notInclude(expand([guestExposure]), 'web.guestRemove', 'nor remove another guest')
   })
 })
 
@@ -390,6 +440,42 @@ describe('a guest browser session', () => {
       const elsewhere = yield* Effect.flip(guest.invoke(messagesList, { thread: other.id }))
       assert.instanceOf(elsewhere, OperationDenied)
       assert.include(elsewhere.reason, 'no read grant')
+    }),
+  )
+
+  servedScenario('removed alone, it is refused on its next call and its open stream ends, while the other guest keeps watching', ({ kernel, server }) =>
+    Effect.gen(function* () {
+      const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsShare, { thread: invited.id, with: invitePattern, rights: ['read'] }).pipe(withInvocation(root))
+      const minted = yield* guestLink(kernel, { prefix: inviteA, thread: invited.id, maxUses: 2 })
+      const removed = yield* connect(server.wsUrl, { token: (yield* redeemFrom(kernel, codeOf(minted.link), 'web-111111111111111111111111')).token })
+      const kept = yield* connect(server.wsUrl, { token: (yield* redeemFrom(kernel, codeOf(minted.link), 'web-222222222222222222222222')).token })
+      const watching = (client: typeof removed) =>
+        Effect.gen(function* () {
+          const snapshot = yield* Deferred.make<MessagesEvent>()
+          const ended = yield* Deferred.make<unknown>()
+          yield* client.stream(messagesWatch, { thread: invited.id }).pipe(
+            Stream.runForEach(event => Deferred.succeed(snapshot, event).pipe(Effect.asVoid)),
+            Effect.catch(error => Deferred.succeed(ended, error).pipe(Effect.asVoid)),
+            Effect.forkScoped,
+          )
+          yield* Deferred.await(snapshot)
+
+          return ended
+        })
+      const removedEnded = yield* watching(removed)
+      const keptEnded = yield* watching(kept)
+
+      yield* removeGuest(kernel, inviteA, `${inviteA}:1`)
+      const nextCall = yield* Effect.flip(removed.invoke(messagesList, { thread: invited.id }))
+      assert.instanceOf(nextCall, OperationDenied)
+      assert.include(nextCall.reason, 'revoked')
+
+      // The open stream ends at its credential recheck, without anyone touching the thread's grant.
+      yield* TestClock.adjust('20 seconds')
+      assert.include(JSON.stringify(yield* Deferred.await(removedEnded)), 'revoked')
+      assert.isTrue(Option.isNone(yield* Deferred.poll(keptEnded)), 'the other guest of the link is still watching')
+      assert.isTrue(Exit.isSuccess(yield* Effect.exit(kept.invoke(messagesList, { thread: invited.id }))), 'and still reads the thread')
     }),
   )
 

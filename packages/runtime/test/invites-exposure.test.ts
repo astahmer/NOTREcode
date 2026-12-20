@@ -12,6 +12,8 @@ const manageFamily = [
   'invites.create',
   'invites.list',
   'invites.revoke',
+  // One guest of a link for anyone leaves alone (multiplayer D86): a manage action like revoke.
+  'invites.removeGuest',
   'invites.link',
   'invites.reset',
   // The sharer's side of a guest sign-in (multiplayer D66–D68): list who waits, let in or turn away, show a code.

@@ -91,6 +91,12 @@ So a guest loses the thread even if ending its session fails, and a failed revok
 invitation. A second revoke is a no-op. Removing the grant also ends the guest's open watches, because the members guards
 wrap subscriptions.
 
+`invites.removeGuest { id, guest, confirm: true }` ends one guest of a link for anyone and keeps the link (D86): that
+guest's sessions end (`web.guestRemove`), its sockets close at once and an open stream ends at the 15 s credential
+recheck, while the grant, the link and every other guest stay. The same browser cannot sign in with that link again
+(D87, by its `notrecode.device` id; another browser or the in-person code still can). A named person's invitation is that
+one guest, so it is revoked whole, never removed.
+
 ## Operations
 
 Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `notre invites …` and
@@ -101,7 +107,8 @@ the palette action.
 | `invites.create {thread, role, target, name?, ttlSeconds?, maxUses?, approve?, origin?}` | mutation              | Shares the thread with the guest pattern, mints the browser link, names a one-person guest, records the invitation.                         |
 | `invites.list {thread}`                                                                  | query                 | The thread's invitations newest first: status, uses, and who joined (numbered guest and profile name). Never a code, a token or an address. |
 | `invites.revoke {id, confirm: true}`                                                     | mutation, destructive | Removes the grant first, then the browser sessions and unused links, then marks it revoked.                                                 |
-| `invites.audit {thread}`                                                                 | query, `@admin`       | The thread's newest invitation events: created, joined, revoked, refused with its reason. Participant ids only.                             |
+| `invites.removeGuest {id, guest, confirm: true}`                                         | mutation, destructive | One guest of a link for anyone leaves (D86): its sessions end, the link and the other guests stay; that browser cannot rejoin with it.      |
+| `invites.audit {thread}`                                                                 | query, `@admin`       | The thread's newest invitation events: created, joined, revoked, removed, refused with its reason. Participant ids only.                    |
 | `invites.link {id}`                                                                      | query                 | The link a live invitation was created with (D43), for Copy after a reload; null once revoked, expired or used up.                          |
 | `invites.reset {id, confirm: true}`                                                      | mutation, destructive | Revokes the invitation (grant, then its sessions and code) and creates one like it; returns the new link (D43).                             |
 | `invites.pending {thread}`                                                               | query                 | Browsers waiting on a named person's link: the name, the two words, the browser on its device, when it stops waiting (D66).                 |

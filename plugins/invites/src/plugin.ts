@@ -29,6 +29,7 @@ import {
   invitesLink,
   invitesList,
   invitesPending,
+  invitesRemoveGuest,
   invitesReset,
   invitesRevoke,
   type JoinRequest,
@@ -132,11 +133,14 @@ const GuestSessions = Schema.Struct({
     Schema.Struct({
       participant: Schema.Struct({ id: Schema.String }),
       createdAt: Schema.Int,
+      /** Set once the sharer removed this one guest (D86): it leaves `joined` but still counts as a use. */
+      removedAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
       device: Schema.optionalKey(Schema.NullOr(Schema.String)),
     }),
   ),
 })
 const decodeGuestSessions = Schema.decodeUnknownOption(GuestSessions)
+const decodeRemoved = Schema.decodeUnknownOption(Schema.Struct({ sessions: Schema.Int }))
 type GuestSession = (typeof GuestSessions.Type.sessions)[number]
 const Profiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
 const decodeProfiles = Schema.decodeUnknownOption(Profiles)
@@ -164,6 +168,7 @@ const OperationDenied = Schema.Struct({ _tag: Schema.Literal('OperationDenied'),
 const decodeDenied = Schema.decodeUnknownOption(OperationDenied)
 const WebFailure = Schema.Struct({ _tag: Schema.Literal('WebFailure'), message: Schema.String, hint: Schema.String })
 const decodeWebFailure = Schema.decodeUnknownOption(WebFailure)
+const decodeWrappedWebFailure = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: WebFailure }))
 const WithMessage = Schema.Struct({ message: Schema.String })
 const decodeMessage = Schema.decodeUnknownOption(WithMessage)
 const isUnknownOperation = (error: unknown) =>
@@ -293,6 +298,14 @@ const exposures = exposeTools({
       destructive: true,
       title: 'Revoke an invitation',
       render: { _tag: 'Text', lines: ['revoked {id} · {status}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesRemoveGuest.id,
+      destructive: true,
+      title: 'Remove one guest of an invitation',
+      cli: { positional: ['id', 'guest'] },
+      render: { _tag: 'Text', lines: ['removed one guest from {id} · {joined|count} still joined · the link stays live'] },
     },
     {
       _tag: 'Tool',
@@ -609,6 +622,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const at = yield* now
 
           const joined = sessions
+            .filter(session => session.removedAt === undefined || session.removedAt === null)
             .map(session => ({
               participant: session.participant.id,
               name: names.get(session.participant.id) ?? null,
@@ -627,7 +641,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             createdAt: row.created_at,
             expiresAt: row.expires_at,
             maxUses: row.max_uses,
-            uses: joined.length,
+            uses: sessions.length,
             revokedAt: row.revoked_at,
             status: statusOf({ revokedAt: row.revoked_at, expiresAt: row.expires_at, joined: joined.length, at }),
             joined,
@@ -828,6 +842,57 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const revoked = yield* store.byId(row.id)
           if (revoked === null) return yield* storage(`invitation ${row.id} vanished while it was being revoked`)
           return yield* describe(revoked)
+        })
+
+      /**
+       * D86: one guest of an invitation leaves, the link and its grant stay for the others. web-auth ends that guest's
+       * session (the next call is refused, an open view ends at the credential recheck) and remembers its browser on the
+       * link (D87). The guest must sit on this invitation's own boundary, never another one's.
+       */
+      const removeGuest = (input: typeof invitesRemoveGuest.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          const noGuest = failure(
+            'not-found',
+            `${input.guest} did not join invitation ${row.id}`,
+            `List who joined with \`notre invites list ${row.thread}\` and remove one of the guests it names.`,
+          )
+          if (!input.guest.startsWith(`${prefixOf(row.id)}:`)) return yield* noGuest
+          // A named person's invitation is that one guest: removing it alone would leave a live invitation nobody holds (D29).
+          if (row.target === 'person')
+            return yield* invalid(
+              `${row.id} is an invitation for one person, so its guest is the whole invitation`,
+              `Revoke it with \`notre invites revoke ${row.id} --yes\`.`,
+            )
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('web.guestRemove', { prefix: prefixOf(row.id), participant: input.guest }).pipe(
+            Effect.catch(error => {
+              if (isUnknownOperation(error))
+                return Effect.fail(
+                  failure(
+                    'storage',
+                    `the guest ${input.guest} could not be removed because web-auth is not loaded`,
+                    `Enable it with \`notre plugins enable web-auth\`, then retry \`notre invites removeGuest ${row.id} ${input.guest} --yes\`.`,
+                  ),
+                )
+              // web-auth's refusal reaches here wrapped in the kernel's OperationFailed: no such guest, or its storage.
+              const web = Option.map(decodeWrappedWebFailure(error), wrapped => wrapped.error.message)
+              if (Option.isSome(web)) return Effect.fail(web.value.startsWith('no guest ') ? noGuest : storage(web.value))
+              return Effect.fail(storage(messageOf(error)))
+            }),
+          )
+          const removed = decodeRemoved(output)
+          if (Option.isNone(removed)) return yield* storage('web.guestRemove returned an unexpected answer')
+          if (removed.value.sessions > 0)
+            yield* store.event(
+              { invite: row.id, thread: row.thread, kind: 'removed', participant: invocation.participant.id, reason: input.guest, at: yield* now },
+              settings.auditEvents,
+            )
+
+          return yield* describe(row)
         })
 
       /** D43: the link a live invitation was created with, for Share's Copy after a reload; none once it cannot sign in. */
@@ -1075,6 +1140,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesCreate).impl({ name: 'invites', strength: 'default', run: create }),
         contribute(invitesList).impl({ name: 'invites', strength: 'default', run: list }),
         contribute(invitesRevoke).impl({ name: 'invites', strength: 'default', run: revoke }),
+        contribute(invitesRemoveGuest).impl({ name: 'invites', strength: 'default', run: removeGuest }),
         contribute(invitesAudit).impl({ name: 'invites', strength: 'default', run: audit }),
         contribute(invitesLink).impl({ name: 'invites', strength: 'default', run: link }),
         contribute(invitesReset).impl({ name: 'invites', strength: 'default', run: reset }),

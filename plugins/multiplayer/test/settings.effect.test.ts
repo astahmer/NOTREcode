@@ -144,6 +144,7 @@ describe('Settings › Multiplayer', () => {
       s.expect(Locator.attr('data-exposure-id', 'guest:inv_1:1')).toHaveText(/Guest.*never.*1h ago/)
       s.expect(Locator.attr('data-exposure-id', 'p_app')).toHaveText(/Project rule.*Organization acme/)
       s.expect(Locator.attr('data-exposure-revoke', 'rule/p_app')).toHaveText('Remove')
+      s.expect(Locator.attr('data-exposure-revoke', 'invitation/inv_1')).toHaveText('Revoke')
       s.expect(Locator.attr('data-multiplayer-unavailable', 'share-links')).toHaveText('Not checked: share-links (share-links is off).')
       s.expect(Locator.attr('data-multiplayer-origin')).toHaveText('Links open on https://box.tail1234.ts.net.')
     }),
@@ -165,6 +166,23 @@ describe('Settings › Multiplayer', () => {
       s.resolve(LoadMultiplayer, loaded({ inv: { rows: [rule] } }))
       s.expect(exposureRow).toHaveCount(1)
       s.expect(Locator.attr('data-multiplayer-notice')).toHaveText('Revoked invitation on “Release notes”.')
+    }),
+  )
+
+  it.effect('a guest row says Remove: it asks first, then removes that guest alone through multiplayer.revoke (D86)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded())
+      const remove = Locator.attr('data-exposure-revoke', 'guest/guest:inv_1:1')
+      s.expect(remove).toHaveText('Remove')
+      const target = { kind: 'guest' as const, id: 'guest:inv_1:1', thread: 't1', org: null, label: 'guest on “Release notes”' }
+      s.click(remove)
+      s.resolve(AskRevoke, MultiplayerMessage.RevokeConfirmed({ target }))
+      s.expectHas(RunRevoke.make({ target }))
+      s.resolve(RunRevoke, MultiplayerMessage.Changed({ notice: 'Removed guest on “Release notes”.' }))
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [invitation, rule] } }))
+      s.expect(exposureRow).toHaveCount(2)
+      s.expect(Locator.attr('data-multiplayer-notice')).toHaveText('Removed guest on “Release notes”.')
     }),
   )
 

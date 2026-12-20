@@ -4,7 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { webGuestRevoke, webRevoke } from '@notrecode/web-auth/contracts'
+import { webGuestRemove, webGuestRevoke, webRevoke } from '@notrecode/web-auth/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import type { ConnectionRegistry, SessionRecord } from '@notrecode/transport'
 import { Clock, Duration, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
@@ -510,6 +510,19 @@ const clientActions = (options: {
             const registry = options.registry
             if (registry !== undefined)
               for (const record of registry.snapshot()) if (record.participant.id.startsWith(`${input.prefix}:`)) registry.disconnect(record.id)
+            return output
+          }),
+      }),
+    ),
+    // One guest removed from a link for anyone (D86): only that guest's sockets close; the link's other guests stay.
+    whenLoaded(
+      contribute(webGuestRemove).finalize({
+        name: 'close-removed-guest',
+        map: (output, input) =>
+          Effect.sync(() => {
+            const registry = options.registry
+            if (registry !== undefined)
+              for (const record of registry.snapshot()) if (record.participant.id === input.participant) registry.disconnect(record.id)
             return output
           }),
       }),
