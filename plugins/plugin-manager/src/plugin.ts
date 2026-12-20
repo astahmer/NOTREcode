@@ -101,6 +101,7 @@ import {
   updateChip,
   shareEntry,
   shareThreadCommand,
+  sharingModeStatusItem,
   sharingStatusItem,
   updatePanel,
   whatsNewPanel,
@@ -954,6 +955,7 @@ export const makePluginManagerPlugin = (options: {
           joinTeamPanel,
           joinTeamCommand,
           sharingStatusItem,
+          sharingModeStatusItem,
           pluginRowKind,
         ],
       })

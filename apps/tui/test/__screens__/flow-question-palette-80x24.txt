@@ -10,12 +10,12 @@
 │ │   Show archived               v                                          │ │
 │ │   Interrupt run               ctrl+c                                     │ │
 │ │   Revoke the terminal pairing an agent loses access                      │ │
+│ │   Share this thread           /sharing · solo now                        │ │
 │ │   Keys                        f1                                         │ │
 │ │   Quit                        ctrl+q                                     │ │
 │ │   Open Activity               /activity · activity.list                  │ │
 │ │   Open Mail                   /mail · agents.read                        │ │
 │ │   Open Plan                   /plan · todos.get                          │ │
-│ │   Open Agents                 /agents · agentPresets.list                │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

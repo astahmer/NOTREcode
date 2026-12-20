@@ -306,6 +306,11 @@ export interface Model {
    * status line's numbers (the budget, the context share).
    */
   readonly statusItems: ReadonlyArray<StatusItemText>
+  /**
+   * Whether this installation is solo, shared or shared with the team profile (`sharing.status`), read once connected and
+   * after every plugin generation; `null` until read, or where the server does not say. A solo home offers Share.
+   */
+  readonly sharing: 'solo' | 'shared' | 'team' | null
   /** The selected thread's mode (`agent.context`) and the message it was read through, for the status line's mode chip. */
   readonly context: { readonly through: number; readonly mode: 'build' | 'plan' } | null
   readonly overlay: Overlay
@@ -373,6 +378,7 @@ const initialModel = (options: {
   suggestions: [],
   suggestionsLoaded: false,
   statusItems: [],
+  sharing: null,
   context: null,
   overlay: { _tag: 'None' },
   dialogUnder: null,
@@ -439,6 +445,7 @@ export type Msg =
   /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
+  | { readonly _tag: 'SharingRead'; readonly mode: 'solo' | 'shared' | 'team' | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
@@ -525,6 +532,8 @@ export type Command =
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query, `{threadId}` filled with `thread`. */
   | { readonly _tag: 'LoadStatusItems'; readonly thread: string | null }
+  /** Reads whether the installation is solo, shared or team (`sharing.status`). */
+  | { readonly _tag: 'LoadSharing' }
   /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadCards'; readonly thread: string }
   /** Runs a contributed page command's operation (a key or a card action), then reads the thread's cards again. */

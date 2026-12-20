@@ -1632,6 +1632,7 @@ const update = (model: Model, msg: Msg): Next => {
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadStatusItems', thread: model.selected },
         { _tag: 'LoadSuggestions' },
+        { _tag: 'LoadSharing' },
         ...paired,
       )
     },
@@ -1685,6 +1686,8 @@ const update = (model: Model, msg: Msg): Next => {
       const commands: Array<Command> = []
       if (model.pairing !== null) commands.push({ _tag: 'PairOpen' })
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
+      // Share and Back to solo load and unload plugins: each is a generation, after which the mode may be another.
+      commands.push({ _tag: 'LoadSharing' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
       if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })
       const thread = model.selected
@@ -1874,6 +1877,7 @@ const update = (model: Model, msg: Msg): Next => {
     DialogSettled: (msg): Next => stay(closeDialog(model, msg.id)),
     // Items read for a thread the user already left never draw over the open one's.
     StatusItemsLoaded: (msg): Next => stay(msg.thread === model.selected ? { ...model, statusItems: msg.items } : model),
+    SharingRead: (msg): Next => stay({ ...model, sharing: msg.mode }),
     // Two loads can cross (thread opened, run ended): an older prompt never replaces a newer one.
     ContextLoaded: (msg): Next =>
       stay(

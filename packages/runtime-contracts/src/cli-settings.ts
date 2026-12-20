@@ -65,6 +65,11 @@ export type CliFileSettings = typeof CliFileSettings.Type
 const TuiFileSettings = Schema.Struct({
   /** Whether the full-screen TUI captures the mouse (wheel scroll, clicks). Default on; `--mouse`/`--no-mouse` win. */
   mouse: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The status items offered hidden (`hiddenByDefault`) the status line draws anyway, by `plugin.id`, as the web bar's
+   * menu adds one: `plugin-manager.sharing-mode` is the solo, shared or team chip. Empty, a hidden item costs no read.
+   */
+  statusItems: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 /** The sections of `<home>/config.json` an entry point reads without booting: the one Schema every fast reader shares. */

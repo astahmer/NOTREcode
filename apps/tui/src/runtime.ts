@@ -38,6 +38,8 @@ export interface TuiOptions {
    * terminal's own selection then needs a modifier (shift+drag in most terminals). Turned off again on exit.
    */
   readonly mouse?: boolean
+  /** `tui.statusItems`: the status items offered hidden that this status line draws anyway (the sharing chip). */
+  readonly statusItems?: ReadonlyArray<string>
   /**
    * Raw stdin chunks, read by `notre tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
    * `Terminal` service instead; the raw path is what parses kitty, modifyOtherKeys and legacy key sequences.
@@ -318,7 +320,10 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const runNext = (commands: ReadonlyArray<Command>) =>
         Effect.forEach(
           commands,
-          command => (command._tag === 'EditDraft' ? editDraft(command.text) : Effect.asVoid(Effect.forkScoped(runCommand(connection, command, emit)))),
+          command =>
+            command._tag === 'EditDraft'
+              ? editDraft(command.text)
+              : Effect.asVoid(Effect.forkScoped(runCommand(connection, command, emit, { statusItems: options.statusItems }))),
           { discard: true },
         )
 
