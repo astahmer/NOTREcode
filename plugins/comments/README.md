@@ -12,15 +12,20 @@ never reads them.
 | `comments.watch`   | The same, then all of them again after every change.                                                                           |
 | `comments.add`     | A new discussion on one anchor (`message`, `toolCall`, or `path` and `line`), or a reply when `replyTo` names a comment of it. |
 | `comments.resolve` | Resolves (`resolved: true`) or reopens a discussion, named by any of its comments.                                             |
+| `comments.edit`    | New words for a comment the caller wrote; it then reads edited (`editedAt`) and its earlier words are kept (D84).              |
 
 Discussions are one level deep, as Linear's: a reply to a reply joins the discussion's first comment. Each comment keeps
 what its anchor quoted as its excerpt and its author's name at the time it was written (`participants.resolve`,
 decision D23), so a rename never rewrites who said what. Nothing is deleted: a resolved discussion stays readable and
-reopens.
+reopens, and an edited comment's earlier words stay in `comment_edits`, never shown and never overwritten.
 
-Rights: with the members plugin, `comments.list` and `comments.watch` need `read` on the thread and `comments.add` and
-`comments.resolve` need `comment`, which commenters (an invitation's default for a named person, D17) and members hold
-and viewers do not. `canComment` in every answer says which, so a page draws Comment only for someone who may use it.
+Rights: with the members plugin, `comments.list` and `comments.watch` need `read` on the thread and `comments.add`,
+`comments.resolve` and `comments.edit` need `comment`, which commenters (an invitation's default for a named person, D17)
+and members hold and viewers do not. `canComment` in every answer says which, so a page draws Comment only for someone
+who may use it; `editable` names the caller's own comments, the only ones they may edit (not even the thread's owner
+edits another person's, `CommentNotYours`); `canSend` says whether they may write in the thread's message box (`queue`),
+so only then does a comment offer Quote (D85): the comment goes into that box as a markdown blockquote under its author
+through the page's `composer.type`, and nothing is sent.
 Without the members plugin nobody is refused. The anchored message is read through `messages.list` as the caller, so a
 caller who cannot read the thread cannot comment on it either way.
 
@@ -64,5 +69,6 @@ quote; text ranges are later), and a line that changed reads Outdated (GitHub's 
 open-discussion count keeps the row's actions visible (Linear's reply count). The popover follows Figma's: the excerpt on
 top, the discussion, one reply field at the foot, a sheet on a phone. One level of replies (Linear); Resolve and Reopen
 (GitHub), nothing deleted; mentions reuse the message mention resolver and inbox row; the members plugin guards
-`comments.add` and `resolve` with the `comment` right (Docs' and Notion's commenter role). Not copied: canvas pins,
-email digests, editing or deleting a comment.
+`comments.add`, `resolve` and `edit` with the `comment` right (Docs' and Notion's commenter role). The author edits in
+place and the comment reads "edited", with when on hover (Slack, GitHub); Quote is GitHub's Quote reply. Not copied:
+canvas pins, email digests, deleting a comment, an edit history people can browse.

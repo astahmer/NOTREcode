@@ -2,12 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { commentsPlugin } from '@notrecode/comments'
-import { commentsAdd, commentsList, commentsResolve, commentsWatch } from '@notrecode/comments/contracts'
+import { commentsAdd, commentsEdit, commentsList, commentsResolve, commentsWatch } from '@notrecode/comments/contracts'
 import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesSend, redactedArguments } from '@notrecode/threads/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
 import { Effect, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { threadsAccess, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
 import { createThread, database, root, send } from './harness.ts'
@@ -53,6 +54,39 @@ describe('the comment right (multiplayer M7, D5)', () => {
       assert.strictEqual(resolved._tag, 'OperationDenied')
       const stranger = yield* Effect.flip(kernel.invoke(commentsList, { thread }).pipe(withInvocation(as('guest:inv_x:1'))))
       assert.strictEqual(stranger._tag, 'OperationDenied', 'a guest of another invitation reads nothing')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('editing a comment (multiplayer, D84)', () => {
+  it.effect('a commenter edits her own comment and keeps its earlier words; a viewer is refused; Quote is for who may send', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, message } = yield* setUp
+      const comment = yield* kernel.invoke(commentsAdd, { thread, message, text: 'why not a lock' }).pipe(withInvocation(commenter))
+
+      const own = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(commenter))
+      assert.deepStrictEqual(own.editable, [comment.id], 'the author may edit it')
+      assert.isFalse(own.canSend, 'a commenter never writes in the composer, so the page offers no Quote')
+      assert.isTrue((yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))).canSend, 'the owner may')
+      assert.deepStrictEqual((yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))).editable, [], 'nobody else’s comment is editable')
+      const viewed = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(viewer))
+      assert.deepStrictEqual(viewed.editable, [])
+      assert.isFalse(viewed.canSend)
+
+      const edited = yield* kernel.invoke(commentsEdit, { thread, comment: comment.id, text: 'why not a lock?' }).pipe(withInvocation(commenter))
+      assert.strictEqual(edited.text, 'why not a lock?')
+      const refused = yield* Effect.flip(kernel.invoke(commentsEdit, { thread, comment: comment.id, text: 'x' }).pipe(withInvocation(viewer)))
+      assert.strictEqual(refused._tag, 'OperationDenied', 'a viewer never edits')
+      const owner = yield* Effect.flip(kernel.invoke(commentsEdit, { thread, comment: comment.id, text: 'x' }).pipe(withInvocation(root)))
+      assert.strictEqual(owner._tag, 'CommentNotYours', 'not even the owner edits another person’s words')
+
+      const sql = yield* SqlClient.SqlClient
+      const kept = yield* sql<{ readonly text: string }>`SELECT text FROM comment_edits WHERE comment = ${comment.id}`
+      assert.deepStrictEqual(
+        kept.map(row => row.text),
+        ['why not a lock'],
+        'the words before the edit are kept, never overwritten',
+      )
     }).pipe(Effect.provide(database)),
   )
 })

@@ -476,4 +476,34 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     assert.isTrue(refused?.isError)
     assert.lengthOf(dispatched, 1)
   })
+
+  it('appends a paragraph to the draft: a blank line after what is there, nothing before an empty draft', async () => {
+    const draft = (value: string) =>
+      ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value } }) })
+    const written = tools(() => withThread('see this:  \n'))
+    await written.byName('page.composer.type')?.execute({ text: '> **Lee** commented:\n> why?\n\n', append: true, paragraph: true })
+    assert.deepStrictEqual(written.dispatched, [draft('see this:\n\n> **Lee** commented:\n> why?\n\n')])
+    const empty = tools(() => withThread(''))
+    await empty.byName('page.composer.type')?.execute({ text: '> quoted\n\n', append: true, paragraph: true })
+    assert.deepStrictEqual(empty.dispatched, [draft('> quoted\n\n')])
+  })
+
+  it('types into the named thread’s own message box, not the focused one: a Quote pressed in a tab beside it', async () => {
+    const two = () => {
+      const shell = withThread('mine')
+      const p1 = shell.threads.p1
+      return { ...shell, threads: { ...shell.threads, p2: { ...p1, threadView: { ...p1.threadView, threadId: 't2', draft: 'other' } } } }
+    }
+    const typed = tools(two)
+    await typed.byName('page.composer.type')?.execute({ text: '> quoted\n\n', append: true, paragraph: true, thread: 't2' })
+    assert.deepStrictEqual(typed.dispatched, [
+      ShellMessage.GotThreadsMessage({
+        key: 'p2',
+        message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value: 'other\n\n> quoted\n\n' } }),
+      }),
+    ])
+    const refused = await typed.byName('page.composer.type')?.execute({ text: 'x', append: true, thread: 't9' })
+    assert.isTrue(refused?.isError, 'a thread no tab shows is refused, never typed into the focused one')
+    assert.lengthOf(typed.dispatched, 1)
+  })
 })

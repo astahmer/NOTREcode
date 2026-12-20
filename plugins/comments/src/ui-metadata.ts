@@ -96,4 +96,16 @@ export const pageCommands = [
     needsThread: true,
     run: { _tag: 'Operation', operation: 'comments.resolve', input: { thread: '{threadId}', comment: '{input.comment}', resolved: '{input.resolved}' } },
   },
+  {
+    _tag: 'PageCommand',
+    plugin: 'comments',
+    id: 'page.comments.edit',
+    title: 'Edit a comment you wrote',
+    description:
+      'Change the words of one comment of the focused thread that the user wrote; it then reads edited and its earlier words are kept. Nobody edits another person’s comment. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ comment: Schema.NonEmptyString, text: Schema.NonEmptyString })),
+    authority: 'human',
+    needsThread: true,
+    run: { _tag: 'Operation', operation: 'comments.edit', input: { thread: '{threadId}', comment: '{input.comment}', text: '{input.text}' } },
+  },
 ] as const satisfies ReadonlyArray<UiContribution>

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentContext } from '@notrecode/agent-loop/context'
-import { commentsAdd, commentsList, commentsResolve, commentsWatch, type ThreadComments } from '@notrecode/comments/contracts'
+import { commentsAdd, commentsEdit, commentsList, commentsResolve, commentsWatch, type ThreadComments } from '@notrecode/comments/contracts'
 import { type InboxEvent, inboxList, inboxWatch } from '@notrecode/inbox/contracts'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -78,6 +78,55 @@ describe('comments', () => {
           const missing = yield* Effect.flip(kernel.invoke(commentsResolve, { thread: thread.id, comment: 'nope', resolved: true }))
           assert.strictEqual(missing._tag, 'CommentNotFound')
         }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('only the author edits a comment: the words change, it reads edited, and the watch tells every page', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Review' })
+          const message = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: text('Use a queue for the retries') }).pipe(as('sam'))
+          const opened = yield* kernel.invoke(commentsAdd, { thread: thread.id, message: message.id, text: 'why not a lock' }).pipe(as('lee'))
+          const reply = yield* kernel.invoke(commentsAdd, { thread: thread.id, message: message.id, text: 'a lock blocks', replyTo: opened.id }).pipe(as('sam'))
+          assert.isNull(opened.editedAt, 'a new comment was never edited')
+
+          const lees = yield* kernel.invoke(commentsList, { thread: thread.id }).pipe(as('lee'))
+          assert.deepStrictEqual(lees.editable, [opened.id], 'Lee may edit her own comment, not Sam’s')
+          assert.isTrue(lees.canSend, 'without the members plugin anyone may write in the composer')
+
+          const seen = yield* Queue.unbounded<ThreadComments>()
+          yield* kernel.stream(commentsWatch, { thread: thread.id }).pipe(
+            Stream.runForEach(event => Queue.offer(seen, event)),
+            as('sam'),
+            Effect.forkScoped,
+          )
+          assert.deepStrictEqual((yield* Queue.take(seen)).editable, [reply.id], 'the watch names the comments its reader wrote')
+
+          const edited = yield* kernel.invoke(commentsEdit, { thread: thread.id, comment: opened.id, text: '  why not a lock?  ' }).pipe(as('lee'))
+          assert.deepInclude(edited, { id: opened.id, text: 'why not a lock?', parent: null, createdAt: opened.createdAt })
+          assert.isNumber(edited.editedAt)
+          const after = yield* Queue.take(seen)
+          assert.deepStrictEqual(
+            after.comments.map(comment => [comment.text, comment.editedAt === null]),
+            [
+              ['why not a lock?', false],
+              ['a lock blocks', true],
+            ],
+            'every page reads the new words, marked edited',
+          )
+
+          const refused = yield* Effect.flip(kernel.invoke(commentsEdit, { thread: thread.id, comment: opened.id, text: 'hijacked' }).pipe(as('sam')))
+          assert.strictEqual(refused._tag, 'CommentNotYours', 'only the author edits a comment')
+          const missing = yield* Effect.flip(kernel.invoke(commentsEdit, { thread: thread.id, comment: 'nope', text: 'x' }).pipe(as('lee')))
+          assert.strictEqual(missing._tag, 'CommentNotFound')
+          const listed = yield* kernel.invoke(commentsList, { thread: thread.id, message: message.id })
+          assert.strictEqual(listed.comments[0]?.text, 'why not a lock?', 'the refused edit changed nothing')
+        }).pipe(Effect.scoped),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

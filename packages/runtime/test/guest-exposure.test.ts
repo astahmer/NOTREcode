@@ -64,6 +64,7 @@ const guest = [
   'comments.watch',
   'comments.add',
   'comments.resolve',
+  'comments.edit',
   // Drafted annotations on a passage (multiplayer M14): the members guard needs comment to draft and queue to send.
   'annotations.list',
   'annotations.watch',

@@ -3,8 +3,9 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Comment } from '@notrecode/comments/contracts'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
-import { CommentsMessage, Configure, commentsComponent, Popover, WriteComment } from '../src/ui/message.ts'
+import { CommentsMessage, Configure, commentsComponent, Popover, quoteOf, WriteComment } from '../src/ui/message.ts'
 import { messageComments, pageCommands, toolComments } from '../src/ui-metadata.ts'
 
 /**
@@ -23,13 +24,14 @@ const comment = (id: string, over: Partial<Comment> = {}): Comment => ({
   author: author('guest:inv:1', 'Lee'),
   text: `comment ${id}`,
   createdAt: 1_000,
+  editedAt: null,
   resolvedAt: null,
   resolvedBy: null,
   ...over,
 })
 
-const watched = (comments: ReadonlyArray<Comment>, canComment: boolean) =>
-  CommentsMessage.Watched({ answer: { thread: 't1', comments, canComment }, now: 61_000 })
+const watched = (comments: ReadonlyArray<Comment>, canComment: boolean, may: { readonly editable?: ReadonlyArray<string>; readonly canSend?: boolean } = {}) =>
+  CommentsMessage.Watched({ answer: { thread: 't1', comments, canComment, editable: may.editable ?? [], canSend: may.canSend ?? false }, now: 61_000 })
 
 const trigger = Locator.attr('data-comments', 'open')
 const popover = Locator.attr('data-comments', 'popover')
@@ -52,7 +54,7 @@ describe('the Comment island', () => {
     assert.deepStrictEqual(toolComments.source, messageComments.source)
     assert.deepStrictEqual(
       pageCommands.map(command => command.id),
-      ['page.comments.add', 'page.comments.resolve'],
+      ['page.comments.add', 'page.comments.resolve', 'page.comments.edit'],
     )
   })
 
@@ -166,4 +168,104 @@ describe('the Comment island', () => {
       s.expect(Locator.attr('data-comments-excerpt', '')).toHaveText('Use a queue for the retries')
     }),
   )
+
+  it.effect('lets the author edit her comment in place: Save sends the new words, Cancel keeps the old, and it then reads edited', () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.subscription(
+        'comments',
+        watched([comment('c1', { text: 'why a queue' }), comment('c2', { parent: 'c1', author: author('owner', 'Sam'), text: 'a lock blocks' })], true, {
+          editable: ['c1'],
+        }),
+      )
+      s.click(trigger)
+      s.expectMount(Popover({}))
+      // Only the comment the server says is hers offers Edit: never Sam's reply.
+      s.expect(Locator.attr('data-comment-edit', 'c1')).toHaveText('Edit')
+      s.expect(Locator.attr('data-comment-edit', 'c2')).toBeAbsent()
+      s.expect(Locator.attr('data-comment-edited', '')).toBeAbsent()
+
+      s.click(Locator.attr('data-comment-edit', 'c1'))
+      const editor = Locator.attr('data-comment-editor', 'c1')
+      s.expect(editor).toHaveValue('why a queue')
+      s.click(Locator.attr('data-comment-edit-cancel', 'c1'))
+      s.expect(editor).toBeAbsent()
+      s.expect(Locator.attr('data-comment', 'c1')).toHaveText('Lee1m agoEditwhy a queue')
+
+      s.click(Locator.attr('data-comment-edit', 'c1'))
+      s.type(editor, '  why a queue?  ')
+      s.keydown(editor, 'Enter')
+      s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Edit', comment: 'c1', text: 'why a queue?' } }))
+      s.resolve(WriteComment, CommentsMessage.Edited())
+      s.expect(editor).toBeAbsent()
+      s.subscription('comments', watched([comment('c1', { text: 'why a queue?', editedAt: 1_000 })], true, { editable: ['c1'] }))
+      s.expect(Locator.attr('data-comment-edited', '')).toHaveText('edited')
+      s.expect(Locator.attr('data-comment-edited', '')).toHaveAttribute('data-tip', 'Edited 1m ago')
+      s.expect(Locator.attr('data-comment-text', '')).toHaveText('why a queue?')
+
+      // An emptied comment is no edit: Save stays off and Enter sends nothing.
+      s.click(Locator.attr('data-comment-edit', 'c1'))
+      s.type(editor, '   ')
+      s.expect(Locator.attr('data-comment-edit-save', 'c1')).toHaveAttribute('disabled', '')
+      s.keydown(editor, 'Enter')
+      s.expectNone()
+      // Closing the card leaves the editor.
+      s.click(Locator.attr('data-comments', 'close'))
+      s.click(trigger)
+      s.expectMount(Popover({}))
+      s.expect(editor).toBeAbsent()
+    }),
+  )
+
+  it.effect('a viewer sees the edited mark but neither Edit nor Quote', () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.subscription('comments', watched([comment('c1', { editedAt: 2_000 })], false))
+      s.click(trigger)
+      s.expectMount(Popover({}))
+      s.expect(Locator.attr('data-comment-edited', '')).toExist()
+      s.expect(Locator.attr('data-comment-edit', 'c1')).toBeAbsent()
+      s.expect(Locator.attr('data-comment-quote', 'c1')).toBeAbsent()
+    }),
+  )
+
+  it.effect('Quote puts the comment in the composer as a blockquote, for who may write there, and sends nothing', () =>
+    Effect.gen(function* () {
+      const commenter = yield* scene
+      commenter.subscription('comments', watched([comment('c1')], true))
+      commenter.click(trigger)
+      commenter.expectMount(Popover({}))
+      commenter.expect(Locator.attr('data-comment-quote', 'c1')).toBeAbsent()
+
+      const s = yield* scene
+      s.subscription(
+        'comments',
+        watched(
+          [
+            comment('c1', { text: 'why a queue?\n\nlocks are simpler' }),
+            comment('c2', { parent: 'c1', author: author('owner', 'Sam'), text: 'a lock blocks' }),
+          ],
+          true,
+          { canSend: true },
+        ),
+      )
+      s.click(trigger)
+      s.expectMount(Popover({}))
+      s.expect(Locator.attr('data-comment-quote', 'c2')).toHaveAttribute('aria-label', 'Quote Sam in the message box')
+      s.click(Locator.attr('data-comment-quote', 'c1')).emitted(
+        IslandEvents.RunCommand({
+          command: 'composer.type',
+          input: { text: '> **Lee** commented:\n> why a queue?\n>\n> locks are simpler\n\n', append: true, paragraph: true, thread: 't1' },
+        }),
+      )
+      // The card closes so the message box, where the quote went, is in view; no comment was written.
+      s.expect(popover).toBeAbsent()
+      s.expectNone()
+    }),
+  )
+
+  it('quotes a comment as a markdown blockquote under its author', () => {
+    assert.strictEqual(quoteOf(comment('c1', { text: 'one' })), '> **Lee** commented:\n> one\n\n')
+    assert.strictEqual(quoteOf(comment('c1', { text: '  a\r\n\nb  ' })), '> **Lee** commented:\n> a\n>\n> b\n\n')
+  })
 })

@@ -8,7 +8,8 @@ import { Effect, Path, Schema } from 'effect'
  * real `notre serve`; the owner (Sam) at 1280 px and a commenter invitation (Lee) at 390 px on one thread. Lee comments on
  * Sam's message with `@Sam`; Sam's message shows the open comment without hover, his inbox lists the mention, he resolves
  * the discussion, and Lee's sheet reads "Resolved by Sam". Lee never gets a composer: a commenter does not send to the agent.
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/comments/artifacts/{phone-01-commented,desktop-01-mention,desktop-02-resolved,phone-02-resolved}.png`.
+ * A second run has Lee edit her comment and Sam quote it into his message box.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/comments/artifacts/{phone-01-commented,desktop-01-mention,desktop-02-resolved,phone-02-resolved,phone-03-edited,desktop-03-quoted}.png`.
  */
 
 /** The page is signed in and live; a miss says what the page drew instead. */
@@ -138,6 +139,77 @@ describe('web: people’s comments on a message', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
         }).pipe(Effect.scoped),
       // A whole web build, a real `notre serve` and two Chromium contexts.
+      240_000,
+    )
+
+    it.effect(
+      'Lee edits her comment on her phone and it reads edited; Sam quotes it into his message box, and nothing is sent',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const { call, loginLink, open, pageErrors } = yield* servedSession({})
+          const owner = (operation: string, body: Schema.Json) => call('owner', operation, body)
+
+          yield* owner('participants.set', { name: 'Sam' })
+          const title = 'Retries'
+          const thread = Schema.decodeUnknownSync(Created)(yield* owner('threads.create', { title })).id
+          yield* owner('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Use a queue for the retries, capped at three.' }] })
+          const invitation = Schema.decodeUnknownSync(MintedLink)(yield* owner('invites.create', { thread, target: 'person', name: 'Lee', role: 'commenter' }))
+          const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
+
+          const lee = yield* open(phone, 'lee phone')
+          yield* Effect.promise(() => lee.goto(invitation.link))
+          yield* letGuestIn(lee, code => owner('invites.approve', { code }))
+          yield* connected(lee)
+          yield* openThread(lee, phone, title, thread)
+          yield* Effect.promise(() => lee.locator('[data-comments="open"]').first().click())
+          const leeSheet = lee.locator('[data-comments="popover"]')
+          yield* Effect.promise(() => leeSheet.waitFor({ state: 'visible' }))
+          yield* Effect.promise(() => lee.locator('[data-comments="field"]').fill('is a lock simpler?'))
+          yield* Effect.promise(() => lee.locator('[data-comments="field"]').press('Enter'))
+          const leeComment = leeSheet.locator('[data-comment]').first()
+          yield* Effect.promise(() =>
+            leeComment.locator('[data-comment-text]', { hasText: 'is a lock simpler?' }).waitFor({ state: 'visible', timeout: 30_000 }),
+          )
+
+          // Her own comment offers Edit; a commenter never writes in the message box, so no Quote.
+          assert.strictEqual(yield* Effect.promise(() => leeSheet.locator('[data-comment-quote]').count()), 0, 'a commenter gets no Quote')
+          yield* Effect.promise(() => leeComment.locator('[data-comment-edit]').click())
+          const editor = leeComment.locator('[data-comment-editor]')
+          yield* Effect.promise(() => editor.fill('is a lock simpler here, with one writer?'))
+          yield* Effect.promise(() => editor.press('Enter'))
+          yield* Effect.promise(() => leeComment.locator('[data-comment-edited]').waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.include(yield* Effect.promise(() => leeComment.locator('[data-comment-text]').innerText()), 'with one writer?')
+          yield* Effect.promise(() => leeSheet.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished))))
+          yield* shoot(lee, 'phone-03-edited.png')
+
+          // Sam reads the new words and the mark; the comment is Lee's, so it offers him Quote and no Edit.
+          const sam = yield* open(desktop, 'sam desktop')
+          const samLink = yield* loginLink('owner')
+          yield* Effect.promise(() => sam.goto(samLink))
+          yield* connected(sam)
+          yield* openThread(sam, desktop, title, thread)
+          const draft = sam.locator('#message-draft')
+          yield* Effect.promise(() => draft.waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() => draft.fill('Agreed with Lee here.'))
+          yield* Effect.promise(() => sam.locator('[data-comments="open"][data-open-count="1"]').click())
+          const samPopover = sam.locator('[data-comments="popover"]')
+          yield* Effect.promise(() => samPopover.locator('[data-comment-edited]').waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* Effect.promise(() => samPopover.locator('[data-comment-edit]').count()), 0, 'nobody edits another person’s comment')
+          const before = yield* owner('messages.list', { thread })
+          yield* Effect.promise(() => samPopover.locator('[data-comment-quote]').first().click())
+          yield* Effect.promise(() => samPopover.waitFor({ state: 'detached', timeout: 10_000 }))
+          yield* Effect.promise(() => draft.filter({ hasText: 'Lee** commented:' }).waitFor({ state: 'visible', timeout: 10_000 }))
+          assert.strictEqual(
+            // The box draws the blank line the quote ends with as one more line; the words are the draft's.
+            (yield* Effect.promise(() => draft.innerText())).trimEnd(),
+            'Agreed with Lee here.\n\n> **Lee** commented:\n> is a lock simpler here, with one writer?',
+            'the quote is its own paragraph after what Sam wrote',
+          )
+          assert.deepStrictEqual(yield* owner('messages.list', { thread }), before, 'Quote sends nothing')
+          yield* shoot(sam, 'desktop-03-quoted.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
+        }).pipe(Effect.scoped),
       240_000,
     )
   })

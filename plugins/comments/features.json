@@ -4,9 +4,9 @@
     {
       "id": "discussions",
       "title": "Comment on a message for the people sharing the thread",
-      "summary": "comments.add starts a discussion on one message (keeping its words as the excerpt and the author's name) or replies in one; comments.resolve resolves or reopens it, named by any of its comments; comments.list and comments.watch read them. Discussions are one level deep, nothing is deleted, and a message the thread does not hold takes none.",
+      "summary": "comments.add starts a discussion on one message (keeping its words as the excerpt and the author's name) or replies in one; comments.resolve resolves or reopens it, named by any of its comments; comments.list and comments.watch read them. Discussions are one level deep, nothing is deleted, and a message the thread does not hold takes none. comments.edit lets a comment's author, and only them, change its words: it then reads edited, and its earlier words are kept (comment_edits).",
       "surfaces": ["cli", "agent", "mcp"],
-      "operations": ["comments.add", "comments.resolve", "comments.list", "comments.watch"],
+      "operations": ["comments.add", "comments.resolve", "comments.edit", "comments.list", "comments.watch"],
       "settings": [],
       "proof": [
         {
@@ -18,6 +18,11 @@
           "kind": "unit",
           "file": "plugins/comments/test/comments.test.ts",
           "test": "the watch sends the thread’s comments, then all of them again after each change"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "only the author edits a comment: the words change, it reads edited, and the watch tells every page"
         },
         {
           "kind": "cli",
@@ -211,6 +216,43 @@
         "web": {
           "scenes": ["comments-bar", "comments-bar-phone"],
           "screenshots": ["plugins/comments/artifacts/desktop-00-comment-bar.png", "plugins/comments/artifacts/phone-01-comment-bar.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "edit-and-quote",
+      "title": "Edit your own comment; quote a comment into the message box",
+      "summary": "A comment's author, and only them, edits it in place from the popover (Enter saves, Cancel keeps it); it then reads edited, with when on hover, on every page. A viewer never edits, and nobody edits another person's comment, not even the thread's owner. A person who may write in the thread's message box gets Quote on each comment: the comment goes into the box as a markdown blockquote under its author, as its own paragraph after what is there, and nothing is sent. A commenter or viewer gets no Quote.",
+      "surfaces": ["web"],
+      "operations": ["comments.edit", "comments.watch"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "lets the author edit her comment in place: Save sends the new words, Cancel keeps the old, and it then reads edited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "Quote puts the comment in the composer as a blockquote, for who may write there, and sends nothing"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/comments/test/comments.system.test.ts",
+          "test": "Lee edits her comment on her phone and it reads edited; Sam quotes it into his message box, and nothing is sent"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/comments/artifacts/desktop-03-quoted.webp",
+          "phone": "plugins/comments/artifacts/phone-03-edited.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["comments-populated", "comments-phone"],
+          "screenshots": ["plugins/comments/artifacts/desktop-03-quoted.webp", "plugins/comments/artifacts/phone-03-edited.webp"],
           "recordings": []
         }
       }
