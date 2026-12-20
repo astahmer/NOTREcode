@@ -42,10 +42,11 @@ describe('Settings sections grouping', () => {
       section('config:x', 'X', { group: 'plugins', category: 'plugins' }),
       section('general', 'General'),
       section('island:models', 'Models', { category: 'models' }),
+      section('plugin:members', 'Members', { category: 'people' }),
     ])
     assert.deepStrictEqual(
       groups.map(group => group.title),
-      ['General', 'Agents & models', 'Advanced', 'Plugins'],
+      ['General', 'People & sharing', 'Agents & models', 'Advanced', 'Plugins'],
     )
   })
 

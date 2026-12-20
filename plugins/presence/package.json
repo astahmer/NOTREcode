@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
     "./settings": "./src/settings.ts",
     "./ui/back-chip": "./src/ui/back-chip.ts",
     "./ui/here-now": "./src/ui/here-now.ts",

@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./settings": "./src/settings.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
     "./http-mount": "./src/http-mount.ts",
     "./plugin": "./src/plugin.ts",
     "./cli/mcp": "./src/cli/mcp.ts",

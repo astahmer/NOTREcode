@@ -11,6 +11,7 @@ export const decisionsSettingsSection = {
   title: 'Decisions',
   group: 'plugins',
   category: 'models',
+  rank: 6,
   keywords: 'judge decide.ask jev gates callers verdict model',
   icon: 'check',
   source: { _tag: 'Island', module: '@notrecode/decide/ui/decisions' },

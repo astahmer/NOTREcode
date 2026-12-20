@@ -30,6 +30,7 @@ export const secretsSettingsLink = {
   title: 'Secrets',
   group: 'harness',
   category: 'models',
+  rank: 5,
   keywords: 'api keys env variables credentials',
   icon: 'key',
   opens: 'secrets',

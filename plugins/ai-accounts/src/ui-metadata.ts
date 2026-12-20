@@ -80,6 +80,6 @@ export const harnessesSettingsSection = {
   icon: 'wrench',
   keywords: 'cli update version fleet claude codex opencode',
   description: 'The provider CLIs on this machine and the fleet, and their updates.',
-  rank: 1,
+  rank: 3,
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/harnesses' },
 } satisfies UiContribution

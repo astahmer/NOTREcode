@@ -11,7 +11,7 @@ export const modelsSettingsSection = {
   icon: 'model',
   keywords: 'models catalog default limits context recommend',
   description: 'The models each account offers, and the defaults.',
-  rank: 13,
+  rank: 1,
   source: { _tag: 'Island', module: '@notrecode/models/ui/models' },
 } satisfies UiContribution
 
