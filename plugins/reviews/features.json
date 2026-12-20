@@ -112,6 +112,16 @@
           "test": "reads modified, deleted, renamed and binary files with numbered lines"
         },
         {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a comment carries who wrote it: a person by id and installation, an agent none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "each author’s picture is drawn before their name once read; an agent and a person without one keep the name"
+        },
+        {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-review-02-comment.png",
           "phone": "apps/web/artifacts/phone-review-02-comment.png"

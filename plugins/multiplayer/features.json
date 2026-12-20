@@ -35,6 +35,11 @@
           "test": "a member reads the options but cannot change them, and sees only what they shared"
         },
         {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "a row shows the pictures of the people it names, once read, and none for a peer it cannot place"
+        },
+        {
           "kind": "system",
           "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
           "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"

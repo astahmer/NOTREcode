@@ -291,6 +291,16 @@
           "test": "watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay"
         },
         {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "watch reads again when a picture is saved on this page, and only then"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/scenes.test.ts",
+          "test": "the discussions’ authors wear their pictures on a desktop and on a phone"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/comments/artifacts/desktop-04-faces.webp",
           "phone": "plugins/comments/artifacts/phone-04-faces.webp"

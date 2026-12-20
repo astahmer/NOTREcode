@@ -183,6 +183,21 @@
           "test": "scene: a comment is typed and left with team.comment, then read back from team.comments"
         },
         {
+          "kind": "unit",
+          "file": "plugins/team/test/feed.test.ts",
+          "test": "a comment names the installation its author came from, as each reader sees it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/team-ui.effect.test.ts",
+          "test": "scene: a comment shows its author’s picture once read, and an author the answer does not place shows the name alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/scenes.test.ts",
+          "test": "members and note authors wear their pictures, each read as the panel reads it: its own person, or a peer by installation"
+        },
+        {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/team-04-comments-desktop.png",
           "phone": "apps/web/artifacts/team-04-comments-phone.png"

@@ -55,6 +55,11 @@
           "test": "resolves tokens by id or display name, case-insensitively, and ignores unknown tokens"
         },
         {
+          "kind": "unit",
+          "file": "plugins/inbox/test/notifications-ui.effect.test.ts",
+          "test": "a mention or a reply leads with its writer’s picture once read, and its dot without one"
+        },
+        {
           "kind": "cli",
           "recording": "apps/cli/artifacts/health-inbox.txt"
         },
