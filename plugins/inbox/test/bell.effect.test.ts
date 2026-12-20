@@ -164,6 +164,37 @@ describe('the inbox bell', () => {
     }),
   )
 
+  it.effect('a reply’s row opens its thread at the discussion: the message or tool call it hangs on comes into view', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted(true)
+      const replies = [
+        {
+          item: item({ id: 'r1', kind: 'replied', needsYou: true, title: 'sam replied to your comment', anchor: { kind: 'message', id: 'm1' } }),
+          threadTitle: 'Review',
+        },
+        {
+          item: item({ id: 'r2', kind: 'replied', needsYou: true, title: 'sam replied to your comment', anchor: { kind: 'toolCall', id: 'call-1' } }),
+          threadTitle: 'Review',
+        },
+      ]
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows: replies, now }))
+      s.expect(Locator.inside(Locator.attr('data-inbox-row', 'r1'), Locator.attr('aria-label', 'Replied'))).toHaveText('↩')
+      s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'r1' }))
+        .emitted(
+          IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }),
+          IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { messageId: 'm1' } }),
+        )
+        .resolve(Write, BellMessage.Done())
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows: replies, now }))
+      s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 'r2' }))
+        .emitted(
+          IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }),
+          IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'call-1' } }),
+        )
+        .resolve(Write, BellMessage.Done())
+    }),
+  )
+
   it.effect('a failed read says so and how to retry; an empty inbox says it is caught up', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)

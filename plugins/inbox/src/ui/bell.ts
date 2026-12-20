@@ -12,6 +12,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { Array, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type AttentionKind, inboxArchive, inInboxTab, inboxCounts, InboxItem, inboxList, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
 import { settledInbox } from './inbox-feed.ts'
+import { revealOf } from './row-anchor.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
@@ -211,6 +212,7 @@ const kinds = {
   needsApproval: { mark: '?', label: 'Needs approval', tone: 'warning' },
   failed: { mark: '!', label: 'Failed', tone: 'danger' },
   mentioned: { mark: '@', label: 'Mentioned you', tone: 'accent' },
+  replied: { mark: '↩', label: 'Replied', tone: 'accent' },
   finished: { mark: '✓', label: 'Finished', tone: 'success' },
   notification: { mark: '•', label: 'Notice', tone: 'neutral' },
 } as const satisfies Record<AttentionKind, { readonly mark: string; readonly label: string; readonly tone: string }>
@@ -572,11 +574,9 @@ export const InboxBellNoDeps = Def.make({
       // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
       const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
       if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
-      return read.emit(
-        row.item.thread === null
-          ? IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} })
-          : IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }),
-      )
+      if (row.item.thread === null) return read.emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
+      // A comment's row opens at its discussion: the message or tool call it hangs on comes into view.
+      return read.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }), ...revealOf(row.item.anchor))
     },
     PressedRead: ($, { ids }) => $.evolve(readNow($.model, ids)).run(Write.make({ write: 'read', ids })),
     PressedArchive: ($, { id }) => $.evolve({ rows: $.model.rows?.filter(row => row.item.id !== id) ?? null }).run(Write.make({ write: 'archive', ids: [id] })),

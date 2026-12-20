@@ -4,7 +4,7 @@
     {
       "id": "attention-inbox",
       "title": "One inbox for everything that needs you",
-      "summary": "Approvals waiting on you, failed and finished runs, mentions and notifications land in one per-participant queue, derived from real run and message events so it never polls. A run keeps one row per recipient and the row follows the run's state instead of piling up; leaving those states removes it. An approval asks only the people who may decide it (the resolver's Deciders: the creator, the turn's starter and the shares that may approve) and clears for all of them once anyone answers.",
+      "summary": "Approvals waiting on you, failed and finished runs, mentions, replies in your comment discussions and notifications land in one per-participant queue, derived from real run and message events so it never polls. A run keeps one row per recipient and the row follows the run's state instead of piling up; leaving those states removes it. An approval asks only the people who may decide it (the resolver's Deciders: the creator, the turn's starter and the shares that may approve) and clears for all of them once anyone answers.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["inbox.list", "inbox.watch", "inbox.counts", "notifications.send"],
       "settings": ["inbox.directory"],
@@ -33,6 +33,11 @@
           "kind": "unit",
           "file": "plugins/inbox/test/inbox.test.ts",
           "test": "a message mentioning @id or @name creates a mentioned row for that participant only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/replies.test.ts",
+          "test": "reach each person in the discussion who still reads the thread, under the Replies category, never the replier"
         },
         {
           "kind": "unit",

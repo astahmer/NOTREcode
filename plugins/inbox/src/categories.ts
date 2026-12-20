@@ -1,14 +1,15 @@
 import { type AttentionKind, type NotificationCategory, type NotificationRoute, type NotificationSource, type NotificationChannel } from './contracts.ts'
 
 /**
- * The six categories an installation starts with: approvals, failures, mentions and plain notifications interrupt a
- * phone; a finished run stays on the desk; a program's own notification is desk-only unless its source is narrowed.
+ * The seven categories an installation starts with: approvals, failures, mentions, replies in a discussion and plain
+ * notifications interrupt a phone; a finished run stays on the desk; a program's own notification is desk-only unless its source is narrowed.
  * `terminal` precedes `notification` so a program's row takes the quieter route; first match wins.
  */
 export const defaultCategories: ReadonlyArray<NotificationCategory> = [
   { id: 'approval', title: 'Approvals', kinds: ['needsApproval'], channels: ['desktop', 'push', 'inApp'], sound: 'Glass' },
   { id: 'failure', title: 'Failures', kinds: ['failed'], channels: ['desktop', 'push', 'inApp'], sound: 'Basso' },
   { id: 'mention', title: 'Mentions', kinds: ['mentioned'], channels: ['desktop', 'push', 'inApp'], sound: 'Ping' },
+  { id: 'reply', title: 'Replies', kinds: ['replied'], channels: ['desktop', 'push', 'inApp'], sound: 'Ping' },
   { id: 'finished', title: 'Finished runs', kinds: ['finished'], channels: ['desktop', 'inApp'], sound: null },
   {
     id: 'terminal',

@@ -172,6 +172,34 @@ describe('the Notifications panel', () => {
     }),
   )
 
+  it.effect('a reply’s title opens its thread at the discussion here; in a new tab it opens the thread alone', () =>
+    Effect.gen(function* () {
+      const reply: InboxItem = {
+        ...ask,
+        id: 'reply-1',
+        kind: 'replied',
+        title: 'sam replied to your comment',
+        body: 'a lock blocks the loop',
+        notification: null,
+        choices: [],
+        answers: [],
+        anchor: { kind: 'message', id: 'm1' },
+      }
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items: [reply] }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      const title = Locator.inside(Locator.attr('data-inbox-item', 'reply-1'), Locator.attr('data-part', 'title'))
+      const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, pointerType: 'mouse' }
+      s.click(title).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
+        IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { messageId: 'm1' } }),
+      )
+      s.fire(title, 'click', { ...pointer, meta: true }).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1', newTab: true, background: true } }),
+      )
+    }),
+  )
+
   // Codex-ask12/13: the chips are the answer; Skip ends their row as a ghost button, its consequence in its tooltip,
   // and runs on one press, unconfirmed.
   it.effect('an ask with chips ends their row with a ghost Skip, its consequence in its tooltip, answered on one press', () =>

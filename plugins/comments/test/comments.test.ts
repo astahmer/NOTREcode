@@ -221,6 +221,59 @@ describe('comments', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a reply gives the discussion’s author and earlier repliers a replied row that opens at it; an @mention there gives only the mention', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Review' })
+          const message = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: text('Use a queue') }).pipe(as('lee'))
+          /** Each person's inbox events, in order: the rows a reply lands. */
+          const inbox = (id: string) =>
+            Effect.gen(function* () {
+              const events = yield* Queue.unbounded<InboxEvent>()
+              yield* kernel.stream(inboxWatch, {}).pipe(
+                Stream.runForEach(event => Queue.offer(events, event)),
+                as(id),
+                Effect.forkScoped,
+              )
+              assert.strictEqual((yield* Queue.take(events))._tag, 'Snapshot')
+              return (kind: string) =>
+                Effect.gen(function* () {
+                  for (;;) {
+                    const event = yield* Queue.take(events)
+                    if (event._tag === 'Upserted' && event.item.kind === kind) return event.item
+                  }
+                }).pipe(Effect.timeout('3 seconds'))
+            })
+          const lees = yield* inbox('lee')
+          const sams = yield* inbox('sam')
+
+          const opened = yield* kernel.invoke(commentsAdd, { thread: thread.id, message: message.id, text: 'why not a lock?' }).pipe(as('lee'))
+          const reply = yield* kernel
+            .invoke(commentsAdd, { thread: thread.id, message: message.id, text: 'a lock blocks the loop', replyTo: opened.id })
+            .pipe(as('sam'))
+          const replied = yield* lees('replied')
+          assert.deepInclude(replied, { thread: thread.id, needsYou: true, title: 'sam replied to your comment', anchor: { kind: 'message', id: message.id } })
+          assert.strictEqual(replied.participant.id, 'lee')
+          assert.include(replied.body, 'a lock blocks the loop')
+
+          // Bob's reply mentions Lee: Lee gets the mention, never a second row for it; Sam, an earlier replier, gets one.
+          yield* kernel.invoke(commentsAdd, { thread: thread.id, message: message.id, text: '@lee agreed', replyTo: reply.id }).pipe(as('bob'))
+          const mentioned = yield* lees('mentioned')
+          assert.deepInclude(mentioned, { title: 'bob mentioned you in a comment', anchor: { kind: 'message', id: message.id } })
+          assert.deepInclude(yield* sams('replied'), { title: 'bob replied in a discussion you are in', anchor: { kind: 'message', id: message.id } })
+          const own = (id: string) => Effect.map(kernel.invoke(inboxList, { status: 'all' }).pipe(as(id)), list => list.items.map(item => item.kind))
+          assert.deepStrictEqual(yield* own('lee'), ['mentioned', 'replied'], 'one row per reply: the mention stands for Bob’s')
+          assert.deepStrictEqual(yield* own('sam'), ['replied'], 'Sam is never told of his own reply')
+          assert.deepStrictEqual(yield* own('bob'), [], 'nor Bob of his')
+        }).pipe(Effect.scoped),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('the watch sends the thread’s comments, then all of them again after each change', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

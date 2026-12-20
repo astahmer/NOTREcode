@@ -42,6 +42,7 @@ import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
 import {
   type AttentionItem,
+  type InboxAnchor,
   type InboxAnswer,
   type AttentionKind,
   attentionKinds,
@@ -100,6 +101,13 @@ interface Mention extends MentionSource {
   readonly text: string
   /** The row's title: "Lee mentioned you in a comment". */
   readonly title: string
+  /** Where in the thread the rows open: the message or tool call the text hangs on. */
+  readonly anchor?: InboxAnchor | undefined
+  /**
+   * On a reply (multiplayer M27): the people already in its discussion, each with their row's title ("Sam replied to your
+   * comment"). Each who may still read the thread gets a `replied` row, unless the text mentions them or they wrote it.
+   */
+  readonly discussion?: ReadonlyArray<{ readonly participant: ParticipantRef; readonly title: string }> | undefined
 }
 
 /**
@@ -431,6 +439,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly body: string
         readonly url: string | null
         readonly source?: NotificationSource | null
+        /** Where in the thread the row opens (a comment's message or tool call). */
+        readonly anchor?: InboxAnchor | undefined
         /** The route this notice takes instead of the category it matches (a settings surface's test notice). */
         readonly route?: NotificationRoute | null
         readonly dedupeKey: string
@@ -439,7 +449,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           const route = input.route ?? routeFor({ categories, kind: input.kind, source: input.source ?? null })
-          const item: AttentionItem = {
+          const row: AttentionItem = {
             id: WallClock.randomId(),
             participant: input.participant,
             thread: input.thread,
@@ -454,6 +464,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             createdAt: at,
             updatedAt: at,
           }
+          const item = input.anchor === undefined ? row : { ...row, anchor: input.anchor }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
           yield* deliver(change.item, input.notify, route)
@@ -686,15 +697,22 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
 
       /**
        * A mention row per mentioned participant, deduplicated by source (a message, a comment) and recipient, never for the
-       * author.
+       * author. Answers the ids it mentioned, so a reply's rows leave them out.
        */
-      const recordMentions = (source: MentionSource & { readonly id: string; readonly text: string; readonly title: (thread: Thread) => string }) =>
+      const recordMentions = (
+        source: MentionSource & {
+          readonly id: string
+          readonly text: string
+          readonly title: (thread: Thread) => string
+          readonly anchor?: InboxAnchor | undefined
+        },
+      ) =>
         Effect.gen(function* () {
-          if (parseMentions(source.text).length === 0) return
+          if (parseMentions(source.text).length === 0) return []
           const thread = yield* threadOf(source.thread)
           const candidates = yield* mentionCandidates(source, thread)
           const mentioned = resolveMentions({ text: source.text, candidates }).filter(candidate => candidate.id !== source.author.id)
-          if (mentioned.length === 0) return
+          if (mentioned.length === 0) return []
           const title = thread === undefined ? 'You were mentioned' : source.title(thread)
           const body = TextKit.clip({ text: source.text, max: 500 })
           yield* withWrites(
@@ -709,13 +727,18 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                   title,
                   body,
                   url: null,
+                  anchor: source.anchor,
                   dedupeKey: `mention:${candidate.id}:${source.id}`,
                   notify: true,
                 }),
               { concurrency: 1, discard: true },
             ),
           )
-        }).pipe(logFailure('could not record a mention'))
+          return mentioned.map(candidate => candidate.id)
+        }).pipe(
+          logFailure('could not record a mention'),
+          Effect.map(ids => ids ?? []),
+        )
 
       const observeMessage = (message: Message) =>
         recordMentions({
@@ -731,8 +754,57 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           : Effect.void
         ).pipe(Effect.as(message))
 
-      /** Another plugin's text (a person's comment) mentions like a message does, under the title it names. */
-      const recordMention = (mention: Mention) => recordMentions({ ...mention, title: () => mention.title })
+      /**
+       * A reply's rows (multiplayer M27): one `replied` row per person already in the discussion, never its author nor
+       * anyone its text mentioned (the mention stands for it), and only while that person may still read the thread, by
+       * the same `threads.get` as them a notification recipient passes. Asked without the replier's transport grant, which
+       * says what the replier's device may call, not what the person reads.
+       */
+      const recordReplies = (mention: Mention, mentioned: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const told = new Set([mention.author.id, ...mentioned])
+          const people = [...new Map((mention.discussion ?? []).map(entry => [entry.participant.id, entry])).values()].filter(
+            entry => !told.has(entry.participant.id),
+          )
+          if (people.length === 0) return
+          const invocation = yield* CurrentInvocation
+          const body = TextKit.clip({ text: mention.text, max: 500 })
+          yield* withWrites(
+            Effect.forEach(
+              people,
+              ({ participant, title }) =>
+                Effect.gen(function* () {
+                  const actor =
+                    participant.installation === null
+                      ? { id: participant.id, kind: participant.kind }
+                      : { id: participant.id, kind: participant.kind, installation: participant.installation }
+                  const reads = yield* threadVisible(mention.thread).pipe(
+                    withInvocation({ ...invocation, participant: actor }),
+                    Effect.provideService(CallerGrant, undefined),
+                    Effect.orElseSucceed(() => false),
+                  )
+                  if (!reads) return
+                  yield* record({
+                    participant,
+                    thread: mention.thread,
+                    runId: null,
+                    kind: 'replied',
+                    title,
+                    body,
+                    url: null,
+                    anchor: mention.anchor,
+                    dedupeKey: `reply:${participant.id}:${mention.id}`,
+                    notify: true,
+                  })
+                }),
+              { concurrency: 1, discard: true },
+            ),
+          )
+        }).pipe(logFailure('could not record a reply'))
+
+      /** Another plugin's text (a person's comment) mentions like a message does, under the title it names, then replies. */
+      const recordMention = (mention: Mention) =>
+        Effect.flatMap(recordMentions({ ...mention, title: () => mention.title }), mentioned => recordReplies(mention, mentioned))
 
       const threadVisible = (thread: string | null) => {
         if (thread === null) return Effect.succeed(true)
