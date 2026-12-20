@@ -1054,7 +1054,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         }
 
         manifests.set(integrity, manifest)
-        return { manifest, entry }
+        return { manifest, entry, tag: fetched.tag }
       }),
     ).pipe(
       Store.orFail('Check the source and the permissions of the NOTREcode home directory.'),
@@ -1062,6 +1062,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     )
 
   const shimFile = (id: string) => path.join(pluginsDirectory, id, `${id}.plugin.ts`)
+
+  const entriesFile = (id: string) => path.join(pluginsDirectory, id, 'lock-entries.json')
 
   const dataDirectory = (id: string) => path.join(pluginsDirectory, id, 'data')
 
@@ -1075,7 +1077,31 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         ? Store.shimText({ id, entry, source })
         : Store.shimText({ id, entry, source, isolation: Grants.isolationGrantOf({ granted, dataDirectory: dataDirectory(id) }) })
       yield* fs.writeFileString(shimFile(id), text)
+      yield* Store.rememberEntry({ file: entriesFile(id), entry })
     })
+
+  /**
+   * After `plugins.revert` served an older shim again, the lock entry (source, resolved commit, integrity) of that version
+   * goes back too, so the pinned commit and hash match the files that serve. The shim names its integrity; the entries a
+   * plugin ever had are recorded beside it. A version with no recorded entry leaves the lock alone.
+   */
+  const followRevert = (result: { readonly _tag: string; readonly plugins?: ReadonlyArray<string> | undefined }) =>
+    Effect.gen(function* () {
+      if (result._tag !== 'Reverted') return
+      const lock = yield* Store.readLock(lockFile)
+      let plugins = lock.plugins
+      for (const id of result.plugins ?? []) {
+        const current = plugins[id]
+        if (current === undefined) continue
+        const shim = yield* Effect.orElseSucceed(fs.readFileString(shimFile(id)), () => '')
+        const served = /^\/\/ integrity (sha256-[0-9a-f]+)$/mu.exec(shim)?.[1]
+        if (served === undefined || served === current.integrity) continue
+        const target = (yield* Store.readEntries(entriesFile(id)))[served]
+        if (target === undefined || !(yield* fs.exists(contentRoot(id, target)))) continue
+        plugins = { ...plugins, [id]: target }
+      }
+      if (plugins !== lock.plugins) yield* Store.writeLock(lockFile, { lockfileVersion: 1, plugins })
+    }).pipe(Store.orFail('Run `notre plugins sync` to make plugins.lock.json match the plugin files.'))
 
   /** `plugins.conformance`: the suite's code loads only when someone asks for a run. */
   const conformance = (input: { readonly plugin: string }) =>
@@ -1244,7 +1270,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       return [[id, entry] as const]
     })
 
-  const update = (input: { readonly id?: string | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
+  const update = (input: {
+    readonly id?: string | undefined
+    readonly grant?: ReadonlyArray<string> | undefined
+    readonly acceptMovedTag?: boolean | undefined
+  }) =>
     Effect.gen(function* () {
       const entries = yield* installedEntries(input.id)
       const collected = yield* collect
@@ -1253,6 +1283,13 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         ([id, entry]) =>
           Effect.gen(function* () {
             const staged = yield* stage({ source: entry.source })
+            const before = entry.resolved.commit
+            const after = staged.entry.resolved.commit
+            if (staged.tag && before !== undefined && after !== undefined && before !== after && input.acceptMovedTag !== true)
+              return yield* Store.failed(
+                `${id}: the tag ${entry.source._tag === 'Git' ? (entry.source.ref ?? '') : ''} moved from ${before} -> ${after} since it was installed`,
+                `Review the new commit, then accept it with \`notre plugins update ${id} --accept-moved-tag\` (every channel takes "acceptMovedTag": true).`,
+              )
             const granted = Grants.merge(entry.grant, input.grant)
             // A new version that asks for more is not loaded until the user grants it again.
             if (collected.known.some(each => each.id === id && each.configured))
@@ -1296,7 +1333,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const present =
         (yield* fs.exists(contentRoot(id, entry))) &&
         (yield* Store.orFail('Check the plugin directory.')(Store.contentHash(contentRoot(id, entry)))) === entry.integrity
-      if (!present) yield* stage({ source: entry.source, pin: entry })
+      if (!present) {
+        // Staging keeps a directory that is already there: edited content goes first, so the locked bytes replace it.
+        yield* fs.remove(contentRoot(id, entry), { recursive: true, force: true })
+        yield* stage({ source: entry.source, pin: entry })
+      }
       yield* writeShim(id, entry)
       results.push({ id, integrity: entry.integrity, fetched: !present })
     }
@@ -1548,6 +1589,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     asset,
     install,
     update,
+    followRevert,
     sync,
     remove,
     permissions,

@@ -399,13 +399,22 @@ export const add = defineCliCommand({
     installWith({ source: args.source, path: flags.path, disabled: false, onboard: true, grant: flags.grant ?? [], yes: flags.yes === true }),
 })
 
-const updateWith = (options: { readonly id: string | undefined; readonly grant: ReadonlyArray<string>; readonly yes: boolean }) =>
+const updateWith = (options: {
+  readonly id: string | undefined
+  readonly grant: ReadonlyArray<string>
+  readonly yes: boolean
+  readonly acceptMovedTag: boolean
+}) =>
   changed(
     Effect.gen(function* () {
       const caller = yield* Caller
       const out = yield* Output
       const results = yield* withGrant(options, grant =>
-        caller.invokeTyped(pluginsUpdate, { ...(options.id === undefined ? {} : { id: options.id }), ...(grant.length === 0 ? {} : { grant }) }),
+        caller.invokeTyped(pluginsUpdate, {
+          ...(options.id === undefined ? {} : { id: options.id }),
+          ...(grant.length === 0 ? {} : { grant }),
+          ...(options.acceptMovedTag ? { acceptMovedTag: true } : {}),
+        }),
       )
       yield* render(
         results,
@@ -422,9 +431,15 @@ export const update = defineCliCommand({
   args: Schema.Struct({
     id: Schema.optionalKey(Schema.String.annotate({ description: 'Plugin id; default: every installed plugin.' })),
   }),
-  flags: Schema.Struct({ grant: grantFlag, yes: yesFlag }),
+  flags: Schema.Struct({
+    grant: grantFlag,
+    yes: yesFlag,
+    'accept-moved-tag': Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Take the new commit of a git tag that moved since it was installed (refused otherwise).' }),
+    ),
+  }),
   prepare: bootedProfile,
-  run: ({ args, flags }) => updateWith({ id: args.id, grant: flags.grant ?? [], yes: flags.yes === true }),
+  run: ({ args, flags }) => updateWith({ id: args.id, grant: flags.grant ?? [], yes: flags.yes === true, acceptMovedTag: flags['accept-moved-tag'] === true }),
 })
 
 export const remove = defineCliCommand({

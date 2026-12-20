@@ -241,8 +241,14 @@ export const pluginsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
+    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. A git tag that now points at another commit is refused (PluginOperationFailed naming both commits) until `acceptMovedTag: true`; a moved branch updates. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.optionalKey(Schema.String),
+    grant: Schema.optionalKey(Schema.Array(GrantToken)),
+    acceptMovedTag: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Take the new commit of a git tag that moved since it was installed. No default: without it such an update is refused.',
+    }),
+  }),
   output: Schema.Array(Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String, changed: Schema.Boolean })),
   error: PluginManagerError,
 })
@@ -255,6 +261,17 @@ export const pluginsSync = defineOperation({
     'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ id: Schema.String, integrity: Schema.String, fetched: Schema.Boolean })),
+  error: PluginManagerError,
+})
+
+/** Called by the plugin host after `plugins.revert`, only when the manager is loaded: the lock entry follows the files back. */
+export const pluginsFollowRevert = defineOperation({
+  id: 'plugins.followRevert',
+  kind: 'mutation',
+  description:
+    'Put the lock entry (source, resolved commit, integrity) of a reverted plugin version back in plugins.lock.json, so the pin matches the files that serve. The plugin host calls it after plugins.revert; it never runs on its own request.',
+  input: Schema.Struct({ _tag: Schema.String, plugins: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  output: Schema.Void,
   error: PluginManagerError,
 })
 
@@ -1559,6 +1576,7 @@ export const operations = [
   pluginsInstall,
   pluginsUpdate,
   pluginsSync,
+  pluginsFollowRevert,
   pluginsRemove,
   pluginsEnable,
   pluginsDisable,

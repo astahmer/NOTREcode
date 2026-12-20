@@ -1,60 +1,16 @@
 import { Effect, FileSystem, Path, Record, Schema } from 'effect'
-import * as Digest from 'effect/crypto/Digest'
 import type { IsolationGrant } from '@notrecode/plugin-host'
 import { ConfigFile, type JsonObject } from '@notrecode/runtime/config-file'
-import { Lockfile, type LockEntry, PluginOperationFailed } from './contracts.ts'
+import { contentDirectory, contentHash, listFiles } from '@notrecode/runtime/content-hash'
+import { Lockfile, LockEntry, PluginOperationFailed } from './contracts.ts'
 
 const { failed, readJsonObject, writeText, writeJson, snapshot, restore, pluginSettings, withPluginSetting, describeChange } = ConfigFile
-
-const encoder = new TextEncoder()
-
-/** Never part of a plugin's content: VCS metadata and installed dependencies. */
-const skipped = new Set(['.git', 'node_modules', '.DS_Store'])
 
 /** Any platform or crypto failure becomes a `PluginOperationFailed` with the recovery path. */
 const orFail =
   (hint: string) =>
   <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.mapError(effect, error => (error instanceof PluginOperationFailed ? error : failed(error.message, hint)))
-
-/** Relative POSIX paths of every file under `root`, sorted, without `.git` and `node_modules`. */
-const listFiles = Effect.fn('files list')(function* (root: string) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const out: Array<string> = []
-  const walk = (relative: string): Effect.Effect<void, import('effect').PlatformError.PlatformError> =>
-    Effect.gen(function* () {
-      const entries = yield* fs.readDirectoryEntries(path.join(root, relative))
-      for (const entry of [...entries].sort((left, right) => left.name.localeCompare(right.name))) {
-        if (skipped.has(entry.name)) continue
-        const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-        if (entry.type === 'Directory') yield* walk(child)
-        else if (entry.type === 'File') out.push(child)
-      }
-    })
-  yield* walk('')
-
-  return out
-})
-
-/** `sha256-<hex>` over each file's relative path and content hash: the same tree gives the same integrity anywhere. */
-const contentHash = Effect.fn('content hash')(function* (root: string) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const digest = yield* Digest.Digest
-  const files = yield* listFiles(root)
-  const lines = yield* Effect.forEach(
-    files,
-    file =>
-      Effect.map(
-        Effect.flatMap(fs.readFile(path.join(root, file)), bytes => digest.digestHex(Digest.sha256, bytes)),
-        hash => `${file}\0${hash}`,
-      ),
-    { concurrency: 16 },
-  )
-
-  return `sha256-${yield* digest.digestHex(Digest.sha256, encoder.encode(lines.join('\n')))}`
-})
 
 const copyTree = Effect.fn('copy tree')(function* (options: { readonly from: string; readonly to: string }) {
   const fs = yield* FileSystem.FileSystem
@@ -111,7 +67,26 @@ const writeLock = (file: string, lock: Lockfile) =>
     )}\n`,
   )
 
-const contentDirectory = (integrity: string) => `content/${integrity.slice('sha256-'.length, 'sha256-'.length + 16)}`
+/** Every lock entry a plugin ever had, by integrity: what `plugins.revert` needs to write the lock of a version it serves again. */
+const LockEntries = Schema.Record(Schema.String, LockEntry)
+const decodeEntries = Schema.decodeUnknownEffect(Schema.fromJsonString(LockEntries))
+const encodeEntries = Schema.encodeSync(Schema.fromJsonString(LockEntries))
+
+const readEntries = Effect.fn('lock entries read')(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(file))) return {}
+  // A damaged record only costs the revert its lock rewrite, never the install that wrote it.
+  return yield* Effect.orElseSucceed(
+    Effect.flatMap(fs.readFileString(file), text => decodeEntries(text)),
+    (): Record<string, LockEntry> => ({}),
+  )
+})
+
+const rememberEntry = Effect.fn('lock entry remember')(function* (options: { readonly file: string; readonly entry: LockEntry }) {
+  const fs = yield* FileSystem.FileSystem
+  const known = yield* readEntries(options.file)
+  yield* fs.writeFileString(options.file, encodeEntries({ ...known, [options.entry.integrity]: options.entry }))
+})
 
 /**
  * The plugin file the plugin host loads for an installed plugin. It points at an immutable, content-addressed directory,
@@ -179,5 +154,7 @@ export class Store {
   static readonly writeLock = writeLock
   static readonly contentDirectory = contentDirectory
   static readonly shimText = shimText
+  static readonly readEntries = readEntries
+  static readonly rememberEntry = rememberEntry
   static readonly describeChange = describeChange
 }
