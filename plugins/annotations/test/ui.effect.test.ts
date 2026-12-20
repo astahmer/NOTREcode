@@ -45,7 +45,15 @@ describe('the composer chip', () => {
     assert.strictEqual(selectionLayer.slot, 'thread.body')
     assert.deepStrictEqual(
       pageCommands.map(command => command.id),
-      ['page.annotations.add', 'page.annotations.edit', 'page.annotations.remove', 'page.annotations.list', 'page.annotations.reveal', 'page.annotations.send'],
+      [
+        'page.annotations.add',
+        'page.annotations.edit',
+        'page.annotations.remove',
+        'page.annotations.list',
+        'page.annotations.reveal',
+        'page.annotations.send',
+        'page.annotations.discuss',
+      ],
     )
   })
 

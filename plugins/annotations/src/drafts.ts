@@ -11,6 +11,7 @@ import {
   AnnotationLimit,
   AnnotationNotFound,
   type annotationsAdd,
+  type annotationsDiscuss,
   AnnotationSendFailed,
   type AnnotationStorageFailure,
   AnnotationThreadUnknown,
@@ -80,6 +81,37 @@ const mayQueue = (thread: string) =>
     ),
   )
 
+/** Whether a plugin answering `id` is loaded: an optional plugin is reached by id, never imported. */
+const loaded = (id: string) => Effect.flatMap(Kernel, kernel => Effect.map(kernel.operations, operations => operations.some(operation => operation.id === id)))
+
+/** Where the people's discussions live (multiplayer M7, M13). */
+const commentsAdd = 'comments.add'
+
+/** The quoted words as a Markdown quote, one `> ` per line. */
+const quoted = (text: string) =>
+  text
+    .split('\n')
+    .map(line => `> ${line}`)
+    .join('\n')
+
+/**
+ * What `comments.add` gets for one draft, or undefined when it has no anchor a discussion can hang on: a line of the
+ * thread's change as the file reads now (`path:line`, the draft's first line, where the Review panel draws it), or the
+ * message its passage was selected in. A removed line (`old`) is in no file any more, and a passage outside a message
+ * has nothing to hang on: both stay drafts.
+ */
+const discussionOf = (thread: string, draft: Annotation): Record<string, unknown> | undefined => {
+  if (draft.path !== '') {
+    if (draft.side === 'old') return undefined
+    const lines = draft.endLine > draft.startLine ? `Lines ${String(draft.startLine)}–${String(draft.endLine)}: ` : ''
+    // The anchor quotes the line itself; a range names the lines it covers.
+    const text = draft.comment === '' ? quoted(draft.text) : draft.comment
+    return { thread, path: draft.path, line: draft.startLine, text: `${lines}${text}` }
+  }
+  if (draft.messageId === '') return undefined
+  return { thread, message: draft.messageId, text: draft.comment === '' ? quoted(draft.text) : `${quoted(draft.text)}\n\n${draft.comment}` }
+}
+
 const notFound = (id: string) =>
   new AnnotationNotFound({
     message: `no draft annotation ${id} on this thread`,
@@ -111,8 +143,9 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     const owner = yield* ownerOf(request.threadId)
 
     const canSend = yield* mayQueue(request.threadId)
+    const canDiscuss = !canSend && (yield* loaded(commentsAdd))
 
-    return { threadId: owner.thread, annotations: yield* store.list(owner), canSend } satisfies AnnotationListing
+    return { threadId: owner.thread, annotations: yield* store.list(owner), canSend, canDiscuss } satisfies AnnotationListing
   })
 
   const add = Effect.fn('annotations add')(function* (request: typeof annotationsAdd.input.Type) {
@@ -329,5 +362,41 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     return { threadId: target.id, messageId: message.id }
   })
 
-  return { list, add, update, remove, reveal, send, watch, quotesFor, sent, restore }
+  /**
+   * The drafts as people's discussions (multiplayer M15): each one, in order, is a `comments.add` as the caller, so the
+   * members guard decides it as `comment` and a file line is read with the caller's own rights. Nothing reaches the
+   * thread's messages, which are what the agent reads. A draft that cannot be anchored or posted stays, for the person to
+   * delete or for someone who may send it to the agent.
+   */
+  const discuss = Effect.fn('annotations discuss')(function* (request: typeof annotationsDiscuss.input.Type) {
+    const owner = yield* ownerOf(request.threadId)
+    const drafts = yield* store.list(owner)
+    if (drafts.length === 0)
+      return yield* new AnnotationNotFound({
+        message: 'no draft annotations on this thread to send',
+        hint: 'Comment on lines in the Files panel or select a passage of the thread first; `notre annotations list <thread>` names the drafts.',
+      })
+    if (!(yield* loaded(commentsAdd)))
+      return yield* new AnnotationSendFailed({
+        message: 'no comments plugin is loaded to hold the discussions',
+        hint: 'Turn on the comments plugin, or ask someone who may send to the agent to send them.',
+      })
+    const kernel = yield* Kernel
+    const posted: Array<string> = []
+    for (const draft of drafts) {
+      const discussion = discussionOf(owner.thread, draft)
+      if (discussion === undefined) continue
+      const added = yield* kernel.invokeEncoded(commentsAdd, discussion).pipe(
+        Effect.as(true),
+        Effect.catch(error => Effect.as(Effect.logWarning('a draft annotation stayed: its discussion could not be added', error), false)),
+      )
+      if (added) posted.push(draft.id)
+    }
+    yield* store.remove(owner, posted)
+    const left = yield* answer(owner)
+
+    return { ...left, posted: posted.length }
+  })
+
+  return { list, add, update, remove, reveal, send, discuss, watch, quotesFor, sent, restore }
 }

@@ -1,0 +1,39 @@
+$ notre annotations add <thread> --text "const step5 = retry(fetch)" --comment "Should this retry be capped?" --path src/retry.ts --start-line 5
+1	ef45b4e5	const step5 = retry(fetch)	— Should this retry be capped?
+
+$ notre annotations discuss <thread>
+1 sent to people on <thread>
+no draft annotations on <thread>
+
+$ notre comments list <thread> --json
+{
+  "thread": "<thread>",
+  "comments": [
+    {
+      "id": "20edee89-9f4e-411e-adb0-a8e958afff5b",
+      "thread": "<thread>",
+      "anchor": {
+        "kind": "diffLine",
+        "id": "src/retry.ts:5",
+        "excerpt": "const step5 = retry(fetch)",
+        "rev": "a920a54ffd630835"
+      },
+      "anchorState": "unknown",
+      "parent": null,
+      "author": {
+        "id": "local",
+        "kind": "human",
+        "installation": null,
+        "name": "<you>"
+      },
+      "text": "Should this retry be capped?",
+      "createdAt": 1797781196066,
+      "resolvedAt": null,
+      "resolvedBy": null
+    }
+  ],
+  "canComment": true
+}
+
+$ notre threads messages <thread>
+no messages yet; post one with `notre threads send <thread> "<text>"`

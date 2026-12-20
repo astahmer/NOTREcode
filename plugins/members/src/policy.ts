@@ -108,6 +108,7 @@ export const defaultOperationRights = {
   'comments.resolve': 'comment',
   // Line comments (multiplayer M14, D53): drafts are the caller's own on the thread, so even listing them is commenting;
   // a viewer has none. Sending them is a message to the agent, so `queue`, on the thread `to` moves them to as well.
+  // Sending them to people (M15) adds the comments' discussions, so `comment`, like `comments.add` each one makes.
   'annotations.list': 'comment',
   'annotations.watch': 'comment',
   'annotations.add': 'comment',
@@ -115,6 +116,7 @@ export const defaultOperationRights = {
   'annotations.remove': 'comment',
   'annotations.reveal': 'comment',
   'annotations.send': 'queue',
+  'annotations.discuss': 'comment',
   'messages.send': 'queue',
   // The thread's message queue (multiplayer M9): a queued message is a send that waits for the turn, and sending one now
   // is a steer or a new turn.

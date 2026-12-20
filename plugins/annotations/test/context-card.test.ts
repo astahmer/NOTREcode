@@ -8,11 +8,12 @@ import { annotationsCard } from '../src/ui-metadata.ts'
  * The context column's Annotations card (owner 2026-12-17, item 2), drawn from an `annotations.list` answer encoded with
  * the operation's own output Schema, so a field the card names that the answer lost fails here.
  */
-const answer = (annotations: ReadonlyArray<{ readonly id: string; readonly text: string; readonly comment: string }>, canSend = true) =>
+const answer = (annotations: ReadonlyArray<{ readonly id: string; readonly text: string; readonly comment: string }>, canSend = true, canDiscuss = false) =>
   Schema.decodeUnknownSync(Schema.Json)(
     Schema.encodeSync(annotationsList.output)({
       threadId: 't1',
       canSend,
+      canDiscuss,
       annotations: annotations.map((each, index) => ({
         ...each,
         index: index + 1,
@@ -62,6 +63,23 @@ describe('the Annotations card', () => {
     assert.deepStrictEqual(
       card?.actions.map(action => action.command),
       ['page.annotations.list'],
+    )
+  })
+
+  // Multiplayer M15: a commenter's drafts go to the people sharing the thread, never to the agent.
+  it('offers a commenter Send to people in Send’s place', () => {
+    const card = ContextCards.view({
+      now: 0,
+      card: annotationsCard,
+      answer: answer([{ id: 'a1', text: 'the retry loop', comment: 'cap it at three' }], false, true),
+      threadId: 't1',
+    })
+    assert.deepStrictEqual(
+      card?.actions.map(action => [action.title, action.command]),
+      [
+        ['Send to people', 'page.annotations.discuss'],
+        ['Show all', 'page.annotations.list'],
+      ],
     )
   })
 
