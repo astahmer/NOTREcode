@@ -237,17 +237,25 @@ const ThreadTitle = Schema.Struct({ title: Schema.String })
 const Explained = Schema.Struct({ message: Schema.String, hint: Schema.String })
 const WithMessage = Schema.Struct({ message: Schema.String })
 
+/** The kernel wraps a plugin's refusal in `OperationFailed`, whose own message is empty: the answer is the inner one. */
+const Wrapped = Schema.Struct({ error: Explained })
+
 /**
  * Why `invites.admit` refused, as the approver reads it: its own message and hint (no manage right, members off), or
- * the plain fact that invites is off, which a View or Comment approval needs.
+ * the plain fact that invites is off, which a View or Comment approval needs. Never an empty message.
  */
 const admitFailure = (error: unknown): WebFailure => {
-  const explained = Schema.decodeUnknownOption(Explained)(error)
-  if (Option.isSome(explained)) return failure(explained.value.message, explained.value.hint)
-  const message = Option.match(Schema.decodeUnknownOption(WithMessage)(error), { onNone: () => 'unexpected answer', onSome: found => found.message })
+  const explained = Option.orElse(
+    Option.map(Schema.decodeUnknownOption(Wrapped)(error), wrapped => wrapped.error),
+    () => Schema.decodeUnknownOption(Explained)(error),
+  )
+  if (Option.isSome(explained) && explained.value.message.trim() !== '') return failure(explained.value.message, explained.value.hint)
+  const message = Option.match(Schema.decodeUnknownOption(WithMessage)(error), { onNone: () => '', onSome: found => found.message.trim() })
   return failure(
-    `the guest for this request could not be admitted: ${message}`,
-    'View and Comment need the invites and members plugins (`notre plugins enable invites members`); or approve as the owner.',
+    `the guest for this request could not be admitted${message === '' ? '' : `: ${message}`}`,
+    Option.isSome(explained)
+      ? 'Check that the thread it names still exists (`notre web requests` shows it, `notre threads get <id>` reads it); if not, deny the request.'
+      : 'View and Comment need the invites and members plugins (`notre plugins enable invites members`); or approve as the owner.',
   )
 }
 

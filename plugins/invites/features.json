@@ -419,6 +419,11 @@
           "test": "removing the admitted person in Share ends their session"
         },
         {
+          "kind": "unit",
+          "file": "plugins/invites/test/access-request.test.ts",
+          "test": "an approver who may not invite to the thread reads why, and nothing is granted"
+        },
+        {
           "kind": "system",
           "file": "plugins/invites/test/access-request.system.test.ts",
           "test": "Bea asks to view; Sam approves from his inbox; she reads live, never writes, and Remove in Share ends her view"

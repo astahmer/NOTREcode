@@ -4,7 +4,19 @@ import { messagesList, threadsGet } from '@notrecode/threads/contracts'
 import { webAccessRequests, webApproveAccess, webRequestAccess, webRequestStatus } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
 import { invitesList } from '../src/index.ts'
-import { as, createThread, database, failureText, guestSessions, invitesKernel, invitesKernelWithoutMembers, revokeInvite, root, send } from './harness.ts'
+import {
+  alice,
+  as,
+  createThread,
+  database,
+  failureText,
+  guestSessions,
+  invitesKernel,
+  invitesKernelWithoutMembers,
+  revokeInvite,
+  root,
+  send,
+} from './harness.ts'
 
 /**
  * Asking for one thread from the sign-in page (multiplayer M32, D91–D92): a person on `/?thread=<id>` asks to View (the
@@ -172,8 +184,20 @@ describe('web-auth: a request for one thread asks for a role', () => {
       const thread = yield* createThread(kernel, root, 'Review')
       const asked = yield* ask(kernel, { thread: thread.id })
       const refused = yield* Effect.exit(kernel.invoke(webApproveAccess, { id: asked.matchCode }).pipe(withInvocation(root)))
-      assert.isTrue(Exit.isFailure(refused))
+      assert.include(failureText(refused), 'membership is not loaded', 'the approver reads why, not an empty refusal')
       assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: asked.requestId }))._tag, 'Pending')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an approver who may not invite to the thread reads why, and nothing is granted', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Review')
+      const asked = yield* ask(kernel, { thread: thread.id })
+      const refused = yield* Effect.exit(kernel.invoke(webApproveAccess, { id: asked.matchCode }).pipe(withInvocation(alice)))
+      assert.include(failureText(refused), 'only the installation owner can invite', 'the refusal names its reason')
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: asked.requestId }))._tag, 'Pending')
+      assert.lengthOf((yield* kernel.invoke(invitesList, {}).pipe(withInvocation(root))).invites, 0, 'no invitation was made')
     }).pipe(Effect.provide(database)),
   )
 })
