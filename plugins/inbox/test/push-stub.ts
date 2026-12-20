@@ -49,6 +49,8 @@ interface ReceivedPush {
   readonly subject: string | undefined
   /** The decrypted JSON payload, when the stub got that far. */
   readonly payload: PushPayload | undefined
+  /** The decrypted plaintext as sent, so a test proves what the push service could read and nothing more. */
+  readonly raw: string | undefined
   /** Why the stub refused the request, when it did: a test failure reads this instead of guessing. */
   readonly problem: string | undefined
 }
@@ -126,7 +128,7 @@ const verifyVapid = (
 const decryptBody = (
   body: Uint8Array,
   subscription: StubSubscription,
-): Effect.Effect<PushPayload, CryptoError.CryptoError | string, KeyAgreement.KeyAgreement | Kdf.Kdf | Aead.Aead> =>
+): Effect.Effect<{ readonly payload: PushPayload; readonly raw: string }, CryptoError.CryptoError | string, KeyAgreement.KeyAgreement | Kdf.Kdf | Aead.Aead> =>
   Effect.gen(function* () {
     if (body.length < 16 + 4 + 1 + 65 + 16) return yield* Effect.fail('the body is shorter than one aes128gcm record')
     const salt = body.slice(0, 16)
@@ -156,9 +158,9 @@ const decryptBody = (
     const plaintext = yield* aead.decrypt(cek, sealed, { nonce })
     // One record: the last byte is the padding delimiter 0x02 (RFC 8188 §2).
     if (plaintext[plaintext.length - 1] !== 0x02) return yield* Effect.fail('the record has no 0x02 padding delimiter')
-    return yield* Schema.decodeUnknownEffect(PayloadJson)(text.decode(plaintext.slice(0, -1))).pipe(
-      Effect.mapError(() => 'the decrypted record is not a push payload'),
-    )
+    const raw = text.decode(plaintext.slice(0, -1))
+    const payload = yield* Schema.decodeUnknownEffect(PayloadJson)(raw).pipe(Effect.mapError(() => 'the decrypted record is not a push payload'))
+    return { payload, raw }
   })
 
 /**
@@ -178,7 +180,12 @@ export const makePushStub = (options: { readonly vapidPublicKey: string }) =>
       Effect.gen(function* () {
         const url = new URL(request.url, 'http://stub')
         const subscription = subscriptions.get(url.pathname)
-        const capture = (status: number, payload: PushPayload | undefined, checked: Checked | undefined, reason: string | undefined) => {
+        const capture = (
+          status: number,
+          decrypted: { readonly payload: PushPayload; readonly raw: string } | undefined,
+          checked: Checked | undefined,
+          reason: string | undefined,
+        ) => {
           const entry: ReceivedPush = {
             path: url.pathname,
             method: request.method,
@@ -189,7 +196,8 @@ export const makePushStub = (options: { readonly vapidPublicKey: string }) =>
             urgency: request.headers['urgency'],
             audience: checked?.audience,
             subject: checked?.subject,
-            payload,
+            payload: decrypted?.payload,
+            raw: decrypted?.raw,
             problem: reason,
           }
           received.push(entry)

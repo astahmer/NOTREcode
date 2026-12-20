@@ -194,6 +194,11 @@ export class PreferenceRules {
     readonly subject: NotificationSubjectRef | undefined
     readonly channel: string
     readonly device: string | undefined
+    /**
+     * An opt-in channel (email) answers muted until a rule turns it on: a mailbox is outside the installation, so a
+     * person chooses what reaches it. Absent, the channel is on by default like every interruption channel.
+     */
+    readonly optIn?: boolean | undefined
   }): PreferenceDecisionResult => {
     const applicable = input.rules.filter(rule => covers({ rule, ...input }))
     if (applicable.some(rule => rule.decision === 'unavailable')) return { decision: 'unavailable', reason: 'permission' }
@@ -201,6 +206,9 @@ export class PreferenceRules {
       (best, rule) => (best === undefined || compareSpecificity(specificity(rule), specificity(best)) > 0 ? rule : best),
       undefined,
     )
+    // Only a rule that names the opt-in channel itself turns it on: an "every channel" rule was written before it existed.
+    const optedOut = input.optIn === true && (winner === undefined || (winner.channel === '*' && winner.decision === 'enabled'))
+    if (optedOut) return { decision: 'muted', reason: 'default' }
     if (winner === undefined) return { decision: 'enabled', reason: 'default' }
     return winner.decision === 'muted' ? { decision: 'muted', reason: 'mute' } : { decision: 'enabled', reason: 'preference' }
   }

@@ -9,11 +9,24 @@ import { SettingsText } from '../settings-text.ts'
  * hours to one section per interruption channel (each kind with whether it reaches you there) to the items muted from
  * their own menu. `q` turns quiet hours on (every day, 22:00–08:00, in this terminal's zone) or off, `b` flips whether
  * blocking notifications break through, `t` flips one kind on one channel, `u` unmutes an item; every key is one write
- * and the screen reloads to the router's answer.
+ * and the screen reloads to the router's answer. Each push device (a phone's installed app, a browser) then gets its own
+ * section with the same keys scoped to it: its quiet hours (or the account's it follows) and its push rows, which can
+ * only be quieter than the account's.
  */
 
-const QuietRow = Schema.Struct({ quiet: Schema.NullOr(QuietHours) })
-const CellRow = Schema.Struct({ kind: Schema.String, channel: Schema.String, on: Schema.Boolean, unavailable: Schema.Boolean })
+/** A row's window and scope: `device` absent for the account; `follows` is the account window a device without its own uses. */
+const QuietRow = Schema.Struct({
+  quiet: Schema.NullOr(QuietHours),
+  device: Schema.optionalKey(Schema.String),
+  follows: Schema.optionalKey(Schema.NullOr(QuietHours)),
+})
+const CellRow = Schema.Struct({
+  kind: Schema.String,
+  channel: Schema.String,
+  on: Schema.Boolean,
+  unavailable: Schema.Boolean,
+  device: Schema.optionalKey(Schema.String),
+})
 const decodeCell = Schema.decodeUnknownOption(CellRow)
 const MutedRow = Schema.Struct({ subject: NotificationSubjectRef })
 
@@ -21,6 +34,15 @@ const MutedRow = Schema.Struct({ subject: NotificationSubjectRef })
 export const quietOn = (zone: string): QuietHours => SettingsText.defaultQuiet(zone)
 
 const terminalZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+const quietDetail = (quiet: QuietHours) =>
+  `${SettingsText.quietSummary(quiet)} · ${quiet.breakthrough === false ? 'nothing breaks through' : 'blocking breaks through'}`
+
+/** The write's device field: absent for the account row, so an account write reads as it always did. */
+const scope = (device: string | undefined) => (device === undefined ? {} : { device })
+
+/** A window as a write carries it: a fresh copy, never the decoded row's frozen arrays. */
+const copyQuiet = (quiet: QuietHours): QuietHours => ({ ...quiet, days: [...quiet.days] })
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const view = ScreenSpecs.decode(PreferencesView, output)
@@ -30,10 +52,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const quietRow: ScreenRow = {
     key: 'quiet',
     label: 'Quiet hours',
-    detail:
-      quiet === undefined
-        ? 'off'
-        : `${SettingsText.quietSummary(quiet)} · ${quiet.breakthrough === false ? 'nothing breaks through' : 'blocking breaks through'}`,
+    detail: quiet === undefined ? 'off' : quietDetail(quiet),
     section: 'quiet hours',
     data: { quiet: quiet === undefined ? null : { ...quiet, days: [...quiet.days] } },
   }
@@ -76,8 +95,35 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
             },
           ],
     )
-  return [quietRow, ...cells, ...muted]
+  const deviceRows = (view.devices ?? []).flatMap((device): ReadonlyArray<ScreenRow> => {
+    const section = device.label ?? `Device ${device.id.slice(0, 8)}`
+    const own = view.quietWindows.find(window => window.device === device.id)?.quiet
+    const deviceQuiet: ScreenRow = {
+      key: `quiet:${device.id}`,
+      label: 'Quiet hours',
+      detail: own !== undefined ? quietDetail(own) : quiet !== undefined ? `uses the account’s: ${SettingsText.quietSummary(quiet)}` : 'off',
+      section,
+      data: { quiet: own === undefined ? null : copyQuiet(own), device: device.id, follows: quiet === undefined ? null : copyQuiet(quiet) },
+    }
+    const pushRows = (view.deviceEffective ?? [])
+      .filter(cell => cell.device === device.id)
+      .map((cell): ScreenRow => {
+        const on = cell.decision === 'enabled'
+        const title = kinds.find(kind => kind.id === cell.kind)?.title ?? cell.kind
+        return {
+          key: `cell:${device.id}/${cell.kind}/${cell.channel}`,
+          label: `${on ? '●' : '○'} ${SettingsText.channelLabel(cell.channel)}: ${title}`,
+          detail: cell.decision === 'unavailable' ? 'not available on this device' : on ? 'on' : 'off',
+          section,
+          data: { kind: cell.kind, channel: cell.channel, on, unavailable: cell.decision === 'unavailable', device: device.id },
+        }
+      })
+    return [deviceQuiet, ...pushRows]
+  })
+  return [quietRow, ...cells, ...deviceRows, ...muted]
 }
+
+const isQuietRow = (row: ScreenRow) => row.key === 'quiet' || row.key.startsWith('quiet:')
 
 /** A box a key can flip: a kind on a channel this device can use. */
 const isCell = (row: ScreenRow) => Option.match(decodeCell(row.data), { onNone: () => false, onSome: cell => !cell.unavailable })
@@ -93,8 +139,13 @@ const rulesScreen: ScreenSpec = {
       key: 'q',
       label: 'Quiet hours on or off',
       operation: 'notifications.setQuietHours',
-      input: row => ({ quiet: ScreenSpecs.decode(QuietRow, row.data).quiet === null ? quietOn(terminalZone()) : null }),
-      appliesTo: row => row.key === 'quiet',
+      input: row => {
+        const decoded = ScreenSpecs.decode(QuietRow, row.data)
+        // A device's own window starts from the account's it followed, so turning it on changes nothing until edited.
+        const starting = decoded.follows == null ? quietOn(terminalZone()) : copyQuiet(decoded.follows)
+        return { quiet: decoded.quiet === null ? starting : null, ...scope(decoded.device) }
+      },
+      appliesTo: isQuietRow,
       confirm: false,
       after: 'reload',
     },
@@ -103,11 +154,12 @@ const rulesScreen: ScreenSpec = {
       label: 'Blocking breaks through',
       operation: 'notifications.setQuietHours',
       input: row => {
-        const quiet = ScreenSpecs.decode(QuietRow, row.data).quiet
+        const decoded = ScreenSpecs.decode(QuietRow, row.data)
+        const quiet = decoded.quiet
         if (quiet === null) throw new Error('quiet hours are off: press q to turn them on first')
-        return { quiet: { ...quiet, days: [...quiet.days], breakthrough: quiet.breakthrough === false } }
+        return { quiet: { ...copyQuiet(quiet), breakthrough: quiet.breakthrough === false }, ...scope(decoded.device) }
       },
-      appliesTo: row => row.key === 'quiet',
+      appliesTo: isQuietRow,
       confirm: false,
       after: 'reload',
     },
@@ -117,7 +169,7 @@ const rulesScreen: ScreenSpec = {
       operation: 'notifications.setPreference',
       input: row => {
         const cell = ScreenSpecs.decode(CellRow, row.data)
-        return { kind: cell.kind, channel: cell.channel, decision: cell.on ? 'muted' : 'enabled' }
+        return { kind: cell.kind, channel: cell.channel, decision: cell.on ? 'muted' : 'enabled', ...scope(cell.device) }
       },
       appliesTo: isCell,
       confirm: false,

@@ -37,7 +37,7 @@ import {
   type RouteRequest,
   type SentTest,
 } from './contracts.ts'
-import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
+import { makePreferencesStore, migrations, type Principal, PreferenceRules, type RuleRecord } from './preferences-store.ts'
 import { notificationRulesSection } from './ui-metadata.ts'
 import { QuietHoursWindow } from './quiet-hours.ts'
 
@@ -68,6 +68,11 @@ export interface NotificationRoutingOptions {
   readonly maxRecipients?: number | undefined
   /** The kinds this installation's producers declared, in the order a settings surface lists them. Default none. */
   readonly kinds?: ReadonlyArray<NotificationKindInfo> | undefined
+  /**
+   * Channels that stay off until the person turns them on for a kind. Default `['email']`: a mailbox is outside the
+   * installation, so nothing reaches it that the person did not route there.
+   */
+  readonly optInChannels?: ReadonlyArray<string> | undefined
 }
 
 const defaultChannels: ReadonlyArray<string> = [inAppChannel]
@@ -89,6 +94,14 @@ const adviceCacheMillis = 5 * 60_000
 const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String, decidedBy: Schema.String })
 const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
 const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device: Schema.String })))
+
+/** The channels a device row narrows: a push reaches one subscription, while desktop and email belong to the account. */
+const deviceChannels: ReadonlySet<string> = new Set(['push'])
+
+/** The web-push plugin's subscription list, reached by id so routing imports no inbox package. */
+const pushListOperation = 'push.list'
+const PushDevices = Schema.Struct({ subscriptions: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.NullOr(Schema.String) })) })
+const decodePushDevices = Schema.decodeUnknownOption(PushDevices)
 
 /**
  * The advice permission is a column on the window row it narrows, so re-saving quiet hours keeps the person's answer
@@ -140,6 +153,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
       const maxRecipients = options.maxRecipients ?? defaultMaxRecipients
       const urgencyAdvice = options.urgencyAdvice ?? 'off'
       const kinds = options.kinds ?? []
+      const optIn = new Set(options.optInChannels ?? ['email'])
       /** Every kind no narrower rule names first, then each declared kind: the rows a settings surface draws. */
       const listedKinds = ['*', ...kinds.map(kind => kind.id)]
       const adviceCache = yield* Ref.make(new Map<string, { readonly advice: UrgencyAdvice; readonly at: number }>())
@@ -168,15 +182,73 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           Effect.withSpan('notification routing read advice permission'),
         )
 
+      /**
+       * The calling person's push devices, as `push.list` answers for them. Without web push loaded (or when it cannot
+       * answer) the list is empty and the settings read as the account alone, as before devices existed.
+       */
+      const pushDevices: Effect.Effect<ReadonlyArray<{ readonly id: string; readonly label: string | null }>, never, Kernel> = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(pushListOperation)))) return []
+        const listed = yield* kernel.invokeEncoded(pushListOperation, {}).pipe(Effect.option)
+        if (Option.isNone(listed)) return []
+        return Option.match(decodePushDevices(listed.value), { onNone: () => [], onSome: decoded => decoded.subscriptions })
+      })
+
+      /**
+       * One kind's answer on one channel for one device: the account answer first, and only when it lets the channel
+       * through does the device's own rule narrow it. That is the order a routed push is asked in, so the grid shows
+       * what a device actually gets.
+       */
+      const deviceDecision = (input: {
+        readonly rules: ReadonlyArray<RuleRecord>
+        readonly kind: string
+        readonly channel: string
+        readonly device: string
+      }) => {
+        const account = PreferenceRules.decide({
+          rules: input.rules,
+          kind: input.kind,
+          subject: undefined,
+          channel: input.channel,
+          device: undefined,
+          optIn: optIn.has(input.channel),
+        })
+        if (account.decision !== 'enabled') return account
+        return PreferenceRules.decide({
+          rules: input.rules,
+          kind: input.kind,
+          subject: undefined,
+          channel: input.channel,
+          device: input.device,
+          optIn: optIn.has(input.channel),
+        })
+      }
+
       /** Everything the calling person's settings read back, and nothing of anybody else's. */
-      const viewFor = (principal: Principal): Effect.Effect<PreferencesView, RoutingStorageFailure> =>
+      const viewFor = (principal: Principal): Effect.Effect<PreferencesView, RoutingStorageFailure, Kernel> =>
         Effect.gen(function* () {
           const rules = yield* store.rules(principal)
           const windows = yield* store.quietWindows(principal)
           const allowed = yield* adviceDevices(principal)
+          const subscribed = yield* pushDevices
+          // A device a row still names after its subscription went away stays listed, so its rows can be cleared.
+          const named = [...rules.map(rule => rule.device), ...windows.map(window => window.device)].filter(
+            (device): device is string => device !== null && !subscribed.some(entry => entry.id === device),
+          )
+          const devices = [...subscribed.map(entry => ({ id: entry.id, label: entry.label })), ...[...new Set(named)].map(id => ({ id, label: null }))]
+          const narrowed = channels.filter(channel => deviceChannels.has(channel))
+          const deviceEffective = devices.flatMap(device =>
+            listedKinds.flatMap(kind =>
+              narrowed.map(channel => ({ device: device.id, kind, channel, ...deviceDecision({ rules, kind, channel, device: device.id }) })),
+            ),
+          )
 
           const effective = listedKinds.flatMap(kind =>
-            channels.map(channel => ({ kind, channel, ...PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined }) })),
+            channels.map(channel => ({
+              kind,
+              channel,
+              ...PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined, optIn: optIn.has(channel) }),
+            })),
           )
           return {
             channels: [...channels],
@@ -190,19 +262,22 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               device: window.device,
               updatedAt: window.updatedAt,
             })),
+            devices,
+            deviceEffective,
           }
         })
 
       /**
        * The device row a setting may write. A local caller may write the account row and any of its own device rows; a
-       * transport caller (a paired device, an MCP session) may only narrow its own device, because nothing yet says
-       * which person a device belongs to.
+       * transport caller (a paired device, an MCP session, another person's browser) may only narrow its own device: its
+       * installation, or one of the push subscriptions it made itself (`push.list` answers only the caller's own).
        */
-      const writableDevice = (invocation: Invocation, device: string | undefined): Effect.Effect<string | null, NotificationSettingDenied> =>
+      const writableDevice = (invocation: Invocation, device: string | undefined): Effect.Effect<string | null, NotificationSettingDenied, Kernel> =>
         Effect.gen(function* () {
           const grant = yield* CallerGrant
           if (grant === undefined) return device ?? null
           if (device !== undefined && device === invocation.participant.installation) return device
+          if (device !== undefined && (yield* pushDevices).some(entry => entry.id === device)) return device
           return yield* Effect.fail(
             new NotificationSettingDenied({
               message: 'a paired device can only write a setting scoped to its own device',
@@ -336,7 +411,14 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             const decided = requested.map((channel): RouteChannelDecision => {
               // A channel this installation has no adapter for cannot deliver, whatever the rules say.
               if (!knownChannels.has(channel)) return { channel, decision: 'suppress', reason: 'permission' }
-              const preference = PreferenceRules.decide({ rules: entry.rules, kind: input.kind, subject: input.subject, channel, device: input.device })
+              const preference = PreferenceRules.decide({
+                rules: entry.rules,
+                kind: input.kind,
+                subject: input.subject,
+                channel,
+                device: input.device,
+                optIn: optIn.has(channel),
+              })
               if (preference.decision !== 'enabled') return { channel, decision: 'suppress', reason: preference.reason }
               // The in-app row is the record a person reads later, so quiet hours silence interruptions only.
               if (!entry.quiet || channel === inAppChannel) return { channel, decision: 'deliver', reason: preference.reason }
@@ -508,7 +590,8 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               const rules = yield* store.rules(principal)
               const kind = input.kind ?? '*'
               const enabled = channels.filter(
-                channel => PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined }).decision === 'enabled',
+                channel =>
+                  PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined, optIn: optIn.has(channel) }).decision === 'enabled',
               )
               const inboxChannels = enabled.flatMap(channel =>
                 channel === inAppChannel ? ['inApp'] : channel === 'desktop' || channel === 'push' ? [channel] : [],

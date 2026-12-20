@@ -22,7 +22,7 @@ const live = <A, E>(body: Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof
 /** The payload the service worker receives; decoding it here is what proves the stub decrypted real JSON. */
 const ReceivedPayload = Schema.Struct({
   title: Schema.String,
-  body: Schema.String,
+  label: Schema.NullOr(Schema.String),
   tag: Schema.String,
   url: Schema.String,
   thread: Schema.NullOr(Schema.String),
@@ -125,7 +125,7 @@ describe('push payload', () => {
     Effect.gen(function* () {
       const encoded = WebPushPayload.encode({
         title: 'A'.repeat(200),
-        body: 'x'.repeat(5_000),
+        label: 'x'.repeat(5_000),
         tag: 'row-1',
         url: '/threads/1',
         thread: 'thread-1',
@@ -134,8 +134,8 @@ describe('push payload', () => {
       })
       assert.isAtMost(encoded.length, 3_993)
       const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ReceivedPayload))(new TextDecoder().decode(encoded))
-      assert.strictEqual(decoded.title, 'A'.repeat(200), 'the title survives, the body gives way')
-      assert.isAbove(decoded.body.length, 3_000)
+      assert.strictEqual(decoded.title, 'A'.repeat(200), 'the title survives, the label gives way')
+      assert.isAbove(decoded.label?.length ?? 0, 3_000)
       assert.strictEqual(decoded.tag, 'row-1')
     }),
   )
@@ -234,7 +234,7 @@ describe('web push subscriptions and delivery against a local push service', () 
         const payload = yield* Schema.decodeUnknownEffect(ReceivedPayload)(received?.payload)
         assert.deepStrictEqual(payload, {
           title: 'notrecode test',
-          body: 'Push notifications reach this device.',
+          label: null,
           tag: 'push-test',
           url: '/',
           thread: null,
@@ -264,7 +264,7 @@ describe('web push subscriptions and delivery against a local push service', () 
         const pushed = yield* Schema.decodeUnknownEffect(ReceivedPayload)((yield* fixture.stub.next).payload)
         assert.deepStrictEqual(pushed, {
           title: 'Build done',
-          body: 'All green',
+          label: null,
           tag: sent.id,
           url: '/',
           thread: null,

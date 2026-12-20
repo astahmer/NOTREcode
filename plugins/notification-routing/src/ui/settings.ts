@@ -49,6 +49,8 @@ export const NotificationRulesMessage = UiSchema.TaggedEnum({
   SubjectUnmuted: { subject: NotificationSubjectRef },
   /** The empty grid's way to an interruption channel: the notification-os setting that turns desktop popups on. */
   OpenedChannels: {},
+  /** The scope picker: `''` for the account, or one device's id; every control below then writes that scope. */
+  ScopePicked: { value: Schema.String },
 })
 export type NotificationRulesMessage = typeof NotificationRulesMessage.Type
 
@@ -84,17 +86,20 @@ export class LoadNotificationRules extends Command.Service<LoadNotificationRules
   )
 }
 
-/** `notifications.setQuietHours` for the account: the whole window, or `null` to turn quiet hours off. */
+/**
+ * `notifications.setQuietHours` for the account, or for one device when `device` is set: the whole window, or `null` to
+ * turn that scope's quiet hours off (a device then follows the account's window again).
+ */
 export class SetQuietHours extends Command.Service<SetQuietHours>()('notification-rules/SetQuietHours', {
-  args: { quiet: Schema.NullOr(QuietHours) },
+  args: { quiet: Schema.NullOr(QuietHours), device: Schema.optionalKey(Schema.String) },
   success: NotificationRulesMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client: Client = yield* KernelClient
 
-      return ({ quiet }) =>
-        client.invoke(notificationsSetQuietHours, { quiet }).pipe(
+      return input =>
+        client.invoke(notificationsSetQuietHours, input).pipe(
           Effect.map(view => NotificationRulesMessage.Saved({ view })),
           Effect.catch(failedTo('Quiet hours were not saved')),
         )
@@ -102,9 +107,9 @@ export class SetQuietHours extends Command.Service<SetQuietHours>()('notificatio
   )
 }
 
-/** `notifications.setPreference` for one kind on one channel, account-wide. */
+/** `notifications.setPreference` for one kind on one channel, account-wide or for one device when `device` is set. */
 export class SetChannelRule extends Command.Service<SetChannelRule>()('notification-rules/SetChannelRule', {
-  args: { kind: Schema.String, channel: Schema.String, decision: Schema.Literals(['enabled', 'muted']) },
+  args: { kind: Schema.String, channel: Schema.String, decision: Schema.Literals(['enabled', 'muted']), device: Schema.optionalKey(Schema.String) },
   success: NotificationRulesMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -175,15 +180,34 @@ const Model = Schema.Struct({
   view: PreferencesView,
   zones: Schema.Array(Schema.String),
   browserZone: Schema.String,
+  /** The device the controls write, or `null` for the account. */
+  device: Schema.NullOr(Schema.String),
 })
 type Model = typeof Model.Type
 
 const emptyView: PreferencesView = { rules: [], quietWindows: [], channels: [], kinds: [], effective: [], urgencyAdvice: 'off' }
 
-/** The account's own window; a device's window is that device's business. */
+/** The account's own window. */
 const accountQuiet = (view: PreferencesView): QuietHours | undefined => view.quietWindows.find(window => window.device === null)?.quiet
 
-const cellOf = (view: PreferencesView, kind: string, channel: string) => view.effective.find(cell => cell.kind === kind && cell.channel === channel)
+/** The window the picked scope owns: the account's, or the device's own (a device without one follows the account's). */
+const scopeQuiet = (model: Model): QuietHours | undefined => model.view.quietWindows.find(window => window.device === model.device)?.quiet
+
+/** A device the view no longer lists (its subscription went away) falls back to the account scope. */
+const scopeOf = (view: PreferencesView, device: string | null): string | null =>
+  device !== null && (view.devices ?? []).some(entry => entry.id === device) ? device : null
+
+const cellOf = (view: PreferencesView, kind: string, channel: string, device: string | null = null) =>
+  device === null
+    ? view.effective.find(cell => cell.kind === kind && cell.channel === channel)
+    : view.deviceEffective?.find(cell => cell.device === device && cell.kind === kind && cell.channel === channel)
+
+/** The write's device field: absent for the account, so an account write reads as it always did. */
+const scoped = (model: Model) => (model.device === null ? {} : { device: model.device })
+
+/** A device's own window is one picked from the account's when there is one, so turning it on starts where the person is. */
+const startingQuiet = (model: Model): QuietHours =>
+  (model.device === null ? undefined : accountQuiet(model.view)) ?? SettingsText.defaultQuiet(model.browserZone)
 
 const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 3 }),
@@ -293,57 +317,78 @@ const styles = {
 
 /** The window as it is now, with one field changed: the write always carries the whole window. */
 const withQuiet = (model: Model, patch: Partial<QuietHours>): QuietHours | undefined => {
-  const quiet = accountQuiet(model.view)
+  const quiet = scopeQuiet(model)
   return quiet === undefined ? undefined : { ...quiet, ...patch }
 }
+
+/** One write of the picked scope's window. */
+const writeQuiet = (model: Model, quiet: QuietHours | null) => SetQuietHours.make({ quiet, ...scoped(model) })
 
 const Definition = Html.component({ name: 'NotificationRules', model: Model, message: NotificationRulesMessage, events: IslandEvents })
 
 export const NotificationRulesNoDeps = Definition.make({
-  init: $ => $.set({ loaded: false, read: false, error: '', notice: '', view: emptyView, zones: [], browserZone: 'UTC' }).run(LoadNotificationRules.make()),
+  init: $ =>
+    $.set({ loaded: false, read: false, error: '', notice: '', view: emptyView, zones: [], browserZone: 'UTC', device: null }).run(
+      LoadNotificationRules.make(),
+    ),
   update: {
-    Loaded: ($, { view, zones, browserZone }) => $.evolve({ loaded: true, read: true, error: '', view, zones: [...zones], browserZone }),
-    Saved: ($, { view }) => $.evolve({ error: '', view }),
+    Loaded: ($, { view, zones, browserZone }) =>
+      $.evolve({ loaded: true, read: true, error: '', view, zones: [...zones], browserZone, device: scopeOf(view, $.model.device) }),
+    Saved: ($, { view }) => $.evolve({ error: '', view, device: scopeOf(view, $.model.device) }),
     Failed: ($, { message }) => $.evolve({ loaded: true, error: message }),
-    QuietToggled: $ => $.run(SetQuietHours.make({ quiet: accountQuiet($.model.view) === undefined ? SettingsText.defaultQuiet($.model.browserZone) : null })),
+    QuietToggled: $ => $.run(writeQuiet($.model, scopeQuiet($.model) === undefined ? startingQuiet($.model) : null)),
     DayToggled: ($, { day }) => {
-      const quiet = accountQuiet($.model.view)
+      const quiet = scopeQuiet($.model)
       if (quiet === undefined) return $
       const days = SettingsText.week
         .filter(entry => (entry.day === day ? !quiet.days.includes(entry.day) : quiet.days.includes(entry.day)))
         .map(entry => entry.day)
-      return $.run(SetQuietHours.make({ quiet: { ...quiet, days } }))
+      return $.run(writeQuiet($.model, { ...quiet, days }))
     },
     StartChanged: ($, { value }) => {
       const quiet = withQuiet($.model, { start: value })
-      return quiet === undefined ? $ : $.run(SetQuietHours.make({ quiet }))
+      return quiet === undefined ? $ : $.run(writeQuiet($.model, quiet))
     },
     EndChanged: ($, { value }) => {
       const quiet = withQuiet($.model, { end: value })
-      return quiet === undefined ? $ : $.run(SetQuietHours.make({ quiet }))
+      return quiet === undefined ? $ : $.run(writeQuiet($.model, quiet))
     },
     ZonePicked: ($, { value }) => {
       const quiet = withQuiet($.model, { zone: value })
-      return quiet === undefined ? $ : $.run(SetQuietHours.make({ quiet }))
+      return quiet === undefined ? $ : $.run(writeQuiet($.model, quiet))
     },
     BreakthroughToggled: $ => {
-      const quiet = accountQuiet($.model.view)
-      return quiet === undefined ? $ : $.run(SetQuietHours.make({ quiet: { ...quiet, breakthrough: quiet.breakthrough === false } }))
+      const quiet = scopeQuiet($.model)
+      return quiet === undefined ? $ : $.run(writeQuiet($.model, { ...quiet, breakthrough: quiet.breakthrough === false }))
     },
     AdviceToggled: $ => {
-      const quiet = accountQuiet($.model.view)
-      return quiet === undefined ? $ : $.run(SetQuietHours.make({ quiet: { ...quiet, breakthroughByAdvice: quiet.breakthroughByAdvice !== true } }))
+      const quiet = scopeQuiet($.model)
+      return quiet === undefined ? $ : $.run(writeQuiet($.model, { ...quiet, breakthroughByAdvice: quiet.breakthroughByAdvice !== true }))
     },
     CellToggled: ($, { kind, channel }) =>
-      $.run(SetChannelRule.make({ kind, channel, decision: cellOf($.model.view, kind, channel)?.decision === 'enabled' ? 'muted' : 'enabled' })),
+      $.run(
+        SetChannelRule.make({
+          kind,
+          channel,
+          decision: cellOf($.model.view, kind, channel, $.model.device)?.decision === 'enabled' ? 'muted' : 'enabled',
+          ...scoped($.model),
+        }),
+      ),
+    ScopePicked: ($, { value }) => $.evolve({ device: scopeOf($.model.view, value === '' ? null : value), notice: '' }),
     TestAsked: ($, { kind }) => $.evolve({ notice: '', error: '' }).run(SendTestNotification.make({ kind })),
     TestSent: ($, { notice }) => $.evolve({ notice, error: '' }),
     SubjectUnmuted: ($, { subject }) => $.run(UnmuteSubject.make({ subject })),
     OpenedChannels: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'notification-os' } })),
   },
   view: (h, model) => {
-    const quiet = accountQuiet(model.view)
-    const interruptions = model.view.channels.filter(channel => channel !== inAppChannel)
+    const quiet = scopeQuiet(model)
+    const devices = model.view.devices ?? []
+    const device = model.device
+    // A device row narrows push only: desktop popups and mail belong to the account, so a device draws its push column.
+    const deviceChannels = [...new Set((model.view.deviceEffective ?? []).filter(cell => cell.device === device).map(cell => cell.channel))]
+    const interruptions = device === null ? model.view.channels.filter(channel => channel !== inAppChannel) : deviceChannels
+    const followed = device === null || quiet !== undefined ? undefined : accountQuiet(model.view)
+    const quietNote = followed === undefined ? SettingsText.quietSummary(quiet) : `Uses the account’s quiet hours: ${SettingsText.quietSummary(followed)}`
     const rows = [{ id: '*', title: 'All notifications' }, ...model.view.kinds]
     const mutedItems = model.view.rules.filter(rule => rule.subject !== null && rule.device === null && rule.decision === 'muted')
     const zoneOptions = [...new Set([...(quiet === undefined ? [] : [quiet.zone]), ...model.zones])].map(zone => ({ value: zone, label: zone }))
@@ -490,7 +535,7 @@ export const NotificationRulesNoDeps = Definition.make({
                             .children('Send test'),
                         ),
                       ...interruptions.map(channel => {
-                        const cell = cellOf(model.view, kind.id, channel)
+                        const cell = cellOf(model.view, kind.id, channel, device)
                         const unavailable = cell?.decision === 'unavailable'
                         return h.td.class(styles.boxCell).children(
                           h.label.class(styles.boxTarget).children(
@@ -517,12 +562,41 @@ export const NotificationRulesNoDeps = Definition.make({
       .children(
         model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
         model.loaded ? [] : h.p.class(settingsNote).attr('data-notification-rules-reading', '').children('Reading your notification settings…'),
+        !model.read || devices.length === 0
+          ? []
+          : h.div.class(styles.block).children(
+              row(
+                { label: 'Rules for', labelFor: 'notification-scope', attr: 'scope' },
+                h.div.attr('data-notification-scope', '').children(
+                  SelectField(h, {
+                    key: 'notification-scope',
+                    props: {
+                      id: 'notification-scope',
+                      label: 'Rules for',
+                      value: device ?? '',
+                      wide: true,
+                      options: [
+                        { value: '', label: 'Every device' },
+                        ...devices.map(entry => ({ value: entry.id, label: entry.label ?? `Device ${entry.id.slice(0, 8)}` })),
+                      ],
+                    },
+                    onEmit: event => NotificationRulesMessage.ScopePicked({ value: event.value }),
+                  }),
+                ),
+              ),
+              device === null
+                ? []
+                : h.p
+                    .class(settingsNote)
+                    .attr('data-device-note', '')
+                    .children('A device can only be quieter than the account: what the account turns off stays off here.'),
+            ),
         !model.read
           ? []
           : h.div.class(styles.block).children(
               h.h3.class(styles.heading).children('Schedule'),
               row(
-                { label: 'Quiet hours', note: SettingsText.quietSummary(quiet), attr: 'quiet' },
+                { label: 'Quiet hours', note: quietNote, attr: 'quiet' },
                 switchControl(h, {
                   id: 'quiet-hours',
                   label: 'Quiet hours',

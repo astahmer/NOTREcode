@@ -1,0 +1,163 @@
+import { Effect, Redacted, Schema, type Scope } from 'effect'
+import { Base64 } from 'effect/encoding'
+import type { Socket } from 'effect/socket'
+
+/**
+ * A minimal SMTP submission client (RFC 5321, STARTTLS per RFC 3207, AUTH PLAIN per RFC 4616): enough to hand one plain
+ * text message to the relay a person configured, nothing more. It speaks over an injected `effect/socket` connector, so
+ * the plugin core stays host-neutral and a test drives it against an in-process fake server; the Node connector lives
+ * in `node.ts`.
+ */
+
+/** How the connection is protected: implicit TLS (port 465), STARTTLS after the greeting (587), or none (a local relay). */
+export const SmtpSecurity = Schema.Literals(['tls', 'starttls', 'none'])
+export type SmtpSecurity = typeof SmtpSecurity.Type
+
+/** Opens one connection; `tls` asks for implicit TLS from the first byte. */
+export type SmtpConnect = (input: {
+  readonly host: string
+  readonly port: number
+  readonly tls: boolean
+}) => Effect.Effect<Socket.Socket, Socket.SocketError, Scope.Scope>
+
+export interface SmtpServer {
+  readonly host: string
+  readonly port: number
+  readonly security: SmtpSecurity
+  readonly username?: string | undefined
+  readonly password?: Redacted.Redacted<string> | undefined
+}
+
+export interface SmtpMessage {
+  readonly from: string
+  readonly to: string
+  readonly subject: string
+  readonly text: string
+}
+
+/** The relay refused a step or the connection broke; `step` names the command so the log says where it stopped. */
+export class SmtpFailure extends Schema.TaggedError<SmtpFailure>()('SmtpFailure', {
+  step: Schema.String,
+  message: Schema.String,
+}) {}
+
+const decoder = new TextDecoder()
+
+/** A header value on one line: a CR or LF in a title would otherwise start a header of its own. */
+const oneLine = (value: string) => value.replace(/[\r\n]+/g, ' ')
+
+/** An address as the envelope carries it: anything that could close the angle brackets or the line is refused. */
+const envelopeAddress = (value: string): string | undefined => (/^[^\s<>\r\n]+@[^\s<>\r\n]+$/.test(value) ? value : undefined)
+
+/** A non-ASCII subject as an RFC 2047 encoded word, so an accented title survives any relay. */
+const encodeSubject = (subject: string) =>
+  // oxlint-disable-next-line no-control-regex -- printable ASCII is the test for "needs no encoding"
+  /^[\x20-\x7e]*$/.test(subject) ? subject : `=?UTF-8?B?${Base64.encode(subject)}?=`
+
+/** Loopback hosts, where a plain connection never leaves the machine and a password can travel over it. */
+const loopback = (host: string) => host === 'localhost' || host === '::1' || /^127\./.test(host)
+
+export class Smtp {
+  /** The message as DATA carries it: headers, a blank line, the body with CRLF endings and every leading dot doubled. */
+  static readonly render = (message: SmtpMessage & { readonly date: Date; readonly messageId: string }): string => {
+    const body = message.text
+      .replace(/\r?\n/g, '\r\n')
+      .split('\r\n')
+      .map(line => (line.startsWith('.') ? `.${line}` : line))
+      .join('\r\n')
+    return [
+      `From: ${oneLine(message.from)}`,
+      `To: ${oneLine(message.to)}`,
+      `Subject: ${encodeSubject(oneLine(message.subject))}`,
+      `Date: ${message.date.toUTCString()}`,
+      `Message-ID: <${message.messageId}>`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=utf-8',
+      'Content-Transfer-Encoding: 8bit',
+      'Auto-Submitted: auto-generated',
+      '',
+      body,
+    ].join('\r\n')
+  }
+
+  /** One message, one connection: greeting, EHLO, STARTTLS and AUTH when configured, the envelope, DATA, QUIT. */
+  static readonly send = (input: {
+    readonly connect: SmtpConnect
+    readonly server: SmtpServer
+    readonly message: SmtpMessage
+    readonly heloName?: string | undefined
+    readonly now: Date
+    readonly messageId: string
+  }): Effect.Effect<void, SmtpFailure> =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { server, message } = input
+        const from = envelopeAddress(message.from.replace(/^.*<([^>]+)>\s*$/, '$1'))
+        const to = envelopeAddress(message.to)
+        if (from === undefined || to === undefined)
+          return yield* new SmtpFailure({ step: 'address', message: 'the sender or recipient is not a plain address' })
+        if (server.security === 'none' && server.username !== undefined && !loopback(server.host))
+          return yield* new SmtpFailure({
+            step: 'auth',
+            message: `refusing to send a password in the clear to ${server.host}; use security "starttls" or "tls"`,
+          })
+
+        const fail = (step: string) => (error: unknown) => new SmtpFailure({ step, message: error instanceof Error ? error.message : String(error) })
+        const socket = yield* input.connect({ host: server.host, port: server.port, tls: server.security === 'tls' }).pipe(Effect.mapError(fail('connect')))
+        const reader = yield* socket.reader.pipe(Effect.mapError(fail('connect')))
+        const writer = yield* socket.writer
+        let buffered = ''
+
+        /** One reply: every `NNN-` continuation line, then the `NNN ` line that ends it. */
+        const reply = (step: string): Effect.Effect<{ readonly code: number; readonly lines: ReadonlyArray<string> }, SmtpFailure> =>
+          Effect.gen(function* () {
+            const lines: Array<string> = []
+            while (true) {
+              const end = buffered.indexOf('\r\n')
+              if (end === -1) {
+                const chunks = yield* reader.pull.pipe(Effect.mapError(fail(step)))
+                for (const chunk of chunks) buffered += typeof chunk === 'string' ? chunk : decoder.decode(chunk)
+                continue
+              }
+              const line = buffered.slice(0, end)
+              buffered = buffered.slice(end + 2)
+              lines.push(line)
+              if (/^\d{3}(?: |$)/.test(line)) return { code: Number(line.slice(0, 3)), lines }
+              if (!/^\d{3}-/.test(line)) return yield* new SmtpFailure({ step, message: `unexpected reply line: ${line.slice(0, 80)}` })
+            }
+          })
+
+        /** Sends one command and insists on the reply class it must get. */
+        const command = (step: string, line: string | undefined, accept: ReadonlyArray<number>) =>
+          Effect.gen(function* () {
+            if (line !== undefined) yield* writer.write(`${line}\r\n`).pipe(Effect.mapError(fail(step)))
+            const answer = yield* reply(step)
+            if (!accept.includes(answer.code))
+              return yield* new SmtpFailure({ step, message: `the relay answered ${answer.lines.at(-1)?.slice(0, 200) ?? String(answer.code)}` })
+            return answer
+          })
+
+        const helo = `EHLO ${input.heloName ?? 'notrecode.localhost'}`
+        yield* command('greeting', undefined, [220])
+        let ehlo = yield* command('ehlo', helo, [250])
+        if (server.security === 'starttls') {
+          if (!ehlo.lines.some(line => /^250[- ]STARTTLS\b/i.test(line)))
+            return yield* new SmtpFailure({ step: 'starttls', message: `${server.host} does not offer STARTTLS; set security to "tls" for port 465` })
+          yield* command('starttls', 'STARTTLS', [220])
+          buffered = ''
+          yield* reader.upgrade({ servername: server.host }).pipe(Effect.mapError(fail('starttls')))
+          ehlo = yield* command('ehlo', helo, [250])
+        }
+        if (server.username !== undefined) {
+          const secret = server.password === undefined ? '' : Redacted.value(server.password)
+          yield* command('auth', `AUTH PLAIN ${Base64.encode(`\u0000${server.username}\u0000${secret}`)}`, [235])
+        }
+        yield* command('mail-from', `MAIL FROM:<${from}>`, [250])
+        yield* command('rcpt-to', `RCPT TO:<${to}>`, [250, 251])
+        yield* command('data', 'DATA', [354])
+        const rendered = Smtp.render({ ...message, date: input.now, messageId: input.messageId })
+        yield* command('data', `${rendered}\r\n.`, [250])
+        yield* command('quit', 'QUIT', [221]).pipe(Effect.ignore)
+      }),
+    )
+}

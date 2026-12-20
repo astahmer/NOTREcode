@@ -119,6 +119,12 @@ export type NotificationKindInfo = typeof NotificationKindInfo.Type
  */
 const EffectivePreference = Schema.Struct({ kind: BoundedId, channel: BoundedId, decision: PreferenceDecision, reason: RouteReason })
 
+/** One device a person's settings can be narrowed to: its id (the push subscription's) and the label it was given. */
+const NotificationDevice = Schema.Struct({ id: BoundedId, label: Schema.NullOr(Schema.String) })
+
+/** One kind's answer on one channel for one device, as the per-device rows of a settings surface draw it. */
+const DeviceEffectivePreference = Schema.Struct({ device: BoundedId, ...EffectivePreference.fields })
+
 /**
  * Everything one person's settings read back: every rule and window they own, and nothing of anybody else's; the channels
  * this installation dispatches to, the kinds its producers declared, each kind's effective answer per channel, and whether
@@ -131,6 +137,16 @@ export const PreferencesView = Schema.Struct({
   kinds: Schema.Array(NotificationKindInfo),
   effective: Schema.Array(EffectivePreference),
   urgencyAdvice: Schema.Literals(['off', 'decide']),
+  /**
+   * The person's devices a rule or quiet window can name: each push subscription (a phone's installed app, a browser),
+   * by the label it was subscribed with, then any device a stored row still names. Absent from an older router.
+   */
+  devices: Schema.optionalKey(Schema.Array(NotificationDevice)),
+  /**
+   * What each kind gets on each per-device channel for each device: the account answer, narrowed by the device's own
+   * rules. A device row never makes a channel louder than the account row, because the account answer is asked first.
+   */
+  deviceEffective: Schema.optionalKey(Schema.Array(DeviceEffectivePreference)),
 })
 export type PreferencesView = typeof PreferencesView.Type
 

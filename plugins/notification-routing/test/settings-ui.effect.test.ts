@@ -197,3 +197,77 @@ describe('Settings › Notification rules: test notices', () => {
     }),
   )
 })
+
+describe('Settings › Notification rules: per device (VISION §6.29)', () => {
+  const devices = [
+    { id: 'sub-phone', label: 'iPhone · Safari · app' },
+    { id: 'sub-laptop', label: 'Linux · Chrome' },
+  ]
+  const deviceEffective = devices.flatMap(device =>
+    ['*', 'questions.asked', 'budgets.exceeded'].map(kind => ({
+      device: device.id,
+      kind,
+      channel: 'push',
+      decision: device.id === 'sub-phone' && kind === 'questions.asked' ? ('muted' as const) : ('enabled' as const),
+      reason: device.id === 'sub-phone' && kind === 'questions.asked' ? ('mute' as const) : ('default' as const),
+    })),
+  )
+  const withDevices = (patch: Partial<PreferencesView> = {}) => view({ devices, deviceEffective, ...patch })
+
+  it.effect('scene: without a device the section reads as the account alone, with no picker', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(view())
+      s.expect(Locator.attr('data-notification-scope', '')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: picking a device draws that device’s push rows, and a box writes a rule scoped to it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(withDevices())
+      s.expect(Locator.attr('data-notification-scope', ''))
+        .toHaveCount(1)
+        .childEmit(SelectField, 'notification-scope', SelectFieldEvents.Changed({ value: 'sub-phone' }))
+        .expect(Locator.attr('data-channel', 'desktop'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-cell', 'questions.asked/push'))
+        .toBeChecked(false)
+        .expect(Locator.attr('data-cell', 'budgets.exceeded/push'))
+        .toBeChecked()
+        .expect(Locator.attr('data-device-note', ''))
+        .toHaveText('A device can only be quieter than the account: what the account turns off stays off here.')
+        .click(Locator.attr('data-cell', 'questions.asked/push'))
+        .expectExact(SetChannelRule.make({ kind: 'questions.asked', channel: 'push', decision: 'enabled', device: 'sub-phone' }))
+        .resolve(SetChannelRule, NotificationRulesMessage.Saved({ view: withDevices() }))
+        .childEmit(SelectField, 'notification-scope', SelectFieldEvents.Changed({ value: '' }))
+        .expect(Locator.attr('data-channel', 'desktop'))
+        .toHaveCount(1)
+        .click(Locator.attr('data-cell', 'questions.asked/push'))
+        .expectExact(SetChannelRule.make({ kind: 'questions.asked', channel: 'push', decision: 'muted' }))
+        .resolve(SetChannelRule, NotificationRulesMessage.Saved({ view: withDevices() }))
+    }),
+  )
+
+  it.effect('scene: a device without its own window follows the account’s; turning its own on copies the account window', () =>
+    Effect.gen(function* () {
+      const accountWindow = { quiet: { ...window, days: [...window.days] }, device: null, updatedAt: 1 }
+      const phoneWindow = { quiet: { ...window, days: [...window.days], start: '21:00' }, device: 'sub-phone', updatedAt: 2 }
+      const s = yield* opened(withDevices({ quietWindows: [accountWindow] }))
+      s.childEmit(SelectField, 'notification-scope', SelectFieldEvents.Changed({ value: 'sub-phone' }))
+        .expect(Locator.attr('data-quiet-summary', ''))
+        .toHaveText('Uses the account’s quiet hours: Weekdays, 22:00–07:00 (Europe/Paris)')
+        .click(Locator.attr('id', 'quiet-hours'))
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days] }, device: 'sub-phone' }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: withDevices({ quietWindows: [accountWindow, phoneWindow] }) }))
+        .expect(Locator.attr('data-quiet-summary', ''))
+        .toHaveText('Weekdays, 21:00–07:00 (Europe/Paris)')
+        .change(Locator.attr('id', 'quiet-end'), '08:00')
+        .expectExact(SetQuietHours.make({ quiet: { ...window, days: [...window.days], start: '21:00', end: '08:00' }, device: 'sub-phone' }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: withDevices({ quietWindows: [accountWindow, phoneWindow] }) }))
+        .click(Locator.attr('id', 'quiet-hours'))
+        .expectExact(SetQuietHours.make({ quiet: null, device: 'sub-phone' }))
+        .resolve(SetQuietHours, NotificationRulesMessage.Saved({ view: withDevices({ quietWindows: [accountWindow] }) }))
+        .expect(Locator.attr('data-quiet-summary', ''))
+        .toHaveText('Uses the account’s quiet hours: Weekdays, 22:00–07:00 (Europe/Paris)')
+    }),
+  )
+})

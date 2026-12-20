@@ -50,17 +50,18 @@ const producedNotificationKinds = async () => {
 }
 
 /** The inbox's stored config, as far as this reads it: whether Web Push is configured. */
-const InboxWebPush = Schema.Struct({ webPush: Schema.optionalKey(Schema.Unknown) })
+const InboxWebPush = Schema.Struct({ webPush: Schema.optionalKey(Schema.Unknown), email: Schema.optionalKey(Schema.Unknown) })
 
 /**
  * The channels this installation can actually dispatch to: the in-app record always, the OS popup when notification-os is
- * on (the one desktop delivery system), and web push when the inbox holds a VAPID key. A channel is a capability, so the
+ * on (the one desktop delivery system), web push when the inbox holds a VAPID key, and email when it names an SMTP relay
+ * (opt-in per kind: the router keeps it off until a person turns it on). A channel is a capability, so the
  * router never decides one the installation did not install; an explicit `channels` list in the routing config wins.
  */
 const installedChannels = (config: NotrecodeConfig): ReadonlyArray<string> => {
   const inbox = Option.getOrUndefined(Schema.decodeUnknownOption(InboxWebPush)(config.plugins.builtin.inbox?.config ?? {}))
   const desktop = config.plugins.builtin['notification-os']?.enabled === true
-  return [...(desktop ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), inAppChannel]
+  return [...(desktop ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), ...(inbox?.email === undefined ? [] : ['email']), inAppChannel]
 }
 
 /** The writers whose `@name` mentions reach the inbox: the comments plugin's `comments.add`, when this build ships it. */

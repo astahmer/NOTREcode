@@ -32,6 +32,26 @@
           "kind": "unit",
           "file": "plugins/notification-routing/test/routing.test.ts",
           "test": "suppresses a channel the device cannot use, and one this installation has no adapter for"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/devices.test.ts",
+          "test": "the view lists each push device by its label, and the device grid narrows the account answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/devices.test.ts",
+          "test": "a device's own quiet window holds that device's push while the other device still gets it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/devices.test.ts",
+          "test": "a paired browser may write a device row for its own push subscription, never for somebody else’s"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/devices.test.ts",
+          "test": "with no rule email reads off and routes suppressed; a rule turns it on for that kind"
         }
       ]
     },
@@ -137,6 +157,21 @@
           "test": "scene: an installation with the inbox only says so and leads to the desktop setting instead of an empty grid"
         },
         {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: without a device the section reads as the account alone, with no picker"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: picking a device draws that device’s push rows, and a box writes a rule scoped to it"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/notification-routing/test/settings-ui.effect.test.ts",
+          "test": "scene: a device without its own window follows the account’s; turning its own on copies the account window"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/notification-routing/artifacts/scene-notification-routing-populated-1280-dark.png",
           "phone": "plugins/notification-routing/artifacts/scene-notification-routing-phone-390-dark.png"
@@ -160,6 +195,16 @@
           "kind": "unit",
           "file": "plugins/notification-routing/test/tui-rules.test.ts",
           "test": "t flips one kind on one channel, q turns quiet hours off, b flips the breakthrough, u unmutes an item"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/tui-rules.test.ts",
+          "test": "draws one section per device: its quiet hours (its own, or the account’s it follows) and its push rows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/tui-rules.test.ts",
+          "test": "q, b and t on a device row write the same operations scoped to that device"
         },
         {
           "kind": "unit",
