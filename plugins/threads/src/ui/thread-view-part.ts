@@ -36,6 +36,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import {
+  AuthorName,
   CallGroups,
   type Item,
   type SteerStatus,
@@ -196,6 +197,8 @@ const AuthorProfile = Schema.Struct({
   handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The profile picture's content hash (`participants.avatar` reads its bytes); `null` or absent draws the initials. */
   avatar: Schema.optionalKey(Schema.NullOr(Schema.Struct({ hash: Schema.String }))),
+  /** The agent an author is (M33): identity, handle, glyph and tone; absent for a person and from an older server. */
+  agent: AuthorName.fields.agent,
 })
 
 /**
@@ -2801,6 +2804,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
                   color: profile.color,
                   handle: profile.handle ?? null,
                   avatar: profile.avatar ?? null,
+                  agent: profile.agent ?? null,
                 },
               ]),
             ),

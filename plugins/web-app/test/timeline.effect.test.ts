@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
-import type { Item } from '@notrecode/threads/timeline'
+import type { AuthorName, Item } from '@notrecode/threads/timeline'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
@@ -1282,6 +1282,58 @@ describe('two calls of one thread with the same call id', () => {
       const s = yield* opened('t-duplicate-call', { items: [row('r1'), row('r2')] })
       s.expect(Locator.attr('data-part', 'tool')).toHaveCount(2)
       s.expect(Locator.attr('data-slot-item', 'demo-meta')).toHaveCount(2)
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('an agent wears one face wherever it speaks (M33)', () => {
+  it.effect('an agent author draws its glyph on its tone in a square tile; a person keeps the round initial', () =>
+    Effect.gen(function* () {
+      const prose = (key: string, author: string, authorName: AuthorName): Item => ({
+        _tag: 'Prose',
+        key,
+        messageId: key,
+        author,
+        authorName,
+        text: `From ${author}`,
+        live: false,
+        at: 0,
+        media: {},
+        unshown: {},
+        sizes: {},
+      })
+      const s = yield* opened('t-agent-face', {
+        items: [
+          prose('a1', 'Reviewer', {
+            name: 'Reviewer',
+            kind: 'agent',
+            initials: 'R',
+            color: 'ink',
+            agent: { identity: 'agent:reviewer@did:key:zLocal', handle: 'reviewer', glyph: 'search', tone: 2 },
+          }),
+          prose('a2', 'Scout', {
+            name: 'Scout',
+            kind: 'agent',
+            initials: 'S',
+            color: 'ink',
+            agent: { identity: 'agent:scout@did:key:zLocal', handle: 'scout', glyph: '', tone: null },
+          }),
+          prose('p1', 'Bea', { name: 'Bea', kind: 'human', initials: 'B', color: 'green' }),
+        ],
+      })
+      const reviewer = Locator.attr('data-agent-identity', 'agent:reviewer@did:key:zLocal')
+      s.expect(reviewer).toHaveAttribute('data-part', 'author-face')
+      s.expect(reviewer).toHaveAttribute('data-agent-glyph', 'search')
+      s.expect(reviewer).toHaveAttribute('data-agent-tone', '2')
+      s.expect(Locator.inside(reviewer, Locator.attr('data-part', 'agent-glyph'))).toHaveCount(1)
+      // No glyph: the name's letter, on the slot its handle hashes to, still in the square.
+      const scout = Locator.attr('data-agent-identity', 'agent:scout@did:key:zLocal')
+      s.expect(scout).toHaveAttribute('data-agent-glyph', 'letter')
+      s.expect(scout).toHaveText('S')
+      // A person is never drawn as an agent.
+      s.expect(Locator.attr('data-agent-glyph', 'letter')).toHaveCount(1)
+      s.expect(Locator.attr('data-part', 'author-face')).toHaveCount(3)
+      s.expect(Locator.attr('data-agent-identity')).toHaveCount(2)
     }).pipe(Effect.scoped),
   )
 })

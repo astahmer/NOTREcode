@@ -479,6 +479,20 @@ describe('thread view author names', () => {
     assert.deepStrictEqual(Object.keys(agent.model.names).sort(), ['agent:default', 'guest:inv_abc:1'], 'each line keeps the name its author was given')
     assert.strictEqual(agent.model.names['guest:inv_abc:1']?.name, 'Bea')
   })
+
+  it('an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    const agent = { identity: 'agent:reviewer@did:key:zLocal', handle: 'reviewer', glyph: 'search', tone: 2 }
+    const named = send(model, {
+      _tag: 'ReceivedNames',
+      profiles: [
+        { participant: 'agent:reviewer', name: 'Reviewer', kind: 'agent', initials: 'R', color: 'ink', agent },
+        { participant: 'agent:old', name: 'Old', kind: 'agent', initials: 'O', color: 'ink' },
+      ],
+    })
+    assert.deepStrictEqual(named.model.names['agent:reviewer']?.agent, agent)
+    assert.strictEqual(named.model.names['agent:old']?.agent, null, 'a profile without the field draws the initial')
+  })
 })
 
 describe('thread view attachments', () => {

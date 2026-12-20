@@ -31,6 +31,35 @@
       ]
     },
     {
+      "id": "agent-identity",
+      "title": "One identity and one face per agent",
+      "summary": "An agent's profile carries its identity across installations (`agent:<handle>@<installation did>`), its glyph and its tone, the same in every turn and thread; the identity resolves back to that agent, and the timeline draws an agent author as its glyph on its tone in a rounded square beside people's round faces.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["participants.get", "participants.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "an agent has one identity: its handle namespaced by this installation, with its glyph and tone (M33)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "an agent identity is stable across restarts of one installation and differs on another (M33)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/thread-view-part.test.ts",
+          "test": "an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/timeline.effect.test.ts",
+          "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
+        }
+      ]
+    },
+    {
       "id": "edit",
       "title": "Edit your own profile",
       "summary": "Your own name, color and avatar, editable by you only; a nickname each viewer keeps for itself; an owner can edit a local identity but never a peer's.",

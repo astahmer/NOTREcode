@@ -71,6 +71,13 @@ export const AuthorName = Schema.Struct({
   avatar: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
   /** The participant id behind a generated name, answered to the owner only: the author line's tooltip. */
   handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * The agent this author is (M33): its identity across installations, the handle its tone hashes from, its glyph and
+   * its chosen tone slot. Absent for a person, and from a server older than the field, which draws the initial.
+   */
+  agent: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ identity: Schema.String, handle: Schema.String, glyph: Schema.String, tone: Schema.NullOr(Schema.Int) })),
+  ),
 })
 export type AuthorName = typeof AuthorName.Type
 

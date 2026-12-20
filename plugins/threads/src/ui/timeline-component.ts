@@ -16,6 +16,8 @@ import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '@notrecode/web-plugin/format'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { agentToneSlot } from '@notrecode/web-plugin/agent-tile'
+import { Identity } from '@notrecode/web-plugin/identity'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
@@ -443,6 +445,8 @@ const styles = {
     lineHeight: 'none',
   }),
   faceAgent: css.class({ borderRadius: 'md' }),
+  /** An agent's glyph inside its 18 px square (M33): the tile's mark, scaled to the face. */
+  faceGlyph: css.class({ width: '12px', height: '12px' }),
   faceColor: {
     cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
     green: css.class({ backgroundColor: 'success', color: 'bg' }),
@@ -2349,6 +2353,24 @@ export const Timeline = TimelineDef.make({
 
     const mailRepeats = mailRepeatsOf(facts.items)
 
+    /**
+     * An agent author's face (M33): the glyph it declares, else its name's letter, on its tone in a rounded square, the
+     * tile the Agents panel and presence draw, so one agent wears one mark in every thread and every turn. Carries its
+     * identity so a reader (and a test) can tell which agent across installations spoke.
+     */
+    const agentFace = (agent: NonNullable<AuthorName['agent']>, name: string) => {
+      const glyph = isMask(agent.glyph) ? agent.glyph : ''
+      const tone = agentToneSlot(agent)
+      return h.span
+        .attr('aria-hidden', 'true')
+        .attr('data-part', 'author-face')
+        .attr('data-agent-identity', agent.identity)
+        .attr('data-agent-glyph', glyph === '' ? 'letter' : glyph)
+        .attr('data-agent-tone', String(tone))
+        .class(classes(styles.face, styles.faceAgent, Identity.tints[tone] ?? Identity.tints[0] ?? ''))
+        .children(glyph === '' ? name.slice(0, 1).toUpperCase() : h.span.attr('data-part', 'agent-glyph').class(classes(iconMasks[glyph], styles.faceGlyph)))
+    }
+
     /** The line over another author's message: their face (picture, else initial in their colour), then their name. */
     const authorLine = (item: { readonly author: string | undefined; readonly authorName: AuthorName | undefined }) => {
       if (item.author === undefined) return []
@@ -2356,18 +2378,27 @@ export const Timeline = TimelineDef.make({
       const face =
         profile === undefined
           ? []
-          : [
-              h.span
-                .attr('aria-hidden', 'true')
-                .attr('data-part', 'author-face')
-                .class(classes(styles.face, styles.faceColor[profile.color], profile.kind === 'agent' && styles.faceAgent))
-                .children(
-                  profile.initials.slice(0, 1),
-                  ...(profile.avatar === undefined || profile.kind === 'agent'
-                    ? []
-                    : [h.img.attr('src', profile.avatar).attr('alt', '').attr('draggable', 'false').attr('data-part', 'author-photo').class(styles.facePhoto)]),
-                ),
-            ]
+          : profile.kind === 'agent' && profile.agent != null
+            ? [agentFace(profile.agent, profile.name)]
+            : [
+                h.span
+                  .attr('aria-hidden', 'true')
+                  .attr('data-part', 'author-face')
+                  .class(classes(styles.face, styles.faceColor[profile.color], profile.kind === 'agent' && styles.faceAgent))
+                  .children(
+                    profile.initials.slice(0, 1),
+                    ...(profile.avatar === undefined || profile.kind === 'agent'
+                      ? []
+                      : [
+                          h.img
+                            .attr('src', profile.avatar)
+                            .attr('alt', '')
+                            .attr('draggable', 'false')
+                            .attr('data-part', 'author-photo')
+                            .class(styles.facePhoto),
+                        ]),
+                  ),
+              ]
       return [
         h.p
           .class(classes(styles.author, profile !== undefined && styles.authorFaced))
