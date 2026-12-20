@@ -4,9 +4,10 @@
     {
       "id": "settings-shell",
       "title": "Settings as a tab, its sections drawn by their plugins",
-      "summary": "Settings opens as a tab (web.settingsOpensIn: overlay keeps the dialog). Its list column has All / notrecode / Plugins with counts and sections under headings with an icon each; a plugin adds a section with a SettingsSection contribution, listed only while the plugin is on, and a plugin with settings and no section gets its settings form as one. The search reads section words and every setting's label, key and description; Modified lists what differs from the defaults, with Reset.",
+      "summary": "Settings opens as a tab (web.settingsOpensIn: overlay keeps the dialog). Its list column has All / notrecode / Plugins with counts and sections under headings with an icon each, everything about people and sharing (You, Members, Multiplayer, Presence, Signed-in browsers, Devices, Sign-out timer) under one People & sharing heading right after General; a plugin adds a section with a SettingsSection contribution, listed only while the plugin is on, and a plugin with settings and no section gets its settings form as one. The search reads section words and every setting's label, key and description; Modified lists what differs from the defaults, with Reset.",
       "surfaces": ["web"],
       "operations": [],
+      "tags": ["shell"],
       "proof": [
         {
           "kind": "system",
@@ -17,6 +18,11 @@
           "kind": "unit",
           "file": "apps/web/test/settings-groups.test.ts",
           "test": "the search finds a section by its words or by a setting’s label, key or description"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/settings-nav-order.test.ts",
+          "test": "puts people and sharing under one heading right after General, You first and the sign-out timer last"
         },
         {
           "kind": "unit",

@@ -11,7 +11,7 @@ export const mcpServersSettingsSection = {
   icon: 'settings',
   keywords: 'mcp servers tools add edit refresh remove',
   description: 'MCP servers that give agents tools.',
-  rank: 14,
+  rank: 4,
   source: { _tag: 'Island', module: '@notrecode/mcp/ui/servers' },
 } satisfies UiContribution
 

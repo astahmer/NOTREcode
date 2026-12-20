@@ -13,10 +13,10 @@ import { browsersSettingsSection, signOutTimerSettingsSection } from '../src/ui-
 
 describe('web-auth’s Settings sections', () => {
   it('are listed by web-auth and drawn by its islands, under the ids links already name', () => {
-    assert.deepInclude(signOutTimerSettingsSection, { plugin: 'web-auth', id: 'session', category: 'general' })
+    assert.deepInclude(signOutTimerSettingsSection, { plugin: 'web-auth', id: 'session', category: 'people' })
     assert.deepStrictEqual(signOutTimerSettingsSection.source, { _tag: 'Island', module: '@notrecode/web-auth/ui/sign-out-timer' })
     assert.strictEqual(TimerIsland.component, Session)
-    assert.deepInclude(browsersSettingsSection, { plugin: 'web-auth', id: 'sessions', category: 'general' })
+    assert.deepInclude(browsersSettingsSection, { plugin: 'web-auth', id: 'sessions', category: 'people' })
     assert.deepStrictEqual(browsersSettingsSection.source, { _tag: 'Island', module: '@notrecode/web-auth/ui/browsers' })
     assert.strictEqual(BrowsersIsland.component, Sessions)
   })

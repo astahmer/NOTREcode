@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/fork-card": "./src/ui/fork-card.ts",
     "./ui/fork-chip": "./src/ui/fork-chip.ts"
   },

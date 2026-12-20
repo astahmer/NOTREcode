@@ -11,10 +11,10 @@ export const devicesSettingsSection = {
   id: 'devices',
   title: 'Devices',
   group: 'harness',
-  category: 'advanced',
+  category: 'people',
   icon: 'monitor',
   keywords: 'devices paired phone laptop owner trust revoke pairing',
   description: 'The phones and laptops paired with this installation, and which one is yours.',
-  rank: 12,
+  rank: 5,
   source: { _tag: 'Island', module: '@notrecode/relay/ui/devices' },
 } satisfies UiContribution

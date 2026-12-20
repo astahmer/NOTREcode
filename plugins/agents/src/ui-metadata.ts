@@ -25,6 +25,7 @@ export const agentsSettingsLink = {
   title: 'Agent directory',
   group: 'harness',
   category: 'models',
+  rank: 2,
   icon: 'users',
   keywords: 'agents handles directory brief',
   description: 'Saved @handles with a brief, a model and tools.',

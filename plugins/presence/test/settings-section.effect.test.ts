@@ -16,14 +16,14 @@ const help = Locator.attr('data-presence-settings', 'help')
 const error = Locator.attr('data-presence-settings', 'error')
 
 describe('Settings › Presence', () => {
-  it('is a general section of the plugins group, drawn by the settings island', () => {
+  it('is a People & sharing section of the plugins group, drawn by the settings island', () => {
     assert.deepInclude(presenceSettings, {
       _tag: 'SettingsSection',
       plugin: 'presence',
       id: 'presence.settings',
       title: 'Presence',
       group: 'plugins',
-      category: 'general',
+      category: 'people',
       source: { _tag: 'Island', module: '@notrecode/presence/ui/settings' },
     })
     assert.isAtMost(presenceSettings.description.length, 160)

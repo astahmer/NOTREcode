@@ -43,7 +43,7 @@ describe('Profile settings section', () => {
       const sections = entries.flatMap(entry => (entry._tag === 'SettingsSection' && entry.plugin === 'participants' ? [entry] : []))
       assert.deepStrictEqual(
         sections.map(section => [section.id, section.title, section.category, section.source?._tag === 'Island' ? section.source.module : null]),
-        [['participants.profile', 'You', 'general', '@notrecode/participants/ui/profile']],
+        [['participants.profile', 'You', 'people', '@notrecode/participants/ui/profile']],
       )
     }).pipe(Effect.provide(database)),
   )

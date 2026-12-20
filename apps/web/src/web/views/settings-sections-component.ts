@@ -244,6 +244,7 @@ const styles = {
  */
 const toneOf = {
   general: css.class({ color: 'agent-1' }),
+  people: css.class({ color: 'agent-5' }),
   models: css.class({ color: 'agent-4' }),
   data: css.class({ color: 'agent-6' }),
   advanced: css.class({ color: 'agent-3' }),

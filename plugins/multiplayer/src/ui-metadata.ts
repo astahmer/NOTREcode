@@ -2,7 +2,7 @@ import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › Multiplayer: the one place for the sharing options (each written to the plugin that owns it) and the Active
- * exposure table with Revoke and Revoke all. Under Advanced, beside Members.
+ * exposure table with Revoke and Revoke all. Under People & sharing, after Members.
  */
 export const settingsSection = {
   _tag: 'SettingsSection',
@@ -10,11 +10,11 @@ export const settingsSection = {
   id: 'multiplayer',
   title: 'Multiplayer',
   group: 'harness',
-  category: 'advanced',
-  icon: 'users',
+  category: 'people',
+  icon: 'link',
   keywords: 'share sharing public page link invitation invite guest expose exposure revoke tunnel public url organization rule',
   description: 'Who can reach what: sharing options, and everything shared right now with a Revoke each.',
-  rank: 5,
+  rank: 2,
   source: { _tag: 'Island', module: '@notrecode/multiplayer/ui/settings' },
 } satisfies UiContribution
 

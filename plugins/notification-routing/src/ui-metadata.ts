@@ -12,6 +12,7 @@ export const notificationRulesSection = {
   title: 'Notification rules',
   group: 'plugins',
   category: 'general',
+  rank: 2,
   icon: 'bell',
   keywords: 'notifications quiet hours focus do not disturb dnd schedule mute channels desktop push',
   source: { _tag: 'Island', module: '@notrecode/notification-routing/ui/settings' },

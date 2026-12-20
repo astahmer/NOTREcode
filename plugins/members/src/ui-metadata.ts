@@ -7,11 +7,11 @@ export const membersSettingsSection = {
   id: 'members',
   title: 'Members',
   group: 'harness',
-  category: 'advanced',
+  category: 'people',
   icon: 'users',
   keywords: 'members roles invite organization people',
   description: 'Who can use this installation.',
-  rank: 10,
+  rank: 1,
   source: { _tag: 'Island', module: '@notrecode/members/ui/members' },
 } satisfies UiContribution
 

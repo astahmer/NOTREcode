@@ -60,11 +60,11 @@ export const signOutTimerSettingsSection = {
   id: 'session',
   title: 'Sign-out timer',
   group: 'harness',
-  category: 'general',
+  category: 'people',
   icon: 'clock',
   keywords: 'session sign out expiry idle extend timer',
   description: 'How long a browser stays signed in while idle.',
-  rank: 10,
+  rank: 6,
   source: { _tag: 'Island', module: '@notrecode/web-auth/ui/sign-out-timer' },
 } satisfies UiContribution
 
@@ -75,10 +75,10 @@ export const browsersSettingsSection = {
   id: 'sessions',
   title: 'Signed-in browsers',
   group: 'harness',
-  category: 'general',
-  icon: 'users',
+  category: 'people',
+  icon: 'globe',
   keywords: 'sessions browsers devices sign out revoke',
   description: 'The browsers signed in to this installation.',
-  rank: 11,
+  rank: 4,
   source: { _tag: 'Island', module: '@notrecode/web-auth/ui/browsers' },
 } satisfies UiContribution

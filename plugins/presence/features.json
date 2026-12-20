@@ -725,7 +725,7 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/settings-section.effect.test.ts",
-          "test": "is a general section of the plugins group, drawn by the settings island"
+          "test": "is a People & sharing section of the plugins group, drawn by the settings island"
         },
         {
           "kind": "unit",
