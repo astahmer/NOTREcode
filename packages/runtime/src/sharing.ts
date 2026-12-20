@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { Effect, FileSystem, type Layer } from 'effect'
+import { Clock, Effect, FileSystem, type Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { BuiltinPlugin } from './builtins.ts'
 
@@ -52,15 +52,24 @@ export const peopleTables = [
   'comments',
 ] as const
 
+/** The other people a server token lets in: every human token holder but the configured participant, once each. */
+const otherPeople = (config: SharingConfig) => {
+  const owner = config.participant?.id
+  return [
+    ...new Set(
+      (config.server?.tokens ?? []).filter(token => token.participant.kind === 'human' && token.participant.id !== owner).map(token => token.participant.id),
+    ),
+  ]
+}
+
 /** Signals 1–3: what the configuration alone says, or `null` when only the database can tell. */
 export const sharingFromConfig = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly config: SharingConfig }): SharingState | null => {
   const config = options.config
   if (config.sharing !== undefined) return { on: config.sharing, reason: 'setting' }
   const switched = options.catalog.find(entry => entry.people === true && config.plugins.builtin[entry.id]?.enabled === true)
   if (switched !== undefined) return { on: true, reason: 'plugin', detail: switched.id }
-  const owner = config.participant?.id
-  const other = (config.server?.tokens ?? []).find(token => token.participant.kind === 'human' && token.participant.id !== owner)
-  if (other !== undefined) return { on: true, reason: 'tokens', detail: other.participant.id }
+  const other = otherPeople(config)[0]
+  if (other !== undefined) return { on: true, reason: 'tokens', detail: other }
   return null
 }
 
@@ -96,4 +105,65 @@ export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
   readonly database: Layer.Layer<SqlClient.SqlClient, unknown>
 }) {
   return sharingFromConfig(options) ?? (yield* sharingFromData({ sqlite: options.config.sqlite, database: options.database }))
+})
+
+/**
+ * One thing switching back to solo would strand (multiplayer M42): rows in a people table, another person's server token,
+ * or a database the probe could not read. `sharing.stop` refuses while any is here, since unloading the plugin that owns
+ * it would hide it from the people it was shared with, or lock a person out without saying so.
+ */
+export type SharingHold =
+  | { readonly kind: 'data'; readonly id: (typeof peopleTables)[number]; readonly count: number }
+  | { readonly kind: 'token'; readonly id: string }
+  | { readonly kind: 'unreadable'; readonly id: 'database' }
+
+/**
+ * Which rows of a people table still share something, where not every row does. Revoking an invitation or a share link
+ * and expiring one keep the row (for the audit trail), and Keep private writes a visibility row: counting those would
+ * refuse the way back for good after the very steps the refusal asks for. A thread's visibility shares nothing alone:
+ * the organization's memberships and the thread's grants do, and they are counted. `?` is the current time in ms.
+ */
+const stillShares: Partial<Record<(typeof peopleTables)[number], string | null>> = {
+  members_invitations: 'accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?',
+  members_threads: null,
+  invites: 'revoked_at IS NULL AND expires_at > ?',
+  share_links: 'revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+}
+
+/**
+ * Every hold, in `peopleTables` order then token order: unlike `resolveSharing`, which stops at the first signal, this
+ * counts every table, so a refusal can list all of them at once. Only live rows count (`stillShares`). Read-only; a home
+ * that never opened its database holds no row, and one that cannot be read is a hold, never a guess that it is empty.
+ */
+export const sharingHolds = Effect.fn('sharing holds')(function* (options: {
+  readonly config: SharingConfig & { readonly sqlite: string }
+  readonly database: Layer.Layer<SqlClient.SqlClient, unknown>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const now = yield* Clock.currentTimeMillis
+  const tokens = otherPeople(options.config).map((id): SharingHold => ({ kind: 'token', id }))
+  if (!(yield* fs.exists(options.config.sqlite).pipe(Effect.orElseSucceed(() => false)))) return tokens
+  const data = yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const present = new Set(
+      (yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND ${sql.in('name', peopleTables)}`).map(row => row.name),
+    )
+    const holds: Array<SharingHold> = []
+    for (const table of peopleTables) {
+      const live = stillShares[table]
+      if (!present.has(table) || live === null) continue
+      const [row] =
+        live === undefined
+          ? yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}"`)
+          : yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE ${live}`, [now])
+      const count = Number(row?.count ?? 0)
+      if (count > 0) holds.push({ kind: 'data', id: table, count })
+    }
+    return holds
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(options.database),
+    Effect.catchCause(() => Effect.succeed<ReadonlyArray<SharingHold>>([{ kind: 'unreadable', id: 'database' }])),
+  )
+  return [...data, ...tokens]
 })

@@ -29,7 +29,7 @@ import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { teamBuiltin } from './team-builtin.ts'
 import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
-import type { SharingState } from './sharing.ts'
+import type { SharingHold, SharingState } from './sharing.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
@@ -144,6 +144,11 @@ declare module '@notrecode/runtime-contracts/services' {
     readonly operations: Effect.Effect<ReadonlyArray<AnyOperation>>
     /** Whether the running generation shares, and why (`sharing.ts`): what the first Share reads before it writes. */
     readonly sharing: Effect.Effect<SharingState>
+    /**
+     * What switching back to solo would strand (`sharing.ts` `sharingHolds`): people rows and other people's tokens, read
+     * from the files and the database as they are now, not as the running generation saw them.
+     */
+    readonly sharingHolds: Effect.Effect<ReadonlyArray<SharingHold>>
   }
 }
 

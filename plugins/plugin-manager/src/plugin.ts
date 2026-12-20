@@ -72,6 +72,8 @@ import {
   PluginOperationFailed,
   sharingStart,
   sharingStatus,
+  sharingStop,
+  SharingStopRefused,
 } from './contracts.ts'
 import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
@@ -255,7 +257,12 @@ const exposures = exposeTools({
       operation: sharingStatus.id,
       render: {
         _tag: 'Text' as const,
-        lines: ['{summary}', { each: 'adds', lines: ['  + {name} ({id})'] }, { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on'] }],
+        lines: [
+          '{summary}',
+          { each: 'adds', lines: ['  + {name} ({id})'] },
+          { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer'] },
+          { each: 'holds', lines: ['  still shared: {label}'] },
+        ],
       },
     },
     {
@@ -264,6 +271,15 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text' as const,
         lines: [{ each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] }, '{status.summary}'],
+      },
+    },
+    // `notre sharing stop`: back to solo, or the refusal with each thing still shared (the error's message and hint).
+    {
+      _tag: 'Tool' as const,
+      operation: sharingStop.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [{ each: 'files', empty: 'Already solo: nothing written', lines: ['wrote {file}: {change}'] }, '{status.summary}'],
       },
     },
     {
@@ -746,7 +762,17 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
         contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
         contribute(sharingStatus).impl({ name: 'manager', run: () => run(manager.sharingStatus) }),
-        contribute(sharingStart).impl({ name: 'manager', run: () => run(manager.sharingStart) }),
+        contribute(sharingStart).impl({ name: 'manager', run: input => run(manager.sharingStart(input)) }),
+        // A refusal keeps its tag and its holds: Settings lists them, and normalizing would turn them into a bare message.
+        contribute(sharingStop).impl({
+          name: 'manager',
+          run: () =>
+            manager.sharingStop.pipe(
+              Effect.mapError(error => (error instanceof SharingStopRefused ? error : normalize(error))),
+              Effect.provideContext(digest),
+              Effect.provideContext(services),
+            ),
+        }),
         contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
         contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
         contribute(installationUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.status()) }),

@@ -379,6 +379,27 @@ export const pluginsConfigure = defineOperation({
 })
 
 /**
+ * One thing that keeps an installation shared (multiplayer M42): people rows, another person's server token, a people
+ * switch in a file `sharing.stop` does not write (the project's, a profile's), or a database that could not be read.
+ */
+export const SharingHold = Schema.Struct({
+  kind: Schema.Literals(['data', 'token', 'switch', 'unreadable']),
+  id: Schema.String.annotate({ description: 'The table, the token holder, the switched built-in, or `database`.' }),
+  label: Schema.String.annotate({ description: 'What a person reads: `1 organization`, `bob signs in with a server token`.' }),
+})
+export type SharingHold = typeof SharingHold.Type
+
+/**
+ * Switching back to solo while something here is shared with another person (multiplayer M42): unloading the plugin that
+ * owns it would hide it from them, or lock them out without a word. `holds` lists each, so the person can remove them.
+ */
+export class SharingStopRefused extends Schema.TaggedError<SharingStopRefused>()('SharingStopRefused', {
+  holds: Schema.Array(SharingHold),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
  * Whether the installation shares, and what the first Share would turn on (solo-and-team M1, multiplayer M34). A solo
  * home leaves the people built-ins off; the Share entry reads this to say what one click changes before it changes it.
  */
@@ -395,6 +416,13 @@ export const SharingStatus = Schema.Struct({
   adds: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String })).annotate({
     description: 'The built-ins `sharing.start` would load. Empty once the installation shares.',
   }),
+  mode: Schema.Literals(['solo', 'shared', 'team']).annotate({
+    description: '`team`: shared with the `team` profile on (`sharing.start --team`). `shared`: shared any other way. `solo`: not shared.',
+  }),
+  profile: Schema.NullOr(Schema.String).annotate({ description: 'The user profile laid over the installation here, `null` for none.' }),
+  holds: Schema.Array(SharingHold).annotate({
+    description: 'What switching back to solo would strand, so `sharing.stop` refuses while any is listed. Empty on a solo home.',
+  }),
 })
 export type SharingStatus = typeof SharingStatus.Type
 
@@ -403,8 +431,14 @@ export type SharingStatus = typeof SharingStatus.Type
  * sharing, `notre status` and `notre sharing status` say the same words. A shared home says why, since a person who never
  * pressed Share must be able to see what turned it on.
  */
-export const sharingSummary = (state: { readonly on: boolean; readonly reason: SharingStatus['reason']; readonly detail?: string | undefined }) => {
+export const sharingSummary = (state: {
+  readonly on: boolean
+  readonly reason: SharingStatus['reason']
+  readonly detail?: string | undefined
+  readonly mode?: SharingStatus['mode'] | undefined
+}) => {
   if (!state.on) return state.reason === 'setting' ? 'Solo: sharing is turned off for this installation' : 'Solo: only you use this installation'
+  if (state.mode === 'team') return 'Shared: the team profile is on for this installation'
   switch (state.reason) {
     case 'plugin':
       return `Shared: the ${state.detail ?? 'people'} plugin is switched on`
@@ -434,10 +468,25 @@ export const sharingStart = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. Does nothing on an installation that already shares. Runs only when the user asked.',
-  input: Schema.Struct({}),
+    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds sign-in, presence and multiplayer. Writes nothing that is already set. Runs only when the user asked.',
+  input: Schema.Struct({
+    team: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Share with a team: the `team` profile (sign-in, members, invitations, comments, presence, multiplayer) becomes the installation default.',
+    }),
+  }),
   output: Schema.Struct({ files: Schema.Array(FileChange), generation: Schema.NullOr(GenerationChange), status: SharingStatus }),
   error: PluginManagerError,
+})
+
+export const sharingStop = defineOperation({
+  id: 'sharing.stop',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Switch back to solo: write `sharing: false`, drop the `team` profile default and the people switches of the installation file, and unload the people plugins live; threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ files: Schema.Array(FileChange), generation: Schema.NullOr(GenerationChange), status: SharingStatus }),
+  error: Schema.Union([PluginManagerError, SharingStopRefused]),
 })
 
 /** The released version a change note describes: a version, never a range, a branch or a build timestamp. */
@@ -1627,6 +1676,7 @@ export const operations = [
   pluginsConfigure,
   sharingStatus,
   sharingStart,
+  sharingStop,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
   installationVersion,

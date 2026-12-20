@@ -1,0 +1,108 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { Result, Schema } from 'effect'
+
+/**
+ * As much of `sharing.status` as the screen reads. Spelled here rather than imported from this plugin's contracts, whose
+ * module loads the triggers contracts that every terminal test would then load too (as `./plugins.ts` does).
+ */
+const Status = Schema.Struct({
+  on: Schema.Boolean,
+  summary: Schema.String,
+  mode: Schema.Literals(['solo', 'shared', 'team']),
+  holds: Schema.Array(Schema.Struct({ kind: Schema.String, id: Schema.String, label: Schema.String })),
+})
+
+/** What a row offers: the first Share, the team profile, or back to solo. A hold row and the indicator offer nothing. */
+const Offer = Schema.Struct({ offer: Schema.Literals(['share', 'team', 'solo']) })
+
+const offers = (offer: (typeof Offer.Type)['offer']) => (row: ScreenRow) => {
+  const decoded = Schema.decodeUnknownResult(Offer)(row.data)
+  return Result.isSuccess(decoded) && decoded.success.offer === offer
+}
+
+/** The indicator in the words Settings › People & sharing uses: one glyph and one word, the sentence beside them. */
+const labels = { solo: '○ Solo', shared: '● Shared', team: '● Team' } as const
+
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const status = ScreenSpecs.decode(Status, output)
+  const state: ScreenRow = { key: 'state', label: labels[status.mode], detail: status.summary, section: 'this installation', data: { mode: status.mode } }
+  if (!status.on)
+    return [
+      state,
+      {
+        key: 'share',
+        label: 'Share',
+        detail: 'Sign-in links, presence and comments for the people you invite',
+        section: 'this installation',
+        data: { offer: 'share' },
+      },
+      {
+        key: 'team',
+        label: 'Share with a team',
+        detail: 'The team profile: sign-in, presence, comments, members, invitations and multiplayer',
+        section: 'this installation',
+        data: { offer: 'team' },
+      },
+    ]
+  const team: ReadonlyArray<ScreenRow> =
+    status.mode === 'team'
+      ? []
+      : [
+          {
+            key: 'team',
+            label: 'Turn on the team profile',
+            detail: 'Adds members, invitations and multiplayer to what is on',
+            section: 'this installation',
+            data: { offer: 'team' },
+          },
+        ]
+  // Back to solo is offered only when nothing would be stranded: otherwise each hold is listed, as `sharing.stop` refuses.
+  const solo: ReadonlyArray<ScreenRow> =
+    status.holds.length > 0
+      ? []
+      : [
+          {
+            key: 'solo',
+            label: 'Back to solo',
+            detail: 'Unloads members, invitations, comments, presence and multiplayer. Threads, runs and accounts stay.',
+            section: 'this installation',
+            data: { offer: 'solo' },
+          },
+        ]
+  const holds = status.holds.map(hold => ({
+    key: `hold:${hold.kind}:${hold.id}`,
+    label: hold.label,
+    detail: 'Remove it before going back to solo',
+    section: 'still shared',
+    data: { hold: hold.kind },
+  }))
+  return [state, ...team, ...solo, ...holds]
+}
+
+/**
+ * Solo or shared, from a terminal (multiplayer M42): the indicator first, then `s` Share or `t` Share with a team on a
+ * solo home, and `o` Back to solo on a shared one with nothing left that someone else would lose.
+ */
+const sharingScreen: ScreenSpec = {
+  id: 'sharing',
+  title: 'Sharing',
+  slash: 'sharing',
+  load: { operation: 'sharing.status', input: () => ({}) },
+  when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'sharing.status'),
+  rows,
+  actions: [
+    { key: 's', label: 'Share', operation: 'sharing.start', input: () => ({}), confirm: true, after: 'reload', appliesTo: offers('share') },
+    {
+      key: 't',
+      label: 'Share with a team',
+      operation: 'sharing.start',
+      input: () => ({ team: true }),
+      confirm: true,
+      after: 'reload',
+      appliesTo: offers('team'),
+    },
+    { key: 'o', label: 'Back to solo', operation: 'sharing.stop', input: () => ({}), confirm: true, after: 'reload', appliesTo: offers('solo') },
+  ],
+}
+
+export default sharingScreen

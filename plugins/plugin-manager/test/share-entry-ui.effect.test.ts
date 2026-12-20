@@ -20,6 +20,9 @@ const solo: SharingStatus = {
     { id: 'members', name: 'Members', description: 'Organizations, members and who may open each thread.' },
     { id: 'invites', name: 'Invitations', description: 'Invite a person to a thread.' },
   ],
+  mode: 'solo',
+  profile: null,
+  holds: [],
 }
 
 /** The kit's Popover is a child a scene does not run: its press on Share is the open it asks for. */

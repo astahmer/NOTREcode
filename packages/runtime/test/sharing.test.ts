@@ -7,15 +7,19 @@ import { orgsCreate } from '@notrecode/members/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, type Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
-import { peopleTables, sharingFromConfig } from '../src/sharing.ts'
+import { peopleTables, sharingFromConfig, sharingHolds } from '../src/sharing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
-const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+const session = <A, E>(options: {
+  readonly home: string
+  readonly profile?: ProfileOptions
+  readonly use: Effect.Effect<A, E, Kernel | Runtime | PluginControl>
+}) => options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
 /** The built-ins a second person needs and one person never calls: what a solo home leaves off (solo-and-team M1). */
 const people = ['members', 'invites', 'comments']
@@ -141,6 +145,94 @@ describe('sharing: solo by default', () => {
         for (const table of peopleTables) assert.isTrue(created.has(table), `${table} is created by a people built-in`)
       }).pipe(Effect.provide(platform)),
     20_000,
+  )
+
+  it.live('the team profile turns the team set on: sign-in, presence, comments, members, invitations and multiplayer', () =>
+    Effect.gen(function* () {
+      const team = ['web-auth', 'presence', 'comments', 'members', 'invites', 'multiplayer']
+      const loaded = yield* loadedOn({ config: { sharing: true, profile: { default: 'team' } } })
+      for (const id of team) assert.include(loaded, id, `${id} is in the team set`)
+      const shared = yield* loadedOn({ config: { sharing: true } })
+      assert.notInclude(shared, 'multiplayer', 'sharing alone leaves multiplayer to the team profile or its own switch')
+    }),
+  )
+
+  it.live(
+    'sharingHolds names every people row and every other person’s token: what switching back to solo would strand',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, {
+          sharing: true,
+          participant: { id: 'ada', kind: 'human' },
+          server: {
+            tokens: [
+              { token: 'secret:NOTRE_TEST_TOKEN_ADA', participant: { id: 'ada', kind: 'human' } },
+              { token: 'secret:NOTRE_TEST_TOKEN_BOB', participant: { id: 'bob', kind: 'human' } },
+              { token: 'secret:NOTRE_TEST_TOKEN_BOT', participant: { id: 'bot', kind: 'agent' } },
+            ],
+          },
+        })
+        const holds = yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const control = yield* PluginControl
+            assert.deepStrictEqual(yield* control.sharingHolds, [{ kind: 'token', id: 'bob' }], 'no row yet: only bob')
+            yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(human('local', { correlationId: 'corr-holds' })))
+            return yield* control.sharingHolds
+          }),
+        })
+        assert.deepStrictEqual(
+          holds.filter(each => each.kind === 'data').map(each => each.id),
+          ['members_orgs', 'members_memberships'],
+        )
+        assert.deepStrictEqual(
+          holds.find(each => each.id === 'members_orgs'),
+          { kind: 'data', id: 'members_orgs', count: 1 },
+        )
+      }).pipe(Effect.provide(platform)),
+    20_000,
+  )
+
+  it.live('sharingHolds counts only what still shares: a revoked or expired invitation or link and a private thread hold nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const sqlite = `${dirs.project}/holds.db`
+      const now = Date.now()
+      const day = 86_400_000
+      // The columns the probe reads, as the people built-ins create them; the rows a revoke, an expiry or Keep private
+      // leave behind (none of them deletes), beside one live row of each.
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`CREATE TABLE invites (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, revoked_at INTEGER)`
+        yield* sql`CREATE TABLE share_links (id TEXT PRIMARY KEY, expires_at INTEGER, revoked_at INTEGER)`
+        yield* sql`CREATE TABLE members_invitations (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, accepted_at INTEGER, revoked_at INTEGER)`
+        yield* sql`CREATE TABLE members_threads (thread TEXT PRIMARY KEY, visibility TEXT NOT NULL)`
+        yield* sql`INSERT INTO invites VALUES ('revoked', ${now + day}, ${now - 1}), ('expired', ${now - 1}, NULL)`
+        yield* sql`INSERT INTO share_links VALUES ('revoked', NULL, ${now - 1}), ('expired', ${now - 1}, NULL)`
+        yield* sql`INSERT INTO members_invitations VALUES ('revoked', ${now + day}, NULL, ${now - 1}), ('accepted', ${now + day}, ${now - 1}, NULL)`
+        yield* sql`INSERT INTO members_invitations VALUES ('expired', ${now - 1}, NULL, NULL)`
+        yield* sql`INSERT INTO members_threads VALUES ('t-private', 'private'), ('t-shared', 'shared')`
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
+      const holdsNow = sharingHolds({
+        config: { sqlite, plugins: { builtin: {} } },
+        database: SqlitePlatform.node({ filename: sqlite, readonly: true }),
+      })
+      assert.deepStrictEqual(yield* holdsNow, [], 'nothing left behind shares anything')
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO invites VALUES ('live', ${now + day}, NULL)`
+        yield* sql`INSERT INTO share_links VALUES ('live', NULL, NULL), ('live-until', ${now + day}, NULL)`
+        yield* sql`INSERT INTO members_invitations VALUES ('live', ${now + day}, NULL, NULL)`
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
+      assert.deepStrictEqual(yield* holdsNow, [
+        { kind: 'data', id: 'members_invitations', count: 1 },
+        { kind: 'data', id: 'invites', count: 1 },
+        { kind: 'data', id: 'share_links', count: 2 },
+      ])
+    }).pipe(Effect.provide(platform)),
   )
 
   it.live('`sharing: false` wins over every signal, and an explicit switch still wins over it', () =>

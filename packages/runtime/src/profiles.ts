@@ -63,7 +63,7 @@ import {
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import { distributedBuiltinIds } from './distribution-entries.ts'
-import { resolveSharing, sharingFromConfig } from './sharing.ts'
+import { resolveSharing, type SharingHold, sharingFromConfig, sharingHolds } from './sharing.ts'
 import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import {
@@ -345,25 +345,22 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // Whether the people built-ins load (`sharing.ts`): decided before resolution, from the files and, when they say
       // nothing, a read-only look at the database. Opened apart from the runtime's connection, which opens later.
       const storageDrivers = [sqliteDriver, ...(options.storageDrivers ?? [])]
-      const sharingOf = (each: NotrecodeConfig) =>
-        resolveSharing({
-          catalog,
-          config: each,
-          database: Layer.unwrap(
-            openStorage({
-              drivers: storageDrivers,
-              filename: each.sqlite,
-              settings: each.storage,
-              readonly: true,
-              // The kernel (and so the secret backends) is not up yet: a storage token resolves from the environment or
-              // the home's secrets directory, as the runtime's own connection resolves it before boot.
-              resolveSecret: ref =>
-                Effect.flatMap(Effect.service(Secrets), secrets => secrets.resolve(ref)).pipe(
-                  Effect.provide(layerEnvSecrets({ mapping: each.secrets, homeSecrets: `${paths.home}/secrets` })),
-                ),
-            }),
-          ),
-        })
+      const readonlyDatabase = (each: NotrecodeConfig) =>
+        Layer.unwrap(
+          openStorage({
+            drivers: storageDrivers,
+            filename: each.sqlite,
+            settings: each.storage,
+            readonly: true,
+            // The kernel (and so the secret backends) is not up yet: a storage token resolves from the environment or
+            // the home's secrets directory, as the runtime's own connection resolves it before boot.
+            resolveSecret: ref =>
+              Effect.flatMap(Effect.service(Secrets), secrets => secrets.resolve(ref)).pipe(
+                Effect.provide(layerEnvSecrets({ mapping: each.secrets, homeSecrets: `${paths.home}/secrets` })),
+              ),
+          }),
+        )
+      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, database: readonlyDatabase(each) })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
@@ -496,6 +493,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           })),
         ),
         sharing: Ref.get(sharingRef),
+        // The files as they are now (a token added since boot counts) and the database through its own read-only
+        // connection; a file that cannot be read is a hold, so a refusal never rests on a guess that nothing is there.
+        sharingHolds: readDocuments().pipe(
+          Effect.flatMap(each => sharingHolds({ config: each.fresh.config, database: readonlyDatabase(each.fresh.config) })),
+          Effect.provideContext(platform),
+          Effect.orElseSucceed((): ReadonlyArray<SharingHold> => [{ kind: 'unreadable', id: 'database' }]),
+        ),
         active: Effect.gen(function* () {
           const active = yield* Ref.get(activeRef)
           const probation = yield* Ref.get(probationRef)

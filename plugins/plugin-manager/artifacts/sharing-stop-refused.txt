@@ -1,0 +1,12 @@
+$ notre sharing status
+Shared: the members plugin is switched on
+  still shared: 1 organization
+  still shared: 1 membership
+  still shared: 1 thread grant
+  still shared: bob signs in with a server token
+(exit 0)
+
+$ notre sharing stop
+error: this installation still shares: 1 organization, 1 membership, 1 thread grant, bob signs in with a server token
+hint: Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations. Take the other people’s tokens out of server.tokens in config.json. Then `notre sharing stop` again. `sharing: false` in config.json hides them without deleting anything.
+(exit 1)

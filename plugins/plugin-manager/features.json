@@ -135,7 +135,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/packs.test.ts",
-          "test": "export \u2192 install on a fresh home reproduces agents, skills, triggers, MCP servers and prompts; preview lists each; remove reverts each"
+          "test": "export → install on a fresh home reproduces agents, skills, triggers, MCP servers and prompts; preview lists each; remove reverts each"
         },
         {
           "kind": "unit",
@@ -212,7 +212,7 @@
     {
       "id": "publish-github",
       "title": "Publish a plugin on GitHub",
-      "summary": "`notre plugins publish` checks a plugin is ready to share \u2014 a valid manifest, a GitHub remote, a clean tree, a version tag \u2014 and names the one line others install it with (`notre plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
+      "summary": "`notre plugins publish` checks a plugin is ready to share — a valid manifest, a GitHub remote, a clean tree, a version tag — and names the one line others install it with (`notre plugins add github:owner/repo#v1.2.0`). It changes nothing until `--push` tags the version and pushes the tag.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.publish"],
       "settings": [],
@@ -343,8 +343,8 @@
     },
     {
       "id": "notrecode-version",
-      "title": "Which notrecode runs, in Settings \u203a General",
-      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings \u203a General's About draws the same answer (plugins/plugin-manager/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
+      "title": "Which notrecode runs, in Settings › General",
+      "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings › General's About draws the same answer (plugins/plugin-manager/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
       "surfaces": ["cli", "agent", "mcp"],
       "evidence": {
         "cli": {
@@ -363,14 +363,14 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/notrecode-version.effect.test.ts",
-          "test": "scene: General\u2019s About shows the version, the linked commit and the release time; unknown reads as unknown"
+          "test": "scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown"
         }
       ]
     },
     {
       "id": "update-notrecode",
       "title": "Update NOTREcode from the status bar",
-      "summary": "The status bar's Update \u00b7 N counts the revisions the NOTREcode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update notrecode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (after the page dialog: a git fast-forward or, in a jj checkout, a new working-copy revision on the fetched trunk, then the install when the lockfile changed and the bundle build, leaving Restart server; refused for local changes or a diverged history, naming them, with the commands to update by hand).",
+      "summary": "The status bar's Update · N counts the revisions the NOTREcode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update… and Open details for Update notrecode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update… (after the page dialog: a git fast-forward or, in a jj checkout, a new working-copy revision on the fetched trunk, then the install when the lockfile changed and the bundle build, leaving Restart server; refused for local changes or a diverged history, naming them, with the commands to update by hand).",
       "surfaces": ["web", "agent", "mcp"],
       "operations": [
         "installation.updates",
@@ -404,7 +404,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
-          "test": "chip: draws nothing while the checkout is up to date, and \"Update \u00b7 N\" while behind"
+          "test": "chip: draws nothing while the checkout is up to date, and \"Update · N\" while behind"
         },
         {
           "kind": "unit",
@@ -424,7 +424,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
-          "test": "panel: local changes offer Keep in a revision, and Drop\u2026 drops them only once the dialog confirms"
+          "test": "panel: local changes offer Keep in a revision, and Drop… drops them only once the dialog confirms"
         },
         {
           "kind": "system",
@@ -439,7 +439,7 @@
         {
           "kind": "system",
           "file": "plugins/plugin-manager/test/statusbar.system.test.ts",
-          "test": "draws \"Update \u00b7 3\" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot"
+          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",
@@ -514,7 +514,7 @@
     {
       "id": "marketplace",
       "title": "Discover: the marketplace",
-      "summary": "Discover is a store: every plugin is a card led by its first screenshot, with its pitch, its state and Enable or Disable; the whole card opens its page. A search, a category or badge chip (Core, a signature verdict) and the state segment narrow it, each counting what the others leave; a grid or a list, ungrouped or grouped by category or state; all of it kept in the URL. A plugin's page leads with its summary, a screenshot strip that opens full screen, its key features as bullets and its setup steps, with what it adds, each feature in detail and its use cases folded under Technical details. Enable keeps saying Enabling\u2026 until the plugins have reloaded, then a toast names what it added, with Undo. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
+      "summary": "Discover is a store: every plugin is a card led by its first screenshot, with its pitch, its state and Enable or Disable; the whole card opens its page. A search, a category or badge chip (Core, a signature verdict) and the state segment narrow it, each counting what the others leave; a grid or a list, ungrouped or grouped by category or state; all of it kept in the URL. A plugin's page leads with its summary, a screenshot strip that opens full screen, its key features as bullets and its setup steps, with what it adds, each feature in detail and its use cases folded under Technical details. Enable keeps saying Enabling… until the plugins have reloaded, then a toast names what it added, with Undo. The build carries the catalog (`plugins.catalog`), so it never waits on a docs build.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset", "plugins.anatomy", "plugins.impact"],
       "settings": [],
@@ -531,7 +531,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/discover.effect.test.ts",
-          "test": "a card enables a plugin in one click and keeps saying Enabling\u2026 until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)"
+          "test": "a card enables a plugin in one click and keeps saying Enabling… until the catalog shows it enabled, then a toast names what it added with Undo (owner round 34 item 5, round 36)"
         },
         {
           "kind": "unit",
@@ -607,7 +607,7 @@
         {
           "kind": "unit",
           "file": "apps/cli/test/discover.test.ts",
-          "test": "lists built-ins with this installation\u2019s switch and the index\u2019s plugins, filters by every word, and prints one plugin\u2019s page"
+          "test": "lists built-ins with this installation’s switch and the index’s plugins, filters by every word, and prints one plugin’s page"
         },
         {
           "kind": "cli",
@@ -751,7 +751,7 @@
     {
       "id": "solo-or-shared",
       "title": "Solo or shared, said where people look",
-      "summary": "One sentence says whether only you use this installation or it shares, and why: \"Solo: only you use this installation\", or \"Shared\" with the reason. Settings \u203a People & sharing \u203a Sharing shows it with Turn on sharing on a solo home, `notre status` prints it in its Installation block, and `notre sharing status` prints it alone. On a solo home a people command (invites, members, comments) answers before booting that the plugin is off while only you use this installation and names `notre sharing start`, and the palette's \"Share this thread\" opens the same first Share as the thread header.",
+      "summary": "One sentence says whether only you use this installation or it shares, and why: \"Solo: only you use this installation\", or \"Shared\" with the reason. Settings › People & sharing › Sharing shows it with Turn on sharing on a solo home, `notre status` prints it in its Installation block, and `notre sharing status` prints it alone. On a solo home a people command (invites, members, comments) answers before booting that the plugin is off while only you use this installation and names `notre sharing start`, and the palette's \"Share this thread\" opens the same first Share as the thread header.",
       "surfaces": ["web", "cli"],
       "operations": ["sharing.status", "sharing.start"],
       "settings": ["sharing"],
@@ -862,6 +862,174 @@
           "kind": "screenshot",
           "desktop": "plugins/plugin-manager/artifacts/join-team-desktop-01-form.png",
           "phone": "plugins/plugin-manager/artifacts/join-team-phone-01-form.png"
+        }
+      ]
+    },
+    {
+      "id": "team-profile-and-solo-switch",
+      "title": "A team profile in one switch, and back to solo",
+      "summary": "`notre sharing start --team`, Turn on for a team in Settings › People & sharing › Sharing, or `t` on the terminal's /sharing screen writes sharing = true and profile.default = team, and loads sign-in, presence, comments, members, invitations and multiplayer live. `notre sharing stop`, Switch back to solo or `o` writes sharing = false, removes the team default and the people switches the installation file holds, and unloads them live; threads, runs and accounts stay. It is refused, naming each, while an organization, member, grant, invitation or share link is stored, another person's server token is configured, or a people switch lives where it cannot undo it, so an owner's live setup reads Shared and stays as it is. sharing.status says solo, shared or team, and what still holds it shared.",
+      "surfaces": ["web", "cli", "tui", "agent"],
+      "operations": ["sharing.status", "sharing.start", "sharing.stop"],
+      "settings": ["sharing"],
+      "vision": ["6.31"],
+      "evidence": {
+        "web": {
+          "scenes": [
+            "plugin-manager-sharing-settings-team",
+            "plugin-manager-sharing-settings-team-phone",
+            "plugin-manager-sharing-settings-held",
+            "plugin-manager-sharing-settings-held-phone"
+          ],
+          "screenshots": [
+            "plugins/plugin-manager/artifacts/sharing-team-desktop-01-solo.png",
+            "plugins/plugin-manager/artifacts/sharing-team-phone-01-solo.png",
+            "plugins/plugin-manager/artifacts/sharing-team-desktop-02-team.png",
+            "plugins/plugin-manager/artifacts/sharing-team-phone-02-team.png",
+            "plugins/plugin-manager/artifacts/sharing-team-desktop-03-solo-offered.png",
+            "plugins/plugin-manager/artifacts/sharing-team-phone-03-back-to-solo.png",
+            "plugins/plugin-manager/artifacts/sharing-team-desktop-04-held.png",
+            "plugins/plugin-manager/artifacts/sharing-team-phone-04-held.png"
+          ],
+          "recordings": []
+        },
+        "tui": {
+          "scenes": ["plugin-manager-sharing-settings-team"],
+          "screenshots": [
+            "plugins/plugin-manager/test/__screens__/flow-sharing-solo-80x24.txt",
+            "plugins/plugin-manager/test/__screens__/flow-sharing-solo-120x40.txt",
+            "plugins/plugin-manager/test/__screens__/flow-sharing-team-80x24.txt",
+            "plugins/plugin-manager/test/__screens__/flow-sharing-team-120x40.txt"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": [
+            "plugins/plugin-manager/artifacts/sharing-team.txt",
+            "plugins/plugin-manager/artifacts/sharing-stop.txt",
+            "plugins/plugin-manager/artifacts/sharing-stop-refused.txt",
+            "plugins/plugin-manager/artifacts/sharing-stop-revoked.txt"
+          ]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "sharing.start --team writes sharing and the team profile, and loads sign-in, presence, comments, members, invites and multiplayer live"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "a home already shared by `sharing: true` becomes a team home with one more key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "sharing.start --team never replaces a default profile the person chose: it refuses and writes nothing, unless that is minimal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "sharing.stop on a team home writes sharing = false, unloads the people built-ins live and keeps every thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "sharing.stop is refused while people data or another person’s token is here, naming each, and writes nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "an owner’s live setup (people plugins switched on by hand, with data) reads Shared and cannot be switched back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "a people switch the installation file does not hold (the project’s) is a reason to refuse, since stop would leave it on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "a revoked invitation no longer holds: the refusal’s own advice clears it, and stop then goes back to solo"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/sharing.test.ts",
+          "test": "sharingHolds counts only what still shares: a revoked or expired invitation or link and a private thread hold nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
+          "test": "Turn on for a team asks for the team profile with sharing, and reads \"team\" once it holds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
+          "test": "a team home with nothing shared yet offers Switch back to solo, which reads \"Solo\" once it holds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
+          "test": "while something is shared with someone, Switch back to solo is disabled and each reason is listed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
+          "test": "a refused Switch back to solo keeps the button and says why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/tui-sharing.test.ts",
+          "test": "reads solo first, then offers Share and Share with a team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/tui-sharing.test.ts",
+          "test": "reads team on a team home and offers back to solo, which keeps threads, runs and accounts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/tui-sharing.test.ts",
+          "test": "lists what holds a shared home shared and offers no back to solo"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/screen-sharing.test.ts",
+          "test": "reads solo, turns the team profile on with t and goes back to solo with o (80x24)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/screen-sharing.test.ts",
+          "test": "reads solo, turns the team profile on with t and goes back to solo with o (120x40)"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/plugin-manager/artifacts/sharing-team.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/plugin-manager/artifacts/sharing-stop.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/plugin-manager/artifacts/sharing-stop-refused.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/plugin-manager/artifacts/sharing-stop-revoked.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/plugin-manager/artifacts/sharing-team-desktop-02-team.png",
+          "phone": "plugins/plugin-manager/artifacts/sharing-team-phone-02-team.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/plugin-manager/artifacts/sharing-team-desktop-04-held.png",
+          "phone": "plugins/plugin-manager/artifacts/sharing-team-phone-04-held.png"
         }
       ]
     }

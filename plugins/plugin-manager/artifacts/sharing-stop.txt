@@ -1,0 +1,18 @@
+$ notre sharing stop
+wrote <home>/config.json: sharing = false
+wrote <home>/config.json: profile.default removed
+Solo: sharing is turned off for this installation
+(exit 0)
+
+$ notre sharing status
+Solo: sharing is turned off for this installation
+  + Members (members)
+  + Invites (invites)
+  + Comments (comments)
+`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer
+(exit 0)
+
+$ notre sharing stop
+Already solo: nothing written
+Solo: sharing is turned off for this installation
+(exit 0)

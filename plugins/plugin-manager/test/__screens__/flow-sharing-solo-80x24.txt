@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Sharing · this installation · 3 ────────────────────────────────────────┐ │
+│ │ › ○ Solo            Solo: only you use this installation                 │ │
+│ │   Share             Sign-in links, presence and comments for the people… │ │
+│ │   Share with a team The team profile: sign-in, presence, comments, memb… │ │
+│ │                                                                          │ │
+│ │ [esc] close                                                              │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                      esc close · ↑↓ move

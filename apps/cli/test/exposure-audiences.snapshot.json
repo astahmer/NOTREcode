@@ -667,6 +667,7 @@
     "sessions.show",
     "sharing.start",
     "sharing.status",
+    "sharing.stop",
     "skills.import",
     "skills.importable",
     "skills.remove",

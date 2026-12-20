@@ -1,0 +1,33 @@
+$ notre sharing start --team
+wrote <home>/config.json: sharing = true
+wrote <home>/config.json: profile.default = team
+Shared: the team profile is on for this installation
+(exit 0)
+
+$ notre invites create <thread> --target person --name Bob --origin https://notre.example
+(exit 0)
+
+$ notre sharing status
+Shared: the team profile is on for this installation
+  still shared: 1 thread grant
+  still shared: 1 invitation
+(exit 0)
+
+$ notre sharing stop
+error: this installation still shares: 1 thread grant, 1 invitation
+hint: Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations. Then `notre sharing stop` again. `sharing: false` in config.json hides them without deleting anything.
+(exit 1)
+
+$ notre invites revoke <invite> --yes
+revoked <invite> · revoked
+(exit 0)
+
+$ notre sharing status
+Shared: the team profile is on for this installation
+(exit 0)
+
+$ notre sharing stop
+wrote <home>/config.json: sharing = false
+wrote <home>/config.json: profile.default removed
+Solo: sharing is turned off for this installation
+(exit 0)

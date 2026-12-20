@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { SharingStatus } from '../src/contracts.ts'
-import { LoadSharing, SharingSettingsMessage, sharingSettingsComponent, TurnOnSharing } from '../src/ui/sharing-settings.ts'
+import { LoadSharing, SharingSettingsMessage, sharingSettingsComponent, SwitchToSolo, TurnOnSharing } from '../src/ui/sharing-settings.ts'
 
 /**
  * Settings › People & sharing › Sharing (multiplayer M36): the one sentence that says whether this installation is solo
@@ -19,9 +19,34 @@ const solo: SharingStatus = {
     { id: 'members', name: 'Members', description: 'Organizations, members and who may open each thread.' },
     { id: 'invites', name: 'Invitations', description: 'Invite a person to a thread.' },
   ],
+  mode: 'solo',
+  profile: null,
+  holds: [],
 }
 
-const shared: SharingStatus = { on: true, reason: 'tokens', summary: 'Shared: ada signs in here too', adds: [] }
+const shared: SharingStatus = {
+  on: true,
+  reason: 'tokens',
+  detail: 'ada',
+  summary: 'Shared: ada signs in here too',
+  adds: [],
+  mode: 'shared',
+  profile: null,
+  holds: [
+    { kind: 'data', id: 'members_orgs', label: '1 organization' },
+    { kind: 'token', id: 'ada', label: 'ada signs in with a server token' },
+  ],
+}
+
+const team: SharingStatus = {
+  on: true,
+  reason: 'setting',
+  summary: 'Shared: the team profile is on for this installation',
+  adds: [],
+  mode: 'team',
+  profile: 'team',
+  holds: [],
+}
 
 const part = (name: string) => Locator.attr('data-sharing-settings', name)
 
@@ -36,19 +61,85 @@ describe('Settings › Sharing', () => {
         .expect(Locator.inside(part('adds'), Locator.tag('li')))
         .toHaveCount(2)
         .click(part('start'))
-        .expectExact(TurnOnSharing.make())
+        .expectExact(TurnOnSharing.make({ team: false }))
         .expect(part('start'))
         .toHaveText('Turning on…')
         .resolve(
           TurnOnSharing,
           SharingSettingsMessage.Loaded({
-            status: { ...solo, on: true, reason: 'setting', summary: 'Shared: sharing is turned on for this installation', adds: [] },
+            status: { ...solo, on: true, reason: 'setting', summary: 'Shared: sharing is turned on for this installation', adds: [], mode: 'shared' },
           }),
         )
         .expect(part('summary'))
         .toHaveText('Shared: sharing is turned on for this installation')
         .expect(part('start'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('Turn on for a team asks for the team profile with sharing, and reads "team" once it holds', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(sharingSettingsComponent, {})
+      s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: solo }))
+        .click(part('team'))
+        .expectExact(TurnOnSharing.make({ team: true }))
+        .expect(part('team'))
+        .toHaveText('Turning on…')
+        .resolve(TurnOnSharing, SharingSettingsMessage.Loaded({ status: team }))
+        .expect(Locator.attr('data-sharing-mode', 'team'))
+        .toHaveText('Shared: the team profile is on for this installation')
+        .expect(part('team'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('a team home with nothing shared yet offers Switch back to solo, which reads "Solo" once it holds', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(sharingSettingsComponent, {})
+      s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: team }))
+        .expect(part('solo-note'))
+        .toHaveText('Back to solo unloads members, invitations, comments, presence and multiplayer. Threads, runs and accounts stay.')
+        .click(part('stop'))
+        .expectExact(SwitchToSolo.make())
+        .expect(part('stop'))
+        .toHaveText('Switching back…')
+        .resolve(
+          SwitchToSolo,
+          SharingSettingsMessage.Loaded({ status: { ...solo, reason: 'setting', summary: 'Solo: sharing is turned off for this installation' } }),
+        )
+        .expect(part('summary'))
+        .toHaveText('Solo: sharing is turned off for this installation')
+        .expect(part('stop'))
+        .toBeAbsent()
+        .expect(part('start'))
+        .toHaveText('Turn on sharing')
+    }),
+  )
+
+  it.effect('while something is shared with someone, Switch back to solo is disabled and each reason is listed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(sharingSettingsComponent, {})
+      s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: shared }))
+        .expect(Locator.inside(part('holds'), Locator.tag('li')))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-hold', 'token'))
+        .toHaveText('ada signs in with a server token')
+        .expect(part('stop'))
+        .toBeDisabled()
+        .expectNone()
+    }),
+  )
+
+  it.effect('a refused Switch back to solo keeps the button and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(sharingSettingsComponent, {})
+      s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: team }))
+        .click(part('stop'))
+        .resolve(SwitchToSolo, SharingSettingsMessage.Failed({ message: 'this installation still shares: 1 invitation' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('this installation still shares: 1 invitation')
+        .expect(part('stop'))
+        .toHaveText('Switch back to solo')
     }),
   )
 

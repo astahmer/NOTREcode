@@ -98,7 +98,29 @@ const full: UserProfileFile = {
   config: { plugins: { builtin: Object.fromEntries(fullBuiltins.map(id => [id, { enabled: true }])) } },
 }
 
-const builtinProfiles: ReadonlyArray<UserProfileFile> = [minimal, full]
+/**
+ * The team set (plans/work/solo-and-team.md M3, multiplayer M42): what a person who shares with a team turns on in one
+ * switch, `notre sharing start --team`. A profile and not plugin switches in the installation file, so switching back to
+ * solo drops one key instead of guessing which switches the person wrote by hand.
+ *
+ * Switches only, no plugin `config`: a profile's config for a plugin replaces the installation's whole, so a team profile
+ * that set members' options would erase the owners a person configured. Its permission defaults are those plugins' own:
+ * the person who shares owns the installation, another person's agent turn asks before it runs (members'
+ * `defaultApprovals: everyone`), sign-in follows the bind, and an invitation lasts seven days. Team space (`team`, the
+ * signed roster of installations) and share links stay out: they publish beyond the people a person invites.
+ */
+export const teamBuiltins = ['web-auth', 'members', 'invites', 'comments', 'presence', 'multiplayer'] as const
+
+const team: UserProfileFile = {
+  format: 'notrecode.profile',
+  version: 1,
+  name: 'team',
+  description:
+    'Sharing with a team: sign-in, members, invitations, comments, presence and multiplayer, with their default permissions (you own the installation, other people’s agent turns ask first).',
+  config: { plugins: { builtin: Object.fromEntries(teamBuiltins.map(id => [id, { enabled: true }])) } },
+}
+
+const builtinProfiles: ReadonlyArray<UserProfileFile> = [minimal, full, team]
 
 /** Where a profile document was found: the distribution's default is a layer, never a lookup result. */
 export interface ProfileDocument {
