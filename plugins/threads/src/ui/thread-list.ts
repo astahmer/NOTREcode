@@ -1942,6 +1942,7 @@ const styles = {
   lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug', phone: { fontSize: 'field' } }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '32px', phone: { minHeight: '44px' } }),
   // A project's colour dot (views-and-projects VP12), the tone its bubble wears in the rail.
+  rowProjectIcon: css.class({ flex: 'none', display: 'inline-flex' }),
   projectDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full' }),
   // A row whose machine did not answer: its last-known state, quieter, and the chip says offline in words.
   rowOffline: css.class({ color: 'fg-muted', '& [data-part="row-title"]': { color: 'fg-muted' } }),
@@ -2734,6 +2735,10 @@ const ThreadListDef = Html.component({
     runningSubagentsOnly: Schema.Boolean,
     /** Who started a row, beside its title, when it was not you or an agent (`mcp:claude-code`, a teammate). */
     creators: Schema.Boolean,
+    /** The project's mark between a row's state glyph and its title. */
+    projectIcon: Schema.Boolean,
+    /** A line under a row with its project's mark and name. */
+    projectName: Schema.Boolean,
     /** Each project's picture by path (`projects.list`'s `image`): absent while unread, `null` when it has none. */
     icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     /**
@@ -2909,6 +2914,8 @@ const makeThreadList = (compact: boolean) =>
         expandSubagents: readListDisplay().expandSubagents,
         runningSubagentsOnly: readListDisplay().runningSubagentsOnly,
         creators: readListDisplay().creators,
+        projectIcon: readListDisplay().projectIcon,
+        projectName: readListDisplay().projectName,
         icons: {},
         projects: [...ListScope.projects(opening.project)].sort(),
         known: [],
@@ -3260,6 +3267,8 @@ const makeThreadList = (compact: boolean) =>
           expandSubagents: $.model.expandSubagents,
           runningSubagentsOnly: $.model.runningSubagentsOnly,
           creators: $.model.creators,
+          projectIcon: $.model.projectIcon,
+          projectName: $.model.projectName,
           [option]: !$.model[option],
         }
         // A new default for every parent: the rows opened or folded against the old one follow it again.
@@ -3915,6 +3924,43 @@ const makeThreadList = (compact: boolean) =>
       }
 
       /** Regular density's second line (`dense` off): what `detailOf` says, in the attention colour when it asks. */
+      /**
+       * The project a row names when the View menu's Project icon or Project name asks: never a subagent's, which is its
+       * parent's, drawn on the parent's own row; `null` for a thread with no project.
+       */
+      const rowProject = (thread: Thread) => (thread.project === null || (model.facts[thread.id]?.parent ?? null) !== null ? null : thread.project)
+      const rowProjectNames = projectNames(model.projects)
+      const rowProjectLabel = (project: string) => rowProjectNames.get(project)?.name ?? ThreadRow.projectLabel(project)
+      /** The project's mark between the state glyph and the title (Display's Project icon), as its group header draws it. */
+      const projectIcon = (thread: Thread) => {
+        const project = model.projectIcon ? rowProject(thread) : null
+        if (project === null) return []
+        const label = rowProjectLabel(project)
+        return [
+          h.span
+            .class(styles.rowProjectIcon)
+            .attr('data-part', 'row-project-icon')
+            .attr('data-tip', label)
+            .children(ProjectMark.draw(h, { name: label, icon: model.icons[project], size: 'small' })),
+        ]
+      }
+      /** The project's mark and name under the title (Display's Project name), at the title's edge as the detail is. */
+      const projectLine = (thread: Thread) => {
+        const project = model.projectName ? rowProject(thread) : null
+        if (project === null) return []
+        const label = rowProjectLabel(project)
+        return [
+          h.span
+            .class(styles.detail)
+            .attr('data-part', 'row-project')
+            .attr('data-tip', project)
+            .children(
+              h.span.class(classes(styles.glyph, styles.glyphSpacer)).attr('aria-hidden', 'true'),
+              ProjectMark.draw(h, { name: label, icon: model.icons[project], size: 'small' }),
+              h.span.class(classes(styles.detailText, truncate)).children(label),
+            ),
+        ]
+      }
       const detailLine = (thread: Thread) => {
         const text = model.dense ? '' : detailOf(thread)
         const chain = chainOf(thread)
@@ -4120,6 +4166,8 @@ const makeThreadList = (compact: boolean) =>
             switches: [
               { value: 'dense', label: 'Compact rows', on: model.dense },
               { value: 'creators', label: 'Who started it', on: model.creators },
+              { value: 'projectIcon', label: 'Project icon', on: model.projectIcon },
+              { value: 'projectName', label: 'Project name', on: model.projectName },
             ],
           },
           {
@@ -4968,6 +5016,7 @@ const makeThreadList = (compact: boolean) =>
               h.span.class(styles.lines).children(
                 h.span.class(styles.line).children(
                   ...glyphOf(thread),
+                  ...projectIcon(thread),
                   // The old title keeps the line's height, unseen; the field lies over it, a little larger (VS Code's
                   // explorer rename): the row does not move by a pixel.
                   h.span.class(styles.renameSlot).children(
@@ -4992,6 +5041,7 @@ const makeThreadList = (compact: boolean) =>
                       ),
                   ),
                 ),
+                ...projectLine(thread),
                 ...detailLine(thread),
               ),
             ),
@@ -5068,8 +5118,10 @@ const makeThreadList = (compact: boolean) =>
               h.span.class(styles.lines).children(
                 h.span.class(styles.line).children(
                   ...glyphOf(thread),
-                  // All in the page's project scope (VP12): each row carries its project's colour, the bubble's own.
-                  ...(model.scoped === '' && thread.project !== null
+                  ...projectIcon(thread),
+                  // All in the page's project scope (VP12): each row carries its project's colour, the bubble's own; the
+                  // project's own icon says it already.
+                  ...(model.scoped === '' && thread.project !== null && projectIcon(thread).length === 0
                     ? [
                         h.span
                           .class(classes(styles.projectDot, viewToneOf(thread.project).solid))
@@ -5102,6 +5154,7 @@ const makeThreadList = (compact: boolean) =>
                     : []),
                   ...rowBadges(thread.id),
                 ),
+                ...projectLine(thread),
                 ...detailLine(thread),
               ),
             ),

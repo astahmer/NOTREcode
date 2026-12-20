@@ -30,14 +30,16 @@ const styles = {
     flex: 'none',
     display: 'inline-grid',
     placeItems: 'center',
-    width: '18px',
-    height: '18px',
     overflow: 'hidden',
     borderRadius: 'sm',
     fontSize: '2xs',
     fontWeight: 'semibold',
     lineHeight: 'none',
   }),
+  // Exclusive sizes: two classes that set one property resolve by sheet order, not by the order they are given in.
+  regular: css.class({ width: '18px', height: '18px' }),
+  // A row's line, beside its state glyph or under its title: a step smaller than a header's.
+  small: css.class({ width: '16px', height: '16px' }),
   // The hue's own ink, pulled toward the text colour so it reads on both schemes; its wash stays faint.
   badge: css.class({
     $raw: {
@@ -52,15 +54,15 @@ const styles = {
  * The mark for one project: `icon` is its data URL from `projects.list`'s `image`, `null` when it has none and `undefined` while
  * it is being read (the badge stands in until then, so the header never jumps from nothing to something).
  */
-const draw = <M>(h: Html.H<M>, input: { readonly name: string; readonly icon: string | null | undefined }) =>
+const draw = <M>(h: Html.H<M>, input: { readonly name: string; readonly icon: string | null | undefined; readonly size?: 'small' }) =>
   typeof input.icon === 'string'
     ? h.span
-        .class(styles.mark)
+        .class(classes(styles.mark, input.size === 'small' ? styles.small : styles.regular))
         .attr('data-project-mark', 'icon')
         .attr('aria-hidden', 'true')
         .children(h.img.class(styles.image).attr('src', input.icon).attr('alt', '').attr('draggable', 'false'))
     : h.span
-        .class(classes(styles.mark, styles.badge))
+        .class(classes(styles.mark, input.size === 'small' ? styles.small : styles.regular, styles.badge))
         .attr('data-project-mark', 'badge')
         .attr('aria-hidden', 'true')
         .style({ '--project-hue': String(hueOf(input.name)) })

@@ -991,6 +991,57 @@ describe('the thread list project mark', () => {
       s.expect(Locator.inside(Locator.attr('data-project', '/home/me/other'), Locator.attr('data-project-mark', 'badge'))).toHaveText('OT')
     }),
   )
+  // Owner 2026-12-20: a row can carry its project's name on a line under it, or its icon between the state and the title.
+  it.effect('scene: Project icon draws the project’s mark before the title, Project name a line under it, never on a subagent', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([inProject('lead', '/home/me/acme-api'), inProject('sub', '/home/me/acme-api')], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['lead,sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working' },
+            { ...fact('sub', false), state: 'working', parent: 'lead' },
+          ],
+        }),
+      )
+      s.subscription(
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/acme-api'], icons: { '/home/me/acme-api': null } }),
+      )
+      const inRow = (id: string, part: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', part))
+      s.expect(Locator.attr('data-thread', 'sub')).toExist()
+      s.expect(Locator.attr('data-part', 'row-project-icon')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'row-project')).toBeAbsent()
+
+      listOption(s, 'display:projectIcon')
+      s.expectExact(
+        RememberListDisplay.make({
+          display: {
+            dense: true,
+            modelLogos: true,
+            modelNames: false,
+            expandSubagents: true,
+            runningSubagentsOnly: true,
+            creators: true,
+            projectIcon: true,
+            projectName: false,
+          },
+        }),
+      ).resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.inside(inRow('lead', 'row-project-icon'), Locator.attr('data-project-mark', 'badge'))).toHaveText('AC')
+      s.expect(inRow('sub', 'row-project-icon')).toBeAbsent()
+
+      listOption(s, 'display:projectName')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(inRow('lead', 'row-project')).toHaveText('ACacme-api')
+      s.expect(inRow('sub', 'row-project')).toBeAbsent()
+
+      listOption(s, 'display:projectIcon')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-part', 'row-project-icon')).toBeAbsent()
+      s.expect(inRow('lead', 'row-project')).toExist()
+    }),
+  )
 })
 
 describe('the thread list row names its model', () => {
@@ -1078,7 +1129,16 @@ describe('the thread list row names its model', () => {
       listOption(s, 'display:creators')
       s.expectExact(
         RememberListDisplay.make({
-          display: { dense: true, modelLogos: true, modelNames: false, expandSubagents: true, runningSubagentsOnly: true, creators: false },
+          display: {
+            dense: true,
+            modelLogos: true,
+            modelNames: false,
+            expandSubagents: true,
+            runningSubagentsOnly: true,
+            creators: false,
+            projectIcon: false,
+            projectName: false,
+          },
         }),
       ).resolve(RememberListDisplay, Component.noop)
       s.expect(Locator.attr('data-creator')).toBeAbsent()
