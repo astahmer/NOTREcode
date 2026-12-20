@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Redacted, Ref, type Scope } from 'effect'
-import { addArguments, keychainBackend } from '../src/keychain.ts'
+import { Effect, FileSystem, Option, Redacted, Ref, Result, type Scope } from 'effect'
+import { addCommand, keychainBackend } from '../src/keychain.ts'
 
 /**
  * The macOS keychain, against the real `/usr/bin/security`: opt-in (`NOTRECODE_TEST_KEYCHAIN=1`) so a normal run never
@@ -76,20 +76,49 @@ describe.skipIf(absent)('the macOS keychain backend', () => {
     }),
   )
 
-  live('never puts the value in the child process argv', () =>
+  live('gives back an OAuth-sized token whole, and one with quotes and backslashes', () =>
     Effect.gen(function* () {
-      const { namespace, store, cleanup } = yield* session
+      const { backend, store, cleanup } = yield* session
       yield* Effect.gen(function* () {
-        yield* store('NOTRECODE_TEST_ARGV', value)
-        const argv = addArguments(namespace, 'NOTRECODE_TEST_ARGV')
-        // `-w` last means `security` reads the value from stdin twice; `-w VALUE` would have put it in `ps`.
-        assert.strictEqual(argv.at(-1), '-w')
-        assert.notInclude(JSON.stringify(argv), value)
-        // The service is namespaced, so a normal `notrecode` item is never touched by this test.
-        assert.include(argv, namespace)
-        // The label names the alias only.
-        assert.include(argv, 'NOTRECODE_TEST_ARGV')
+        // 128 characters is where the prompt of `security … -w` cut a value without an error.
+        for (const secret of ['a'.repeat(129), `Bearer ${'aB3-_.'.repeat(600)}`, String.raw`a b"c\d'e $x {"k":"v\n"}\ `]) {
+          yield* store('NOTRECODE_TEST_LONG', secret)
+          const read = yield* backend.get('NOTRECODE_TEST_LONG')
+          assert.isTrue(Option.isSome(read) && Redacted.value(read.value) === secret, `a ${String(secret.length)} character value reads back whole`)
+        }
       }).pipe(Effect.ensuring(cleanup))
     }),
   )
+
+  live('refuses a value it cannot hold, names the file store and keeps the stored one', () =>
+    Effect.gen(function* () {
+      const { backend, store, cleanup } = yield* session
+      yield* Effect.gen(function* () {
+        yield* store('NOTRECODE_TEST_REFUSED', value)
+        const refused = yield* Effect.flip(store('NOTRECODE_TEST_REFUSED', 'x'.repeat(5000)))
+        assert.include(refused.hint, 'secret-stores.writeTo file')
+        const read = yield* backend.get('NOTRECODE_TEST_REFUSED')
+        assert.strictEqual(Option.isSome(read) ? Redacted.value(read.value) : '', value)
+      }).pipe(Effect.ensuring(cleanup))
+    }),
+  )
+})
+
+describe('the keychain write command', () => {
+  const commandOf = (secret: string) => addCommand({ namespace: 'notrecode-test', alias: 'TOKEN', value: Redacted.make(secret) })
+
+  it('carries the whole value, quoted, behind a redacted line', () => {
+    const token = 'a'.repeat(1500)
+    const command = commandOf(token)
+    assert.isTrue(Result.isSuccess(command))
+    if (Result.isFailure(command)) return
+    assert.strictEqual(Redacted.value(command.success), `add-generic-password -U -s "notrecode-test" -a "TOKEN" -l "notrecode TOKEN" -w "${token}"`)
+    assert.notInclude(String(command.success), token)
+  })
+
+  it('refuses what the keychain would cut or give back changed', () => {
+    const room = 4096 - 1 - `add-generic-password -U -s "notrecode-test" -a "TOKEN" -l "notrecode TOKEN" -w ""`.length
+    assert.isTrue(Result.isSuccess(commandOf('a'.repeat(room))))
+    for (const secret of ['a'.repeat(room + 1), 'two\nlines', 'clé']) assert.isTrue(Result.isFailure(commandOf(secret)))
+  })
 })

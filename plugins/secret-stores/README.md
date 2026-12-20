@@ -26,8 +26,9 @@ reveal, copy, replace and remove, and the picker every `secret-ref` setting draw
 | `wincred`        | Windows  | row only: the Credential Manager is a later opt-in plugin, so it reports `unsupported`        | no       |
 | `file`           | all      | `<home>/secrets/store.json`, mode 0600 in a 0700 directory, plain JSON                        | yes      |
 
-A value only ever reaches a store on stdin: `security add-generic-password -w` reads it twice from the pipe, and
-`secret-tool store` takes the raw stream, so it never appears in `ps`, in a shell history or in a span. Each store's row
+A value only ever reaches a store on stdin: `security -i` reads the write as a command, and `secret-tool store` takes the
+raw stream, so it never appears in `ps`, in a shell history or in a span. The keychain refuses a value it could not give
+back whole (longer than about 4000 characters, or outside printable ASCII) and names the file store instead. Each store's row
 carries its state and the one command that fixes it (`security unlock-keychain …`, `sudo apt install libsecret-tools`,
 `notre config set secret-stores.writeTo file`).
 
