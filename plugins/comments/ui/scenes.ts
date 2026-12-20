@@ -1,11 +1,13 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { faceFixtures } from '../../../tooling/ui-scenes/faces.ts'
 import type { Comment, ThreadComments } from '../src/contracts.ts'
 
 /**
  * Comment beside a message (`plugins/comments/src/ui/message.ts`), opened: a commenter on a message nobody discussed yet,
  * the watch still in flight, a refused watch (the island draws nothing, as the page does), and two discussions — one open
  * with a reply and an @mention, one resolved — on a desktop and on a phone, read by Sam, the owner: his edited reply offers
- * Edit, and every comment Quote. The commenter's Comment bar has two scenes of its own.
+ * Edit, and every comment Quote. The commenter's Comment bar has two scenes of its own. Lee and Sam wear their profile
+ * pictures in the discussions (M37), read as the running page reads them.
  */
 
 const at = 1_796_490_000_000
@@ -50,6 +52,12 @@ const discussed: ThreadComments = {
   ],
 }
 
+/** Lee's and Sam's pictures: both are people of this installation, a guest and its owner. */
+const faces = faceFixtures([
+  { id: lee.id, installation: null, name: lee.name },
+  { id: sam.id, installation: null, name: sam.name },
+])
+
 const watch = (output: ThreadComments) => ({ operation: 'comments.watch', reply: { ok: true as const, output } })
 
 export default defineScenes({
@@ -75,9 +83,9 @@ export default defineScenes({
       label: 'One open discussion with a reply and an @mention, one resolved',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [watch(discussed)],
+      fixtures: [watch(discussed), ...faces],
     },
-    { id: 'comments-phone', label: 'The same discussions in a sheet on a phone', state: 'phone', viewport: 'phone', fixtures: [watch(discussed)] },
+    { id: 'comments-phone', label: 'The same discussions in a sheet on a phone', state: 'phone', viewport: 'phone', fixtures: [watch(discussed), ...faces] },
     // The commenter's Comment bar (multiplayer M8, `plugins/comments/src/ui/bar.ts`): it reads nothing until a send.
     { id: 'comments-bar', label: 'A commenter’s Comment bar in the composer’s place', state: 'populated', viewport: 'desktop', fixtures: [] },
     { id: 'comments-bar-phone', label: 'The Comment bar on a phone', state: 'phone', viewport: 'phone', fixtures: [] },
