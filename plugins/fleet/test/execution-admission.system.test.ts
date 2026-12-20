@@ -8,7 +8,7 @@ import { fleetDrain, fleetExec, fleetRun, fleetWorkers } from '../src/contracts.
 import { makeCoordinator, type CoordinatorEvent } from '../src/coordinator.ts'
 import type { HostReading } from '../src/host-reading.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
-import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { type CoordinatorMessage, CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { live, makeWorkspace } from './cluster.ts'
 
 /**
@@ -111,7 +111,7 @@ const scriptedSession = (input: {
         workerId: input.workerId,
         capabilities: { ...capabilities },
         cachedBlobs: [],
-        wireVersions: [1],
+        wireVersions: [...fleetWireVersions],
       }
       yield* send(input.reading === undefined ? hello : { ...hello, reading: input.reading })
       // The session lives until its scope closes: the forked reader is what answers for it.

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Option, Schema } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetReadHost } from '../src/contracts.ts'
-import { CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { live, startCluster } from './cluster.ts'
 
 /**
@@ -38,6 +38,7 @@ const joinWithoutReadings = (input: { readonly url: string; readonly token: stri
       workerId: input.workerId,
       capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'test', streams: true },
       cachedBlobs: [],
+      wireVersions: [...fleetWireVersions],
     }
     yield* writer.write(Schema.encodeSync(WorkerMessageJson)(hello))
     yield* Deferred.await(welcomed).pipe(Effect.timeout('5 seconds'))

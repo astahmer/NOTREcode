@@ -128,7 +128,7 @@ const greetingCoordinator = () =>
                       if (frame.value._tag !== 'Hello') continue
                       // One welcome per connection: a second `Hello` on it is a worker this test did not ask for.
                       if (yield* Ref.getAndSet(greeted, true)) continue
-                      yield* writer.write(encode({ _tag: 'Welcome', heartbeatMs: 1_000, wireVersion: 1 }))
+                      yield* writer.write(encode({ _tag: 'Welcome', heartbeatMs: 1_000, wireVersion: 2 }))
                       yield* writer.write(encode(queuedRequest))
                     }
                   }

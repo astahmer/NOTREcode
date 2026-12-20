@@ -4,7 +4,7 @@ import { Deferred, Effect, Fiber, FileSystem, Option, Path, PubSub, Ref, Schedul
 import { Socket } from 'effect/socket'
 import { type CoordinatorEvent } from '../src/coordinator.ts'
 import { fleetEnroll, fleetPlugin, fleetWorkers } from '../src/index.ts'
-import { CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
@@ -150,6 +150,7 @@ describe('fleet same-id rejoin', () => {
                 workerId: 'w1',
                 capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'linux' },
                 cachedBlobs: [],
+                wireVersions: [...fleetWireVersions],
               }
               yield* writer.write(Schema.encodeSync(WorkerMessageJson)(hello))
               const greeted = yield* Deferred.await(welcomed).pipe(Effect.timeoutOption('5 seconds'))

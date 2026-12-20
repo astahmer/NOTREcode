@@ -83,12 +83,13 @@ export const WorkspaceRefusalReason = Schema.Literals(workspaceRefusalReasons)
 export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
 
 /**
- * Wire versions of the frames a worker and a coordinator exchange: 1 is the protocol as shipped (enrollment, snapshot
- * sync, shards, commands, streamed commands, staged workspaces). A side sends every version it speaks in its `Hello` or
- * answers with the one both speak in its `Welcome`, so a rolling upgrade picks a common version instead of failing on a
- * frame one side cannot read.
+ * Wire versions of the frames a worker and a coordinator exchange: 1 is the protocol as first shipped (enrollment,
+ * snapshot sync, shards, commands, streamed commands, staged workspaces); 2 adds credit flow control on streamed output
+ * (`Credit`) and file content as binary frames (`wire.ts`), which a version 1 side cannot read. A side sends every
+ * version it speaks in its `Hello` or answers with the one both speak in its `Welcome`, so a pair with no common version
+ * is refused at the join, with an upgrade hint, instead of failing on the first frame one side cannot read.
  */
-export const fleetWireVersions = [1] as const
+export const fleetWireVersions = [2] as const
 
 /** The version a side speaks when its frame names none: a worker or a coordinator from before this handshake. */
 export const legacyFleetWireVersion = 1

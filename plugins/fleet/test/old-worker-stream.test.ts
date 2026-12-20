@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Option, Queue, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { type CoordinatorMessage, CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { live, startCluster } from './cluster.ts'
 
 const oldWorkerId = 'old-1'
@@ -44,6 +44,7 @@ const connectOldWorker = (input: { readonly url: string; readonly token: string;
       // `platform: 'legacy'` is a marker only: what makes this worker old is the missing `streams` key.
       capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'legacy' },
       cachedBlobs: [],
+      wireVersions: [...fleetWireVersions],
     }
     yield* writer.write(encode(hello))
     yield* Effect.forkScoped(writer.write(encode({ _tag: 'Heartbeat' })).pipe(Effect.ignore, Effect.repeat(Schedule.spaced(input.heartbeatMs)), Effect.asVoid))

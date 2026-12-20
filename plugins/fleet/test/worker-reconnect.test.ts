@@ -50,7 +50,7 @@ const lossyCoordinator = (heartbeatMs: number) =>
                 const frame = Schema.decodeUnknownOption(WorkerMessageJson)(text)
                 if (Option.isNone(frame) || frame.value._tag !== 'Hello') continue
                 yield* Queue.offer(hellos, frame.value)
-                yield* writer.write(encode({ _tag: 'Welcome', heartbeatMs, wireVersion: 1, rejoinToken: `rejoin-${greeted}` }))
+                yield* writer.write(encode({ _tag: 'Welcome', heartbeatMs, wireVersion: 2, rejoinToken: `rejoin-${greeted}` }))
                 if (greeted === 1) yield* writer.write(new Socket.CloseEvent(1001, 'lost'))
               }
             }),

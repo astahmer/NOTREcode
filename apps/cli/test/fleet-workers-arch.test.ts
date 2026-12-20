@@ -58,8 +58,8 @@ const join = (input: { readonly url: string; readonly hello: string }) =>
   })
 
 /**
- * One hand-written `Hello`. A worker from before the architecture field sends no `arch` (and no wire versions either, so
- * it speaks the legacy handshake): the platform it names is all the coordinator was told. A current worker sends the
+ * One hand-written `Hello`, at fleet wire version 2 (a version 1 worker is refused at the join). A worker without the
+ * architecture field sends no `arch`: the platform it names is all the coordinator was told. A current worker sends the
  * architecture it measured, beside that platform.
  */
 const hello = (input: { readonly token: string; readonly id: string; readonly arch?: string }) => {
@@ -69,12 +69,12 @@ const hello = (input: { readonly token: string; readonly id: string; readonly ar
     workerId: input.id,
     capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'linux', streams: true },
     cachedBlobs: [],
+    wireVersions: [2],
   }
   if (input.arch === undefined) return JSON.stringify(legacy)
   return JSON.stringify({
     ...legacy,
     capabilities: { ...legacy.capabilities, arch: input.arch },
-    wireVersions: [1],
   })
 }
 

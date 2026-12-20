@@ -10,8 +10,9 @@ import { makeTestCoordinator } from '../src/testing.ts'
 /**
  * The fleet handshake a rolling upgrade depends on: a worker sends the wire versions it speaks in its `Hello`, the
  * coordinator answers with the highest one both sides speak in `Welcome`, and a pair with no overlap is refused before
- * anything else happens. A worker and a coordinator from before this handshake send no version and speak version 1, so
- * both directions of the deployed wire still meet.
+ * anything else happens. Version 2 added credit flow control and binary content frames, so a worker or a coordinator
+ * that speaks only version 1 (or names no version, which means 1) is refused at the join with an upgrade hint, instead of
+ * joining and then failing to read the first content frame.
  */
 
 const wiredWorkerId = 'wire-1'
@@ -115,13 +116,22 @@ describe('the fleet wire version handshake', () => {
           assert.deepStrictEqual(yield* coordinator.liveWorkers, [], 'the refused worker never joined')
           assert.strictEqual(coordinator.outstanding(wiredWorkerId), 0, 'nothing was sent to a refused worker')
 
-          // The same token, now asking for a version this coordinator speaks: the handshake settles on 1.
-          const welcomed = yield* handshake({ url: coordinator.url, hello: hello([99, 1]) })
+          // A version 1 worker (before credits and binary content frames) is refused the same way, and keeps its token too.
+          const older = yield* handshake({ url: coordinator.url, hello: hello([1]) })
+          if (older._tag !== 'Denied') {
+            assert.fail(`a worker speaking only [1] was answered with ${older._tag}: it would join and then misread content frames`)
+            return
+          }
+          assert.include(older.reason, noCommonVersion)
+          assert.include(older.reason, 'upgrade notrecode')
+
+          // The same token, now asking for a version this coordinator speaks: the handshake settles on 2.
+          const welcomed = yield* handshake({ url: coordinator.url, hello: hello([1, 2, 99]) })
           if (welcomed._tag !== 'Welcome') {
             assert.fail(`the same enrollment was answered with ${welcomed._tag} instead of a Welcome`)
             return
           }
-          assert.strictEqual(welcomed.wireVersion, 1, 'the coordinator names the version both sides speak')
+          assert.strictEqual(welcomed.wireVersion, 2, 'the coordinator names the highest version both sides speak')
           const joined = yield* coordinator.liveWorkers
           assert.deepStrictEqual(
             joined.map(worker => worker.id),
@@ -135,7 +145,7 @@ describe('the fleet wire version handshake', () => {
 
   // 10 s: a hand-written WebSocket client; the coordinator is real, the worker is not.
   it.live(
-    'a Hello carrying no versions joins as version 1, as the already shipped worker does',
+    'a Hello carrying no versions speaks version 1, so it is refused with an upgrade hint',
     () =>
       live(
         Effect.gen(function* () {
@@ -145,61 +155,32 @@ describe('the fleet wire version handshake', () => {
             url: coordinator.url,
             hello: { _tag: 'Hello', token, workerId: 'old-1', capabilities: { ...capabilities, platform: 'legacy' }, cachedBlobs: [] },
           })
-          if (greeted._tag !== 'Welcome') {
-            assert.fail(`a worker built before the handshake was answered with ${greeted._tag}`)
+          if (greeted._tag !== 'Denied') {
+            assert.fail(`a worker built before the handshake was answered with ${greeted._tag}: it would misread version 2 frames`)
             return
           }
-          assert.strictEqual(greeted.wireVersion, 1, 'a new coordinator names the version an old worker speaks')
-          yield* coordinator.awaitWorker('old-1')
+          assert.include(greeted.reason, noCommonVersion)
+          assert.include(greeted.reason, 'upgrade notrecode')
+          assert.deepStrictEqual(yield* coordinator.liveWorkers, [], 'the old worker never joined')
         }),
       ),
     10_000,
   )
 
-  // 10 s: a real worker (`runWorker`) against a loopback coordinator fixture, as below.
-  it.live(
-    'a real worker joins a coordinator built before the handshake, which names no version',
-    () =>
+  // 10 s each: a real worker (`runWorker`) against a loopback coordinator fixture, so a real Hello and a real Welcome cross a socket.
+  // No `wireVersion` is what an already shipped coordinator from before the handshake sends, and means version 1.
+  it.live.each([
+    { label: 'names no version (version 1)', welcome: { _tag: 'Welcome', heartbeatMs: 1_000 }, named: '1' },
+    { label: 'picks version 1', welcome: { _tag: 'Welcome', heartbeatMs: 1_000, wireVersion: 1 }, named: '1' },
+    { label: 'picks version 99', welcome: { _tag: 'Welcome', heartbeatMs: 1_000, wireVersion: 99 }, named: '99' },
+  ] satisfies ReadonlyArray<{ label: string; welcome: CoordinatorMessage; named: string }>)(
+    'a real worker never reports a join when the coordinator $label, which it does not speak',
+    ({ welcome, named }) =>
       live(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wire-version-worker-' })
-          // The `Welcome` an already shipped coordinator sends: no `wireVersion`, so the session speaks version 1.
-          const coordinator = yield* greetingCoordinator({ _tag: 'Welcome', heartbeatMs: 1_000 })
-          const joined = yield* Deferred.make<void>()
-          yield* Effect.forkScoped(
-            Effect.scoped(
-              runWorker({
-                url: coordinator.url,
-                token: 'enrollment-token',
-                workerId: wiredWorkerId,
-                homeDirectory: home,
-                slots: 1,
-                onJoined: Deferred.succeed(joined, undefined),
-              }),
-            ),
-          )
-          const hello = yield* Deferred.await(coordinator.hello).pipe(Effect.timeoutOption('5 seconds'))
-          if (Option.isNone(hello)) {
-            assert.fail('the worker never sent its Hello')
-            return
-          }
-          const welcomed = yield* Deferred.await(joined).pipe(Effect.timeoutOption('5 seconds'))
-          assert.isTrue(Option.isSome(welcomed), 'a Welcome with no version is version 1, so the worker reports its join')
-        }),
-      ),
-    10_000,
-  )
-
-  // 10 s: a real worker (`runWorker`) against a loopback coordinator fixture, so a real Hello and a real Welcome cross a socket.
-  it.live(
-    'a real worker never reports a join when the coordinator picks a version it does not speak',
-    () =>
-      live(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wire-version-worker-' })
-          const coordinator = yield* greetingCoordinator({ _tag: 'Welcome', heartbeatMs: 1_000, wireVersion: 99 })
+          const coordinator = yield* greetingCoordinator(welcome)
           const joined = yield* Ref.make(false)
           const exiting = yield* Effect.forkScoped(
             Effect.scoped(
@@ -221,7 +202,7 @@ describe('the fleet wire version handshake', () => {
             return
           }
           if (hello.value._tag !== 'Hello') return
-          assert.deepStrictEqual(hello.value.wireVersions, [1], 'a current worker names the versions it speaks')
+          assert.deepStrictEqual(hello.value.wireVersions, [2], 'a current worker names the versions it speaks')
 
           const awaited = yield* Fiber.await(exiting).pipe(Effect.timeoutOption('5 seconds'))
           if (Option.isNone(awaited)) {
@@ -240,7 +221,7 @@ describe('the fleet wire version handshake', () => {
           }
           assert.strictEqual(outcome.failure._tag, 'WorkerError')
           if (outcome.failure._tag !== 'WorkerError') return
-          assert.include(outcome.failure.message, '99')
+          assert.include(outcome.failure.message, `version ${named},`)
           assert.include(outcome.failure.hint, 'notre upgrade')
         }),
       ),

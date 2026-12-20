@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetExec } from '../src/contracts.ts'
-import { type CoordinatorMessage, CoordinatorMessageJson, WorkerMessageJson } from '../src/protocol.ts'
+import { type CoordinatorMessage, CoordinatorMessageJson, fleetWireVersions, WorkerMessageJson } from '../src/protocol.ts'
 import { live, startCluster, waitForEmptyRunDirectories } from './cluster.ts'
 
 /**
@@ -79,6 +79,7 @@ const connectGreedyWorker = (input: { readonly url: string; readonly token: stri
         workerId: input.workerId,
         capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'test', streams: true },
         cachedBlobs: [],
+        wireVersions: [...fleetWireVersions],
       }),
     )
     yield* Deferred.await(greeted).pipe(Effect.timeout('5 seconds'))

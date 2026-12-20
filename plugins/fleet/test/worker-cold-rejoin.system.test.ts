@@ -143,7 +143,7 @@ const greetingCoordinator = (input: { readonly heartbeatMs: number; readonly end
                 const frame = Schema.decodeUnknownOption(WorkerMessageJson)(text)
                 if (Option.isNone(frame) || frame.value._tag !== 'Hello') continue
                 yield* Queue.offer(hellos, frame.value)
-                yield* writer.write(encode({ _tag: 'Welcome', heartbeatMs: input.heartbeatMs, wireVersion: 1, rejoinToken: `rejoin-${count}` }))
+                yield* writer.write(encode({ _tag: 'Welcome', heartbeatMs: input.heartbeatMs, wireVersion: 2, rejoinToken: `rejoin-${count}` }))
                 if (input.endFirst && count === 1) yield* writer.write(new Socket.CloseEvent(1001, 'lost'))
               }
             }),

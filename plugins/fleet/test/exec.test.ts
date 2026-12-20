@@ -4,7 +4,7 @@ import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule
 import { Socket } from 'effect/socket'
 import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
 import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
-import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { type CoordinatorMessage, CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, makeWorkspace, startCluster, waitForEmptyRunDirectories } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
@@ -353,6 +353,7 @@ describe('fleet.exec', () => {
             workerId: 'old-1',
             capabilities: { cpus: 1, slots: 1, tools: ['node'], platform: 'legacy' },
             cachedBlobs: [],
+            wireVersions: [...fleetWireVersions],
           }
           yield* Effect.scoped(
             Effect.gen(function* () {
