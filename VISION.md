@@ -621,7 +621,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 8. ✓ Files stored on disk, in the database or in an S3-compatible bucket addressed by secret references, including Cloudflare R2.
 9. ✓ Back up and restore a whole installation as one archive.
 10. ○ Move a whole installation from local to cloud, keeping every identity. missing: moving a whole installation from local to cloud, keeping every identity, is not built.
-11. ◐ Rolling upgrades: clients and servers agree on the highest common protocol version, refuse with a recovery hint when there is none, and refuse calls whose contract changed. Worker messages are not versioned yet. missing: worker messages are not versioned yet; the client and server agree on a protocol version and refuse a drifted contract.
+11. ✓ Rolling upgrades: clients and servers agree on the highest common protocol version, refuse with a recovery hint when there is none, and refuse calls whose contract changed. Fleet workers and their coordinator do the same for worker messages: each side names the wire versions it speaks at the join, the highest common one wins, and a pair with none is refused with an upgrade hint.
 12. ✓ A single compiled binary for releases.
 13. ○ Plan, apply and check a deployment from the CLI. missing: planning, applying and checking a deployment from the CLI are not built.
 14. ✗ Kubernetes, mandatory Postgres, Redis, VPN or cluster (rejected).
