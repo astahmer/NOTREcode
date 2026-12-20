@@ -17,6 +17,8 @@ Lesson from dshfiles: 28 plugins vendor native source to change behavior (`fork-
 
 Test (T:2132): remove every application plugin and what remains is a generic composition runtime that does not know what an agent is.
 
+One known exception, in wording only: the kernel's recovery text (`packages/kernel/src/hints.ts`) names a few operation ids a plugin defines (`runs.approve`, `approvals.setMode`, `tools.list`, `plugins.list`, `plugins.enable`) as the next step after a refusal. The kernel imports none of those plugins and dispatches nothing to them; with them removed the hint names an operation that is not there. Moving that text behind a contribution the plugins fill is open.
+
 Kernel candidates (`OPEN`, to be justified by the architecture agent):
 
 1. Contract registry (operation definitions, Schema-typed, versioned).

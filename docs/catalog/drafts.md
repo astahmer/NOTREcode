@@ -3,7 +3,7 @@ readme: plugins/drafts/README.md
 recordings: plugins/drafts/artifacts/drafts-session.txt
 ---
 
-Shared drafts: several people and agents co-edit one prompt, plan or note at once through a CRDT, with a resumable live feed. Off by default.
+Shared drafts: several people and agents co-edit one prompt, plan or note at once through a CRDT, with a resumable live feed. On by default; `notre plugins disable drafts` turns it off.
 
 ## Use cases
 

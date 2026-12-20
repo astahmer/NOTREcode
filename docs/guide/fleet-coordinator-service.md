@@ -126,12 +126,12 @@ WantedBy=default.target
   coordinator on the same machine, check that both of its `host:port` pairs are unused — the HTTP listener and the
   worker listener, not just the one in `ExecStart`. On Linux: `ss -ltn`. If either pair is already in use, stop the setup
   there and leave the running service alone: the second home would collide on the socket, not start a second fleet.
-- **The worker's first join needs an enrollment token** a person mints on the coordinator:
-  `notre fleet enroll --worker-id cachyos` prints the url and a token valid for one minute. Put it in an environment file
-  the unit reads (`EnvironmentFile=%h/.config/notrecode/worker.env`, mode 0600, `NOTRECODE_ENROLLMENT_TOKEN=…`), never on the
-  command line (`ps` shows it) and never by copying a CLI token file around. After the first join the credential in the
-  worker home is the only thing it needs, so the enrollment token can be removed from the file — a persisted join is the
-  point of the persistent home.
+- **The worker's first join needs an enrollment token** a person mints on the coordinator: `notre fleet enroll
+  --worker-id cachyos` prints the url and a token valid for ten minutes (`fleet.enroll`'s `ttlMs` changes it). Put it in
+  an environment file the unit reads (`EnvironmentFile=%h/.config/notrecode/worker.env`, mode 0600,
+  `NOTRECODE_ENROLLMENT_TOKEN=…`), never on the command line (`ps` shows it) and never by copying a CLI token file
+  around. After the first join the credential in the worker home is the only thing it needs, so the enrollment token can
+  be removed from the file — a persisted join is the point of the persistent home.
 - **Output** goes to the journal: `journalctl --user -u notrecode-serve-cachyos.service -n 50 --no-pager`. The coordinator
   prints the address it bound as its second line; that line is what the enrollment URL must match.
 

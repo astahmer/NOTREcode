@@ -5,8 +5,8 @@ is a CRDT, so two editors that never saw each other's writes merge instead of on
 stores and replays CRDT bytes, it never merges text itself.
 
 Gap row VT18 ([plans/14](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24),
-`CANDIDATE` with the user leaning `MUST`, [plans/09](../../plans/09-decisions.md)); VISION 6.12. Off by default: turning
-the built-in on is the opt-in.
+`CANDIDATE` with the user leaning `MUST`, [plans/09](../../plans/09-decisions.md)); VISION 6.12. On by default (invite-collab lead decision, 2026-11-26): a thread's
+composer binds to one shared draft as soon as two people watch it; `notre plugins disable drafts` turns it off.
 
 ## What it provides
 

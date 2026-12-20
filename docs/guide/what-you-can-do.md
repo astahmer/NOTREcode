@@ -80,8 +80,9 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Drive the open web UI
 
-1. A person pairs the tab: in the NOTREcode page you mean, click **Pair WebMCP**. The strip copies a random pairing id that
-   lasts while the tab is open, dies with the tab, and is revoked from the same strip. Nothing pairs a tab without that click.
+1. Pair the tab. The owner's own tab on a loopback server pairs itself when it loads (`webmcp.autoPair`, on by default;
+   `notre config set webmcp.autoPair false` turns it off); any other tab, person or origin pairs when someone clicks
+   **Pair WebMCP** in it. The pairing id lasts while the tab is open, dies with the tab, and is revoked from the strip.
 2. `notre page tools --remote --pairing <id>` lists what that tab registered — its page actions (`page.layout.open`,
    `page.palette.open`, `page.state`, …) and the exposed operations.
 3. `notre page call page.state --remote --pairing <id>` reads that page,
@@ -89,7 +90,7 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
    operation id runs through the page's own connection, so the same guards and approvals apply. Approving, sending and
    accepting a review stay the person's clicks.
 4. Nobody at the browser (a script, a scratch check)? Drive the page with Playwright instead, as the `verify-notrecode`
-   skill's `shot` and `smoke` do; unattended pairing of a real profile is not offered. Details:
+   skill's `shot` and `smoke` do: a script cannot pair a tab nobody opened. Details:
    [webmcp](../catalog/webmcp.md).
 
 ## Keep a setup you like

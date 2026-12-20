@@ -58,10 +58,10 @@ alias notre="node $PWD/apps/cli/src/main.ts"
 
 `notre setup` is the guided run: trust this project, adopt a Claude Code, Codex, OpenCode or Copilot login (or add an API
 key), pick the default model, choose what agents may do unasked. Each step can be skipped, the run resumes where it
-stopped, and its last line says what is still missing, if anything. Piped, it prints the one step that blocks and its
-action (`notre --json setup` prints every step as data), and both exit non-zero while anything required is left, so an
-installer can tell: on a machine with no login yet, that is `harness/model-source` and `next: notre accounts adopt`, and
-the exit code is 1 until a model answers.
+stopped, and its last line says what is still missing, if anything. Piped, it prints a count line (`setup: 3 blocking,
+…`), then every step that blocks with its own action, the next one first (`notre --json setup` prints every step as
+data), and both exit non-zero while anything required is left, so an installer can tell: on a machine with no login yet,
+`harness/model-source` and `next: notre accounts adopt` are among them, and the exit code is 1 until a model answers.
 
 <!-- doc-run: exit 1 -->
 
