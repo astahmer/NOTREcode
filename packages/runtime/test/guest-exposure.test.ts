@@ -11,6 +11,9 @@ const guest = [
   'operations.contracts',
   'threads.get',
   'threads.list',
+  // A page's thread chips in one read (upstream 3633d39e1c): the members guard drops every thread the caller cannot
+  // read, as it does for `threads.list`, so a guest names its one thread and learns nothing of any other.
+  'threads.titles',
   'threads.watch',
   'threads.access',
   'messages.list',
