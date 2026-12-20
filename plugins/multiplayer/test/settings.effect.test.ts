@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { ExposureInventory, ExposureRow, MultiplayerStatus } from '../src/contracts.ts'
@@ -213,6 +214,38 @@ describe('Settings › Multiplayer', () => {
       const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
       s.resolve(LoadMultiplayer, loaded({ inv: { rows: [], unavailable: [], publicOrigin: null } }))
       s.expect(Locator.attr('data-exposure-empty')).toHaveText('Nothing is shared right now.')
+    }),
+  )
+
+  // Multiplayer M37: a row that names a person of this installation (who shared it, the person or guest it reaches)
+  // shows their picture before the name once read; a peer's did, whose installation the row does not say, shows none.
+  it.effect('a row shows the pictures of the people it names, once read, and none for a peer it cannot place', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      assert.deepStrictEqual(s.subscriptions, [], 'nothing listed, no face to read')
+      const grant = row({ kind: 'grant', id: 'bea', audience: 'bea', role: 'viewer', sharedBy: 'local' })
+      const peer = row({ kind: 'grant', id: 'did:key:zPeer', audience: 'did:key:zPeer', role: 'viewer', sharedBy: 'local' })
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [invitation, guest, grant, peer] } }))
+      const people = [
+        { id: 'local', installation: null },
+        { id: 'guest:inv_1:1', installation: null },
+        { id: 'bea', installation: null },
+      ]
+      const read = ProfilePictures.watch(people, pictures => MultiplayerMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, [read])
+      const face = (id: string) => Locator.inside(Locator.attr('data-exposure-id', id), Locator.attr('data-part', 'photo'))
+      s.expect(face('inv_1')).toBeAbsent()
+      s.subscription(
+        read,
+        MultiplayerMessage.Faces({
+          pictures: { 'local@': 'data:image/png;base64,AA==', 'bea@': 'data:image/png;base64,AB==' },
+        }),
+      )
+      // Who shared it wears Ada's picture on every row; Bea's own row wears hers, the guest has none yet.
+      s.expect(Locator.inside(Locator.attr('data-exposure-id', 'inv_1'), Locator.attr('data-face', 'shared-by'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-exposure-id', 'bea'), Locator.attr('data-face', 'audience'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-exposure-id', 'guest:inv_1:1'), Locator.attr('data-face', 'audience'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-exposure-id', 'did:key:zPeer'), Locator.attr('data-face', 'audience'))).toBeAbsent()
     }),
   )
 })

@@ -10,6 +10,7 @@ import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { Clock, Effect, Layer, Schema } from 'effect'
@@ -159,6 +160,8 @@ export const MultiplayerMessage = UiSchema.TaggedEnum({
   RevokeAllPressed: {},
   RevokeAllConfirmed: { scope: RevokeScope },
   Cancelled: {},
+  /** The pictures of the people the rows name, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 export type MultiplayerMessage = typeof MultiplayerMessage.Type
 
@@ -374,6 +377,8 @@ const styles = {
   }),
   headRow: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', paneTable: { display: 'none' } }),
   cell: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paneTable: { whiteSpace: 'normal' } }),
+  /** A cell naming a person: the face sits before the name with a small gap (M37). */
+  personCell: css.class({ '& > [data-part="face"]': { marginInlineEnd: '4px' } }),
   // The column name each value carries on a card, where there is no header row.
   cellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', marginRight: 1, paneTable: { display: 'inline' } }),
   muted: css.class({ color: 'fg-muted' }),
@@ -388,6 +393,8 @@ const Model = Schema.Struct({
   error: Schema.String,
   notice: Schema.String,
   busy: Schema.Boolean,
+  /** The rows' people's pictures from the last read, by `ProfilePictures.keyOf`; a name without one stands alone. */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 export type MultiplayerSettingsModel = typeof Model.Type
 
@@ -398,6 +405,30 @@ const labelOf = (row: ExposureRow) => {
   if (row.kind === 'tunnel') return 'the public URL'
   return thread === null ? `${kindLabel[row.kind].toLowerCase()} ${row.id}` : `${kindLabel[row.kind].toLowerCase()} on “${thread}”`
 }
+
+/**
+ * A person of this installation a row names (multiplayer M37), whose picture it shows: every exposure is this
+ * installation's, so a plain participant id is one of its people. A did is a peer's participant, whose installation the
+ * row does not say, and an agent or a run keeps its name alone: neither is guessed.
+ */
+const localPerson = (id: string | null): Person | undefined =>
+  id === null || id.startsWith('did:') || id.startsWith('agent:') || id.startsWith('run:') ? undefined : { id, installation: null }
+
+/** Who shared the row, and the person a person share or a guest row reaches; none for a link, a rule or the tunnel. */
+const peopleOf = (row: ExposureRow) => ({
+  sharedBy: localPerson(row.sharedBy),
+  audience: row.kind === 'grant' || row.kind === 'guest' ? localPerson(row.id) : undefined,
+})
+
+/** The people every row names, once each, in the rows' order. */
+const facePeopleOf = (rows: ReadonlyArray<ExposureRow>): ReadonlyArray<Person> => [
+  ...new Map(
+    rows.flatMap(row => {
+      const people = peopleOf(row)
+      return [people.sharedBy, people.audience].flatMap(person => (person === undefined ? [] : [[ProfilePictures.keyOf(person), person] as const]))
+    }),
+  ).values(),
+]
 
 const targetOf = (row: ExposureRow): Target => ({ kind: row.kind, id: row.id, thread: row.thread, org: row.org, label: labelOf(row) })
 
@@ -412,7 +443,7 @@ const until = (at: number | null, now: number) => {
 }
 
 const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, message: MultiplayerMessage, events: IslandEvents }).make({
-  init: $ => $.set({ status: null, inventory: null, now: 0, error: '', notice: '', busy: false }).run(LoadMultiplayer.make()),
+  init: $ => $.set({ status: null, inventory: null, now: 0, error: '', notice: '', busy: false, faces: {} }).run(LoadMultiplayer.make()),
   update: {
     Loaded: ($, { status, inventory, now }) => $.evolve({ status, inventory, now, busy: false }),
     Failed: ($, { message }) => $.evolve({ error: message, notice: '', busy: false }),
@@ -430,6 +461,13 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
       ),
     RevokeAllConfirmed: ($, { scope }) => $.evolve({ busy: true, error: '', notice: '' }).run(RunRevokeAll.make({ scope })),
     Cancelled: $ => $.evolve({}),
+    // Each read is the whole answer for the people listed: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
+  },
+  // The listed people's faces, read again when the rows name other people or a picture may have changed (M37).
+  subscriptions: ({ model }) => {
+    const people = facePeopleOf(model.inventory?.rows ?? [])
+    return [people.length !== 0 && ProfilePictures.watch(people, pictures => MultiplayerMessage.Faces({ pictures }))]
   },
   view: (h, model) => {
     const status = model.status
@@ -492,6 +530,13 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
     const rows = inventory?.rows ?? []
     const cell = (label: string, text: string, extra?: string) =>
       h.span.class(classes(styles.cell, extra ?? false)).children(h.span.class(styles.cellLabel).children(`${label}:`), text)
+    /** A cell naming a person: their picture before the name once read (M37), the name alone otherwise. */
+    const personCell = (label: string, text: string, person: Person | undefined, which: string) => {
+      const url = person === undefined ? undefined : model.faces[ProfilePictures.keyOf(person)]
+      return h.span
+        .class(classes(styles.cell, styles.personCell))
+        .children(h.span.class(styles.cellLabel).children(`${label}:`), ProfilePictures.face(h, url)?.attr('data-face', which) ?? null, text)
+    }
     const exposureRows = rows.map(row =>
       h.li
         .key(`${row.kind}/${row.id}/${row.thread ?? ''}`)
@@ -501,8 +546,8 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
         .children(
           h.span.class(classes(styles.cell, styles.kind)).children(kindLabel[row.kind]),
           cell('Thread', row.title ?? row.thread ?? '—'),
-          cell('Shared by', row.sharedByName ?? row.sharedBy ?? '—'),
-          cell('Audience', row.audience),
+          personCell('Shared by', row.sharedByName ?? row.sharedBy ?? '—', peopleOf(row).sharedBy, 'shared-by'),
+          personCell('Audience', row.audience, peopleOf(row).audience, 'audience'),
           cell('Role', row.role),
           cell('Created', age(row.createdAt, model.now), styles.muted),
           cell('Expires', until(row.expiresAt, model.now), styles.muted),
