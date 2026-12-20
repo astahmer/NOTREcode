@@ -116,7 +116,13 @@ const stateFromRuns = (input: {
 /** One row's reading of the bulk runs: the last turn it has, whether it asks the person, and how it places. */
 const placedOf = (base: RowFacts, runs: RunsRead) => {
   const waitingOn = runs.waits.get(base.thread)
-  const last = runs.lastOf.get(base.thread)
+  // The thread's last turn, an external CLI's included (owner 2026-12-20: a subagent whose Vibe turn failed read idle).
+  const turn = runs.lastOf.get(base.thread)
+  const newest = runs.latestOf.get(base.thread)
+  const last =
+    newest !== undefined && newest.kind !== turnRunKind && ThreadSections.isTurnKind(newest.kind) && (turn === undefined || newest.createdAt > turn.createdAt)
+      ? newest
+      : turn
   const asksPerson = waitingOn !== undefined && (last === undefined || !working.includes(last.state))
   const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
   const live = asksPerson || turnGoes ? null : liveOf(runs.goingOf.get(base.thread) ?? [])
