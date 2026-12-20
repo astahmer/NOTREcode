@@ -460,6 +460,7 @@ describe('a guest browser session', () => {
             Effect.forkScoped,
           )
           yield* Deferred.await(snapshot)
+
           return ended
         })
       const removedEnded = yield* watching(removed)
