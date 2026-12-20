@@ -4,8 +4,9 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { orgsCreate } from '@notrecode/members/contracts'
-import { DatabaseSync } from 'node:sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, type Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { peopleTables, sharingFromConfig } from '../src/sharing.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -134,14 +135,9 @@ describe('sharing: solo by default', () => {
             return (yield* kernel.invoke(runtimeInfo, {})).sqlite
           }),
         })
-        const database = new DatabaseSync(sqlite, { readOnly: true })
-        const created = new Set(
-          database
-            .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`)
-            .all()
-            .map(row => String(row.name)),
-        )
-        database.close()
+        const created = yield* Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+          Effect.map(sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table'`, rows => new Set(rows.map(row => row.name))),
+        ).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite, readonly: true })))
         for (const table of peopleTables) assert.isTrue(created.has(table), `${table} is created by a people built-in`)
       }).pipe(Effect.provide(platform)),
     20_000,
