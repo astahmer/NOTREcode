@@ -3877,10 +3877,11 @@ const makeThreadList = (compact: boolean) =>
        */
       const narrows = (threadId: string) => !opensByItself(model, threadId) || model.runningSubagentsOnly
       /**
-       * A subagent Only running subagents still draws: one that runs, waits or failed. Marked done or not, a failure stays
-       * beside its running parent (owner 2026-12-20: a failed subagent folded behind "Show N finished").
+       * A subagent Only running subagents still draws: one that runs, waits or failed. A failure stays beside its running
+       * parent until it is marked done, as the Failed section keeps one (owner 2026-12-20: drawn even once marked done,
+       * a failed subagent could not be dismissed).
        */
-      const stillDrawn = (threadId: string) => busy(threadId) || stateOf(threadId) === 'failed'
+      const stillDrawn = (threadId: string) => busy(threadId) || (stateOf(threadId) === 'failed' && model.facts[threadId]?.done !== true)
       const nestedOf = (threadId: string) =>
         childrenOf(threadId)
           .filter(child => !(inlineChildren && busy(child.id)))

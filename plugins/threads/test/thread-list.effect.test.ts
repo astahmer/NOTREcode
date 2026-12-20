@@ -2366,8 +2366,9 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
-  // Owner 2026-12-20: a failed subagent the person viewed as done folded behind "Show N finished" under its running parent.
-  it.effect('scene: a failed subagent stays drawn under its running parent even once marked done', () =>
+  // Owner 2026-12-20: a failed subagent folded behind "Show N finished" under its running parent; once drawn whether
+  // marked done or not, its Dismiss could not clear it.
+  it.effect('scene: a failed subagent stays drawn under its running parent until Dismiss marks it done', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 3), thread('broke-sub', 2), thread('done-sub', 1)], { facts: 'pending' })
       s.subscription(
@@ -2376,7 +2377,7 @@ describe("a thread's sub-threads in the list", () => {
           facts: [
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
             { ...fact('done-sub', false), parent: 'lead' },
-            { ...fact('broke-sub', false), state: 'failed', done: true, parent: 'lead' },
+            { ...fact('broke-sub', false), state: 'failed', parent: 'lead' },
           ],
         }),
       )
@@ -2385,9 +2386,15 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
       // The failure sits with the running ones, above the line that holds the finished ones back.
       const lines = s.all(Locator.tag('li')).map(node => Locator.textOf(node))
-      const failedAt = lines.indexOf('The last turn failedbroke-subnow')
+      const failedAt = lines.findIndex(line => line.includes('broke-sub'), 1)
       const showAt = lines.indexOf('Show 1 finished')
       assert.isTrue(failedAt !== -1 && showAt !== -1 && failedAt < showAt, `failed at ${failedAt}, Show at ${showAt}`)
+      // Dismiss marks it done: it joins the finished ones behind the line at once.
+      s.click(Locator.attr('data-row-dismiss', 'broke-sub'))
+      s.expect(Locator.attr('data-thread', 'broke-sub')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 2 finished')
+      s.expectExact(MarkThread.make({ threadId: 'broke-sub', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'broke-sub' }))
+      s.expect(Locator.attr('data-thread', 'broke-sub')).toBeAbsent()
     }),
   )
 
