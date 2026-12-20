@@ -52,4 +52,11 @@ describe('match statistics', () => {
     )
     assert.closeTo(board[0]?.rating ?? 0, 1_029.13, 0.01, '+16, +14.53, then −1.40 for a tie with a lower-rated player')
   })
+
+  it('gives an Elo rating a margin that narrows with games and never reads a sweep as certain', () => {
+    assert.strictEqual(Stats.eloMargin({ wins: 0, losses: 0, ties: 0 }), null)
+    assert.strictEqual(Stats.eloMargin({ wins: 4, losses: 1, ties: 1 }), 321, '6 games at a 75 % share')
+    assert.strictEqual(Stats.eloMargin({ wins: 24, losses: 8, ties: 4 }), 127, 'six times the games, about √6 narrower')
+    assert.strictEqual(Stats.eloMargin({ wins: 6, losses: 0, ties: 0 }), 463, 'a sweep is held at a 90 % share, so it keeps a margin')
+  })
 })

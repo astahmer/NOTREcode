@@ -15,10 +15,12 @@ const side = (
   loaded: number,
   inputTokens: number,
   millis: number,
+  source?: string,
 ) => ({
   player,
   skill,
   hash: skill === null ? null : `${player.slice(-8)}${'0'.repeat(56)}`,
+  ...(source === undefined ? {} : { source }),
   runs: 9,
   passed,
   score,
@@ -48,8 +50,8 @@ const latest = {
   mode: 'installed',
   model: 'opencode-go/deepseek-v4.1-flash',
   judgeModel: 'opencode-go/glm-5.1',
-  a: side('release-notes@3be07c1a', 'release-notes', 0.81, 8, 41_200, 8, 312_000, 418_000),
-  b: side('release-notes@9f12aa40', 'release-notes', 0.64, 5, 38_900, 6, 291_500, 377_000),
+  a: side('release-notes@3be07c1a', 'release-notes', 0.81, 8, 41_200, 8, 312_000, 418_000, '/home/me/skills/release-notes'),
+  b: side('release-notes@9f12aa40', 'release-notes', 0.64, 5, 38_900, 6, 291_500, 377_000, 'release-notes'),
   triggers: { a: { recall: 1, specificity: 1, cases: 4 }, b: { recall: 0.67, specificity: 1, cases: 4 } },
   pairs: [
     pair('notes-minor', 1, 0.9, 0.7, 'a', 'Lists each change under its own bullet; B folds two together.'),
@@ -97,6 +99,8 @@ const row = (match: typeof latest | typeof lift) => ({
   b: match.b.player,
   verdict: match.verdict,
   scoreDelta: match.scoreDelta,
+  scoreDeltaLow: match.scoreDeltaLow,
+  scoreDeltaHigh: match.scoreDeltaHigh,
   winRate: match.winRate,
   judgeOpen: match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5,
   runs: match.a.runs + match.b.runs,
@@ -108,8 +112,8 @@ const match = { ok: true as const, output: latest }
 const leaderboard = {
   ok: true as const,
   output: [
-    { player: 'release-notes@3be07c1a', skill: 'release-notes', rating: 1063, wins: 4, losses: 1, ties: 1, matches: 1 },
-    { player: 'release-notes@9f12aa40', skill: 'release-notes', rating: 1014, wins: 7, losses: 4, ties: 1, matches: 2 },
+    { player: 'release-notes@3be07c1a', skill: 'release-notes', version: 2, rating: 1063, wins: 4, losses: 1, ties: 1, matches: 1 },
+    { player: 'release-notes@9f12aa40', skill: 'release-notes', version: 1, rating: 1014, wins: 7, losses: 4, ties: 1, matches: 2 },
     { player: 'none', skill: null, rating: 923, wins: 0, losses: 6, ties: 0, matches: 1 },
   ],
 }

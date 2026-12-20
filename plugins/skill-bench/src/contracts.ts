@@ -180,6 +180,8 @@ const SideSummary = Schema.Struct({
   player: Schema.String,
   skill: Schema.NullOr(Schema.String),
   hash: Schema.NullOr(Schema.String),
+  /** What the side was played from: an installed skill's name or a folder's absolute path. Absent for no skill, and on older matches. */
+  source: Schema.optionalKey(Schema.String),
   runs: Count,
   passed: Count,
   /** Mean score over its runs, 0 to 1. */
@@ -274,6 +276,9 @@ const MatchRow = Schema.Struct({
   b: Schema.String,
   verdict: Schema.Literals(['a', 'b', 'unclear']),
   scoreDelta: Schema.Number,
+  /** The score difference's 95 % bootstrap interval. */
+  scoreDeltaLow: Schema.Number,
+  scoreDeltaHigh: Schema.Number,
   winRate: Schema.NullOr(Schema.Number),
   /** True while the judge's win-rate interval still crosses 50 %: the leader leads, it has not won the judge yet. */
   judgeOpen: Schema.Boolean,
@@ -305,6 +310,8 @@ export const skillbenchMatch = defineOperation({
 const Standing = Schema.Struct({
   player: Schema.String,
   skill: Schema.NullOr(Schema.String),
+  /** The version's number among its skill's versions, by first match played (1 the oldest); absent when the skill has one version. */
+  version: Schema.optionalKey(Count),
   rating: Schema.Number,
   wins: Count,
   losses: Count,

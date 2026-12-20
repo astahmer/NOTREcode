@@ -43,6 +43,8 @@ const quotaBudgetMicros = 1_000_000
 const judgeBudgetMicros = 1_000_000
 
 export class NewMatch {
+  static readonly judgeBudgetMicros = judgeBudgetMicros
+
   static readonly closed: MatchForm = {
     open: false,
     a: '',

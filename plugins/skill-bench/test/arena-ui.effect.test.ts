@@ -71,6 +71,8 @@ const rows: typeof skillbenchMatches.output.Type = [won, unjudged].map(match => 
   b: match.b.player,
   verdict: match.verdict,
   scoreDelta: match.scoreDelta,
+  scoreDeltaLow: match.scoreDeltaLow,
+  scoreDeltaHigh: match.scoreDeltaHigh,
   winRate: match.winRate,
   judgeOpen: false,
   runs: 12,
@@ -134,8 +136,18 @@ describe('Skill arena on Effect UI', () => {
         .toHaveText('Title belt')
         .expect(Locator.attr('data-arena-settle', ''))
         .toBeAbsent()
+        .expect(Locator.attr('data-arena-belt-slot', ''))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-dots', ''))
+        .toHaveAttribute('aria-label', 'Judge picked A 1, B 0, tie 1')
+        .expect(Locator.attr('data-dot'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-arena-row-state', 'settled'))
+        .toHaveText('Settled')
+        .expect(Locator.attr('data-arena-open', 'match-e1'))
+        .toHaveText(/Settled · release-notes wins · Δ \+0\.41 \[\+0\.20, \+0\.60\]/)
         .expect(Locator.attr('data-arena-standing', 'release-notes@aaaaaaaa'))
-        .toHaveText(/1029/)
+        .toHaveText(/1029 ±556/)
         .expect(Locator.attr('data-arena-provisional', ''))
         .toHaveText(/fewer than 3 matches/)
     }),
@@ -153,7 +165,11 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-belt', 'A'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-settle', ''))
-        .toHaveText('No belt yet: recheck after about 14 more judged pairs; it may still be open')
+        .toHaveText('Recheck after about 14 more judged pairs; it may still be open')
+        .expect(Locator.attr('data-arena-belt-slot', ''))
+        .toHaveText('Title open')
+        .expect(Locator.attr('data-arena-rematch'))
+        .toBeAbsent()
         .expect(Locator.attr('data-arena-metric', 'specificity'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-same', ''))
@@ -167,9 +183,66 @@ describe('Skill arena on Effect UI', () => {
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: close, standings }))
         .expect(Locator.attr('data-arena-metric', 'time'))
-        .toHaveText(/Time, faster wins · even/)
+        .toHaveText(/Time · even/)
         .expect(Locator.attr('data-arena-metric', 'tokens'))
         .toHaveText(/^(?!.*even).*Tokens, fewer wins/)
+        .expect(Locator.attr('data-arena-even-note', ''))
+        .toHaveText(/within 10 %/)
+    }),
+  )
+
+  it.effect('scene: two versions of one skill go by their version numbers, the hash in small print, in the corners, the hero and the lists', () =>
+    Effect.gen(function* () {
+      const older = side('release-notes@bbbbbbbb', 0.5)
+      const versions: Match = { ...won, b: older }
+      const board: typeof skillbenchLeaderboard.output.Type = [
+        { player: 'release-notes@aaaaaaaa', skill: 'release-notes', version: 2, rating: 1016, wins: 1, losses: 0, ties: 1, matches: 1 },
+        { player: 'release-notes@bbbbbbbb', skill: 'release-notes', version: 1, rating: 984, wins: 0, losses: 1, ties: 1, matches: 1 },
+      ]
+      const list = [{ ...rows[0]!, b: older.player, judgeOpen: true }]
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: list, match: versions, standings: board }))
+        .expect(Locator.attr('data-arena-side', 'A'))
+        .toHaveText(/Blue corner · Av2@aaaaaaaa0\.82/)
+        .expect(Locator.attr('data-arena-side', 'B'))
+        .toHaveText(/v1@bbbbbbbb/)
+        .expect(Locator.attr('data-arena-match', 'match-e1'))
+        .toHaveText(/v2 over v1/)
+        .expect(Locator.attr('data-arena-standing', 'release-notes@bbbbbbbb'))
+        .toHaveText(/^2release-notes v1@bbbbbbbb/)
+        .expect(Locator.attr('data-arena-row-state', 'open'))
+        .toHaveText('Open')
+        .expect(Locator.attr('data-arena-open', 'match-e1'))
+        .toHaveText(/release-notes v2@aaaaaaaa.*release-notes v1@bbbbbbbb.*v2 leads/)
+    }),
+  )
+
+  it.effect('scene: Rematch on an open match fills New match with the same sides and routes, sized toward settling', () =>
+    Effect.gen(function* () {
+      const open: Match = {
+        ...won,
+        a: { ...won.a, source: '/home/me/skills/release-notes' },
+        winRateLow: 0.43,
+        winRateHigh: 0.92,
+        pairs: [...won.pairs, { ...won.pairs[0]!, task: 'other' }],
+      }
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: open, standings }))
+        .expect(Locator.attr('data-arena-rematch', '5'))
+        .toHaveText('Rematch: 10 judged pairs')
+        .click(Locator.attr('data-arena-rematch', '5'))
+        .expectExact(ReadRoutes.make())
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
+        .expect(Locator.attr('data-arena-side-input', 'A'))
+        .toHaveValue('/home/me/skills/release-notes')
+        .expect(Locator.attr('data-arena-side-input', 'B'))
+        .toHaveValue('none')
+        .expect(Locator.attr('data-arena-repeats', '5'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-arena-pick', 'agent:opencode-go/deepseek-v4.1-flash'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-worst', ''))
+        .toHaveText(/^At most \$5\.00 a task \(2 sides × 5 repeats × \$0\.50\), plus up to \$1\.00 for the judge\. Estimate counts the tasks\.$/)
     }),
   )
 

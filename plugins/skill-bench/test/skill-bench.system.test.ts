@@ -151,6 +151,7 @@ describe('skill bench', () => {
             const lift = yield* kernel.invoke(skillbenchRun, { ...plan, acceptTotalMicros: shown.totalMicros })
             assert.match(lift.a.player, /^demo@[0-9a-f]{8}$/)
             assert.strictEqual(lift.b.player, 'none')
+            assert.deepStrictEqual([lift.a.source, lift.b.source], [v1, undefined], 'a side keeps what it was played from, for a rematch')
             assert.deepStrictEqual([lift.a.runs, lift.b.runs, lift.a.loaded, lift.b.loaded], [2, 2, 1, 0], 'only the side with the skill loads it')
             assert.deepStrictEqual(lift.triggers.a, { recall: 1, specificity: null, cases: 1 })
             assert.deepStrictEqual(lift.triggers.b, { recall: null, specificity: null, cases: 1 })
@@ -188,6 +189,12 @@ describe('skill bench', () => {
               [lift.a.player, 'none', versus.b.player],
             )
             assert.strictEqual(board.find(row => row.player === lift.a.player)?.matches, 2)
+            assert.deepStrictEqual(
+              [lift.a.player, versus.b.player, 'none'].map(player => board.find(row => row.player === player)?.version),
+              [1, 2, undefined],
+              'a skill’s versions are numbered by the first match each played',
+            )
+            assert.deepStrictEqual([listed[0]?.scoreDeltaLow, listed[0]?.scoreDeltaHigh], [versus.scoreDeltaLow, versus.scoreDeltaHigh])
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

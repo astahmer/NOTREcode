@@ -346,13 +346,15 @@ export const makeBench = (services: BenchServices) => {
     const win = Stats.wilson(aPoints, judgedPairs.length)
     const verdict = Stats.verdict({ delta, win })
 
-    const summaryOf = (label: 'a' | 'b', player: Player) => {
+    const summaryOf = (label: 'a' | 'b', player: Player, side: Side) => {
       const rows = ran.results.filter(row => row.config === label)
       const line = ran.summary.find(each => each.config === label)
       return {
         player: playerId(player),
         skill: player.kind === 'none' ? null : player.name,
         hash: player.kind === 'none' ? null : player.hash,
+        // Kept so a rematch can play the same sides again.
+        ...(side === 'none' ? {} : { source: 'skill' in side ? side.skill : side.dir }),
         runs: line?.runs ?? 0,
         passed: line?.passed ?? 0,
         score: line?.score ?? 0,
@@ -375,8 +377,8 @@ export const makeBench = (services: BenchServices) => {
       }
       return { recall: rate(true), specificity: rate(false), cases: cases.length }
     }
-    const aSummary = summaryOf('a', prepared.a)
-    const bSummary = summaryOf('b', prepared.b)
+    const aSummary = summaryOf('a', prepared.a, input.a)
+    const bSummary = summaryOf('b', prepared.b, input.b ?? 'none')
     const pct = (value: number) => `${Math.round(value * 100)} %`
     const signed = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}`
     const evidence = [
@@ -427,6 +429,8 @@ export const makeBench = (services: BenchServices) => {
       b: match.b.player,
       verdict: match.verdict,
       scoreDelta: match.scoreDelta,
+      scoreDeltaLow: match.scoreDeltaLow,
+      scoreDeltaHigh: match.scoreDeltaHigh,
       winRate: match.winRate,
       judgeOpen: match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5,
       runs: match.a.runs + match.b.runs,
@@ -454,7 +458,23 @@ export const makeBench = (services: BenchServices) => {
     const counts = new Map<string, number>()
     for (const each of played) for (const player of new Set([each.a.player, each.b.player])) counts.set(player, (counts.get(player) ?? 0) + 1)
 
-    return Stats.elo(outcomes).map(row => ({ ...row, skill: skills.get(row.player) ?? null, matches: counts.get(row.player) ?? 0 }))
+    // A skill's versions numbered by the first match each played, oldest first: `release-notes v2` reads better than a hash.
+    const versions = new Map<string, number>()
+    const seen = new Map<string, number>()
+    for (const each of played)
+      for (const side of [each.a, each.b])
+        if (side.skill !== null && !versions.has(side.player)) {
+          const next = (seen.get(side.skill) ?? 0) + 1
+          seen.set(side.skill, next)
+          versions.set(side.player, next)
+        }
+    const versionOf = (player: string) => {
+      const skill = skills.get(player) ?? null
+      const version = versions.get(player)
+      return skill === null || version === undefined || (seen.get(skill) ?? 0) < 2 ? {} : { version }
+    }
+
+    return Stats.elo(outcomes).map(row => ({ ...row, skill: skills.get(row.player) ?? null, ...versionOf(row.player), matches: counts.get(row.player) ?? 0 }))
   })
 
   return { lint, resolveSource, estimate, run, matches, match, leaderboard }

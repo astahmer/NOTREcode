@@ -116,10 +116,23 @@ const elo = (outcomes: ReadonlyArray<Outcome>, options: { readonly start?: numbe
   return [...table.values()].toSorted((left, right) => right.rating - left.rating || left.player.localeCompare(right.player))
 }
 
+/**
+ * A rough 95 % margin on an Elo rating from its games: the score share's standard error carried through the Elo curve,
+ * 1.96 × 400 ÷ ln 10 ÷ √(n·p·(1 − p)), with p held inside 10…90 % so a clean sweep does not read as certain.
+ */
+const eloMargin = (input: { readonly wins: number; readonly losses: number; readonly ties: number }) => {
+  const games = input.wins + input.losses + input.ties
+  if (games === 0) return null
+  const share = Math.min(0.9, Math.max(0.1, (input.wins + input.ties / 2) / games))
+
+  return Math.round((1.96 * 400) / Math.LN10 / Math.sqrt(games * share * (1 - share)))
+}
+
 export class Stats {
   static readonly mean = mean
   static readonly pairedDelta = pairedDelta
   static readonly wilson = wilson
   static readonly verdict = verdictOf
   static readonly elo = elo
+  static readonly eloMargin = eloMargin
 }
