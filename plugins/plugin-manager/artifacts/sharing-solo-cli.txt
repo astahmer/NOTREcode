@@ -1,0 +1,39 @@
+$ notre ... (one session on a fresh home: solo; a people command names notre sharing start; status says solo)
+
+$ notre invites list t1
+error: the invites plugin is off while only you use this installation, so notre invites list t1 is not a command
+hint: Turn on sharing to load it with members, invitations and comments: notre sharing start. See why it is off: notre sharing status.
+(exit 2)
+
+$ notre comments list t1
+error: the comments plugin is off while only you use this installation, so notre comments list t1 is not a command
+hint: Turn on sharing to load it with members, invitations and comments: notre sharing start. See why it is off: notre sharing status.
+(exit 2)
+
+$ notre orgs list
+error: the members plugin is off while only you use this installation, so notre orgs list is not a command
+hint: Turn on sharing to load it with members, invitations and comments: notre sharing start. See why it is off: notre sharing status.
+(exit 2)
+
+$ notre status
+! needs an account — nothing answers yet: run notre accounts adopt, or notre setup to add one
+
+Installation
+  mode      local
+  home      <home>
+  project   <home>
+  who       local (human)
+  plugins   off: no plugin files load
+  builtins  65 (--verbose lists them)
+  trust     trusted
+  sharing   Solo: only you use this installation
+
+Model & approvals
+  model none — nothing answers yet
+  approvals ask: a change waits for you
+
+· nothing runs here
+
+Elsewhere
+  not checked (notre servers list, notre harness peers)
+(exit 0)

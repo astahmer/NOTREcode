@@ -17,6 +17,9 @@ import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } fr
  *
  * Share on a solo home (`src/ui/share-entry.ts`, multiplayer M34): pressed open, listing what sharing turns on, on a desktop
  * and on a phone. A scene answers `sharing.status`.
+ *
+ * Settings › People & sharing › Sharing (`src/ui/sharing-settings.ts`, multiplayer M36): a solo home with Turn on sharing,
+ * on a desktop and on a phone. A scene answers `sharing.status`.
  */
 
 const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'>): PluginSummary => ({
@@ -163,6 +166,7 @@ const catalog = {
 const solo = {
   on: false,
   reason: 'solo',
+  summary: 'Solo: only you use this installation',
   adds: [
     { id: 'members', name: 'Members', description: 'Organizations, projects, members, roles and who may open each thread.' },
     { id: 'invites', name: 'Invites', description: 'Invitations into a thread: a browser link for one person or anyone.' },
@@ -306,6 +310,20 @@ export default defineScenes({
     {
       id: 'plugin-manager-share-phone',
       label: 'Share on a solo home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-populated',
+      label: 'Settings › Sharing on a solo home, with Turn on sharing',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-phone',
+      label: 'Settings › Sharing on a solo home, on a phone',
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],

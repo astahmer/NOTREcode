@@ -18040,6 +18040,7 @@
               "output": {
                 "on": false,
                 "reason": "solo",
+                "summary": "Solo: only you use this installation",
                 "adds": [
                   {
                     "id": "members",
@@ -18080,6 +18081,89 @@
               "output": {
                 "on": false,
                 "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-populated",
+        "label": "Settings › Sharing on a solo home, with Turn on sharing",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-sharing-settings-phone",
+        "label": "Settings › Sharing on a solo home, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
                 "adds": [
                   {
                     "id": "members",

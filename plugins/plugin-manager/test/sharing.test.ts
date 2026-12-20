@@ -30,6 +30,8 @@ describe('sharing: the first Share', () => {
             const kernel = yield* Kernel
             const before = yield* kernel.invoke(sharingStatus, {})
             assert.deepStrictEqual([before.on, before.reason], [false, 'solo'])
+            // The indicator's sentence (M36): Settings and `notre status` print it as is.
+            assert.strictEqual(before.summary, 'Solo: only you use this installation')
             assert.includeMembers(
               before.adds.map(each => each.id),
               ['members', 'invites', 'comments'],
@@ -43,6 +45,7 @@ describe('sharing: the first Share', () => {
             )
             assert.include(started.generation?.added ?? [], 'invites', 'the people built-ins load in this process, no restart')
             assert.deepStrictEqual([started.status.on, started.status.reason, started.status.adds], [true, 'setting', []])
+            assert.strictEqual(started.status.summary, 'Shared: sharing is turned on for this installation')
             assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments'])
 
             const again = yield* kernel.invoke(sharingStart, {})
@@ -69,7 +72,13 @@ describe('sharing: the first Share', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const status = yield* kernel.invoke(sharingStatus, {})
-            assert.deepStrictEqual(status, { on: true, reason: 'plugin', detail: 'presence', adds: [] })
+            assert.deepStrictEqual(status, {
+              on: true,
+              reason: 'plugin',
+              detail: 'presence',
+              summary: 'Shared: the presence plugin is switched on',
+              adds: [],
+            })
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -103,6 +112,7 @@ describe('sharing: the first Share', () => {
             const kernel = yield* Kernel
             const status = yield* kernel.invoke(sharingStatus, {})
             assert.deepStrictEqual([status.on, status.reason, status.adds], [true, 'data', []])
+            assert.strictEqual(status.summary, 'Shared: this installation holds people data (members_orgs)')
             assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments'])
           }),
         })

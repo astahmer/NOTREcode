@@ -14,3 +14,18 @@ export const enabledUnderConfig = Effect.fn('builtin condition evaluate')(functi
 
   return runtime.isBuiltinEnabled(entry, { plugins: { builtin: { [options.id]: { config: options.config } } } })
 })
+
+/**
+ * Whether a people built-in loads on this home, decided as the boot decides it (`homeSharing`): the home's sharing from
+ * its files and, when they say nothing, a read-only look at its database, then the requirements of every entry that loads.
+ * Asked only for a people built-in on by default with no switch and no sharing signal in the files: a solo home, or one
+ * that shares through tokens or data.
+ */
+export const loadsOnThisHome = Effect.fn('builtin loads on this home')(function* (options: { readonly id: string; readonly project: string }) {
+  const runtime = yield* Effect.promise(() => import('@notrecode/runtime'))
+  // A home the runtime cannot read is no proof the plugin is off: the caller keeps its generic answer.
+  return yield* runtime.homeSharing({ project: options.project }).pipe(
+    Effect.map(home => home.enabled.has(options.id)),
+    Effect.orElseSucceed(() => true),
+  )
+})

@@ -11,7 +11,7 @@ import { modelsSettingsSection } from '@notrecode/models/ui-metadata'
 import { settingsSection as multiplayerSettingsSection } from '@notrecode/multiplayer/ui-metadata'
 import { notificationRulesSection } from '@notrecode/notification-routing/ui-metadata'
 import { profileSection } from '@notrecode/participants/ui-metadata'
-import { pluginsSettingsSection, setupSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
+import { pluginsSettingsSection, setupSettingsSection, sharingSettingsSection } from '@notrecode/plugin-manager/ui-metadata'
 import { presenceSettings } from '@notrecode/presence/ui-metadata'
 import { devicesSettingsSection } from '@notrecode/relay/ui-metadata'
 import { secretsSettingsLink } from '@notrecode/secret-stores/ui-metadata'
@@ -24,7 +24,7 @@ import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
  * Settings' left list, read the way a person reads it: the sections the built-in plugins declare, registered as
  * `registerContributions` registers them (the fields without tag and source), grouped under their headings. Everything
  * about people and sharing sits under one heading right after General, in the order a person reaches for it (who you are,
- * who is in, what is shared, who is here, which browsers and devices hold a sign-in, then the rarely changed timer), and
+ * who is in, whether this installation shares at all, what is shared, who is here, which browsers and devices hold a sign-in, then the rarely changed timer), and
  * no section is lost: the search still finds each by its title.
  */
 const declared = [
@@ -39,6 +39,7 @@ const declared = [
   forkSettingsSection,
   browsersSettingsSection,
   membersSettingsSection,
+  sharingSettingsSection,
   pluginsSettingsSection,
   profileSection,
   historySettingsSection,
@@ -70,7 +71,7 @@ describe('Settings’ left list order', () => {
   it('puts people and sharing under one heading right after General, You first and the sign-out timer last', () => {
     assert.deepStrictEqual(headings(), [
       ['General', ['General', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
-      ['People & sharing', ['You', 'Members', 'Multiplayer', 'Presence', 'Signed-in browsers', 'Devices', 'Sign-out timer']],
+      ['People & sharing', ['You', 'Members', 'Sharing', 'Multiplayer', 'Presence', 'Signed-in browsers', 'Devices', 'Sign-out timer']],
       [
         'Agents & models',
         ['Accounts', 'Models', 'Agent directory', 'Harnesses', 'MCP servers', 'Secrets', 'Decisions', 'Profiles', 'Export and import', 'History'],
@@ -83,6 +84,12 @@ describe('Settings’ left list order', () => {
     assert.isDefined(people)
     const glyphs = people.sections.map(section => section.icon)
     assert.strictEqual(new Set(glyphs).size, glyphs.length, `one glyph per row (${people.sections.map(section => section.label).join(', ')})`)
+  })
+
+  // Settings draws a plugin's settings form under its lowest-ranked section: the plugin manager's belongs under Plugins,
+  // never under Sharing (M36), which it also owns.
+  it('keeps the plugin manager’s settings form under Plugins', () => {
+    assert.strictEqual(listed().find(section => section.plugin === 'plugin-manager')?.label, 'Plugins')
   })
 
   it('loses no section: each is still found by its title', () => {

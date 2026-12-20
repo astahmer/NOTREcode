@@ -5,6 +5,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
+import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
 import { type Body, createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { appeared, emptyDocument, labelBody, layoutHost, mounted } from './ui-host.ts'
@@ -83,6 +84,41 @@ describe('slot item when', () => {
       s.given({ ...part.layoutInit().model, loaded: [shownKey] })
       s.expect(item(1)).toExist().expect(item(2)).toBeAbsent()
       assert.strictEqual(hiddenLoads, 0)
+    }),
+  )
+
+  // M36: the solo Share stands in for the invitations plugin's own. Where that plugin serves, the stand-in is not drawn
+  // and its body never loads, so a shared home pays no `sharing.status` read per thread page.
+  it.effect('leaves out an item while an operation in its unlessServed is served, without loading its body', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>({ servesAny: pageOperations.servesAny })
+      let standInLoads = 0
+      registry.registerSlotItem({ slot: 'plugin.row', id: 'item-1', body: () => Promise.resolve(labelBody('1')) })
+      registry.registerSlotItem({
+        slot: 'plugin.row',
+        id: 'item-2',
+        unlessServed: ['invites.create'],
+        body: () => {
+          standInLoads += 1
+          return Promise.resolve(labelBody('2'))
+        },
+      })
+      const shown = slotItemKey({ slot: 'plugin.row', id: 'item-1' })
+      const standIn = slotItemKey({ slot: 'plugin.row', id: 'item-2' })
+      yield* Effect.promise(() => registry.load(shown))
+      const scene = (served: ReadonlySet<string>, loaded: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          pageOperations.provide(served)
+          const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { slot: { name: 'plugin.row', input: {} } })
+          const s = yield* HtmlScene.make(Host, {})
+          return s.given({ ...part.layoutInit().model, loaded })
+        })
+      ;(yield* scene(new Set(['invites.create', 'threads.list']), [shown])).expect(item(1)).toExist().expect(item(2)).toBeAbsent()
+      assert.strictEqual(standInLoads, 0, 'a shared home never loads the stand-in')
+      // A solo home: the invitations plugin is off, so the stand-in is drawn.
+      yield* Effect.promise(() => registry.load(standIn))
+      ;(yield* scene(new Set(['threads.list']), [shown, standIn])).expect(item(1)).toExist().expect(item(2)).toExist()
+      pageOperations.provide(null)
     }),
   )
 

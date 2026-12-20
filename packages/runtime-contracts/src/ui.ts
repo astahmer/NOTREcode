@@ -1000,6 +1000,13 @@ export const UiContribution = Schema.Union([
      */
     requires: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
     /**
+     * Operation ids that make this item redundant: the page leaves it out, before its body loads, while an enabled
+     * plugin serves any of them. For a stand-in that draws where another plugin's control would (the solo Share stands
+     * where the invitations plugin's Share is once the home shares), so the stand-in costs nothing where it is not needed.
+     * Nothing served is known yet: the item draws, as it does with no `requires`.
+     */
+    unlessServed: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    /**
      * The `setting.control:<kind>` a settings field draws instead while this item's `requires` is not served: a
      * `SettingControl`'s declared fallback (`x-fallback` on a field overrides it). Other slots ignore it; the field then
      * draws that kind's control, and only with none declared the control for its shape.

@@ -40,6 +40,7 @@ import {
   type PluginSummary,
   type Requirement,
   SetupPlace,
+  sharingSummary,
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
@@ -1020,7 +1021,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
           .filter(entry => entry.people === true && !isBuiltinEnabled(entry, config) && isBuiltinEnabled(entry, { ...config, sharing: true }))
           .filter(entry => (active.members[entry.id] ?? []).length === 0)
           .map(entry => ({ id: entry.id, name: entry.manifest?.name ?? entry.id, description: entry.description }))
-    return { ...state, adds }
+    return { ...state, summary: sharingSummary(state), adds }
   })
 
   /**

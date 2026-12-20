@@ -338,6 +338,23 @@ describe('Share | Publish', () => {
     }),
   )
 
+  // M36: the palette's "Share this thread" (`page.pluginmanager.share`) opens this Share on its own tab, for its thread only.
+  it.effect('"Share this thread" from the palette opens Share on its Share tab, for its own thread only', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(shareComponent, {})
+      s.resolve(LoadShare, shared)
+      s.fireCustomEvent('notre:share-thread', { detail: { threadId: 't2' } })
+      s.expectIgnored()
+      s.expect(Locator.attr('data-share', 'sheet')).toBeAbsent()
+
+      s.fireCustomEvent('notre:share-thread', { detail: { threadId: 't1' } })
+      s.expectHas(LoadShare.make())
+      s.resolve(LoadShare, shared)
+      s.expect(Locator.attr('data-share', 'sheet')).toExist()
+      s.expect(Locator.attr('data-share-tab', 'share')).toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
   it.effect('"Share from here" opens Share on Publish with the range at that message, for its own thread only', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(shareComponent, {})

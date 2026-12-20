@@ -1,5 +1,5 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Button, Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -28,7 +28,10 @@ import { sharingStart, sharingStatus, SharingStatus } from '../contracts.ts'
 export const ShareEntryMessage = UiSchema.TaggedEnum({
   /** The installation already shares, or this page may not change that: draw nothing. */
   Hidden: {},
-  Solo: { status: SharingStatus },
+  /** `threadId`: the thread whose header this is, so the palette's "Share this thread" opens only its own Share. */
+  Solo: { status: SharingStatus, threadId: Schema.optionalKey(Schema.String) },
+  /** "Share this thread" from the palette (`ShareIntent.event`, M36): the same sheet a press opens. */
+  Asked: {},
   Clicked: {},
   Closed: {},
   ClickedStart: {},
@@ -41,13 +44,14 @@ export class CheckSharing extends Command.Service<CheckSharing>()('share-entry/C
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const threadId = (yield* IslandParams)['threadId'] ?? ''
 
       return () =>
         pageOperations.serves(['invites.create'])
           ? Effect.succeed(ShareEntryMessage.Hidden())
           : client.invoke(sharingStatus, {}).pipe(
               Effect.match({
-                onSuccess: status => (status.on ? ShareEntryMessage.Hidden() : ShareEntryMessage.Solo({ status })),
+                onSuccess: status => (status.on ? ShareEntryMessage.Hidden() : ShareEntryMessage.Solo({ status, threadId })),
                 onFailure: () => ShareEntryMessage.Hidden(),
               }),
             )
@@ -97,7 +101,8 @@ export const shareEntryComponent = Html.component({ name: 'ShareEntry', model: M
   init: $ => $.set({ threadId: '', state: 'unknown', status: null, open: false, busy: false, error: '' }).run(CheckSharing.make()),
   update: {
     Hidden: $ => $.evolve({ state: 'hidden', open: false }),
-    Solo: ($, { status }) => $.evolve({ state: 'solo', status }),
+    Solo: ($, { status, threadId }) => $.evolve({ state: 'solo', status, threadId: threadId ?? $.model.threadId }),
+    Asked: $ => ($.model.state === 'solo' ? $.evolve({ open: true, error: '' }) : $),
     Clicked: $ => $.evolve({ open: !$.model.open, error: '' }),
     Closed: $ => ($.model.busy ? $ : $.evolve({ open: false })),
     ClickedStart: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(StartSharing.make())),
@@ -105,6 +110,12 @@ export const shareEntryComponent = Html.component({ name: 'ShareEntry', model: M
     Started: $ => $.evolve({ state: 'hidden', open: false, busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
+  // The palette's "Share this thread", for this header's thread only.
+  subscriptions: ({ model }) => [
+    HtmlSubscription.onCustomEvent(ShareIntent.event, ({ detail }) =>
+      model.threadId !== '' && ShareIntent.threadOf(detail) === model.threadId ? ShareEntryMessage.Asked() : undefined,
+    ),
+  ],
   view: (h, model) => {
     const status = model.status
     if (model.state !== 'solo' || status === null) return h.span.attr('data-share-entry', 'none').attr('hidden', '')

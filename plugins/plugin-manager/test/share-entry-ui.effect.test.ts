@@ -15,6 +15,7 @@ import { CheckSharing, ShareEntryMessage, shareEntryComponent, StartSharing } fr
 const solo: SharingStatus = {
   on: false,
   reason: 'solo',
+  summary: 'Solo: only you use this installation',
   adds: [
     { id: 'members', name: 'Members', description: 'Organizations, members and who may open each thread.' },
     { id: 'invites', name: 'Invitations', description: 'Invite a person to a thread.' },
@@ -65,6 +66,20 @@ describe('Share on a solo home', () => {
         .toHaveText('the configuration could not be written')
         .expect(part('start'))
         .toHaveText('Turn on sharing')
+    }),
+  )
+
+  // M36: the palette's "Share this thread" (`page.pluginmanager.share`) opens this Share's sheet, for its thread only, the
+  // same first-Share flow as a press: nothing is written until Turn on sharing.
+  it.effect('"Share this thread" from the palette opens the sheet for its own thread', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(shareEntryComponent, {})
+      s.resolve(CheckSharing, ShareEntryMessage.Solo({ status: solo, threadId: 't1' }))
+      s.fireCustomEvent('notre:share-thread', { detail: { threadId: 't2' } })
+      s.expectIgnored()
+      s.fireCustomEvent('notre:share-thread', { detail: { threadId: 't1' } })
+      s.expect(part('sheet')).toExist().expect(part('start')).toHaveText('Turn on sharing')
+      s.click(part('start')).resolve(StartSharing, ShareEntryMessage.Started()).expect(part('open')).toBeAbsent()
     }),
   )
 })

@@ -93,8 +93,11 @@ import {
   pluginRowKind,
   pluginsSettingsSection,
   setupSettingsSection,
+  sharingSettingsSection,
   updateChip,
   shareEntry,
+  shareThreadCommand,
+  sharingStatusItem,
   updatePanel,
   whatsNewPanel,
 } from './ui-metadata.ts'
@@ -250,11 +253,7 @@ const exposures = exposeTools({
       operation: sharingStatus.id,
       render: {
         _tag: 'Text' as const,
-        lines: [
-          '{on|map:true=Sharing is on,*=Solo: only you use this installation} · {reason}[[ {detail}]]',
-          { each: 'adds', lines: ['  + {name} ({id})'] },
-          { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on'] },
-        ],
+        lines: ['{summary}', { each: 'adds', lines: ['  + {name} ({id})'] }, { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on'] }],
       },
     },
     {
@@ -262,7 +261,7 @@ const exposures = exposeTools({
       operation: sharingStart.id,
       render: {
         _tag: 'Text' as const,
-        lines: [{ each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] }, 'Sharing is on · {status.reason}'],
+        lines: [{ each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] }, '{status.summary}'],
       },
     },
     {
@@ -915,6 +914,7 @@ export const makePluginManagerPlugin = (options: {
         entries: [
           pluginsSettingsSection,
           setupSettingsSection,
+          sharingSettingsSection,
           discoverPanel,
           packsPanel,
           pluginPanel,
@@ -922,6 +922,8 @@ export const makePluginManagerPlugin = (options: {
           updatePanel,
           updateChip,
           shareEntry,
+          shareThreadCommand,
+          sharingStatusItem,
           pluginRowKind,
         ],
       })

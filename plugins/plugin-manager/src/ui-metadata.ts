@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Packs panel the plugin manager contributes (`VISION.md` line 380): browsing packs, previewing one and installing
@@ -70,6 +72,28 @@ export const setupSettingsSection = {
 } satisfies UiContribution
 
 /**
+ * Settings › People & sharing › Sharing (multiplayer M36): solo or shared, and why, in the sentence `notre status` prints;
+ * on a solo home, Turn on sharing without a thread to start from. Right after You on a solo home (Members is off there),
+ * so a person looking for Members or Invite reads why they are missing; after Members on a shared one. Ranked above
+ * Plugins (1) on purpose: Settings draws a plugin's settings form under its lowest-ranked section, and that form belongs
+ * under Plugins. The plugin-manager owns `sharing.status` and `sharing.start`, so the section is here even while every
+ * people plugin is off.
+ */
+export const sharingSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'plugin-manager',
+  id: 'sharing',
+  title: 'Sharing',
+  group: 'harness',
+  category: 'people',
+  rank: 1.5,
+  icon: 'home',
+  keywords: 'share sharing solo shared single user turn on invite join code team people members second person installation',
+  description: 'Whether only you use this installation, and turning on sharing for a second person.',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/sharing-settings' },
+} satisfies UiContribution
+
+/**
  * The What's new panel (Discover G): the change notes of the plugins this installation runs, read through
  * `plugins.whatsNew`, marked read through `plugins.whatsNewAck`. It is a second kind rather than a tab of the packs panel:
  * a person opens it to read news, not to install anything, and it keeps its own presentation state (rule 7).
@@ -134,7 +158,8 @@ export const updateChip = {
 
 /**
  * Share on a solo home (multiplayer M34): stands where the invitations plugin draws Share while sharing is off, and turns
- * it on at the person's press. Pinned like that Share, so a phone keeps it; it draws nothing once the home shares.
+ * it on at the person's press. Pinned like that Share, so a phone keeps it; once the home shares the header leaves it out
+ * before it loads (`unlessServed`, M36), so a shared home's thread page pays no `sharing.status` read for it.
  */
 export const shareEntry = {
   _tag: 'SlotItem',
@@ -144,7 +169,43 @@ export const shareEntry = {
   title: 'Share',
   pinned: true,
   requires: ['sharing.start'],
+  // A shared home draws the invitations plugin's Share here: this one is not even loaded, so a thread page asks nothing.
+  unlessServed: ['invites.create'],
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/share-entry' },
+} satisfies UiContribution
+
+/**
+ * "Share this thread" from the palette (M36), not only from the thread header: a page event (`ShareIntent.event`) the
+ * header's Share hears, the invitations plugin's on a shared home and the solo one above on a home only one person uses,
+ * so the palette runs the same first-Share flow as a press and nothing is written until Turn on sharing.
+ */
+export const shareThreadCommand = {
+  _tag: 'PageCommand',
+  plugin: 'plugin-manager',
+  id: 'page.pluginmanager.share',
+  title: 'Share this thread',
+  description:
+    'Open Share for the focused thread. On an installation only the user uses it first lists what sharing turns on; nothing changes until the user presses Turn on sharing. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  needsThread: true,
+  run: { _tag: 'PageEvent', event: 'notre:share-thread', input: { threadId: '{threadId}' } },
+  palette: [{ label: 'Share this thread', icon: 'users', keywords: 'share invite people collaborate sharing solo', input: {}, tone: 'thread' }],
+} satisfies UiContribution
+
+/**
+ * Solo or shared (plans/work/solo-and-team.md M5): one line under `notre status` › Installation, the same sentence
+ * Settings › People & sharing shows. Hidden on a bar: it changes once in an installation's life.
+ */
+export const sharingStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'plugin-manager',
+  id: 'sharing',
+  title: 'Solo or shared',
+  query: { operation: 'sharing.status' },
+  label: ['sharing {summary}'],
+  section: 'Installation',
+  hiddenByDefault: true,
 } satisfies UiContribution
 
 /**
