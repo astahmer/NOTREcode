@@ -194,6 +194,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/team/test/roster.test.ts",
+          "test": "team.list names the installation it answers from, so a joined team tells which roster row is its own"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/team/test/scenes.test.ts",
           "test": "members and note authors wear their pictures, each read as the panel reads it: its own person, or a peer by installation"
         },
