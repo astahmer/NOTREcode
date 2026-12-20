@@ -3847,8 +3847,11 @@ const makeThreadList = (compact: boolean) =>
        * 2026-12-19: an orchestrator opened to rows finished hours ago), a row open because it runs while Only running ones is on.
        */
       const narrows = (threadId: string) => !opensByItself(model, threadId) || model.runningSubagentsOnly
-      /** A subagent Only running subagents still draws: one that runs or waits, or failed and was not marked done. */
-      const stillDrawn = (threadId: string) => busy(threadId) || (stateOf(threadId) === 'failed' && model.facts[threadId]?.done !== true)
+      /**
+       * A subagent Only running subagents still draws: one that runs, waits or failed. Marked done or not, a failure stays
+       * beside its running parent (owner 2026-12-20: a failed subagent folded behind "Show N finished").
+       */
+      const stillDrawn = (threadId: string) => busy(threadId) || stateOf(threadId) === 'failed'
       const nestedOf = (threadId: string) =>
         childrenOf(threadId)
           .filter(child => !(inlineChildren && busy(child.id)))

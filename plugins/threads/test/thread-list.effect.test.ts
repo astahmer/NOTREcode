@@ -2363,6 +2363,26 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  // Owner 2026-12-20: a failed subagent the person viewed as done folded behind "Show N finished" under its running parent.
+  it.effect('scene: a failed subagent stays drawn under its running parent even once marked done', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('broke-sub', 2), thread('done-sub', 1)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['broke-sub,done-sub,lead', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('done-sub', false), parent: 'lead' },
+            { ...fact('broke-sub', false), state: 'failed', done: true, parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+    }),
+  )
+
   // Owner 2026-12-17 (asked before): opening "92 subagents" drew all 92. An opened row draws `web.subagentsShown` (8),
   // running first then the latest, and each Show more reads and draws `web.subagentsMore` (20) more from the server.
   it.effect('draws the first eight subagents, running first, and Show more reads the next page by its cursor', () =>
