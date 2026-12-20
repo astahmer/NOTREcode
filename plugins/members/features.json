@@ -47,6 +47,26 @@
           "kind": "screenshot",
           "desktop": "plugins/members/artifacts/served-frames-desktop-members.png",
           "phone": "plugins/members/artifacts/served-frames-phone-members.png"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: lists the projects, adds one and takes one out"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: the roles say whether they are built in and what they may call"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/settings-walk.system.test.ts",
+          "test": "an admin finds the organization, its members, projects, roles and open invitations, and edits them, at 1280 and 390"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/settings-walk-desktop-01-sections.webp",
+          "phone": "plugins/members/artifacts/settings-walk-phone-03-sections.webp"
         }
       ]
     },
@@ -153,6 +173,16 @@
         {
           "kind": "cli",
           "recording": "plugins/members/artifacts/members-session.txt"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: open invitations are listed without their codes, and Revoke takes one back"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: a new invitation shows its code once and joins the open list"
         }
       ]
     },

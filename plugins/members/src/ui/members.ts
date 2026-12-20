@@ -3,15 +3,20 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import {
+  Invitation,
   Membership,
   membersAdd,
+  membersInvitations,
   membersInvite,
   membersRemove,
+  membersUninvite,
   membersUpdate,
   Org,
   orgsCreate,
   orgsGet,
   orgsList,
+  orgsProjectsAdd,
+  orgsProjectsRemove,
   orgsRulesList,
   orgsRulesRemove,
   orgsRulesSet,
@@ -19,7 +24,7 @@ import {
   Role,
   RuleRole,
 } from '../contracts.ts'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -34,7 +39,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * model records which one it is (`loaded`) and a refused read offers Check again instead of the create form. An Effect
  * UI island (`effect-ui/island.ts`) reading and writing `orgs.*` / `members.*` on the page's connection, with the app's
  * shared buttons; it replaces the sandboxed frame that rendered raw controls and never left "Loading…" under the served
- * page's CSP.
+ * page's CSP. An organization's projects, its roles with what each may call, and the invitations still open are drawn
+ * here too (M47): a browser walk of Settings found them reachable only from the CLI.
  */
 
 export const MembersMessage = UiSchema.TaggedEnum({
@@ -46,6 +52,11 @@ export const MembersMessage = UiSchema.TaggedEnum({
     roles: Schema.Array(Role),
     /** The selected organization's projects: what a project rule is offered for. */
     projects: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * The selected organization's invitations, newest first, when the caller may read them (owners and admins). Absent
+     * means the read was refused: the section then shows no invitations list rather than an empty one that would lie.
+     */
+    invitations: Schema.optionalKey(Schema.Array(Invitation)),
   },
   /** Project rules (D70): every rule the caller may see, read on its own so the roster never waits on it. */
   RulesLoaded: { rules: Schema.Array(ProjectRule) },
@@ -60,6 +71,10 @@ export const MembersMessage = UiSchema.TaggedEnum({
   TypedNewOrg: { value: Schema.String },
   TypedRole: { value: Schema.String },
   TypedInviteRole: { value: Schema.String },
+  TypedNewProject: { value: Schema.String },
+  ClickedAddProject: {},
+  ClickedRemoveProject: { project: Schema.String },
+  ClickedRevoke: { id: Schema.String },
   ClickedAdd: {},
   ClickedCreate: {},
   ClickedInvite: {},
@@ -80,6 +95,7 @@ const loaded = (input: {
   readonly members: ReadonlyArray<Membership>
   readonly roles: ReadonlyArray<Role>
   readonly projects?: ReadonlyArray<string>
+  readonly invitations?: ReadonlyArray<Invitation>
 }) =>
   MembersMessage.Loaded({
     ...input,
@@ -87,9 +103,14 @@ const loaded = (input: {
     members: [...input.members],
     roles: [...input.roles],
     ...(input.projects === undefined ? {} : { projects: [...input.projects] }),
+    ...(input.invitations === undefined ? {} : { invitations: [...input.invitations] }),
   })
 
-/** `orgs.list`, then `orgs.get` for the selected organization (the first one when none is named). */
+/**
+ * `orgs.list`, then `orgs.get` for the selected organization (the first one when none is named), and its invitations.
+ * Only owners and admins may read those, and a team's come from its roster, so a refused or skipped read is just absent:
+ * the roster still loads for everyone else.
+ */
 export class LoadMembers extends Command.Service<LoadMembers>()('members-island/LoadMembers', {
   args: { org: Schema.String },
   success: MembersMessage,
@@ -104,8 +125,10 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
           Effect.flatMap(listed => {
             const selected = org !== '' ? org : (listed.orgs[0]?.id ?? '')
             if (selected === '') return Effect.succeed(loaded({ enforced: listed.enforced, orgs: listed.orgs, org: '', members: [], roles: [] }))
-            return client.invoke(orgsGet, { org: selected }).pipe(
-              Effect.map(detail =>
+            const team = listed.orgs.some(found => found.id === selected && found.team !== undefined)
+            const invitations = team ? Effect.succeedNone : Effect.option(client.invoke(membersInvitations, { org: selected }))
+            return Effect.all([client.invoke(orgsGet, { org: selected }), invitations], { concurrency: 'unbounded' }).pipe(
+              Effect.map(([detail, open]) =>
                 loaded({
                   enforced: listed.enforced,
                   orgs: listed.orgs,
@@ -113,6 +136,7 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
                   members: detail.members,
                   roles: detail.roles,
                   projects: detail.projects,
+                  ...(Option.isSome(open) ? { invitations: open.value } : {}),
                 }),
               ),
             )
@@ -192,7 +216,7 @@ class RemoveMember extends Command.Service<RemoveMember>()('members-island/Remov
 }
 
 /** `members.invite`: a single-use code, shown once, stored hashed on the server. */
-class InviteMember extends Command.Service<InviteMember>()('members-island/InviteMember', {
+export class InviteMember extends Command.Service<InviteMember>()('members-island/InviteMember', {
   args: { org: Schema.String, role: Schema.String },
   success: MembersMessage,
 }) {
@@ -207,6 +231,57 @@ class InviteMember extends Command.Service<InviteMember>()('members-island/Invit
             onFailure: error => MembersMessage.Failed({ message: describeError(error) }),
           }),
         )
+    }),
+  )
+}
+
+/** `members.uninvite`: the Revoke button is the confirmation; an accepted invitation is refused by the server. */
+export class RevokeInvitation extends Command.Service<RevokeInvitation>()('members-island/RevokeInvitation', {
+  args: { id: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id }: { readonly id: string }) =>
+        client
+          .invoke(membersUninvite, { id })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `orgs.projects.add`: a project's threads follow this organization's members and roles from then on. */
+export class AddProject extends Command.Service<AddProject>()('members-island/AddProject', {
+  args: { org: Schema.String, project: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ org, project }: { readonly org: string; readonly project: string }) =>
+        client
+          .invoke(orgsProjectsAdd, { org, project })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `orgs.projects.remove`: reversible, its threads fall back to the default organization. */
+export class RemoveProject extends Command.Service<RemoveProject>()('members-island/RemoveProject', {
+  args: { org: Schema.String, project: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ org, project }: { readonly org: string; readonly project: string }) =>
+        client
+          .invoke(orgsProjectsRemove, { org, project })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
     }),
   )
 }
@@ -296,6 +371,20 @@ const styles = {
   }),
   form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  /** A list a phone reads as wrapped words, not a table it would scroll sideways. */
+  chips: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  chip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    overflowWrap: 'anywhere',
+  }),
   code: css.class({
     fontFamily: 'mono',
     fontSize: 'sm',
@@ -325,6 +414,9 @@ const MembersModel = Schema.Struct({
   loaded: Schema.Boolean,
   projects: Schema.Array(Schema.String),
   rules: Schema.Array(ProjectRule),
+  /** `undefined` while the caller may not read them: no list is drawn, so nobody reads "none open" into a refusal. */
+  invitations: Schema.optional(Schema.Array(Invitation)),
+  newProject: Schema.String,
   ruleProject: Schema.String,
   ruleOrg: Schema.String,
   ruleRole: Schema.String,
@@ -341,6 +433,138 @@ const roleOptions = (roles: ReadonlyArray<Role>) => roles.map(role => ({ value: 
 /** The role a form picks when the model's own choice is no longer offered. */
 const chosenRole = (roles: ReadonlyArray<Role>, wanted: string): string =>
   roleNames(roles).includes(wanted) ? wanted : roles.some(role => role.name === 'member') ? 'member' : (roles[0]?.name ?? 'member')
+
+/**
+ * What a role may call, in one short phrase: `*` is every operation, a handful of patterns reads as itself, and a long
+ * built-in list (a viewer's every read) is counted, since the names would push a phone's table sideways.
+ */
+export const operationsLabel = (operations: ReadonlyArray<string>): string =>
+  operations.includes('*')
+    ? 'Every operation'
+    : operations.length === 0
+      ? 'No operation'
+      : operations.length <= 3
+        ? operations.join(', ')
+        : `${operations.length} operations`
+
+/** An invitation someone could still use: not accepted, not revoked. Expired ones the server refuses on accept. */
+const isOpen = (invitation: Invitation) => invitation.acceptedBy === null && invitation.revokedAt === null
+
+const day = (at: number) => new Date(at).toISOString().slice(0, 10)
+
+/** The organization's projects: threads with one of these `project`s follow its members and roles. */
+const projectsView = MembersDef.fragment((h, model: MembersModel) =>
+  h.div
+    .attr('data-members-projects', String(model.projects.length))
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.heading).children('Projects'),
+      model.projects.length === 0
+        ? h.p.class(settingsNote).children('No project yet: threads of any project fall to the default organization unless one is put here.')
+        : h.ul.class(styles.chips).children(
+            ...model.projects.map(project =>
+              h.li
+                .key(project)
+                .attr('data-members-project', project)
+                .class(styles.chip)
+                .children(
+                  h.span.children(project),
+                  isTeam(model)
+                    ? []
+                    : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedRemoveProject({ project }) })
+                        .attr('data-members-action', 'remove-project')
+                        .attr('aria-label', `Take ${project} out of ${model.org}`)
+                        .class(buttonClasses.dangerGhost)
+                        .children('Remove'),
+                ),
+            ),
+          ),
+      isTeam(model)
+        ? []
+        : h.div.class(styles.form).children(
+            h.input
+              .attr('type', 'text')
+              .attr('aria-label', 'New project')
+              .attr('placeholder', 'Project')
+              .value(model.newProject)
+              .on('input', ({ value }) => MembersMessage.TypedNewProject({ value }))
+              .class(styles.field),
+            Button(h, { props: { type: 'button', disabled: model.busy || model.newProject.trim() === '' }, onPress: MembersMessage.ClickedAddProject() })
+              .attr('data-members-action', 'add-project')
+              .class(buttonClasses.secondarySm)
+              .children('Add project'),
+          ),
+    ),
+)
+
+/** The roles a member can hold here: built in or this organization's own, and what each may call on shared threads. */
+const rolesView = MembersDef.fragment((h, model: MembersModel) =>
+  h.div
+    .attr('data-members-roles', String(model.roles.length))
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.heading).children('Roles'),
+      h.table.class(styles.table).children(
+        h.thead.children(
+          h.tr.children(h.th.class(styles.th).children('Role'), h.th.class(styles.th).children('Kind'), h.th.class(styles.th).children('May call')),
+        ),
+        h.tbody.children(
+          ...model.roles.map(role =>
+            h.tr
+              .key(role.name)
+              .attr('data-members-role', role.name)
+              .children(
+                h.td.class(styles.td).children(role.name),
+                h.td.class(styles.td).children(role.builtin ? 'Built-in' : 'Custom'),
+                h.td.class(styles.td).children(operationsLabel(role.operations)),
+              ),
+          ),
+        ),
+      ),
+    ),
+)
+
+/** Invitations nobody used yet, without their codes (the server keeps only a hash); Revoke closes one. */
+const invitationsView = MembersDef.fragment((h, model: MembersModel, invitations: ReadonlyArray<Invitation>) => {
+  const open = invitations.filter(isOpen)
+  return h.div
+    .attr('data-members-invitations', String(open.length))
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.heading).children('Open invitations'),
+      open.length === 0
+        ? h.p.class(settingsNote).children('No open invitation.')
+        : h.table.class(styles.table).children(
+            h.thead.children(
+              h.tr.children(
+                h.th.class(styles.th).children('Role'),
+                h.th.class(styles.th).children('Made by'),
+                h.th.class(styles.th).children('Expires'),
+                h.th.children(),
+              ),
+            ),
+            h.tbody.children(
+              ...open.map(invitation =>
+                h.tr
+                  .key(invitation.id)
+                  .attr('data-members-invitation', invitation.id)
+                  .children(
+                    h.td.class(styles.td).children(invitation.project === null ? invitation.role : `${invitation.role} · ${invitation.project}`),
+                    h.td.class(styles.td).children(invitation.createdBy),
+                    h.td.class(styles.td).children(day(invitation.expiresAt)),
+                    h.td.class(styles.td).children(
+                      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedRevoke({ id: invitation.id }) })
+                        .attr('data-members-action', 'revoke-invitation')
+                        .attr('aria-label', `Revoke the ${invitation.role} invitation made by ${invitation.createdBy}`)
+                        .class(buttonClasses.danger)
+                        .children('Revoke'),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+    )
+})
 
 /** The empty state: membership is off until the first organization exists, so the one action names that. */
 const emptyView = MembersDef.fragment((h, model: MembersModel) =>
@@ -534,6 +758,9 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
             .children("A team: its members follow the team's signed roster. Invite, promote or remove them in the Team panel or with notre team.")
         : orgForms(h, model),
       model.code === '' ? [] : h.p.attr('data-members-code', model.code).class(styles.code).children(`Shown once: ${model.code}`),
+      model.invitations === undefined ? [] : invitationsView(h, model, model.invitations),
+      projectsView(h, model),
+      rolesView(h, model),
       rulesView(h, model),
       model.enforced ? [] : createForm(h, model),
     ),
@@ -591,12 +818,13 @@ export const MembersNoDeps = MembersDef.make({
       loaded: false,
       projects: [],
       rules: [],
+      newProject: '',
       ruleProject: '',
       ruleOrg: '',
       ruleRole: 'viewer',
     }).run(LoadMembers.make({ org: '' })),
   update: {
-    Loaded: ($, { enforced, orgs, org, members, roles, projects }) =>
+    Loaded: ($, { enforced, orgs, org, members, roles, projects, invitations }) =>
       $.evolve({
         enforced,
         orgs,
@@ -604,6 +832,7 @@ export const MembersNoDeps = MembersDef.make({
         members,
         roles,
         projects: projects ?? [],
+        invitations,
         role: chosenRole(roles, $.model.role),
         inviteRole: chosenRole(roles, $.model.inviteRole),
         busy: false,
@@ -621,11 +850,15 @@ export const MembersNoDeps = MembersDef.make({
     ClickedRemoveRule: ($, { org, project }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveRule.make({ org, project })),
     RulesChanged: $ =>
       $.evolve({ busy: false, ruleProject: '', notice: 'Project rules saved: they apply to new threads only.', error: '' }).run(LoadRules.make()),
-    SelectedOrg: ($, { org }) => $.evolve({ org, members: [], busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
+    SelectedOrg: ($, { org }) => $.evolve({ org, members: [], invitations: undefined, busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
     TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
     TypedNewOrg: ($, { value }) => $.evolve({ newOrg: value }),
     TypedRole: ($, { value }) => $.evolve({ role: value }),
     TypedInviteRole: ($, { value }) => $.evolve({ inviteRole: value }),
+    TypedNewProject: ($, { value }) => $.evolve({ newProject: value }),
+    ClickedAddProject: $ => $.evolve({ busy: true, notice: '', error: '' }).run(AddProject.make({ org: $.model.org, project: $.model.newProject.trim() })),
+    ClickedRemoveProject: ($, { project }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveProject.make({ org: $.model.org, project })),
+    ClickedRevoke: ($, { id }) => $.evolve({ busy: true, notice: '', error: '', code: '' }).run(RevokeInvitation.make({ id })),
     ClickedAdd: $ =>
       $.evolve({ busy: true, notice: '', error: '' }).run(
         AddMember.make({ org: $.model.org, participant: $.model.participant, role: chosenRole($.model.roles, $.model.role) }),
@@ -637,8 +870,10 @@ export const MembersNoDeps = MembersDef.make({
       ),
     UpdateRole: ($, { org, participant, role }) => $.evolve({ busy: true, notice: '', error: '' }).run(SetMemberRole.make({ org, participant, role })),
     ClickedRemove: ($, { participant }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveMember.make({ org: $.model.org, participant })),
-    Invited: ($, { code }) => $.evolve({ busy: false, code, notice: 'Invitation created: share the code once.', error: '' }),
-    Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '' }).run(LoadMembers.make({ org: $.model.org })),
+    // Read again so the new invitation joins the open list; the code stays on screen, since it is never shown again.
+    Invited: ($, { code }) =>
+      $.evolve({ busy: true, code, notice: 'Invitation created: share the code once.', error: '' }).run(LoadMembers.make({ org: $.model.org })),
+    Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '', newProject: '' }).run(LoadMembers.make({ org: $.model.org })),
     ClickedCheckAgain: $ => $.evolve({ busy: true, error: '' }).run(LoadMembers.make({ org: '' })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
@@ -655,7 +890,7 @@ export const MembersNoDeps = MembersDef.make({
       ),
 })
 
-/** The section with the nine kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
+/** The section with the twelve kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
 export const Members = MembersNoDeps.pipe(
   Component.provide([
     LoadMembers.layer,
@@ -667,6 +902,9 @@ export const Members = MembersNoDeps.pipe(
     LoadRules.layer,
     AddRule.layer,
     RemoveRule.layer,
+    RevokeInvitation.layer,
+    AddProject.layer,
+    RemoveProject.layer,
   ]),
 )
 

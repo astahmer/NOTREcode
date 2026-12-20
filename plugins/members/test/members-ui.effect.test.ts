@@ -2,7 +2,21 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AddRule, CreateOrg, LoadMembers, LoadRules, MembersMessage, MembersNoDeps, orgLabel, RemoveRule } from '../src/ui/members.ts'
+import {
+  AddProject,
+  AddRule,
+  CreateOrg,
+  InviteMember,
+  LoadMembers,
+  LoadRules,
+  MembersMessage,
+  MembersNoDeps,
+  operationsLabel,
+  orgLabel,
+  RemoveProject,
+  RemoveRule,
+  RevokeInvitation,
+} from '../src/ui/members.ts'
 import Island, { Members } from '../src/ui/members.ts'
 import { membersSettingsSection } from '../src/ui-metadata.ts'
 
@@ -172,4 +186,142 @@ describe('Settings › Members lists the teams this installation joined (M39, D1
     assert.strictEqual(orgLabel(alpha), 'Alpha · team')
     assert.strictEqual(orgLabel({ id: 'acme', name: 'Acme', isDefault: alpha.isDefault, createdBy: alpha.createdBy, createdAt: alpha.createdAt }), 'acme')
   })
+})
+
+/**
+ * VISION §6 item 8 (M47): the section answered "who is in it" but not the rest of what an organization is. Its projects,
+ * the roles a member can be given (and what each may call) and the invitations still waiting were only reachable from
+ * the CLI, so the browser walk of Settings found nothing to look at for three of its five parts.
+ */
+describe('Settings › Members shows an organization’s projects, roles and open invitations (M47)', () => {
+  const acme = { id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }
+  const roles = [
+    { name: 'owner', builtin: true, operations: ['*'] },
+    { name: 'viewer', builtin: true, operations: ['threads.get', 'threads.list', 'messages.list', 'runs.get', 'runs.list'] },
+    { name: 'reviewer', builtin: false, operations: ['reviews.*', 'threads.get'] },
+  ]
+  const invitation = (id: string, extra: Partial<{ acceptedBy: string; revokedAt: number }> = {}) => ({
+    id,
+    org: 'acme',
+    role: 'reviewer',
+    project: null,
+    createdBy: 'root',
+    createdAt: 10,
+    expiresAt: 4_000_000_000_000,
+    acceptedBy: extra.acceptedBy ?? null,
+    acceptedAt: extra.acceptedBy === undefined ? null : 11,
+    revokedAt: extra.revokedAt ?? null,
+  })
+  const acmeLoaded = (input: { projects: ReadonlyArray<string>; invitations?: ReadonlyArray<ReturnType<typeof invitation>> }) =>
+    MembersMessage.Loaded({
+      enforced: true,
+      orgs: [acme],
+      org: 'acme',
+      members: [],
+      roles,
+      projects: [...input.projects],
+      ...(input.invitations === undefined ? {} : { invitations: [...input.invitations] }),
+    })
+
+  it.effect('scene: lists the projects, adds one and takes one out', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, acmeLoaded({ projects: ['api'] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      s.expect(Locator.attr('data-members-projects', '1')).toHaveText(/Projects/)
+      s.expect(Locator.attr('data-members-project', 'api')).toHaveText(/api/)
+      s.type(Locator.attr('aria-label', 'New project'), ' web ')
+      s.click(Locator.attr('data-members-action', 'add-project'))
+      s.expectExact(AddProject.make({ org: 'acme', project: 'web' }))
+      s.resolve(AddProject, MembersMessage.Changed())
+      s.resolve(LoadMembers, acmeLoaded({ projects: ['api', 'web'] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-project', 'web')).toExist()
+
+      s.click(Locator.attr('aria-label', 'Take api out of acme'))
+      s.expectExact(RemoveProject.make({ org: 'acme', project: 'api' }))
+      s.resolve(RemoveProject, MembersMessage.Changed())
+      s.resolve(LoadMembers, acmeLoaded({ projects: ['web'] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-project', 'api')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an organization without projects says what that means', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, acmeLoaded({ projects: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-projects', '0')).toHaveText(/No project yet/)
+    }),
+  )
+
+  it.effect('scene: the roles say whether they are built in and what they may call', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, acmeLoaded({ projects: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      s.expect(Locator.attr('data-members-roles', '3')).toExist()
+      s.expect(Locator.attr('data-members-role', 'owner')).toHaveText(/owner.*Built-in.*Every operation/)
+      s.expect(Locator.attr('data-members-role', 'viewer')).toHaveText(/viewer.*Built-in.*5 operations/)
+      s.expect(Locator.attr('data-members-role', 'reviewer')).toHaveText(/reviewer.*Custom.*reviews\.\*, threads\.get/)
+    }),
+  )
+
+  it('a role’s operations read as one short phrase', () => {
+    assert.strictEqual(operationsLabel(['*']), 'Every operation')
+    assert.strictEqual(operationsLabel([]), 'No operation')
+    assert.strictEqual(operationsLabel(['reviews.*', 'threads.get']), 'reviews.*, threads.get')
+    assert.strictEqual(operationsLabel(['a', 'b', 'c', 'd']), '4 operations')
+  })
+
+  it.effect('scene: open invitations are listed without their codes, and Revoke takes one back', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      const open = invitation('inv_open')
+      s.resolve(
+        LoadMembers,
+        acmeLoaded({ projects: [], invitations: [open, invitation('inv_used', { acceptedBy: 'bob' }), invitation('inv_gone', { revokedAt: 12 })] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      // Only an invitation someone could still use is open: an accepted or revoked one is history, not a pending door.
+      s.expect(Locator.attr('data-members-invitations', '1')).toHaveText(/Open invitations/)
+      s.expect(Locator.attr('data-members-invitation', 'inv_open')).toHaveText(/reviewer/)
+      s.expect(Locator.attr('data-members-invitation', 'inv_used')).toBeAbsent()
+      s.expect(Locator.attr('data-members-invitation', 'inv_gone')).toBeAbsent()
+
+      s.click(Locator.attr('data-members-action', 'revoke-invitation'))
+      s.expectExact(RevokeInvitation.make({ id: 'inv_open' }))
+      s.resolve(RevokeInvitation, MembersMessage.Changed())
+      s.resolve(LoadMembers, acmeLoaded({ projects: [], invitations: [invitation('inv_open', { revokedAt: 13 })] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-invitations', '0')).toHaveText(/No open invitation/)
+    }),
+  )
+
+  it.effect('scene: a caller who may not read invitations sees no invitations list at all', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, acmeLoaded({ projects: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-invitations', '0')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a new invitation shows its code once and joins the open list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, acmeLoaded({ projects: [], invitations: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.click(Locator.attr('data-members-action', 'invite'))
+      s.resolve(InviteMember, MembersMessage.Invited({ code: 'CODE-1' }))
+      s.resolve(LoadMembers, acmeLoaded({ projects: [], invitations: [invitation('inv_new')] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-code', 'CODE-1')).toExist()
+      s.expect(Locator.attr('data-members-invitation', 'inv_new')).toExist()
+    }),
+  )
 })
