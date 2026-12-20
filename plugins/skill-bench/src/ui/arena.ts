@@ -10,6 +10,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { EvalRoutes, evalsRoutes } from '@notrecode/evals/contracts'
 import { Effect, Schema } from 'effect'
 import { Match, MatchEstimate, skillbenchEstimate, skillbenchLeaderboard, skillbenchMatch, skillbenchMatches, skillbenchRun } from '../contracts.ts'
+import { Stats } from '../stats.ts'
 import { MatchForm, type MatchRoute, NewMatch } from './new-match.ts'
 
 /**
@@ -145,6 +146,18 @@ export class PlayMatch extends Command.Service<PlayMatch>()('skill-bench-island/
   )
 }
 
+const cornerBase = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 0.5,
+  minWidth: 0,
+  padding: 2,
+  borderWidth: '0',
+  borderStyle: 'solid',
+  borderRadius: 'md',
+  phone: { padding: 1.25 },
+} as const
+
 const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', color: 'fg' }),
@@ -233,20 +246,9 @@ const styles = {
   winsB: css.class({ color: 'danger-ink' }),
   centred: css.class({ textAlign: 'center' }),
   bout: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', gap: 2, phone: { gap: 1 } }),
-  corner: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 0.5,
-    minWidth: 0,
-    padding: 2,
-    borderWidth: '0',
-    borderInlineStartWidth: '4px',
-    borderStyle: 'solid',
-    borderRadius: 'md',
-    phone: { padding: 1.25 },
-  }),
-  cornerB: css.class({ alignItems: 'flex-end', textAlign: 'end', borderInlineStartWidth: '0', borderInlineEndWidth: '4px' }),
+  // Two exclusive classes, not a base plus an override: two atomic classes setting one property resolve by sheet order.
+  cornerA: css.class({ ...cornerBase, alignItems: 'flex-start', borderInlineStartWidth: '4px' }),
+  cornerB: css.class({ ...cornerBase, alignItems: 'flex-end', textAlign: 'end', borderInlineEndWidth: '4px' }),
   cornerScore: css.class({ fontWeight: 'bold', lineHeight: 'none', fontVariantNumeric: 'tabular-nums' }),
   vs: css.class({
     display: 'grid',
@@ -334,6 +336,7 @@ const styles = {
   standingBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   rank: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   rating: css.class({ fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums' }),
+  ratingYoung: css.class({ fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums', color: 'fg-subtle' }),
   matchRow: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -364,15 +367,27 @@ const styles = {
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
   }),
   formGroup: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
-  formHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }),
+  formHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 1,
+    phone: { flexDirection: 'column', alignItems: 'flex-start' },
+  }),
   formTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
   formNote: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' }),
   formRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 3 }),
   formField: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
   capInput: css.class({ width: '7rem' }),
+  judgeBlock: css.class({ borderTop: '1px solid var(--notre-color-border)', paddingTop: 2 }),
   formAction: css.class({ alignSelf: 'flex-start', phone: { alignSelf: 'stretch' } }),
   picks: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75 }),
-  pick: css.class({ maxWidth: '100%', overflowWrap: 'anywhere' }),
+  pick: css.class({
+    maxWidth: '100%',
+    overflowWrap: 'anywhere',
+    '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle' },
+  }),
   quote: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -457,19 +472,32 @@ const beltOf = (match: MatchValue) => (match.verdict !== 'unclear' && !judgeOpen
  */
 const roundsToSettle = (match: MatchValue) => {
   const rounds = Math.max(1, match.pairs.length || match.a.runs)
-  const [distance, halfWidth] =
-    match.verdict === 'unclear'
-      ? [Math.abs(match.scoreDelta), (match.scoreDeltaHigh - match.scoreDeltaLow) / 2]
-      : [Math.abs((match.winRate ?? 0.5) - 0.5), ((match.winRateHigh ?? 1) - (match.winRateLow ?? 0)) / 2]
-  if (distance < 0.005 || halfWidth <= 0) return null
+  if (match.verdict !== 'unclear') {
+    // The judge's Wilson interval is lopsided at small counts: try each count at the same win rate until it clears 50 %.
+    const rate = match.winRate ?? 0.5
+    if (Math.abs(rate - 0.5) < 0.005) return null
+    for (let more = 1; more <= 99; more += 1) {
+      const interval = Stats.wilson(rate * (rounds + more), rounds + more)
+      if (interval !== null && (rate > 0.5 ? interval.low > 0.5 : interval.high < 0.5)) return more
+    }
+    return null
+  }
+  // The score interval's side nearer zero is the one that has to clear it; it narrows as one over the square root of n.
+  const distance = Math.abs(match.scoreDelta)
+  const near = match.scoreDelta >= 0 ? match.scoreDelta - match.scoreDeltaLow : match.scoreDeltaHigh - match.scoreDelta
+  if (distance < 0.005 || near <= 0) return null
 
-  return Math.max(1, Math.ceil(rounds * (halfWidth / distance) ** 2 - rounds))
+  return Math.max(1, Math.ceil(rounds * (near / distance) ** 2 - rounds))
 }
+
+/** How many judged pairs went to a side, or were a tie. */
+const pairsWon = (match: MatchValue, winner: 'a' | 'b' | 'tie') => match.pairs.filter(pair => pair.winner === winner).length
 
 const settleText = (match: MatchValue) => {
   const more = roundsToSettle(match)
   if (more === null || more > 99) return 'No belt yet: too close to call, the sides may well be even'
-  return `No belt yet: about ${TextKit.plural({ count: more, one: 'more round', many: 'more rounds' })} would settle it, if the gap holds`
+  const unit = match.verdict === 'unclear' ? { one: 'more round', many: 'more rounds' } : { one: 'more judged pair', many: 'more judged pairs' }
+  return `No belt yet: recheck after about ${TextKit.plural({ count: more, ...unit })}; it may still be open`
 }
 
 /** The judge picked differently once the order was swapped: it preferred a position, not a side, and the pair counts as a tie. */
@@ -488,22 +516,25 @@ const corner = ArenaDef.fragment(
     input: { readonly id: 'a' | 'b'; readonly side: SideValue; readonly hashOnly: boolean; readonly ahead: boolean; readonly belt: boolean },
   ) => {
     const paint = corners[input.id]
-    return h.div
-      .attr('data-arena-side', input.id.toUpperCase())
-      .attr('data-ahead', input.ahead ? 'true' : 'false')
-      .class(input.id === 'a' ? styles.corner : `${styles.corner} ${styles.cornerB}`)
-      .style({ borderColor: paint.fill, backgroundColor: input.ahead ? paint.tint : 'transparent' })
-      .children(
-        input.belt ? h.span.attr('data-arena-belt', input.id.toUpperCase()).class(styles.belt).children('Title belt') : [],
-        h.span.class(styles.label).style({ color: paint.ink }).children(`${paint.name} · ${input.id.toUpperCase()}`),
-        playerView(h, model, input.side.player, input.hashOnly),
-        h.span
-          .class(styles.cornerScore)
-          // The token scale stops at 22 px; a corner's score is the card's one display number, sized to the viewport.
-          .style({ fontSize: 'clamp(28px, 8vw, 40px)', color: input.ahead ? paint.ink : '' })
-          .children(input.side.score.toFixed(2)),
-        h.span.class(styles.label).children('score, 0–1'),
-      )
+    return (
+      h.div
+        .attr('data-arena-side', input.id.toUpperCase())
+        .attr('data-ahead', input.ahead ? 'true' : 'false')
+        .class(input.id === 'a' ? styles.cornerA : styles.cornerB)
+        // Only a settled win fills the corner: a lead the evidence has not settled must not look like a result.
+        .style({ borderColor: paint.fill, backgroundColor: input.belt ? paint.tint : 'transparent' })
+        .children(
+          input.belt ? h.span.attr('data-arena-belt', input.id.toUpperCase()).class(styles.belt).children('Title belt') : [],
+          h.span.class(styles.label).style({ color: paint.ink }).children(`${paint.name} · ${input.id.toUpperCase()}`),
+          playerView(h, model, input.side.player, input.hashOnly),
+          h.span
+            .class(styles.cornerScore)
+            // The token scale stops at 22 px; a corner's score is the card's one display number, sized to the viewport.
+            .style({ fontSize: 'clamp(28px, 8vw, 40px)', color: paint.ink })
+            .children(input.side.score.toFixed(2)),
+          h.span.class(styles.label).children('score, 0–1'),
+        )
+    )
   },
 )
 
@@ -515,12 +546,15 @@ type Metric = {
   /** Each side's bar as a share of the row's scale, 0…1; a rate or score on its own scale, a count against the larger side. */
   readonly bars: readonly [number, number]
   readonly better: 'a' | 'b' | null
+  /** A lower-wins row whose sides sit within a tenth: said as even, so the longer bar is not read as a loss. */
+  readonly even?: boolean
 }
 
 const metricsOf = (match: MatchValue): ReadonlyArray<Metric> => {
   const { a, b } = match
   const higher = (x: number, y: number): Metric['better'] => (x === y ? null : x > y ? 'a' : 'b')
-  const lower = (x: number, y: number): Metric['better'] => (x === y ? null : x < y ? 'a' : 'b')
+  // Tokens, time and cost wobble from run to run: a gap under a tenth is called even, not a win.
+  const lower = (x: number, y: number): Metric['better'] => (Math.abs(x - y) <= 0.1 * Math.max(x, y) ? null : x < y ? 'a' : 'b')
   const rate = (value: number | null) => (value === null ? '—' : percent(value))
   const against = (x: number, y: number): readonly [number, number] => (Math.max(x, y) === 0 ? [0, 0] : [x / Math.max(x, y), y / Math.max(x, y)])
   const tokens = (side: SideValue) => side.inputTokens + side.outputTokens
@@ -567,53 +601,70 @@ const metricsOf = (match: MatchValue): ReadonlyArray<Metric> => {
     match.account === undefined
       ? {
           id: 'cost',
-          label: 'Cost',
+          label: 'Cost, lower wins',
           a: dollars(a.costMicros),
           b: dollars(b.costMicros),
           bars: against(a.costMicros, b.costMicros),
           better: lower(a.costMicros, b.costMicros),
+          even: lower(a.costMicros, b.costMicros) === null,
         }
       : { id: 'cost', label: 'Cost', a: 'subscription quota', b: 'subscription quota', bars: [0, 0], better: null },
     {
       id: 'tokens',
-      label: 'Tokens',
+      label: 'Tokens, fewer wins',
       a: TextKit.tokens(tokens(a)),
       b: TextKit.tokens(tokens(b)),
       bars: against(tokens(a), tokens(b)),
       better: lower(tokens(a), tokens(b)),
+      even: lower(tokens(a), tokens(b)) === null,
     },
     {
       id: 'time',
-      label: 'Time',
+      label: 'Time, faster wins',
       a: TextKit.duration({ millis: a.millis }),
       b: TextKit.duration({ millis: b.millis }),
       bars: against(a.millis, b.millis),
       better: lower(a.millis, b.millis),
+      even: lower(a.millis, b.millis) === null,
     },
   ]
   return rows.filter(metric => metric.a !== '—' || metric.b !== '—')
 }
 
-/** One half of a mirrored bar: A grows left from the centre line, B grows right; the side a row favours is drawn solid. */
-const half = ArenaDef.fragment((h, _model: ArenaModel, input: { readonly id: 'a' | 'b'; readonly share: number; readonly strong: boolean }) =>
-  h.div
-    .class(input.id === 'a' ? styles.half : `${styles.half} ${styles.halfB}`)
-    .attr('aria-hidden', 'true')
-    .children(
-      h.span.class(styles.halfFill).style({ width: at(input.share, 0, 1), backgroundColor: corners[input.id].fill, opacity: input.strong ? '1' : '0.4' }),
-    ),
+/** One half of a mirrored bar: A grows left from the centre line, B grows right; one rule on every row: the winner solid, the loser faint, an even row in between. */
+const half = ArenaDef.fragment(
+  (h, _model: ArenaModel, input: { readonly id: 'a' | 'b'; readonly share: number; readonly strength: string; readonly even?: boolean }) =>
+    h.div
+      .class(input.id === 'a' ? styles.half : `${styles.half} ${styles.halfB}`)
+      .attr('aria-hidden', 'true')
+      .children(
+        h.span.class(styles.halfFill).style({
+          width: at(input.share, 0, 1),
+          backgroundColor: input.even === true ? 'var(--notre-color-fg-subtle)' : corners[input.id].fill,
+          opacity: input.strength,
+        }),
+      ),
 )
 
 /** One side of a mirrored row: A's value then its bar, B's bar then its value, so both bars meet at the middle. */
 const sideCells = ArenaDef.fragment(
-  (h, model: ArenaModel, input: { readonly id: 'a' | 'b'; readonly text: string; readonly share: number; readonly better: 'a' | 'b' | null }) => {
-    const other = input.id === 'a' ? 'b' : 'a'
+  (
+    h,
+    model: ArenaModel,
+    input: { readonly id: 'a' | 'b'; readonly text: string; readonly share: number; readonly better: 'a' | 'b' | null; readonly even?: boolean },
+  ) => {
     const value = h.span
       .class(
         `${input.id === 'a' ? styles.tapeValue : `${styles.tapeValue} ${styles.tapeValueB}`} ${input.better === null ? '' : input.better === input.id ? styles.better : styles.worse}`,
       )
       .children(input.text)
-    const fill = half(h, model, { id: input.id, share: input.share, strong: input.better !== other })
+    // An even row draws both bars in one neutral ink: neither side's colour should read as a win or a loss.
+    const fill = half(h, model, {
+      id: input.id,
+      share: input.share,
+      strength: input.better === null ? '0.65' : input.better === input.id ? '1' : '0.3',
+      even: input.even === true,
+    })
     return input.id === 'a' ? [value, fill] : [fill, value]
   },
 )
@@ -633,9 +684,9 @@ const tape = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =>
               .attr('data-arena-metric', metric.id)
               .class(styles.mirror)
               .children(
-                ...sideCells(h, model, { id: 'a', text: metric.a, share: metric.bars[0], better: metric.better }),
-                h.span.class(styles.middleLabel).children(metric.label),
-                ...sideCells(h, model, { id: 'b', text: metric.b, share: metric.bars[1], better: metric.better }),
+                ...sideCells(h, model, { id: 'a', text: metric.a, share: metric.bars[0], better: metric.better, even: metric.even === true }),
+                h.span.class(styles.middleLabel).children(metric.even === true ? `${metric.label} · even` : metric.label),
+                ...sideCells(h, model, { id: 'b', text: metric.b, share: metric.bars[1], better: metric.better, even: metric.even === true }),
               ),
           ),
       ),
@@ -652,7 +703,7 @@ const sameLine = ArenaDef.fragment((h, _model: ArenaModel, match: MatchValue) =>
         .attr('data-arena-same', '')
         .class(styles.caption)
         .style({ margin: '0', textAlign: 'center' })
-        .children(`Same on both sides: ${same.map(metric => `${metric.label.toLowerCase()} ${metric.a}`).join(', ')}`)
+        .children(`Same on both sides: ${same.map(metric => `${metric.label.split(',')[0]?.toLowerCase()} ${metric.a}`).join(', ')}`)
 })
 
 const gauge = ArenaDef.fragment(
@@ -700,14 +751,14 @@ const winnerChip = (winner: 'a' | 'b' | 'tie' | null) => (winner === 'a' ? style
 const pairsShown = 3
 
 const scorecard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
-  const tally = (winner: 'a' | 'b' | 'tie') => match.pairs.filter(pair => pair.winner === winner).length
+  const tally = (winner: 'a' | 'b' | 'tie') => pairsWon(match, winner)
   const splits = match.pairs.filter(splitDecision).length
   return h.div.class(styles.section).children(
     h.h3.class(styles.ribbon).children('Round by round'),
     h.span
       .attr('data-arena-tally', '')
       .class(`${styles.tally} ${styles.centred}`)
-      .children(`Judge picked A ${tally('a')} · B ${tally('b')} · tie ${tally('tie')}${splits === 0 ? '' : ` (${splits} split)`}`),
+      .children(`Judge picked A ${tally('a')} · B ${tally('b')} · tie ${tally('tie')}${splits === 0 ? '' : ` (${splits} flipped with the order)`}`),
     h.ol
       .attr('data-arena-pairs', '')
       .class(styles.rows)
@@ -732,7 +783,7 @@ const scorecard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =>
                   h.span
                     .class(`${styles.chip} ${winnerChip(pair.winner)}`)
                     .attr('title', splitDecision(pair) ? 'The judge picked a different side once the order was swapped: a tie' : '')
-                    .children(splitDecision(pair) ? 'Split decision' : winnerText(pair.winner)),
+                    .children(splitDecision(pair) ? 'Draw: judge flipped' : winnerText(pair.winner)),
                 ),
                 ...sideCells(h, model, {
                   id: 'b',
@@ -782,20 +833,28 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
         h.span.class(styles.headline).children(
           h.span
             .attr('data-arena-verdict', match.verdict)
-            .class(match.verdict === 'unclear' || judgeOpen(match) ? styles.unclear : match.verdict === 'a' ? styles.winsA : styles.winsB)
+            .class(match.verdict === 'unclear' ? styles.unclear : match.verdict === 'a' ? styles.winsA : styles.winsB)
             .children(verdictWord(match)),
           match.verdict === 'unclear' ? `: ${signed(match.scoreDelta)} points, within chance` : ` by ${lead.toFixed(2)} points`,
         ),
         match.verdict === 'unclear' ? [] : h.span.class(styles.sub).children(`${shortName(match, winner)} over ${shortName(match, loser)}`),
-        h.span
-          .class(styles.sub)
-          .children(
-            h.span.class(styles.nowrap).children(`95 % [${signed(match.scoreDeltaLow)}, ${signed(match.scoreDeltaHigh)}]`),
-            ' · ',
-            h.span
-              .class(styles.nowrap)
-              .children(TextKit.plural({ count: match.pairs.length || match.a.runs, one: match.pairs.length === 0 ? 'run' : 'round' })),
-          ),
+        h.span.class(styles.sub).children(
+          h.span.class(styles.nowrap).children(`95 % [${signed(match.scoreDeltaLow)}, ${signed(match.scoreDeltaHigh)}]`),
+          ' · ',
+          h.span
+            .class(styles.nowrap)
+            // One unit per thing, as the match list says it: runs a side, and the pairs of runs the judge compared.
+            .children(
+              [
+                `${TextKit.plural({ count: match.a.runs, one: 'run' })} a side`,
+                ...(match.pairs.length === 0
+                  ? []
+                  : [
+                      `${TextKit.plural({ count: match.pairs.length, one: 'judged pair' })}: A ${pairsWon(match, 'a')} · B ${pairsWon(match, 'b')} · tie ${pairsWon(match, 'tie')}`,
+                    ]),
+              ].join(' · '),
+            ),
+        ),
         h.p
           .attr('data-arena-note', checks.every(check => check.settled) ? 'clear' : 'caution')
           .class(styles.checks)
@@ -864,10 +923,18 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
 
 /** Dollars per million tokens, in and out: how an API model is priced in the picker. */
 const perMillion = (price: { readonly inputPerMillion: number; readonly outputPerMillion: number }) =>
-  `$${(price.inputPerMillion / 1_000_000).toFixed(2)} / $${(price.outputPerMillion / 1_000_000).toFixed(2)} per M tokens`
+  `$${(price.inputPerMillion / 1_000_000).toFixed(2)} in / $${(price.outputPerMillion / 1_000_000).toFixed(2)} out per M tokens`
 
 /** Picks shown before `More`: a subscription CLI offers a dozen models, an installation lists fifty API ones. */
 const picksShown = 8
+
+/** A route's model family: the subscription account's CLI vendor, else the API model's provider; empty when not picked. */
+const familyOf = (model: ArenaModel, route: MatchRoute) => {
+  if (route.via === 'subscription') return model.routes?.accounts.find(each => each.id === route.account)?.kind ?? ''
+  const provider = route.model.split('/')[0] ?? ''
+  // An API model named after a vendor's family counts as that family: `anthropic/…` judges like a claude account.
+  return { anthropic: 'claude', openai: 'codex' }[provider] ?? provider
+}
 
 /** One role's route: Subscription or API, then the account and its CLI's model, or the priced API model. */
 const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'judge') => {
@@ -950,7 +1017,9 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
               }),
             ),
           ]
+    // Two labelled rows, so the account chips and the model chips never read as one pick list.
     return h.div.class(styles.formGroup).children(
+      h.span.class(styles.label).children('Account'),
       h.div
         .attr('role', 'group')
         .attr('aria-label', `${role} account`)
@@ -966,6 +1035,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
             }),
           ),
         ),
+      models.length === 0 ? [] : h.span.class(styles.label).children('Model'),
       models.length === 0
         ? []
         : h.div
@@ -1016,18 +1086,31 @@ const quoteText = (estimate: typeof MatchEstimate.Type) => {
   return [`${TextKit.plural({ count: estimate.runs, one: 'run' })} on ${TextKit.plural({ count: estimate.tasks.length, one: 'task' })}`, ...priced].join(' · ')
 }
 
+/** Where each role runs, repeated beside the accept box so it can be checked without scrolling back up. */
+const routesText = (form: ArenaModel['form']) => {
+  const where = (route: MatchRoute) =>
+    route.via === 'api' ? `${route.model} (API)` : `${route.model === '' ? 'CLI default' : route.model} on ${route.account}`
+  return [`Agent: ${where(form.agent)}`, ...(form.judged ? [`judge: ${where(form.judge)}`] : [])].join(' · ')
+}
+
 /** What the estimate asks the person to accept: dollars on the API, quota on a subscription, never one silently for the other. */
 const acceptText = (model: ArenaModel, estimate: typeof MatchEstimate.Type) => {
   const judgeRuns = model.form.judged ? estimate.runs : 0
-  const quota = [
-    ...(model.form.agent.via === 'subscription' ? [`${TextKit.plural({ count: estimate.runs, one: 'agent turn' })} on ${model.form.agent.account}`] : []),
-    ...(model.form.judged && model.form.judge.via === 'subscription'
-      ? [`about ${TextKit.plural({ count: judgeRuns, one: 'judge turn' })} on ${model.form.judge.account}`]
-      : []),
-  ]
-  return [estimate.totalMicros > 0 ? `up to ${dollars(estimate.totalMicros)}` : '', quota.length === 0 ? '' : `${quota.join(' and ')} of subscription quota`]
-    .filter(part => part !== '')
-    .join(', plus ')
+  const { agent, judge } = model.form
+  // One account paying both: name it once. An agent run is many model turns, so count runs and calls, never turns.
+  const shared = model.form.judged && agent.via === 'subscription' && judge.via === 'subscription' && agent.account === judge.account
+  const quota = shared
+    ? [
+        `${TextKit.plural({ count: estimate.runs, one: 'agent run' })} and about ${TextKit.plural({ count: judgeRuns, one: 'judge call' })}, all on ${agent.account} quota`,
+      ]
+    : [
+        ...(model.form.agent.via === 'subscription' ? [`${TextKit.plural({ count: estimate.runs, one: 'agent run' })} on ${model.form.agent.account}`] : []),
+        ...(model.form.judged && model.form.judge.via === 'subscription'
+          ? [`about ${TextKit.plural({ count: judgeRuns, one: 'judge call' })} on ${model.form.judge.account}`]
+          : []),
+      ]
+  const quotaText = shared ? (quota[0] ?? '') : quota.length === 0 ? '' : `${quota.join(' and ')} of subscription quota`
+  return [estimate.totalMicros > 0 ? `up to ${dollars(estimate.totalMicros)}` : '', quotaText].filter(part => part !== '').join(', plus ')
 }
 
 const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
@@ -1061,17 +1144,29 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
         ),
       ),
       routePicker(h, model, 'agent'),
-      h.label.class(panelClasses.check).children(
-        h.input
-          .attr('type', 'checkbox')
-          .attr('data-arena-judged', '')
-          .checked(form.judged)
-          .on('change', () => ArenaMessage.ToggledJudge()),
-        'Judge each pair blind, in both orders',
-      ),
-      form.judged
-        ? routePicker(h, model, 'judge')
-        : h.p.class(styles.formNote).children('Without a judge the match compares scores only: no win rate, no belt.'),
+      // The judge's own section: whether there is one, where it runs, and the family warning, under one divider.
+      h.div
+        .attr('data-arena-judge-section', '')
+        .class(`${styles.formGroup} ${styles.judgeBlock}`)
+        .children(
+          h.label.class(panelClasses.check).children(
+            h.input
+              .attr('type', 'checkbox')
+              .attr('data-arena-judged', '')
+              .checked(form.judged)
+              .on('change', () => ArenaMessage.ToggledJudge()),
+            'Judge each pair blind, in both orders',
+          ),
+          form.judged
+            ? routePicker(h, model, 'judge')
+            : h.p.class(styles.formNote).children('Without a judge the match compares scores only: no win rate, no belt.'),
+          form.judged && familyOf(model, form.agent) !== '' && familyOf(model, form.agent) === familyOf(model, form.judge)
+            ? h.p
+                .attr('data-arena-same-family', '')
+                .class(styles.settle)
+                .children('The judge and the agent are one model family: a judge can favour writing like its own. Another family judges more fairly.')
+            : [],
+        ),
       h.div.class(styles.formRow).children(
         h.div.class(styles.formField).children(
           h.span.class(styles.label).children('Repeats per task'),
@@ -1111,6 +1206,7 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
             .class(styles.quote)
             .children(
               h.span.class(styles.quoteLine).children(quoteText(estimate)),
+              h.span.attr('data-arena-quote-routes', '').class(styles.formNote).children(routesText(form)),
               blocked
                 ? h.ul.class(styles.refusals).children(...estimate.refusals.map(refusal => h.li.key(refusal).children(refusal)))
                 : [
@@ -1177,9 +1273,10 @@ const leaderboard = ArenaDef.fragment((h, model: ArenaModel) => {
                     .children(`${row.wins} W · ${row.losses} L · ${row.ties} T · ${TextKit.plural({ count: row.matches, one: 'match', many: 'matches' })}`),
                 ),
               h.span
-                .class(styles.rating)
+                .class(row.matches < provisionalUnder ? styles.ratingYoung : styles.rating)
+                .attr('title', row.matches < provisionalUnder ? `Fewer than ${provisionalUnder} matches: the rating can still move a lot` : '')
                 .children(
-                  row.rating.toFixed(0),
+                  row.matches < provisionalUnder ? `≈${row.rating.toFixed(0)}` : row.rating.toFixed(0),
                   !allProvisional && row.matches < provisionalUnder
                     ? h.span
                         .class(styles.provisional)
@@ -1218,7 +1315,7 @@ const matchList = ArenaDef.fragment((h, model: ArenaModel) =>
                         ? 'unclear'
                         : `${(row.verdict === 'a' ? row.a : row.b).replace(/^.*@/, '@')} ${row.judgeOpen ? 'leads' : 'wins'}`,
                       `Δ ${signed(row.scoreDelta)}`,
-                      ...(row.winRate === null ? [] : [`win ${percent(row.winRate)}`]),
+                      ...(row.winRate === null ? [] : [`judge ${percent(row.winRate)}${row.judgeOpen ? ', not settled' : ''}`]),
                       `${TextKit.plural({ count: Math.round(row.runs / 2), one: 'run' })} a side`,
                       ...(row.dry ? ['dry'] : []),
                     ].join(' · '),

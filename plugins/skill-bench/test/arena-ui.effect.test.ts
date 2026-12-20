@@ -102,6 +102,8 @@ describe('Skill arena on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-arena-verdict', 'a'))
         .toHaveText('A wins')
+        .expect(Locator.attr('data-arena-match', 'match-e1'))
+        .toHaveText(/6 runs a side · 2 judged pairs: A 1 · B 0 · tie 1/)
         .expect(Locator.attr('data-arena-note', 'clear'))
         .toHaveText(/Score: significant.*Judge: agrees/)
         .expect(Locator.attr('data-arena-side', 'A'))
@@ -113,7 +115,7 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-metric', 'score'))
         .toHaveText(/0\.82.*Score.*0\.41/)
         .expect(Locator.attr('data-arena-metric', 'loaded'))
-        .toHaveText(/6\/6.*Skill loaded.*—/)
+        .toHaveText(/^(?!.*even)6\/6.*Skill loaded.*—/)
         .expect(Locator.attr('data-arena-metric', 'recall'))
         .toHaveText(/100 %.*—/)
         .expect(Locator.attr('data-arena-metric', 'specificity'))
@@ -125,9 +127,9 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-pair', 'notes#1'))
         .toHaveText(/R1 notes #1.*0\.90.*Judge: A.*0\.40.*lists each change/)
         .expect(Locator.attr('data-arena-pair', 'notes#2'))
-        .toHaveText(/Split decision/)
+        .toHaveText(/Draw: judge flipped/)
         .expect(Locator.attr('data-arena-tally', ''))
-        .toHaveText('Judge picked A 1 · B 0 · tie 1 (1 split)')
+        .toHaveText('Judge picked A 1 · B 0 · tie 1 (1 flipped with the order)')
         .expect(Locator.attr('data-arena-belt', 'A'))
         .toHaveText('Title belt')
         .expect(Locator.attr('data-arena-settle', ''))
@@ -151,11 +153,23 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-belt', 'A'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-settle', ''))
-        .toHaveText('No belt yet: about 1 more round would settle it, if the gap holds')
+        .toHaveText('No belt yet: recheck after about 14 more judged pairs; it may still be open')
         .expect(Locator.attr('data-arena-metric', 'specificity'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-same', ''))
-        .toHaveText(/trigger recall 100 %, trigger specificity 50 %/)
+        .toHaveText(/^(?!.*wins).*trigger recall 100 %, trigger specificity 50 %.*cost \$0\.01/)
+    }),
+  )
+
+  it.effect('scene: a lower-wins row within a tenth reads even, a wider gap names the winner', () =>
+    Effect.gen(function* () {
+      const close: Match = { ...won, b: { ...won.b, millis: 100_000, inputTokens: 60_000 } }
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: close, standings }))
+        .expect(Locator.attr('data-arena-metric', 'time'))
+        .toHaveText(/Time, faster wins · even/)
+        .expect(Locator.attr('data-arena-metric', 'tokens'))
+        .toHaveText(/^(?!.*even).*Tokens, fewer wins/)
     }),
   )
 
@@ -249,6 +263,8 @@ describe('Skill arena on Effect UI', () => {
         .toHaveText(/claude-main.*claude-sonnet-5-5/)
         .expect(Locator.attr('data-arena-route', 'judge'))
         .toHaveText(/^(?!.*go-plan)/)
+        .expect(Locator.attr('data-arena-same-family', ''))
+        .toHaveText(/one model family/)
         .expect(Locator.attr('data-arena-estimate', ''))
         .toBeDisabled()
         .type(Locator.attr('data-arena-side-input', 'A'), 'release-notes')
@@ -258,7 +274,7 @@ describe('Skill arena on Effect UI', () => {
         .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: quote }))
         .expect(Locator.attr('data-arena-quote', 'ready'))
         .toHaveText(
-          /^6 runs on 1 task · no dollars, subscription quota only.*I accept 6 agent turns on claude-main and about 6 judge turns on claude-main of subscription quota/,
+          /^6 runs on 1 task · no dollars, subscription quota only.*Agent: claude-opus-5-5 on claude-main · judge: .* on claude-main.*I accept 6 agent runs and about 6 judge calls, all on claude-main quota/,
         )
         .expect(Locator.attr('data-arena-route', 'judge'))
         .toHaveText(/^(?!.*inlined)/)
@@ -285,8 +301,10 @@ describe('Skill arena on Effect UI', () => {
         .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
         .click(Locator.attr('data-arena-via-agent', 'api'))
         .expect(Locator.attr('data-arena-route', 'agent'))
-        .toHaveText(/openrouter\/flash.*\$0\.30 \/ \$2\.50 per M tokens/)
+        .toHaveText(/openrouter\/flash.*\$0\.30 in \/ \$2\.50 out per M tokens/)
         .expect(Locator.attr('data-arena-pick', 'agent:openai/unset'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-same-family', ''))
         .toBeAbsent()
         .type(Locator.attr('data-arena-side-input', 'A'), '/home/me/skills/notes')
         .click(Locator.attr('data-arena-estimate', ''))

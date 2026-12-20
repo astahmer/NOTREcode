@@ -63,11 +63,11 @@ const latest = {
   scoreDeltaLow: 0.06,
   scoreDeltaHigh: 0.27,
   winRate: 0.75,
-  winRateLow: 0.43,
-  winRateHigh: 0.92,
+  winRateLow: 0.36,
+  winRateHigh: 0.94,
   judgeCostMicros: 9_800,
   verdict: 'a',
-  summary: 'release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 75 % of 6 judged pairs [43 %, 92 %].',
+  summary: 'release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 75 % of 6 judged pairs [36 %, 94 %].',
 }
 
 const lift = {
