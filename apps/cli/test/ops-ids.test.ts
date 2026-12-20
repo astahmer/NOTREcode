@@ -65,6 +65,7 @@ agents.save
 agents.templates
 agents.threads
 annotations.add
+annotations.discuss
 annotations.list
 annotations.remove
 annotations.reveal

@@ -10,6 +10,7 @@ import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   annotationsAdd,
+  annotationsDiscuss,
   annotationsList,
   annotationsRemove,
   annotationsReveal,
@@ -46,6 +47,7 @@ export const annotationsPlugin = () =>
         contribute(annotationsRemove).impl({ name: 'sqlite', strength: 'default', run: drafts.remove }),
         contribute(annotationsReveal).impl({ name: 'sqlite', strength: 'default', run: drafts.reveal }),
         contribute(annotationsSend).impl({ name: 'sqlite', strength: 'default', run: drafts.send }),
+        contribute(annotationsDiscuss).impl({ name: 'comments', strength: 'default', run: drafts.discuss }),
         contribute(annotationsWatch).impl({ name: 'events-bus', strength: 'default', run: drafts.watch }),
         whenLoaded(
           contribute(messagesSend).prepare({

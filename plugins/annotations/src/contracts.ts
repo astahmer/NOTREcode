@@ -60,8 +60,10 @@ export type AnnotationDrafts = typeof AnnotationDrafts.Type
 /**
  * `annotations.list`'s answer: the drafts, and whether the caller may send them (the thread's `queue` right). A commenter
  * keeps drafts it cannot send, so the Annotations card offers Send only when `canSend`; with no members plugin it is true.
+ * `canDiscuss` is true for a caller who cannot send them to the agent while the comments plugin is loaded: the card then
+ * offers Send to people (`annotations.discuss`) in Send's place (multiplayer M15).
  */
-export const AnnotationListing = Schema.Struct({ ...AnnotationDrafts.fields, canSend: Schema.Boolean })
+export const AnnotationListing = Schema.Struct({ ...AnnotationDrafts.fields, canSend: Schema.Boolean, canDiscuss: Schema.Boolean })
 export type AnnotationListing = typeof AnnotationListing.Type
 
 export class AnnotationNotFound extends Schema.TaggedError<AnnotationNotFound>()('AnnotationNotFound', {
@@ -183,6 +185,20 @@ export const annotationsSend = defineOperation({
   error: Schema.Union([AnnotationNotFound, AnnotationThreadUnknown, AnnotationSendFailed, AnnotationStorageFailure]),
 })
 
+export const annotationsDiscuss = defineOperation({
+  id: 'annotations.discuss',
+  kind: 'mutation',
+  exposure: ['default', 'guest'],
+  description:
+    'Send the caller’s draft annotations of a thread to the people sharing it, never to the agent: each draft becomes a discussion of the comments plugin, on its file line (`path:line`, its first line) or on the message its passage was selected in. A draft that cannot be anchored (a removed line, a passage outside a message, a file the caller cannot read) stays a draft. Runs only when the user asked. Returns how many went out and the drafts left.',
+  input: Schema.Struct({ threadId: ThreadId.annotate({ description: 'The thread whose drafts go to its people.' }) }),
+  output: Schema.Struct({
+    ...AnnotationDrafts.fields,
+    posted: Schema.Int.annotate({ description: 'How many drafts became discussions.' }),
+  }),
+  error: Schema.Union([AnnotationNotFound, AnnotationSendFailed, AnnotationStorageFailure]),
+})
+
 /** What `annotations.watch` sends: the drafts after every change, and a passage to show (`annotations.reveal`). */
 export const AnnotationEvent = Schema.Union([
   Schema.TaggedStruct('Drafts', { annotations: Schema.Array(Annotation) }),
@@ -201,4 +217,13 @@ export const annotationsWatch = defineOperation({
   error: AnnotationStorageFailure,
 })
 
-export const operations = [annotationsList, annotationsAdd, annotationsUpdate, annotationsRemove, annotationsReveal, annotationsSend, annotationsWatch] as const
+export const operations = [
+  annotationsList,
+  annotationsAdd,
+  annotationsUpdate,
+  annotationsRemove,
+  annotationsReveal,
+  annotationsSend,
+  annotationsDiscuss,
+  annotationsWatch,
+] as const

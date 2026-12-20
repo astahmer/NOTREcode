@@ -5,15 +5,16 @@ Annotations on a thread, ported from DSH's chat annotations (`@dshfiles/chat`, M
 it. Each annotation waits as a draft attachment of your next message to that thread, which carries it to the agent as a
 quote and a comment.
 
-| Operation            | What it does                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `annotations.add`    | Quotes a passage with a comment as a draft of the caller's next message to the thread.                                    |
-| `annotations.update` | Changes one draft's comment.                                                                                              |
-| `annotations.remove` | Deletes one draft (`id`) or all of them (`confirm: true`).                                                                |
-| `annotations.list`   | The caller's drafts of a thread, numbered in the order they were made.                                                    |
-| `annotations.watch`  | The drafts, then every change, and each passage `annotations.reveal` asks to show.                                        |
-| `annotations.reveal` | Every view of the thread the caller has open scrolls to the passage and washes it for a moment.                           |
-| `annotations.send`   | Posts every draft as one message to the thread, another one (`to`) or a new one (`to: "new"`), and starts the turn there. |
+| Operation             | What it does                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `annotations.add`     | Quotes a passage with a comment as a draft of the caller's next message to the thread.                                         |
+| `annotations.update`  | Changes one draft's comment.                                                                                                   |
+| `annotations.remove`  | Deletes one draft (`id`) or all of them (`confirm: true`).                                                                     |
+| `annotations.list`    | The caller's drafts of a thread, numbered in the order they were made.                                                         |
+| `annotations.watch`   | The drafts, then every change, and each passage `annotations.reveal` asks to show.                                             |
+| `annotations.reveal`  | Every view of the thread the caller has open scrolls to the passage and washes it for a moment.                                |
+| `annotations.send`    | Posts every draft as one message to the thread, another one (`to`) or a new one (`to: "new"`), and starts the turn there.      |
+| `annotations.discuss` | Sends every draft to the thread's people, never the agent: each becomes a discussion (comments) on its `path:line` or message. |
 
 A draft quotes a passage of the thread, or lines of a workspace file (`path`, `startLine`, `endLine`): the Files panel's
 comments (`@notrecode/tools-core`) are annotations, so the one draft list carries both. A file quote reaches the model as
@@ -31,7 +32,7 @@ an agent's, and the quote keeps its message id; the layer draws only when `reade
 without Annotate), the composer chip (`thread.composer.attachments`,
 beside the images: "N annotations", its list, ×; it emits `IslandEvents.SendableChanged`, so Send and Enter send the
 drafts alone from an empty draft) and the Annotations panel (`page.annotations.list`). Every action is a
-page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`, `.send`.
+page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`, `.send`, `.discuss`.
 
 Delta from DSH: the underline marks the quoted words themselves (CSS Custom Highlights, no element wraps the text), one
 pin per draft in the margin at the passage's first line instead of a column of numbered markers, and one popover at a
@@ -46,3 +47,14 @@ GitHub's review: a line-number press selects, Shift-press extends a range, the b
 comments stay as cards under their lines, and one foot bar (Graphite's submit bar) counts them and sends them all to a
 chosen thread. The agent reads `path:start-end` and the fenced code before the remark, as Cursor's and VS Code's "Add to
 chat" send it. "Comment on lines 4–5" stays visible under a selection, since a phone has no hover.
+
+## Design: a commenter's comments go to people (multiplayer M15)
+
+A commenter (the `comment` right without `queue`) drafts like anyone but never reaches the agent. `annotations.list`
+answers `canDiscuss` for such a caller while the comments plugin is loaded, and the Annotations card and the Files
+panel's foot bar offer "Send to people" in Send's place. `annotations.discuss` calls `comments.add` by id as the caller,
+once per draft, in order: a line draft becomes a discussion on `path:line` (its first line; a range starts with
+"Lines 4–5:"), which quotes the line and reads Outdated once it is edited; a passage becomes a discussion on its message,
+the passage quoted. A removed line (`side: old`), a passage outside any message and a line the caller cannot read (a
+guest has no `fs.readText`) stay drafts. Nothing reaches the thread's messages, so the agent reads none of it. The
+Review panel draws the open line discussions under their lines, for everyone who reads the thread.

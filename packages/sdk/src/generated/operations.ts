@@ -41,6 +41,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "agents.templates",
   "agents.threads",
   "annotations.add",
+  "annotations.discuss",
   "annotations.list",
   "annotations.remove",
   "annotations.reveal",
@@ -966,7 +967,8 @@ export interface ExposedOperations {
   readonly "agents.templates": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly name: string; readonly glyph: "" | "bot" | "search" | "compass" | "wrench" | "pen" | "flask" | "ruler" | "shield" | "book" | "bolt"; readonly description: string; readonly instructions: string; readonly preset: string | null; readonly reasoningEffort: "low" | "medium" | "high"; readonly routes: ReadonlyArray<{ readonly model: string | null; readonly account: string | null; readonly slot: string | null; readonly state: "ready" | "missing" | "unfilled"; readonly reason: string }>; readonly ready: boolean }> }
   readonly "agents.threads": { readonly kind: "query"; readonly input: AgentsEventsInput; readonly output: { readonly handle: string; readonly total: number | "Infinity" | "-Infinity" | "NaN"; readonly lastUsedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly threads: ReadonlyArray<{ readonly threadId: string; readonly title: string; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly lastRunAt: number | "Infinity" | "-Infinity" | "NaN" }> } }
   readonly "annotations.add": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly text: string; readonly comment?: string; readonly messageId?: string; readonly path?: string; readonly startLine?: number; readonly endLine?: number; readonly side?: "new" | "old"; readonly idempotencyKey?: string }; readonly output: AnnotationsAddOutput }
-  readonly "annotations.list": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly threadId: string; readonly annotations: ReadonlyArray<AnnotationsItem>; readonly canSend: boolean } }
+  readonly "annotations.discuss": { readonly kind: "mutation"; readonly input: { readonly threadId: string }; readonly output: { readonly threadId: string; readonly annotations: ReadonlyArray<AnnotationsItem>; readonly posted: number } }
+  readonly "annotations.list": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly threadId: string; readonly annotations: ReadonlyArray<AnnotationsItem>; readonly canSend: boolean; readonly canDiscuss: boolean } }
   readonly "annotations.remove": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly id?: string; readonly confirm: true }; readonly output: AnnotationsAddOutput }
   readonly "annotations.reveal": { readonly kind: "mutation"; readonly input: AgentQueueRemoveInput; readonly output: AnnotationsItem }
   readonly "annotations.send": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly to?: string; readonly text?: string }; readonly output: { readonly threadId: string; readonly messageId: string } }

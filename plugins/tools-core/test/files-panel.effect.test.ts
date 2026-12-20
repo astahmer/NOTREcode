@@ -921,6 +921,37 @@ describe('the Files panel', () => {
     }),
   )
 
+  // Multiplayer M15: with the comments plugin, a commenter's comments go to the people sharing the thread, never the agent.
+  it.effect('a commenter sends its comments to people, as discussions on their lines', () =>
+    Effect.gen(function* () {
+      const draft = { id: 'd1', path: 'src/index.ts', startLine: 2, endLine: 2, side: 'new' as const, comment: 'Why b?' }
+      const s = yield* HtmlScene.make(FilesNoDeps, {})
+      s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'source', changesAs: 'list' }))
+        .resolve(LoadDrafts, FilesMessage.LoadedDrafts({ drafts: [draft], rights: ['read', 'comment'], canDiscuss: true }))
+        .resolve(LoadChanges, unchanged)
+        .resolve(ListFolder, FilesMessage.Listed({ path: '', entries: root, truncated: false }))
+        .resolve(ListFolder, FilesMessage.Listed({ path: 'src', entries: src, truncated: false }))
+        .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nb\n', bytes: 4 }))
+        .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\n', lines: null }))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.attr('data-files-comments', '1'))
+        .toHaveText(/1 comment/u)
+        .expect(Locator.attr('data-files-action', 'comments-send'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-comments-held'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-files-action', 'comments-discuss'))
+        .toHaveText('Send to people')
+        .click(Locator.attr('data-files-action', 'comments-discuss'))
+        .expectHas(WriteComments.make({ thread: 't1', write: { _tag: 'Discuss' } }))
+        .resolve(WriteComments, FilesMessage.DiscussedComments({ drafts: [], posted: 1 }))
+        .expect(Locator.attr('data-files-comments'))
+        .toBeAbsent()
+        .expect(Locator.text('Comments sent to people'))
+        .toExist()
+    }),
+  )
+
   it.effect('opens the file its opener named with its folders revealed, and scrolls to the line', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FilesNoDeps, {})

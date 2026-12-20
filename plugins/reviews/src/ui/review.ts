@@ -64,6 +64,55 @@ type LineComment = typeof LineComment.Type
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
 
 /**
+ * One comment of the people's discussions on a line of the workspace (comments, multiplayer M13's `path:line` anchor;
+ * M15 posts a commenter's drafts there): who wrote it, whether the line changed since (`outdated`), and whether it replies
+ * in a discussion. Only the new side: a line anchor names the file as it reads now.
+ */
+const Discussion = Schema.Struct({
+  id: Schema.String,
+  path: Schema.String,
+  line: Schema.Int,
+  author: Schema.String,
+  outdated: Schema.Boolean,
+  reply: Schema.Boolean,
+  text: Schema.String,
+})
+type Discussion = typeof Discussion.Type
+
+/** `comments.list`'s answer as the panel reads it, by operation id: the comments plugin stays optional. */
+const PeopleComment = Schema.Struct({
+  id: Schema.String,
+  anchor: Schema.Struct({ kind: Schema.String, id: Schema.String }),
+  anchorState: Schema.String,
+  parent: Schema.NullOr(Schema.String),
+  author: Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) }),
+  text: Schema.String,
+  resolvedAt: Schema.NullOr(Schema.Number),
+})
+const PeopleComments = Schema.Struct({ comments: Schema.Array(PeopleComment) })
+
+/** The open discussions on file lines, oldest first, each reply after its first comment; a resolved one is left out. */
+const discussionsOf = (comments: ReadonlyArray<typeof PeopleComment.Type>): ReadonlyArray<Discussion> => {
+  const resolved = new Set(comments.filter(comment => comment.resolvedAt !== null).map(comment => comment.id))
+  const roots = comments.filter(comment => comment.parent === null && comment.anchor.kind === 'diffLine' && !resolved.has(comment.id))
+  return roots.flatMap(root => {
+    const at = root.anchor.id.lastIndexOf(':')
+    const line = Number(root.anchor.id.slice(at + 1))
+    if (at <= 0 || !Number.isInteger(line)) return []
+    const path = root.anchor.id.slice(0, at)
+    return [root, ...comments.filter(comment => comment.parent === root.id)].map(comment => ({
+      id: comment.id,
+      path,
+      line,
+      author: comment.author.name ?? comment.author.id,
+      outdated: root.anchorState === 'outdated',
+      reply: comment.parent !== null,
+      text: comment.text,
+    }))
+  })
+}
+
+/**
  * The person's rights on the thread (`threads.access`, multiplayer M14), read by operation id as plain words like the
  * annotations: null while unknown (no members plugin), where nothing is refused and the server stays the one that decides.
  */
@@ -87,6 +136,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
     rights: Schema.optionalKey(ThreadRights),
     /** `reviews.markViewedOnScroll`, read with the change set; absent reads as off. */
     markViewedOnScroll: Schema.optionalKey(Schema.Boolean),
+    /** The people's open discussions on the workspace's lines (comments); absent without the comments plugin. */
+    discussions: Schema.optionalKey(Schema.Array(Discussion)),
   },
   /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
   Refused: { hint: Schema.String },
@@ -179,6 +230,13 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                       : Effect.succeed({ rights, comments: null }),
                   ),
                 ),
+                // The people's discussions on lines, which everyone who reads the thread reads (a viewer too); none
+                // without the comments plugin.
+                client.invokeById('comments.list', { thread: threadId }, { readOnly: true }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(PeopleComments)),
+                  Effect.map(answer => discussionsOf(answer.comments)),
+                  Effect.orElseSucceed((): ReadonlyArray<Discussion> => []),
+                ),
                 // The panel's own setting; out of reach (no config plugin, a guest) reads as off.
                 client.invokeById('config.get', { plugin: 'reviews' }, { readOnly: true }).pipe(
                   Effect.flatMap(Schema.decodeUnknownEffect(ReviewsConfig)),
@@ -189,7 +247,8 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, { rights, comments }, markViewedOnScroll]) => ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll }),
+                onSuccess: ([diff, { rights, comments }, discussions, markViewedOnScroll]) =>
+                  ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll, discussions }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -818,6 +877,20 @@ const styles = {
     fontSize: 'xs',
   }),
   commentHead: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  discussionHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  author: css.class({ fontWeight: 'medium', color: 'fg', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  // A reply sits in under the comment it answers (the comments popover's replies).
+  reply: css.class({ marginInlineStart: '24px' }),
+  // GitHub's Outdated label: the line is no longer what the discussion was written on.
+  outdated: css.class({
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'full',
+    color: 'fg-muted',
+    lineHeight: 'tight',
+  }),
   commentBody: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   imageFrame: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0, margin: 0, padding: 1.25 }),
   image: css.class({
@@ -881,6 +954,8 @@ const ReviewModel = Schema.Struct({
   menu: Schema.String,
   /** The person's comments on the change set's lines; null without the annotations plugin (no comment input then). */
   comments: Schema.NullOr(Schema.Array(LineComment)),
+  /** The people's discussions on the workspace's lines (M15), read with the change set. */
+  discussions: Schema.Array(Discussion),
   /** The tree's filter, matched against each path. */
   filter: Schema.String,
   /** Files folded or opened by hand, by path; any other file is open unless it is viewed. */
@@ -1148,6 +1223,34 @@ const imageReads = (input: { readonly threadId: string; readonly diff: ThreadDif
   }
 }
 
+/** The discussions of one file whose line is in none of its hunks' new side: they read under the file, with their line. */
+const strandedDiscussions = (discussions: ReadonlyArray<Discussion>, file: FileRow): ReadonlyArray<Discussion> =>
+  discussions.filter(entry => entry.path === file.path && !file.hunks.some(hunk => hunk.lines.some(line => line.newLine === entry.line)))
+
+/** The discussions on one line: a line anchor names the file as it reads now, so only a line the new side holds. */
+const discussionsOn = (discussions: ReadonlyArray<Discussion>, file: FileRow, line: LineRow): ReadonlyArray<Discussion> =>
+  line.kind === 'delete' ? [] : discussions.filter(entry => entry.path === file.path && entry.line === line.newLine)
+
+/**
+ * One comment of the people's discussions (M15), drawn as the person's drafts are: its author, Outdated once the line
+ * changed (GitHub), the line it is on when it reads under the file, and the words. Replies sit in under their first one.
+ */
+const discussionView = ReviewDef.fragment((h, entry: Discussion, stranded: boolean) =>
+  h.div
+    .attr('data-discussion', entry.id)
+    .class(entry.reply ? `${styles.comment} ${styles.reply}` : styles.comment)
+    .children(
+      h.span
+        .class(styles.discussionHead)
+        .children(
+          h.span.attr('data-discussion-author', '').class(styles.author).children(entry.author),
+          stranded && !entry.reply && h.span.children(`Line ${String(entry.line)}`),
+          entry.outdated && !entry.reply && h.span.attr('data-discussion-outdated', '').class(styles.outdated).children('Outdated'),
+        ),
+      h.p.class(styles.commentBody).children(entry.text),
+    ),
+)
+
 /** One comment under its line: who wrote it, and whether it reached the agent yet. */
 const commentView = ReviewDef.fragment((h, comment: CommentRow) =>
   h.div
@@ -1188,9 +1291,14 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
 /** The comment input and the comments of one line, drawn under it; nothing at all for a line with neither. */
 const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow) => {
   const comments = commentsOn(model.comments ?? [], file, line)
+  const discussions = discussionsOn(model.discussions, file, line)
   const editing = isEditing(model, file, line)
-  if (!editing && comments.length === 0) return []
-  return [editing ? editorView(h, model) : null, ...comments.map(comment => commentView(h, comment))]
+  if (!editing && comments.length === 0 && discussions.length === 0) return []
+  return [
+    ...discussions.map(entry => discussionView(h, entry, false)),
+    editing ? editorView(h, model) : null,
+    ...comments.map(comment => commentView(h, comment)),
+  ]
 })
 
 /** A line's key in its file's tones: a deleted line by its old number, any other by its new one. */
@@ -1393,6 +1501,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             .attr('data-review-no-hunks', '')
             .class(styles.note)
             .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.'),
+      ...strandedDiscussions(model.discussions, file).map(entry => discussionView(h, entry, true)),
       ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
     )
   return h.div
@@ -1404,6 +1513,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
     .children(
       ...file.hunks.flatMap((hunk, index) => [...gapView(h, model, file, index), hunkView(h, model, file, hunk, index)]),
       ...gapView(h, model, file, file.hunks.length),
+      ...strandedDiscussions(model.discussions, file).map(entry => discussionView(h, entry, true)),
       ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
     )
 })
@@ -1882,6 +1992,7 @@ export const ReviewNoDeps = ReviewDef.make({
       gaps: [],
       context: {},
       comments: null,
+      discussions: [],
       tones: {},
       markViewedOnScroll: false,
     }).run(
@@ -1889,7 +2000,7 @@ export const ReviewNoDeps = ReviewDef.make({
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { diff, comments, rights, markViewedOnScroll }) => {
+    Loaded: ($, { diff, comments, rights, markViewedOnScroll, discussions }) => {
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
@@ -1898,6 +2009,7 @@ export const ReviewNoDeps = ReviewDef.make({
         threadId: diff.threadId,
         diff,
         comments: comments === null || !mayComment(rights ?? null) ? null : [...comments],
+        discussions: [...(discussions ?? [])],
         file,
         editing: null,
         draft: '',

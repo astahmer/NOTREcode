@@ -152,6 +152,60 @@
           "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
         }
       ]
+    },
+    {
+      "id": "discuss",
+      "title": "A commenter sends its line comments to people, never to the agent",
+      "summary": "A caller who may comment but not send to the agent (a commenter) gets canDiscuss from annotations.list, and the Annotations card and the Files panel offer Send to people in Send's place. annotations.discuss turns each draft into a discussion of the comments plugin as the caller: a file line on path:line (the line quoted, Outdated once it changes; a range prefixed with its lines), a passage on its message; a removed line, a passage outside a message or a line the caller cannot read stays a draft. Nothing is posted to the thread's messages, so the agent never reads them. The Review panel draws the open discussions under their lines for everyone who reads the thread, a viewer too.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["annotations.discuss", "annotations.list"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "a commenter’s drafts on file lines go out as people discussions anchored on path:line, never as a message to the agent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "a guest commenter’s passage goes out on its message; a line it may not read stays a draft"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "two presses of Send to people at once post each draft once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/context-card.test.ts",
+          "test": "offers a commenter Send to people in Send’s place"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "a commenter sends its comments to people, as discussions on their lines"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/reviews/test/review-panel.effect.test.ts",
+          "test": "a discussion on a line reads under it with its author, Outdated once the line changed; one off the change under its file"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/line-comments-people.system.test.ts",
+          "test": "Lee comments on a diff line and sends it to people at 1280; Sam reads it under the line at 390, and no message reaches the agent"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/annotations/artifacts/discuss-cli.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/annotations/artifacts/discuss-desktop-01-card.webp",
+          "phone": "plugins/annotations/artifacts/discuss-phone-02-under-the-line.webp"
+        }
+      ]
     }
   ]
 }

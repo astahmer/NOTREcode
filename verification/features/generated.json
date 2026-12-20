@@ -823,6 +823,27 @@
         ]
       }
     },
+    "annotations/discuss": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/annotations.discuss.txt",
+          "apps/cli/artifacts/generated/annotations.list.txt"
+        ],
+        "from": [
+          "op:annotations.discuss",
+          "op:annotations.list"
+        ]
+      },
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-annotations-desktop.webp",
+          "apps/web/artifacts/generated/panel-annotations-phone.webp"
+        ],
+        "from": [
+          "panel:annotations"
+        ]
+      }
+    },
     "annotations/drafts": {
       "cli": {
         "files": [

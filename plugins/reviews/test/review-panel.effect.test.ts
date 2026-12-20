@@ -206,6 +206,42 @@ describe('line comments in the Review panel', () => {
   )
 })
 
+// Multiplayer M15: the people's discussions on lines (comments, M13's `path:line` anchor) read under the line they are
+// on, for anyone who reads the thread, a viewer too; one whose line left the change reads under its file.
+describe('people’s discussions in the Review panel', () => {
+  it.effect('a discussion on a line reads under it with its author, Outdated once the line changed; one off the change under its file', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(
+        LoadThreadDiff,
+        ReviewMessage.Loaded({
+          comments: null,
+          rights: ['read'],
+          discussions: [
+            { id: 'c1', path: 'a.ts', line: 2, author: 'Lee', outdated: false, reply: false, text: 'Why more?' },
+            { id: 'c2', path: 'a.ts', line: 2, author: 'Sam', outdated: false, reply: true, text: 'For the tests.' },
+            { id: 'c3', path: 'a.ts', line: 1, author: 'Lee', outdated: true, reply: false, text: 'Keep the base' },
+            { id: 'c4', path: 'a.ts', line: 40, author: 'Lee', outdated: false, reply: false, text: 'Far away' },
+          ],
+          diff: twoFiles({ a: false, b: false }),
+        }),
+      )
+        .resolve(HighlightDiff, plain)
+        .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
+        .expect(Locator.attr('data-discussion', 'c1'))
+        .toHaveText(/Lee.*Why more\?/u)
+        .expect(Locator.attr('data-discussion', 'c2'))
+        .toHaveText(/Sam.*For the tests\./u)
+        .expect(Locator.attr('data-discussion', 'c3'))
+        .toHaveText(/Lee.*Outdated.*Keep the base/u)
+        .expect(Locator.attr('data-discussion', 'c4'))
+        .toHaveText(/Line 40.*Far away/u)
+        .expect(Locator.attr('data-comment-hook'))
+        .toBeAbsent()
+    }),
+  )
+})
+
 // GitHub's Viewed checkbox and dshfiles' `2/9 viewed` count: the mark names the version read, and the next file opens.
 describe('Viewed files in the Review panel', () => {
   it.effect('the checkbox marks the version shown, counts the progress and moves on to the next unviewed file', () =>

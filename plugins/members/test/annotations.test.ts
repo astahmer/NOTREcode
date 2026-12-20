@@ -1,8 +1,10 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { annotationsPlugin } from '@notrecode/annotations'
 import {
   annotationsAdd,
+  annotationsDiscuss,
   annotationsList,
   annotationsRemove,
   annotationsReveal,
@@ -10,13 +12,17 @@ import {
   annotationsUpdate,
   annotationsWatch,
 } from '@notrecode/annotations/contracts'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { commentsPlugin } from '@notrecode/comments'
+import { commentsList } from '@notrecode/comments/contracts'
+import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect } from 'effect'
+import { messagesList } from '@notrecode/threads/contracts'
+import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
+import { Effect, FileSystem, Path } from 'effect'
 import { membersAdd, orgsCreate, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
 import { defaultOperationRights } from '../src/policy.ts'
-import { createThread, database, open, root } from './harness.ts'
+import { createThread, database, open, root, send } from './harness.ts'
 
 /**
  * Multiplayer M14 (D53): line comments are annotations, decided by role. Drafting, reading, editing and deleting one's
@@ -74,8 +80,9 @@ describe('line comments by role (multiplayer M14, D53)', () => {
         defaultOperationRights['annotations.remove'],
         defaultOperationRights['annotations.reveal'],
         defaultOperationRights['annotations.send'],
+        defaultOperationRights['annotations.discuss'],
       ],
-      ['comment', 'comment', 'comment', 'comment', 'comment', 'comment', 'queue'],
+      ['comment', 'comment', 'comment', 'comment', 'comment', 'comment', 'queue', 'comment'],
     )
   })
 
@@ -169,5 +176,136 @@ describe('line comments by role (multiplayer M14, D53)', () => {
       const sent = yield* kernel.invoke(annotationsSend, { threadId: thread, to: elsewhere }).pipe(member)
       assert.strictEqual(sent.threadId, elsewhere)
     }).pipe(Effect.provide(database)),
+  )
+})
+
+/** A thread on a project folder holding `src/a.ts`, with the file tools, comments, annotations and the roles above. */
+const withProject = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-discuss-' })
+  yield* fs.makeDirectory(path.join(folder, 'src'))
+  yield* fs.writeFileString(path.join(folder, 'src', 'a.ts'), 'const a = 1\nretry(fetch)\nreturn a\n')
+  const kernel = yield* makeKernelWithBus([
+    threadsPlugin,
+    annotationsPlugin(),
+    commentsPlugin(),
+    makeMembersPlugin({ owners: ['root'] }),
+    toolsCoreFsPlugin({ root: folder }),
+  ])
+  yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+  for (const [participant, role] of [
+    ['dana', 'member'],
+    ['cleo', 'commenter'],
+    ['vic', 'viewer'],
+  ] as const)
+    yield* kernel.invoke(membersAdd, { org: 'acme', participant, role }).pipe(withInvocation(root))
+  const thread = (yield* createThread(kernel, root, 'Review')).id
+  const message = (yield* send(kernel, thread, root, 'Retry the fetch on failure')).id
+  yield* kernel.invoke(threadsShare, { thread, with: 'guest:inv_c:*', rights: ['read', 'comment'] }).pipe(withInvocation(root))
+
+  return { kernel, thread, message }
+})
+
+/** What an invitation's browser may call: the `@guest` family, which holds no file read (`fs.readText` is `@ui`). */
+const guestGrant = Effect.provideService(
+  CallerGrant,
+  new Set([annotationsAdd.id, annotationsList.id, annotationsDiscuss.id, commentsList.id, 'comments.add', 'messages.list', 'threads.access']),
+)
+
+describe('a commenter’s line comments go to people (multiplayer M15)', () => {
+  it.effect('a commenter’s drafts on file lines go out as people discussions anchored on path:line, never as a message to the agent', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* withProject
+      const cleo = withInvocation(people.commenter)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text: 'retry(fetch)', comment: 'Retry forever?', path: 'src/a.ts', startLine: 2 }).pipe(cleo)
+      yield* kernel
+        .invoke(annotationsAdd, { threadId: thread, text: 'retry(fetch)\nreturn a', comment: 'Both lines', path: 'src/a.ts', startLine: 2, endLine: 3 })
+        .pipe(cleo)
+      const before = (yield* kernel.invoke(messagesList, { thread }).pipe(withInvocation(root))).messages.length
+
+      const listing = yield* kernel.invoke(annotationsList, { threadId: thread }).pipe(cleo)
+      assert.isFalse(listing.canSend, 'a commenter never sends to the agent')
+      assert.isTrue(listing.canDiscuss, 'its card offers Send to people')
+
+      const discussed = yield* kernel.invoke(annotationsDiscuss, { threadId: thread }).pipe(cleo)
+      assert.strictEqual(discussed.posted, 2)
+      assert.lengthOf(discussed.annotations, 0, 'the drafts left as discussions')
+
+      const read = yield* kernel.invoke(commentsList, { thread, path: 'src/a.ts', line: 2 }).pipe(withInvocation(people.member))
+      assert.deepStrictEqual(
+        read.comments.map(comment => [comment.anchor.kind, comment.anchor.id, comment.anchor.excerpt, comment.anchorState, comment.author.id, comment.text]),
+        [
+          ['diffLine', 'src/a.ts:2', 'retry(fetch)', 'current', 'cleo', 'Retry forever?'],
+          ['diffLine', 'src/a.ts:2', 'retry(fetch)', 'current', 'cleo', 'Lines 2–3: Both lines'],
+        ],
+        'each draft is a discussion on its line that the other people read',
+      )
+      const after = (yield* kernel.invoke(messagesList, { thread }).pipe(withInvocation(root))).messages.length
+      assert.strictEqual(after, before, 'no message reached the thread the agent reads')
+      assert.lengthOf((yield* kernel.invoke(annotationsList, { threadId: thread }).pipe(cleo)).annotations, 0)
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('two presses of Send to people at once post each draft once', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* withProject
+      const cleo = withInvocation(people.commenter)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text: 'retry(fetch)', comment: 'Retry forever?', path: 'src/a.ts', startLine: 2 }).pipe(cleo)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text: 'return a', comment: 'Return what?', path: 'src/a.ts', startLine: 3 }).pipe(cleo)
+
+      // A double click on the card, or the card and the Files bar in two tabs: both calls read the same drafts.
+      const presses = yield* Effect.all(
+        [0, 1].map(() => kernel.invoke(annotationsDiscuss, { threadId: thread }).pipe(cleo, Effect.result)),
+        {
+          concurrency: 'unbounded',
+        },
+      )
+      assert.strictEqual(
+        presses.reduce((sum, press) => sum + (press._tag === 'Success' ? press.success.posted : 0), 0),
+        2,
+        'the two drafts went out once between them',
+      )
+      const read = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        read.comments.map(comment => comment.text),
+        ['Retry forever?', 'Return what?'],
+        'no discussion is posted twice',
+      )
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('the card offers Send to people only to whoever cannot send to the agent; a viewer is refused it', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* withProject
+      for (const person of ['owner', 'member'] as const) {
+        const listing = yield* kernel.invoke(annotationsList, { threadId: thread }).pipe(withInvocation(people[person]))
+        assert.deepStrictEqual([listing.canSend, listing.canDiscuss], [true, false], `${person} sends to the agent`)
+      }
+      const refused = yield* Effect.flip(kernel.invoke(annotationsDiscuss, { threadId: thread }).pipe(withInvocation(people.viewer)))
+      assert.strictEqual(refused._tag, 'OperationDenied')
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('a guest commenter’s passage goes out on its message; a line it may not read stays a draft', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, message } = yield* withProject
+      const guest = (effect: Effect.Effect<any, any, any>) => effect.pipe(withInvocation(people.guestCommenter), guestGrant)
+      yield* guest(kernel.invoke(annotationsAdd, { threadId: thread, text: 'Retry the fetch', comment: 'How many times?', messageId: message }))
+      yield* guest(kernel.invoke(annotationsAdd, { threadId: thread, text: 'retry(fetch)', comment: 'Here', path: 'src/a.ts', startLine: 2 }))
+
+      const discussed = yield* guest(kernel.invoke(annotationsDiscuss, { threadId: thread }))
+      assert.strictEqual(discussed.posted, 1)
+      assert.deepStrictEqual(
+        discussed.annotations.map((annotation: { readonly path: string }) => annotation.path),
+        ['src/a.ts'],
+        'the line it cannot quote waits as a draft',
+      )
+      const read = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        read.comments.map(comment => [comment.anchor.kind, comment.anchor.id, comment.text]),
+        [['message', message, '> Retry the fetch\n\nHow many times?']],
+      )
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
   )
 })
