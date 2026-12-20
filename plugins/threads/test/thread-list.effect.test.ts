@@ -2380,6 +2380,11 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      // The failure sits with the running ones, above the line that holds the finished ones back.
+      const lines = s.all(Locator.tag('li')).map(node => Locator.textOf(node))
+      const failedAt = lines.indexOf('The last turn failedbroke-subnow')
+      const showAt = lines.indexOf('Show 1 finished')
+      assert.isTrue(failedAt !== -1 && showAt !== -1 && failedAt < showAt, `failed at ${failedAt}, Show at ${showAt}`)
     }),
   )
 

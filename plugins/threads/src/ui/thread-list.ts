@@ -5349,9 +5349,9 @@ const makeThreadList = (compact: boolean) =>
        */
       const openedTree = (thread: Thread, parent?: string, depth = 0, last = false): ReadonlyArray<TreeEntry> => {
         const children = expandedChildren(thread)
-        // Running subagents first, then the finished ones behind their "Show N finished" line.
-        const running = children.filter(child => busy(child.id))
-        const finished = children.filter(child => !busy(child.id))
+        // Running and failed subagents first, then the finished ones behind their "Show N finished" line.
+        const running = children.filter(child => stillDrawn(child.id))
+        const finished = children.filter(child => !stillDrawn(child.id))
         const holds = holdsFinished(thread)
         const more = hidesChildren(thread)
         return [
