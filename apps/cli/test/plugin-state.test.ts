@@ -37,6 +37,7 @@ describe('the pre-boot plugin state', () => {
         id: entry.id,
         enabled: isBuiltinEnabled(entry, { plugins: { builtin: {} } }),
         conditional: entry.enabledWhen !== undefined,
+        people: entry.people === true,
         operations: entry.manifest?.capabilities?.operations ?? [],
       })),
     )
@@ -58,6 +59,21 @@ describe('the pre-boot plugin state', () => {
       assert.strictEqual(yield* inScratch({ plugins: { builtin: { backlog: { config: {} } } } }, pluginState('backlog')), 'builtin-off')
       assert.strictEqual(yield* inScratch({ plugins: { builtin: { backlog: { config: { sources: [] } } } } }, pluginState('backlog')), 'absent')
       assert.strictEqual(yield* inScratch({ plugins: { builtin: { tracing: { enabled: true } } } }, pluginState('tracing')), 'enabled')
+    }),
+  )
+  it.effect('a people built-in is solo-off on a fresh home and absent once the home shares (M36)', () =>
+    Effect.gen(function* () {
+      // A fresh home is solo (M34): the boot leaves members, invitations and comments out, so the guard must say so too
+      // rather than let a people command boot to find nothing serving it.
+      for (const id of ['members', 'invites', 'comments']) assert.strictEqual(yield* inScratch(undefined, pluginState(id)), 'solo-off', id)
+      // Shared by the setting, or by a people built-in switched on (the owner's live install): they load, nothing to refuse.
+      assert.strictEqual(yield* inScratch({ sharing: true }, pluginState('members')), 'absent')
+      assert.strictEqual(yield* inScratch({ plugins: { builtin: { presence: { enabled: true } } } }, pluginState('invites')), 'absent')
+      // An explicit switch is still the whole answer, solo or not.
+      assert.strictEqual(yield* inScratch({ plugins: { builtin: { comments: { enabled: false } } } }, pluginState('comments')), 'builtin-off')
+      assert.strictEqual(yield* inScratch({ plugins: { builtin: { members: { enabled: true } } } }, pluginState('members')), 'enabled')
+      // A built-in that is not a people one never asks about sharing.
+      assert.strictEqual(yield* inScratch(undefined, pluginState('threads')), 'absent')
     }),
   )
 })

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
+import { runCliIn, runMainIn, scratch, type Scratch, sharingScratch } from './harness.ts'
 
 /**
  * QA 2026-11-28, M4: `notre hello greet Ada` on a disabled plugin answered `unknown command "hello"` with a line about
@@ -325,6 +325,68 @@ describe('a built-in plugin that is off', () => {
         assert.include(listed.output, 'greeter is enabled but not serving', 'the row already said it is configured on')
         assert.include(listed.output, '1 of 1 enabled', 'a configured-on plugin is enabled even when its file does not load')
         assert.include(listed.output, '1 not serving', 'and the summary names the one that is not')
+      }),
+    120_000,
+  )
+})
+
+describe('a people command on a solo home (M36)', () => {
+  live(
+    'names notre sharing start, not plugins enable',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // A fresh home is solo: the boot leaves members, invitations and comments out (M34). Telling the person to enable
+        // one plugin would be wrong twice: it switches one of three, and it records a switch the first Share never needs.
+        for (const [args, plugin] of [
+          [['invites', 'list', 't1'], 'invites'],
+          [['comments', 'list', 't1'], 'comments'],
+          [['orgs', 'list'], 'members'],
+        ] as const) {
+          const refused = yield* notre(dirs, args)
+          assert.isFalse(refused.success, refused.output)
+          assert.strictEqual(refused.failure?.code, 'unknown_command', `${args.join(' ')}: ${refused.output}`)
+          assert.include(refused.failure?.message ?? '', `the ${plugin} plugin is off while only you use this installation`, args.join(' '))
+          assert.include(refused.failure?.hint ?? '', 'notre sharing start', args.join(' '))
+          assert.notInclude(refused.failure?.hint ?? '', 'notre plugins enable', args.join(' '))
+        }
+      }),
+    120_000,
+  )
+
+  live(
+    'names notre sharing start on the bundle too, whose snapshot lists every people command',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // The shipped binary answers from its snapshot, written for a home that shares: `notre invites list` is a line its
+        // table knows, so the guard let it boot, and the boot's missing operation named `notre plugins enable invites`.
+        const refused = yield* Effect.ensuring(
+          Effect.andThen(
+            Effect.sync(() => {
+              globalThis.NOTRE_BUILD_ID = 'solo-bundle'
+            }),
+            notre(dirs, ['invites', 'list', 't1']),
+          ),
+          Effect.sync(() => {
+            globalThis.NOTRE_BUILD_ID = undefined
+          }),
+        )
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.failure?.code, 'unknown_command', refused.output)
+        assert.include(refused.failure?.message ?? '', 'the invites plugin is off while only you use this installation')
+        assert.include(refused.failure?.hint ?? '', 'notre sharing start')
+      }),
+    120_000,
+  )
+
+  live(
+    'on a home that shares, the same command is served',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* sharingScratch
+        const listed = yield* notre(dirs, ['orgs', 'list'])
+        assert.isTrue(listed.success, listed.output)
       }),
     120_000,
   )

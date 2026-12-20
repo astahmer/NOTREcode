@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Predicate } from 'effect'
 
 /**
  * The first Share's hand-off (multiplayer M34): a solo home's Share (the plugin manager's) turns sharing on, which loads
@@ -9,6 +9,15 @@ import { Effect } from 'effect'
 const key = 'notre:share-open'
 
 export const ShareIntent = {
+  /**
+   * The page event the palette's "Share this thread" sends (`page.pluginmanager.share`, M36), its detail `{ threadId }`:
+   * whichever Share that thread's header draws opens, the invitations plugin's on a shared home, the plugin manager's
+   * first Share on a solo one. One command, one flow, whatever the home.
+   */
+  event: 'notre:share-thread',
+  /** The thread a `notre:share-thread` event names, or `undefined` for a detail that names none. */
+  threadOf: (detail: unknown): string | undefined =>
+    Predicate.hasProperty(detail, 'threadId') && typeof detail.threadId === 'string' && detail.threadId !== '' ? detail.threadId : undefined,
   /** The person asked to share `threadId`: its Share opens as soon as it draws. */
   ask: (threadId: string) =>
     Effect.sync(() => {

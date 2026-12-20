@@ -389,11 +389,35 @@ export const SharingStatus = Schema.Struct({
       '`setting`: `sharing` in the installation file. `plugin`: a people built-in a config switches on. `tokens`: a server token for another person. `data`: a row in a people table. `solo`: none of these.',
   }),
   detail: Schema.optionalKey(Schema.String.annotate({ description: 'The built-in, token holder or table that decided it.' })),
+  summary: Schema.String.annotate({
+    description: 'One sentence a person reads: `Solo: only you use this installation`, or `Shared:` and why. Settings and `notre status` print it as is.',
+  }),
   adds: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String })).annotate({
     description: 'The built-ins `sharing.start` would load. Empty once the installation shares.',
   }),
 })
 export type SharingStatus = typeof SharingStatus.Type
+
+/**
+ * The solo / shared indicator's sentence (plans/work/solo-and-team.md M5): written once here so Settings › People &
+ * sharing, `notre status` and `notre sharing status` say the same words. A shared home says why, since a person who never
+ * pressed Share must be able to see what turned it on.
+ */
+export const sharingSummary = (state: { readonly on: boolean; readonly reason: SharingStatus['reason']; readonly detail?: string | undefined }) => {
+  if (!state.on) return state.reason === 'setting' ? 'Solo: sharing is turned off for this installation' : 'Solo: only you use this installation'
+  switch (state.reason) {
+    case 'plugin':
+      return `Shared: the ${state.detail ?? 'people'} plugin is switched on`
+    case 'tokens':
+      return `Shared: ${state.detail ?? 'another person'} signs in here too`
+    case 'data':
+      return state.detail === 'unreadable'
+        ? 'Shared: the database could not be read, so its people data stays on'
+        : `Shared: this installation holds people data (${state.detail ?? 'a people table'})`
+    default:
+      return 'Shared: sharing is turned on for this installation'
+  }
+}
 
 export const sharingStatus = defineOperation({
   id: 'sharing.status',

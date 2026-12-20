@@ -113,7 +113,9 @@ const findOperation = Effect.fn('operation find')(function* (id: string) {
   if (off !== undefined)
     return yield* cliErrors.failure(
       `no operation named ${id}`,
-      `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`,
+      off.state === 'solo-off'
+        ? `The ${off.plugin} plugin serves ${id} and is off while only you use this installation: turn on sharing with \`notre sharing start\`. \`notre ops list\` shows every operation this installation provides.`
+        : `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`,
       'not_found',
     )
   const close = closestIds(

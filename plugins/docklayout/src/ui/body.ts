@@ -204,7 +204,13 @@ export class Bodies {
   static readonly copiable = copiable
 }
 
-export const createRegistry = <R = never>(): Registry<R> => {
+/**
+ * `servesAny` answers whether the page serves any of some operation ids. The shell passes its page's operations
+ * (`pageOperations.servesAny`), so a stand-in whose plugin's own control is served (`SlotItem.unlessServed`) is no item of
+ * the slot and its body never loads; the layout's eager bundle reads no page state of its own for it. Absent: every item
+ * stays.
+ */
+export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: ReadonlyArray<string>) => boolean } = {}): Registry<R> => {
   const kinds = new Map<string, PanelKind<R>>()
   const items = new Map<string, SlotItem<R>>()
   const toolViews = new Map<string, ToolView>()
@@ -299,7 +305,10 @@ export const createRegistry = <R = never>(): Registry<R> => {
       changed()
     },
     declaredTitle: id => (kinds.get(id) ?? [...kinds.values()].find(kind => kind.aliases?.includes(id) === true))?.title,
-    slotItems: slot => [...items.values()].filter(item => item.slot === slot && !hidden.has(slotItemKey(item))),
+    slotItems: slot =>
+      [...items.values()].filter(
+        item => item.slot === slot && !hidden.has(slotItemKey(item)) && (item.unlessServed === undefined || options.servesAny?.(item.unlessServed) !== true),
+      ),
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),
     toolView: tool => toolViews.get(tool),

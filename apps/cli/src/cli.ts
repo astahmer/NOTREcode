@@ -1228,6 +1228,13 @@ const pluginStateOf = (id: string) =>
     return yield* pluginState(id)
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
 
+/** Whether a people built-in spells this command line, from the generated placements alone: no config read, no boot. */
+const spellsAPeoplePlugin = (words: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { spellsAPeoplePlugin } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    return yield* spellsAPeoplePlugin(words)
+  }).pipe(Effect.orElseSucceed(() => false))
+
 /** The plugin this installation has off that declares this command line, from the declarations alone: no boot. */
 const offOwnerOf = (words: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -1268,7 +1275,7 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
 ): Effect.fn.Return<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> {
   const [word = ''] = words
   const named = yield* pluginStateOf(word)
-  if (named === 'disabled' || named === 'builtin-off') {
+  if (named === 'disabled' || named === 'builtin-off' || named === 'solo-off') {
     // A plugin word below which the plugin declares the whole line names that line (`notre codemode run` is codemode's
     // `codemode.run`), unless a hand-written group owns the words: `notre drop list` is the drop group's, and its own
     // refusal names the group (`refuseMistypedCommand` leaves it to that group's parser).
@@ -1322,7 +1329,7 @@ const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (option
   if (owner === undefined) {
     // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
     const state = yield* pluginStateOf(word)
-    if (state !== 'disabled' && state !== 'builtin-off')
+    if (state !== 'disabled' && state !== 'builtin-off' && state !== 'solo-off')
       return yield* Effect.fail(
         cliErrors.failure(
           `notre ${word} is not a command: nothing in this build serves the ${word} group`,
@@ -1391,7 +1398,14 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
   if (entry?.interactive === true && words.length === 1) return generated
   const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
   const known = isKnownLine(words, paths)
-  if (known && !handWrittenForAPlugin) return generated
+  if (known && !handWrittenForAPlugin) {
+    // Except a people command on a solo home (multiplayer M36): the bundle's snapshot is written for a home that shares, so
+    // it knows `notre invites list` while this home boots without invites, and the boot's missing operation would name
+    // `notre plugins enable invites`, a switch that turns on one plugin of three instead of sharing.
+    const off = (yield* spellsAPeoplePlugin(words)) ? yield* offPluginFor(words) : undefined
+    if (off?.state === 'solo-off') return yield* Effect.fail(offPluginFailure(off))
+    return generated
+  }
   const mistyped = mistypedCommand({ words, paths })
   /**
    * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the

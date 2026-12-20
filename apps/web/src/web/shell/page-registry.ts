@@ -19,9 +19,10 @@ import { ShellLayout, shellKinds, type ShellRegistry } from './shell-layout.ts'
 /**
  * The page's one registry of panel kinds and slot items: the shell's own kinds, the islands that open as panels, and
  * what plugins contribute once connected. The entry mounts the root on it; the shell actions and the WebMCP glue read
- * the kinds it holds when they list them.
+ * the kinds it holds when they list them. A slot item stands aside while the page serves the control it stands in for
+ * (`SlotItem.unlessServed`: the solo Share on a home that shares).
  */
-export const pageRegistry: ShellRegistry = createRegistry()
+export const pageRegistry: ShellRegistry = createRegistry({ servesAny: pageOperations.servesAny })
 ShellLayout.registerKinds(pageRegistry)
 // The shell's IdPicker, the default setting control for the kinds it names, registered as a plugin's would be: a plugin
 // replaces it with `replace: settingControls.pickerId(kind)` or draws first with a lower `rank`.

@@ -93,6 +93,7 @@ const placementsOf = Effect.gen(function* () {
     // Every switch this surface applies is already the entry's default here; the person's own config stays the boot's job.
     enabled: runtime.isBuiltinEnabled(entry, { plugins: { builtin: {} } }),
     conditional: entry.enabledWhen !== undefined,
+    people: entry.people === true,
     operations: entry.manifest?.capabilities?.operations ?? [],
   }))
 })

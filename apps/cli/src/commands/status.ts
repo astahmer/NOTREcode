@@ -69,7 +69,7 @@ const columns = (names: ReadonlyArray<string>, width: number, indent: string) =>
 const verdictSection = 'Verdict'
 
 /** The block of this screen a plugin's item joins: one of the screen's own, or a heading of the plugin's. */
-const coreSections = ['Model & approvals', 'Activity']
+const coreSections = ['Installation', 'Model & approvals', 'Activity']
 
 /**
  * The plugins' status items by the block they print under, in declared order: an item with no `section` joins
@@ -166,6 +166,14 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
               // Implementation detail of this installation, for whoever is diagnosing it.
               { key: 'sqlite', value: settings.verbose ? short(info.sqlite) : null },
               { key: 'boot', value: settings.verbose && info.bootMillis !== null ? `${info.bootMillis} ms` : null },
+              // A plugin's rows about the installation itself (`sharing`, solo or shared): its label is `key value`, so it
+              // aligns with the runtime's own keys instead of printing a block of its own.
+              ...(statusItems ?? [])
+                .filter(item => item.section === 'Installation')
+                .map(item => {
+                  const space = item.text.indexOf(' ')
+                  return space < 0 ? { key: item.text, value: '' } : { key: item.text.slice(0, space), value: item.text.slice(space + 1) }
+                }),
             ]),
           )
 

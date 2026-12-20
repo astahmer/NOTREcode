@@ -747,6 +747,71 @@
           "phone": "plugins/plugin-manager/artifacts/share-solo-phone-01-preview.png"
         }
       ]
+    },
+    {
+      "id": "solo-or-shared",
+      "title": "Solo or shared, said where people look",
+      "summary": "One sentence says whether only you use this installation or it shares, and why: \"Solo: only you use this installation\", or \"Shared\" with the reason. Settings \u203a People & sharing \u203a Sharing shows it with Turn on sharing on a solo home, `notre status` prints it in its Installation block, and `notre sharing status` prints it alone. On a solo home a people command (invites, members, comments) answers before booting that the plugin is off while only you use this installation and names `notre sharing start`, and the palette's \"Share this thread\" opens the same first Share as the thread header.",
+      "surfaces": ["web", "cli"],
+      "operations": ["sharing.status", "sharing.start"],
+      "settings": ["sharing"],
+      "vision": ["6.31"],
+      "evidence": {
+        "web": {
+          "scenes": ["plugin-manager-sharing-settings-populated", "plugin-manager-sharing-settings-phone"],
+          "screenshots": [
+            "plugins/plugin-manager/artifacts/sharing-settings-desktop-01-solo.png",
+            "plugins/plugin-manager/artifacts/sharing-settings-phone-01-solo.png",
+            "plugins/plugin-manager/artifacts/sharing-settings-desktop-02-shared.png",
+            "plugins/plugin-manager/artifacts/sharing-settings-phone-02-shared.png",
+            "plugins/plugin-manager/artifacts/share-thread-desktop-01-palette.png",
+            "plugins/plugin-manager/artifacts/share-thread-phone-01-palette.png"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/plugin-manager/artifacts/sharing-solo-cli.txt", "plugins/plugin-manager/artifacts/sharing-start.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
+          "test": "a solo home reads \"Solo\", lists what sharing adds and offers Turn on sharing, which is the only write"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing-settings-ui.effect.test.ts",
+          "test": "a shared home reads \"Shared\" with its reason and offers no Turn on sharing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/share-entry-ui.effect.test.ts",
+          "test": "\"Share this thread\" from the palette opens the sheet for its own thread"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/plugins-command-state.test.ts",
+          "test": "names notre sharing start, not plugins enable"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/plugins-command-state.test.ts",
+          "test": "names notre sharing start on the bundle too, whose snapshot lists every people command"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/status.test.ts",
+          "test": "opens with the verdict and the one command a fresh installation needs, then one aligned key block per section"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/ui-slots.test.ts",
+          "test": "leaves out an item while an operation in its unlessServed is served, without loading its body"
+        }
+      ]
     }
   ]
 }

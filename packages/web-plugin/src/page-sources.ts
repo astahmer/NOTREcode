@@ -73,6 +73,16 @@ export const pageOperations = {
     const known = operations
     return known !== null && requires.every(id => known.has(id))
   },
+  /**
+   * Whether any operation in `ids` is served (`SlotItem.unlessServed`): a stand-in steps aside for the control it stands
+   * in for. Nothing named yet answers no, so the stand-in draws on a first frame as an item with no `requires` does.
+   */
+  servesAny: (ids: ReadonlyArray<string> | undefined): boolean => {
+    if (ids === undefined || ids.length === 0) return false
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `operations` is reassigned by `provide`, and the `some` callback needs the narrowed value
+    const known = operations
+    return known !== null && ids.some(id => known.has(id))
+  },
 }
 
 /** The registry the shell named, for `slot-items.ts`: its own module, so the page's entry carries none of the drawing. */

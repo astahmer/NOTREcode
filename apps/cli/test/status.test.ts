@@ -58,6 +58,8 @@ describe('notre status', () => {
         assert.notInclude(status.stdout, 'sqlite')
         // Trust reads as a word, never as the switch that produced it.
         assert.match(status.stdout, /^ {2}trust +trusted$/mu)
+        // Solo or shared (M36), in the same aligned block: a fresh home is solo until someone shares.
+        assert.match(status.stdout, /^ {2}sharing +Solo: only you use this installation$/mu)
         assert.notInclude(status.stdout, 'nothing-to-load')
         // The plugin setting names the plugin *files*; the builtins load whatever it says, so the block says which is
         // which and counts them instead of printing a wall on one line.

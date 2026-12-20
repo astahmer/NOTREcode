@@ -225,6 +225,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   PickedTab: { value: Schema.String },
   /** "Share from here" in a message's menu: Share opens on Publish, the range starting at that message. */
   PublishFrom: { threadId: Schema.String, messageId: Schema.String },
+  /** "Share this thread" from the palette (`ShareIntent.event`, M36): the sheet opens on its Share tab. */
+  ShareAsked: {},
   TypedName: { value: Schema.String },
   PickedInviteRole: { value: Schema.String },
   ClickedInvite: {},
@@ -1091,6 +1093,12 @@ const publishAsked = (threadId: string) =>
     return asked._tag === 'Some' && asked.value.threadId === threadId ? ShareMessage.PublishFrom(asked.value) : undefined
   })
 
+/** "Share this thread" from the palette, for this thread's Share only. */
+const shareAsked = (threadId: string) =>
+  HtmlSubscription.onCustomEvent(ShareIntent.event, ({ detail }) =>
+    threadId !== '' && ShareIntent.threadOf(detail) === threadId ? ShareMessage.ShareAsked() : undefined,
+  )
+
 const decodePublishAsk = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, messageId: Schema.String }))
 
 const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadAccess.Type) => {
@@ -1501,6 +1509,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
     Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false, code: null }),
     PickedTab: ($, { value }) => (value === 'share' || value === 'publish' ? $.evolve({ tab: value }) : $),
     // Opens on Publish even from closed, a fresh Publish each time so its range starts where this message is.
+    ShareAsked: $ => $.evolve({ open: true, tab: 'share', error: '', notice: '' }).run(LoadShare.make()),
     PublishFrom: ($, { messageId }) =>
       $.evolve({ open: true, tab: 'publish', publishFrom: messageId, publishKey: $.model.publishKey + 1, error: '', notice: '' }).run(LoadShare.make()),
     TypedName: ($, { value }) => $.evolve({ inviteName: value }),
@@ -1614,6 +1623,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
   // Who waits at the door, read again while the sheet is open and only then: nothing runs while nobody looks.
   subscriptions: ({ model }) => [
     publishAsked(model.threadId),
+    shareAsked(model.threadId),
     model.open && model.threadId !== '' && model.access?.rights.includes('manage') === true
       ? Subscription.make('share-waiting', model.threadId, thread =>
           Stream.tick('3 seconds').pipe(
