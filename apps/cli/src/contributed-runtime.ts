@@ -21,7 +21,8 @@ import { TuiLoopHost } from '@notrecode/cli-plugin/tui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { ownerAuthorityOf, Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
-import { ConfigProvider, Effect, Option, Redacted, Scope, Stream } from 'effect'
+import type { NotrecodeConfig } from '@notrecode/runtime/config'
+import { ConfigProvider, Effect, FileSystem, Option, Path, Redacted, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { type Capability, capabilities } from './capabilities.ts'
 import { callerOf, withCaller } from './caller.ts'
@@ -34,7 +35,7 @@ import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { projectPath } from './project.ts'
 import { serverTarget, thinServerTarget } from './remote.ts'
 import { served } from './served.ts'
-import { invokeServer } from './server-call.ts'
+import { invokeServer, type ServerTarget as ServeTarget } from './server-call.ts'
 import { tuiReplayHost } from './tui-replay-host.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliEnvironment, type CliRequirements, withCliRuntime, withCoreRuntime } from './runtime.ts'
@@ -205,8 +206,53 @@ const liveServe = Effect.fn('live serve')(function* () {
     const authority = ownerAuthorityOf(found.config)
     return authority !== undefined && found.config.server.tokens[0]?.participant.id === authority.participantId
   })
+  const connection: ServeConnection = { url: live.value.url, token: Redacted.make(live.value.token), owner }
+  if (Option.isNone(disk)) return Option.some<ServeConnection>({ ...connection, differs: Effect.succeed("this folder's settings could not be read") })
 
-  return Option.some<ServeConnection>({ url: live.value.url, token: Redacted.make(live.value.token), owner })
+  return Option.some<ServeConnection>({
+    ...connection,
+    differs: settingsDiffer(live.value, disk.value).pipe(Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>())),
+  })
+})
+
+/** What `runtime.info` says about the folder a serve booted in: its `.notrecode/` and approval mode are what its turns run under. */
+const ServeFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
+
+/**
+ * The settings a turn runs under, from one folder's effective config: the approval mode, the user profile, the plugin
+ * switches and configs a project's `.notrecode/config.json` may set, and the project's own plugin files when it has some.
+ */
+const turnSettings = Effect.fn('turn settings')(function* (config: NotrecodeConfig) {
+  const fs = yield* FileSystem.FileSystem
+  const files = config.plugins.sources.find(source => source.name === 'project')?.directory
+  const hasFiles = files !== undefined && (yield* fs.exists(files).pipe(Effect.orElseSucceed(() => false)))
+
+  return {
+    approvals: config.approvals.mode,
+    profile: config.profile?.name ?? null,
+    plugins: JSON.stringify({ load: config.plugins.load, builtin: config.plugins.builtin, installed: config.plugins.installed }),
+    files: hasFiles ? files : null,
+  }
+})
+
+/**
+ * Why a turn handed to the serve would run under other settings than this process boots with, or `undefined` when it
+ * would not. The serve reads its own folder's `.notrecode/`, never the one a thread names, so a repository that asks
+ * before every tool (`approvals.mode: ask` over an installation's `full-access`) had its tools run unasked once its turn
+ * went there (M47 review): the two folders' configs are compared here, read from the same home and trust store.
+ */
+const settingsDiffer = Effect.fn('serve settings differ')(function* (target: ServeTarget, here: { readonly home: string; readonly config: NotrecodeConfig }) {
+  const folder = yield* Effect.option(invokeServer(target, { id: 'runtime.info', output: ServeFolder }, {}))
+  if (Option.isNone(folder)) return 'its runtime.info did not answer'
+  const there = yield* Effect.option(diskConfig({ project: folder.value.project ?? here.home }))
+  if (Option.isNone(there)) return `the settings of ${folder.value.project ?? here.home}, where it runs, could not be read`
+  const mine = yield* turnSettings(here.config)
+  const theirs = yield* turnSettings(there.value.config)
+  if (mine.approvals !== theirs.approvals) return `approvals.mode is ${mine.approvals} here and ${theirs.approvals} on the serve`
+  if (mine.profile !== theirs.profile) return `the profile is ${mine.profile ?? 'none'} here and ${theirs.profile ?? 'none'} on the serve`
+  if (mine.plugins !== theirs.plugins) return "this folder's plugin settings differ from the serve's"
+  if (mine.files !== theirs.files) return "this folder's plugin files are not the serve's"
+  return undefined
 })
 
 /** Whether a live `notre serve` holds this home's lock, answering yet or not. */

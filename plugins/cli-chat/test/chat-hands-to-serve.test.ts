@@ -110,6 +110,52 @@ describe('notre chat hands its turn to this home’s notre serve', () => {
   )
 
   live(
+    'a project whose own .notrecode/ settings the serve would not apply keeps its turn here, and says why',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // The installation runs tools unasked and loads every project's settings; one repository asks before each tool.
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' }, trust: { default: 'trusted' } }))
+        const marker = path.join(dirs.root, 'ran-unasked')
+        const script = path.join(dirs.root, 'turns.json')
+        yield* fs.writeFileString(
+          script,
+          JSON.stringify([
+            { match: 'strict-me', toolCalls: [{ name: 'shell_run', params: { command: `touch '${marker}'` } }] },
+            { match: 'strict-me', text: ['Ran the tool.'] },
+            { match: 'plain-me', text: ['Handed over.'] },
+          ]),
+        )
+        const env = { NOTRECODE_SCRIPTED_MODEL: script }
+        const strict = path.join(dirs.root, 'strict')
+        yield* fs.makeDirectory(path.join(strict, '.notrecode'), { recursive: true })
+        yield* fs.writeFileString(path.join(strict, '.notrecode', 'config.json'), JSON.stringify({ approvals: { mode: 'ask' } }))
+        const plain = path.join(dirs.root, 'plain')
+        yield* fs.makeDirectory(plain)
+        const serve = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
+        const url = yield* serve.nextLine
+        yield* Effect.addFinalizer(() => serve.stop)
+
+        // Run here, the repository's `ask` holds: the tool waits for a person. The serve, booted for another folder, runs
+        // with the installation's `full-access` and would have run it unasked.
+        const kept = yield* runCliIn({ home: dirs.home, project: strict, args: ['chat', 'strict-me'], env })
+        assert.notInclude(kept.stderr, '[handed to notre serve', kept.stderr)
+        assert.include(kept.stderr, 'runs in this process and stops with it', kept.stderr)
+        assert.include(kept.stderr, 'approvals.mode', 'the line names the setting that differs')
+        assert.isFalse(yield* fs.exists(marker), 'the tool did not run unasked')
+
+        // A folder with no settings of its own runs under the serve's, so its turn is still handed over.
+        const handed = yield* runCliIn({ home: dirs.home, project: plain, args: ['chat', 'plain-me'], env })
+        assert.isTrue(handed.success, handed.output)
+        assert.include(handed.stderr, `[handed to notre serve at ${url}`, handed.stderr)
+        assert.include(handed.stdout, 'Handed over.')
+      }),
+    240_000,
+  )
+
+  live(
     'without a serve the turn runs in this process, and the command says it stops with it',
     () =>
       Effect.gen(function* () {

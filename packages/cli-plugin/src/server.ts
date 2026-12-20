@@ -35,6 +35,12 @@ export interface ServeConnection {
    * caller's, and a command that hands it work could be refused what it runs fine here.
    */
   readonly owner?: boolean
+  /**
+   * Why a turn handed there would run under other settings than this process boots with, or `undefined` when it would
+   * not: the serve reads its own folder's `.notrecode/` and approval mode, never the folder a thread names. Lazy, so
+   * only a command about to hand work over pays for the `runtime.info` call and the second config read.
+   */
+  readonly differs?: Effect.Effect<string | undefined>
 }
 
 /**

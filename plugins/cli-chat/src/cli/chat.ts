@@ -12,11 +12,15 @@ const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as cons
 /**
  * Where a turn this command starts runs, decided before anything boots. `Served`: this home's `notre serve` runs it, so
  * it outlives the command (VISION §6 item 10). `Here`: this process runs it and it stops with the command, because no
- * serve answers (`alone`), the serve would hold this home's first token to `server.expose` (`not-owner`), or the user
- * asked for that (`--local`). A turn sent with `--remote`, `--remote-url` or
- * `--server` is `Here` too as far as this command can tell, and its caller is remote: it keeps its own Ctrl-C.
+ * serve answers (`alone`), the serve would hold this home's first token to `server.expose` (`not-owner`), the serve would
+ * run it under other settings than this folder's (`settings`, with what differs), or the user asked for that (`--local`).
+ * A turn sent with `--remote`, `--remote-url` or `--server` is `Here` too as far as this command can tell, and its caller
+ * is remote: it keeps its own Ctrl-C.
  */
-type Placement = { readonly _tag: 'Served'; readonly url: string } | { readonly _tag: 'Here'; readonly why: 'alone' | 'local' | 'not-owner' }
+type Placement =
+  | { readonly _tag: 'Served'; readonly url: string }
+  | { readonly _tag: 'Here'; readonly why: 'alone' | 'local' | 'not-owner' }
+  | { readonly _tag: 'Here'; readonly why: 'settings'; readonly differs: string }
 
 interface ChatOptions {
   /** A thread id, or `new` to create one titled from the message. */
@@ -110,6 +114,8 @@ const placementLine = (placement: Placement, remote: boolean, threadId: string):
   if (placement.why === 'local') return '[--local: the turn runs in this process and stops with it]'
   if (placement.why === 'not-owner')
     return "[the turn runs in this process and stops with it: this home's `notre serve` runs, but the first of server.tokens is not the owner's token, so it is not handed turns]"
+  if (placement.why === 'settings')
+    return `[the turn runs in this process and stops with it: this home's \`notre serve\` would run it under other settings (${placement.differs}); run it from the serve's folder, or with the same settings, to hand it over]`
   return '[the turn runs in this process and stops with it: no `notre serve` runs for this home; start one and the next turn keeps running after this command]'
 }
 
@@ -296,6 +302,10 @@ export const chat = defineCliCommand({
       // Only the owner's own credential is served every operation a turn calls; another token is held to `server.expose`,
       // which may not serve `agent.run`, so its turn stays here rather than fail where it used to work.
       if (serve.value.owner !== true) return placed({ _tag: 'Here', why: 'not-owner' })
+      // The serve runs a turn under its own folder's `.notrecode/` and approval mode: a repository that asks before each
+      // tool keeps its turn here rather than have the serve run its tools unasked.
+      const differs = serve.value.differs === undefined ? "this CLI cannot tell the serve's settings" : yield* serve.value.differs
+      if (differs !== undefined) return placed({ _tag: 'Here', why: 'settings', differs })
       return placed(here, serve.value.url)
     }),
   run: ({ args, flags, prepared }) =>
