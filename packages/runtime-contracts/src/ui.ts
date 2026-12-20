@@ -383,6 +383,11 @@ const MentionChip = Schema.Struct({
   card: Schema.optionalKey(MentionTemplates),
   /** The row field holding an identity tone (an agent's), drawn as the label's colour on its own wash. */
   tone: Schema.optionalKey(FieldPath),
+  /**
+   * The row field holding the glyph its square face wears everywhere else (an agent's `iconMasks` name), drawn before the
+   * label so one agent reads the same in a chip, a row and the presence stack; a blank or unknown name draws none.
+   */
+  glyph: Schema.optionalKey(FieldPath),
   /** The page command a click runs (`{target}` in its input: `page.thread.open`); without one a click pins the card. */
   open: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, input: JsonObject })),
   /**

@@ -925,7 +925,7 @@ export const WatchingNoDeps = WatchingDef.make({
       const glyph = watcher.agent?.glyph ?? ''
       if (isMask(glyph))
         return h.span.class(classes(iconMasks[glyph], styles.glyph.header)).attr('data-part', 'glyph').attr('data-glyph', glyph).attr('aria-hidden', 'true')
-      return watcher.agent === null ? initials(watcher) : watcher.agent.name.slice(0, 1).toUpperCase()
+      return watcher.agent === null ? initials(watcher) : Avatar.agentLetter(watcher.agent)
     }
     const tile = (watcher: Watcher, options: { readonly stacked: boolean; readonly ring: boolean; readonly fade: boolean }) => {
       const activity = activityOf(watcher)
@@ -938,6 +938,7 @@ export const WatchingNoDeps = WatchingDef.make({
         .attr('data-photo', url === '' ? undefined : 'on')
         .attr('data-shape', isAgent(watcher) ? 'square' : 'circle')
         .attr('data-tone', tone === null ? undefined : String(tone))
+        .attr('data-agent-identity', watcher.agent?.identity)
         .attr('data-activity', activity ?? undefined)
         .class(
           classes(

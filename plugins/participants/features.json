@@ -33,7 +33,7 @@
     {
       "id": "agent-identity",
       "title": "One identity and one face per agent",
-      "summary": "An agent's profile carries its identity across installations (`agent:<handle>@<installation did>`), its glyph and its tone, the same in every turn and thread; the identity resolves back to that agent, and the timeline draws an agent author as its glyph on its tone in a rounded square beside people's round faces.",
+      "summary": "An agent's profile carries its identity across installations (`agent:<handle>@<installation did>`), its glyph and its tone, the same in every turn and thread; the identity resolves back to that agent, and the timeline draws an agent author as its glyph on its tone in a rounded square beside people's round faces. The same square marks a thread an agent started (with Who started it on), its `@` chip wears its glyph in its tone, and presence's header stack, Here now and row avatars read the same profile, so one agent looks identical everywhere; a subagent run wears its lead's face and its tip says \"via\" whom (M35).",
       "surfaces": ["agent", "mcp"],
       "operations": ["participants.get", "participants.resolve"],
       "proof": [
@@ -61,6 +61,41 @@
           "kind": "unit",
           "file": "plugins/web-app/test/timeline.effect.test.ts",
           "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a row an agent started wears its square face, glyph on its tone, instead of the maker mark; Who started it off brings the mark back"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/mention-chips.effect.test.ts",
+          "test": "the composer and a sent message draw the agent’s glyph before `@Name`, keep its tone, and an agent with none its name alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agent-identity.test.ts",
+          "test": "reads the agent’s name, glyph, tone and identity from its participant profile, the face rows and chips read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agent-identity.test.ts",
+          "test": "without a participants plugin, the directory still names it and no identity is invented"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agent-identity.test.ts",
+          "test": "a subagent run wears its parent’s face and says via whom; a child running as its parent is just its parent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/watching.effect.test.ts",
+          "test": "names its identity, and a subagent wears its lead’s letter and tone with \"via\" in its name"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/row-avatars.effect.test.ts",
+          "test": "wears its lead’s face and reads \"<name> via <lead>\""
         }
       ]
     },

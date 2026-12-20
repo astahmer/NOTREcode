@@ -464,6 +464,7 @@ const face = Def.fragment((h, model: Model, entry: Pick<Row, 'participant' | 'ki
     .attr('data-color', model.colors[entry.participant] ?? '')
     .attr('data-photo', url === '' ? undefined : 'on')
     .attr('data-shape', agent ? 'square' : 'circle')
+    .attr('data-agent-identity', entry.agent?.identity)
     .attr('aria-hidden', 'true')
     .class(
       classes(
@@ -479,7 +480,7 @@ const face = Def.fragment((h, model: Model, entry: Pick<Row, 'participant' | 'ki
         ? h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.row)).attr('data-glyph', glyph)
         : entry.agent === null
           ? Avatar.initialsAt(look, 'row')
-          : entry.agent.name.slice(0, 1).toUpperCase(),
+          : Avatar.agentLetter(entry.agent),
       ...Avatar.photo(h, look, url, 'row'),
     )
 })

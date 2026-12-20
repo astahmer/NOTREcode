@@ -1754,6 +1754,17 @@ export const Timeline = TimelineDef.make({
       const face = MentionChips.faceOf(span, model.mentionLabels[MentionChips.key(span)])
       if (face === null) return Mentions.token(span)
       const mark = face.icon === '' ? [] : [h.span.class(classes(face.icon, chipStyles.icon)).attr('aria-hidden', 'true')]
+      // An agent's chip wears the glyph its square face wears in rows and the presence stack (M35), in its tone's colour.
+      const glyph =
+        face.glyph === '' || !isMask(face.glyph)
+          ? []
+          : [
+              h.span
+                .class(classes(iconMasks[face.glyph], chipStyles.icon))
+                .attr('data-part', 'chip-glyph')
+                .attr('data-agent-glyph', face.glyph)
+                .attr('aria-hidden', 'true'),
+            ]
       const prefix = face.prefix === '' ? [] : [h.span.class(chipStyles.prefix).children(face.prefix)]
       // A thread's chip says what it is doing now: a dot on the chip and the word on its card.
       const thread = span.kind === 'thread' || span.kind === 't' ? resolvedThread(model.mentionLabels[MentionChips.key(span)]) : undefined
@@ -1765,6 +1776,7 @@ export const Timeline = TimelineDef.make({
         .attr('data-mention-chip', span.kind)
         .attr('data-mention-target', span.target)
         .attr('data-state', face.state)
+        .attr('data-agent-tone', face.slot === null ? undefined : String(face.slot))
         .attr('data-thread-state', state === '' ? undefined : state)
         .attr('data-card', (stateWord === '' ? face.card : [stateWord, ...face.card]).join('\n'))
         .attr('data-open-command', face.open?.command ?? '')
@@ -1776,6 +1788,7 @@ export const Timeline = TimelineDef.make({
             .attr('data-part', 'chip-face')
             .class(chipStyles.face)
             .children(
+              ...glyph,
               ...mark,
               h.span.class(chipStyles.label).children(...prefix, face.label),
               ...(state === '' || state === 'idle'

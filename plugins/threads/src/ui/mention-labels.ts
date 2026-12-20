@@ -80,6 +80,7 @@ const labelOf = (input: {
     label: MentionTemplating.filled(chip.label, over)[0] ?? '',
     card: MentionTemplating.filled(chip.card, over),
     tone: chip.tone === undefined ? null : AgentTones.of({ handle: input.target, tone: typeof tone === 'number' ? tone : null }),
+    ...(chip.glyph === undefined ? {} : { glyph: String(MentionTemplating.fieldOf(input.row, chip.glyph) ?? '') }),
     open: chip.open === undefined ? null : { command: chip.open.command, input: inputOver(chip.open.input, over) },
     actions: (chip.actions ?? [])
       .filter(action => action.local !== true || onThisMachine)

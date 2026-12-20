@@ -91,3 +91,25 @@ describe('the presence row avatars', () => {
     }),
   )
 })
+
+// M35: a subagent run on a row wears its lead's face (its letter) and says via whom; both name the lead's identity.
+describe('a subagent on a thread row', () => {
+  it.effect('wears its lead’s face and reads "<name> via <lead>"', () =>
+    Effect.gen(function* () {
+      const identity = 'agent:didi@did:key:z6Mkinstall'
+      const scout: RowWatcher = {
+        participant: 'run:r-scout',
+        kind: 'agent',
+        name: 'Scout',
+        agent: { id: 'scout', name: 'Scout', glyph: '', tone: null, identity, via: { id: 'didi', name: 'Didi' } },
+      }
+      const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
+      s.expectHas(Configure.make()).resolve(Configure, RowAvatarsMessage.Configured({ threadId: 't1' }))
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: row([scout]) }))
+      s.expect(tile('run:r-scout')).toHaveText('D')
+      s.expect(tile('run:r-scout')).toHaveAttribute('data-agent-identity', identity)
+      s.expect(avatars).toHaveAttribute('aria-label', 'Here: Scout via Didi')
+      s.expectHas(ResolveColors.make({ ids: ['run:r-scout'] })).resolve(ResolveColors, RowAvatarsMessage.Colored({ colors: {} }))
+    }),
+  )
+})

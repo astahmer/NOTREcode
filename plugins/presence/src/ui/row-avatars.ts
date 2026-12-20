@@ -154,7 +154,7 @@ export const RowAvatarsNoDeps = Def.make({
     const face = (watcher: RowWatcher) => {
       const glyph = watcher.agent?.glyph ?? ''
       if (isMask(glyph)) return h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.row)).attr('data-glyph', glyph).attr('aria-hidden', 'true')
-      return watcher.agent === null ? Avatar.initialsAt(watcher, 'row') : watcher.agent.name.slice(0, 1).toUpperCase()
+      return watcher.agent === null ? Avatar.initialsAt(watcher, 'row') : Avatar.agentLetter(watcher.agent)
     }
     return h.span
       .attr('data-presence', 'row')
@@ -169,6 +169,7 @@ export const RowAvatarsNoDeps = Def.make({
             .attr('data-watcher', watcher.participant)
             .attr('data-color', model.colors[watcher.participant] ?? '')
             .attr('data-shape', Avatar.isAgent(watcher) ? 'square' : 'circle')
+            .attr('data-agent-identity', watcher.agent?.identity)
             .attr('data-photo', AvatarPictures.urlOf(model, watcher) === '' ? undefined : 'on')
             .attr('data-typing', watcher.typing === true ? 'on' : undefined)
             .attr('aria-hidden', 'true')

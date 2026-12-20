@@ -35,7 +35,12 @@ export class Here {
     watcher.kind === 'agent' && (watcher.runId ?? null) !== null ? `run:${String(watcher.runId)}` : watcher.participant
 
   /** The name a list shows: the agent's, the profile's, else the id. */
-  static readonly nameOf = (watcher: Pick<RowWatcher, 'participant' | 'name' | 'agent'>): string => watcher.agent?.name ?? watcher.name ?? watcher.participant
+  static readonly nameOf = (watcher: Pick<RowWatcher, 'participant' | 'name' | 'agent'>): string =>
+    watcher.agent === null
+      ? (watcher.name ?? watcher.participant)
+      : watcher.agent.via === undefined
+        ? watcher.agent.name
+        : `${watcher.agent.name} via ${watcher.agent.via.name}`
 
   /** Each face of an overview as an entry of "Here now": people first, then agents. */
   static readonly hereOf = (overview: PresenceOverview, messagePlace?: (thread: string, anchor: string) => string): ReadonlyArray<HereEntry> => {

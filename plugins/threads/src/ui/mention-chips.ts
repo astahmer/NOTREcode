@@ -35,6 +35,11 @@ export const MentionLabel = Schema.Struct({
   card: Schema.Array(Schema.String),
   /** An agent's identity slot (`AgentTones.of`), `null` for any other kind. */
   tone: Schema.NullOr(Schema.Number),
+  /**
+   * The glyph its square face wears (an agent's `iconMasks` name), `''` or absent for none: optional, so a label a page
+   * learned before M35 still decodes.
+   */
+  glyph: Schema.optionalKey(Schema.String),
   open: Schema.NullOr(ChipOpen),
   /** The card's buttons this page offers (Show in Finder only on the server's own machine). */
   actions: Schema.Array(ChipAction),
@@ -59,6 +64,10 @@ export interface MentionFace {
   readonly icon: string
   /** An agent's identity tile class (its colour on its wash); `''` otherwise. */
   readonly tone: string
+  /** An agent's identity slot, as `data-agent-tone` names it; `null` otherwise. */
+  readonly slot: number | null
+  /** The glyph name its square face wears, drawn before the label; `''` for none (or one the page cannot draw). */
+  readonly glyph: string
   readonly card: ReadonlyArray<string>
   readonly state: FaceState
   readonly open: typeof ChipOpen.Type | null
@@ -115,7 +124,19 @@ const shortTarget = (target: string) => (target.length > 24 ? target.slice(0, 8)
 const faceOf = (mention: Mention, label: MentionLabel | undefined): MentionFace | null => {
   const base = { kind: mention.kind, target: mention.target }
   if (label === undefined)
-    return { ...base, label: shortTarget(mention.target), prefix: '', icon: iconMasks.dots, tone: '', card: [], state: 'pending', open: null, actions: [] }
+    return {
+      ...base,
+      label: shortTarget(mention.target),
+      prefix: '',
+      icon: iconMasks.dots,
+      tone: '',
+      slot: null,
+      glyph: '',
+      card: [],
+      state: 'pending',
+      open: null,
+      actions: [],
+    }
   if (!label.chip) return null
   const state: FaceState = label.found ? 'known' : 'gone'
   const tone = state === 'known' && label.tone !== null ? (AgentTones.tiles[label.tone] ?? '') : ''
@@ -126,6 +147,8 @@ const faceOf = (mention: Mention, label: MentionLabel | undefined): MentionFace 
     prefix: label.prefix,
     icon: label.prefix !== '' || tone !== '' ? '' : mentionIcon(folder ? 'folder' : label.icon),
     tone,
+    slot: tone === '' ? null : label.tone,
+    glyph: tone !== '' && label.glyph !== undefined && isMask(label.glyph) ? label.glyph : '',
     card: label.card,
     state,
     open: state === 'known' ? label.open : null,
@@ -140,10 +163,20 @@ const span = (className: string, text = '') => {
   return node
 }
 
+/** An agent's glyph as the composer draws it: the same mask its square face wears, in the chip's own tone colour. */
+const glyphNode = (glyph: string) => {
+  const mark = span(`${isMask(glyph) ? iconMasks[glyph] : ''} ${chipStyles.icon}`)
+  mark.dataset.part = 'chip-glyph'
+  mark.dataset.agentGlyph = glyph
+  mark.setAttribute('aria-hidden', 'true')
+  return mark
+}
+
 /** A face's icon and label as DOM nodes: what the composer's reference holds. A prefix opens the label, as `/animate`. */
 const faceNodes = (face: MentionFace): ReadonlyArray<Node> => {
   const face_ = span(chipStyles.face)
   face_.dataset.part = 'chip-face'
+  if (face.glyph !== '') face_.append(glyphNode(face.glyph))
   if (face.icon !== '') {
     const mark = span(`${face.icon} ${chipStyles.icon}`)
     mark.setAttribute('aria-hidden', 'true')
