@@ -137,6 +137,15 @@ describe('Share', () => {
     }),
   )
 
+  it.effect('a person with a profile picture wears it over their initials; one without keeps the initials', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, pictures: { local: 'data:image/png;base64,AA==' } }))
+      const photo = Locator.attr('data-part', 'photo')
+      s.expect(Locator.inside(Locator.attr('data-share-person', 'local'), photo)).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      s.expect(Locator.inside(Locator.attr('data-share-person', 'bea'), photo)).toBeAbsent()
+    }),
+  )
+
   it.effect('someone who may prompt agents wears Needs approval while the thread asks for them (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet

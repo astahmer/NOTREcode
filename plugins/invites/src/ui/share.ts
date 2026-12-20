@@ -25,6 +25,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { QrCode, qrView as kitQr } from '@notrecode/web-plugin/qr'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { PanelParts } from '@notrecode/web-plugin/panel'
@@ -177,6 +178,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     access: ThreadAccess,
     invites: Schema.Array(Invite),
     names: Schema.Record(Schema.String, Schema.String),
+    /** People's profile pictures as `data:` URLs, by participant: only the ones that have one. */
+    pictures: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     /** The links the server keeps (D43), by invitation id: what Copy hands out after a reload. */
     links: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
@@ -334,10 +337,21 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 ...(access.createdBy === null ? [] : [access.createdBy]),
                 ...access.grants.map(grant => grant.participant).filter(id => !isGuestPattern(id)),
               ]
-              // Profiles name the people; with the participants plugin off each row keeps its id.
+              // Profiles name the people and their pictures; with the participants plugin off each row keeps its id.
               const names = client.invoke(participantsResolve, { ids }).pipe(
-                Effect.map(answer => Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.name] as const))),
-                Effect.orElseSucceed((): Record<string, string> => ({})),
+                Effect.flatMap(answer =>
+                  Effect.forEach(
+                    answer.profiles.flatMap(profile => (profile.avatar === null ? [] : [[profile.participant, profile.avatar.hash] as const])),
+                    ([participant, hash]) => Effect.map(ProfilePictures.load(client, hash), url => [participant, url] as const),
+                    { concurrency: 4 },
+                  ).pipe(
+                    Effect.map(read => ({
+                      names: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.name] as const)),
+                      pictures: Object.fromEntries(read.filter(([, url]) => url !== '')),
+                    })),
+                  ),
+                ),
+                Effect.orElseSucceed((): { names: Record<string, string>; pictures: Record<string, string> } => ({ names: {}, pictures: {} })),
               )
               // The caller's teams, for Invite by name to suggest (D73); none when membership is not enforced.
               const teams = client.invoke(orgsList, {}).pipe(
@@ -371,7 +385,8 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 access,
                 invites: page.invites,
                 // A team's row reads its name: profiles know people only, and answer a team's id as its name.
-                names: { ...named, ...Object.fromEntries(orgs.map(org => [`org:${org.id}`, org.name] as const)) },
+                names: { ...named.names, ...Object.fromEntries(orgs.map(org => [`org:${org.id}`, org.name] as const)) },
+                pictures: named.pictures,
                 links: Object.fromEntries(kept.flat()),
                 now,
                 reach: reached,
@@ -732,6 +747,8 @@ const Model = Schema.Struct({
   access: Schema.NullOr(ThreadAccess),
   /** Profile names by participant id; a person with no profile shows their id. */
   names: Schema.Record(Schema.String, Schema.String),
+  /** Profile pictures by participant id, drawn over their initials. */
+  pictures: Schema.Record(Schema.String, Schema.String),
   invites: Schema.Array(Invite),
   now: Schema.Number,
   open: Schema.Boolean,
@@ -816,6 +833,8 @@ const personRow = (
     readonly key: string
     readonly attr: 'data-share-person' | 'data-share-invite' | 'data-share-guest'
     readonly label: string
+    /** Their profile picture as a `data:` URL, over the initials; absent for someone without one. */
+    readonly photo?: string | undefined
     readonly facts: string
     readonly needsApproval: boolean
     readonly role: RoleChoice | 'owner'
@@ -828,7 +847,10 @@ const personRow = (
     .attr(row.attr, row.key)
     .attr('data-role', row.role)
     .children(
-      h.span.class(classes(styles.tile, styles.person)).attr('aria-hidden', 'true').children(initials(row.label)),
+      h.span
+        .class(classes(styles.tile, styles.person, ProfilePictures.styles.holder))
+        .attr('aria-hidden', 'true')
+        .children(initials(row.label), ...ProfilePictures.photo(h, row.photo)),
       h.span.class(styles.who).children(h.span.class(styles.name).children(row.label), row.facts !== '' && h.span.class(styles.facts).children(row.facts)),
       row.needsApproval &&
         h.span.class(styles.badge).attr('data-share', 'needs-approval').attr('data-tip', 'Their agent’s changes wait for the owner').children('Needs approval'),
@@ -1219,6 +1241,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               key: access.createdBy,
               attr: 'data-share-person',
               label: ownerName,
+              photo: model.pictures[access.createdBy],
               facts: '',
               needsApproval: false,
               role: 'owner',
@@ -1231,6 +1254,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               key: grant.participant,
               attr: 'data-share-person',
               label,
+              photo: model.pictures[grant.participant],
               facts: grant.until === undefined || grant.until === null ? '' : `Until ${until(model.now, grant.until)} from now`,
               needsApproval: needsApproval(grant.rights, access.approvals),
               role: managing ? 'owner' : choiceOf(grant.rights),
@@ -1375,6 +1399,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       threadId: '',
       access: null,
       names: {},
+      pictures: {},
       invites: [],
       now: 0,
       open: false,
@@ -1405,12 +1430,13 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       code: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, links, now, reach, waiting, orgs }) =>
+    Loaded: ($, { threadId, access, invites, names, pictures, links, now, reach, waiting, orgs }) =>
       $.evolve({
         threadId,
         access,
         invites: [...invites],
         names: { ...names },
+        pictures: { ...(pictures ?? {}) },
         links: { ...links },
         now,
         reach,

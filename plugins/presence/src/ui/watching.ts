@@ -1003,8 +1003,9 @@ export const WatchingNoDeps = WatchingDef.make({
             .attr('aria-hidden', 'true')
             .attr('data-color', model.colors[person.participant] ?? '')
             .attr('data-shape', 'circle')
+            .attr('data-photo', AvatarPictures.urlOf(model, look) === '' ? undefined : 'on')
             .class(classes(styles.avatar, styles.size.header, fillOf(look, model.colors[person.participant])))
-            .children(initials(look)),
+            .children(initials(look), ...Avatar.photo(h, look, AvatarPictures.urlOf(model, look), 'header')),
           h.span.class(styles.name).children(labelOf(look)),
           h.span
             .attr('data-part', 'presence-left-time')
