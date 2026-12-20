@@ -19,8 +19,8 @@ import type { DraftField } from './draft-field.ts'
  * 2. A remote edit keeps the caret where the person left it: the selection is held as Yjs relative positions across
  *    the update, so text inserted before the caret pushes it along instead of the caret jumping.
  * 3. An IME composition is never interrupted and never shared: remote text waits for `compositionend`, and the word the
- *    composition commits is the only composition text the document ever sees (unproven since 2026-12-07: the test that
- *    drove a real composition through CDP went with the standalone draft panel; plans/17 DR1).
+ *    composition commits is the only composition text the document ever sees (proven again in M47 on the thread
+ *    composer, a phone composing through CDP while a desktop types: `test/phone-keyboard.system.test.ts`).
  * 4. An edit that echoes back from the server is a no-op (Yjs updates are idempotent), so the field is not rewritten.
  * 5. A page that clears the field on Send clears the shared text too, whether it submitted a form or read Enter on the
  *    keydown: the clear is reconciled a frame later, and at a low interval for the keydown path.

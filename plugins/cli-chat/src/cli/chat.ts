@@ -1,13 +1,26 @@
 import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import { type ReplCalls, turns } from '@notrecode/agent-loop/cli/turn'
 import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
-import { Caller, type CallerShape, defineCliCommand, failure, Output, projectPath, render } from '@notrecode/cli-plugin'
+import { Caller, type CallerShape, type CliPreparation, defineCliCommand, failure, LiveServe, Output, projectPath, render } from '@notrecode/cli-plugin'
 import { expandMentions } from '@notrecode/cli-repl/mentions'
 import { runsList } from '@notrecode/runs/contracts'
 import { threadsArchive, threadsCreate, threadsGet, threadsPurge, ThreadTitles } from '@notrecode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
+
+/**
+ * Where a turn this command starts runs, decided before anything boots. `Served`: this home's `notre serve` runs it, so
+ * it outlives the command (VISION §6 item 10). `Here`: this process runs it and it stops with the command, because no
+ * serve answers (`alone`), the serve would hold this home's first token to `server.expose` (`not-owner`), the serve would
+ * run it under other settings than this folder's (`settings`, with what differs), or the user asked for that (`--local`).
+ * A turn sent with `--remote`, `--remote-url` or `--server` is `Here` too as far as this command can tell, and its caller
+ * is remote: it keeps its own Ctrl-C.
+ */
+type Placement =
+  | { readonly _tag: 'Served'; readonly url: string }
+  | { readonly _tag: 'Here'; readonly why: 'alone' | 'local' | 'not-owner' }
+  | { readonly _tag: 'Here'; readonly why: 'settings'; readonly differs: string }
 
 interface ChatOptions {
   /** A thread id, or `new` to create one titled from the message. */
@@ -30,6 +43,7 @@ interface ChatOptions {
   readonly follow: boolean
   /** `--after`: the cursor the last line this client saw carried; with `--follow`, the resume point. */
   readonly after: number | undefined
+  readonly placement: Placement
 }
 
 /** What `chat` reads of `workspaces.get`/`workspaces.create`, called by id so it runs with the workspace plugin off. */
@@ -92,6 +106,23 @@ const threadProjectOf = (caller: CallerShape, here: string) =>
       )
     : Effect.succeed(here)
 
+/** The line that says where the turn runs, so nobody closes a terminal believing the work goes on (or stops) when it does not. */
+const placementLine = (placement: Placement, remote: boolean, threadId: string): string | undefined => {
+  if (placement._tag === 'Served')
+    return `[handed to notre serve at ${placement.url}: thread ${threadId} runs there; Ctrl-C stops watching and leaves it running]`
+  if (remote) return undefined
+  if (placement.why === 'local') return '[--local: the turn runs in this process and stops with it]'
+  if (placement.why === 'not-owner')
+    return "[the turn runs in this process and stops with it: this home's `notre serve` runs, but the first of server.tokens is not the owner's token, so it is not handed turns]"
+  if (placement.why === 'settings')
+    return `[the turn runs in this process and stops with it: this home's \`notre serve\` would run it under other settings (${placement.differs}); run it from the serve's folder, or with the same settings, to hand it over]`
+  return '[the turn runs in this process and stops with it: no `notre serve` runs for this home; start one and the next turn keeps running after this command]'
+}
+
+/** What Ctrl-C on a handed turn prints: the turn goes on, and the two ways to keep reading it. */
+const detachedLine = (url: string, threadId: string, runId: string | undefined): string =>
+  `[detached: ${runId === undefined ? `thread ${threadId}` : `run ${runId}`} keeps running on notre serve at ${url}; follow it with \`notre chat ${threadId} --follow\` or open ${url}/?thread=${threadId}; \`notre threads interrupt ${threadId}\` stops it]`
+
 /**
  * One turn on any connection: the same code drives this process's kernel and a server connection, so a remote turn sends
  * the same message, runs the same loop and renders the same text. `project` is where `@mentions` and `--attach` are read
@@ -121,7 +152,9 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
       'Attach a file under 20 MiB, or mention its path in the message so the agent reads it with a tool.',
       'invalid_value',
     )
-  const threadProject = yield* threadProjectOf(caller, project)
+  // A turn handed to this home's serve is this machine's: its thread records this project, as a turn run here would.
+  const served = options.placement._tag === 'Served' && caller.remote ? options.placement : undefined
+  const threadProject = served === undefined ? yield* threadProjectOf(caller, project) : project
   const titled = { title: options.title ?? ThreadTitles.fromMessage(options.message) }
   const created = threadProject === undefined ? titled : { ...titled, project: threadProject }
   const threadId =
@@ -143,6 +176,9 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
     yield* out.status(`workspace ${workspace.path}`)
   }
 
+  const placed = placementLine(options.placement, caller.remote, threadId)
+  if (placed !== undefined) yield* out.status(placed)
+
   if (options.permissionMode !== undefined)
     // By id: the approvals policy is another plugin's (A1), and a runtime without it refuses the call by name.
     yield* caller.invokeEncoded('approvals.setMode', { level: 'thread', id: threadId, mode: options.permissionMode })
@@ -151,6 +187,7 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
   const transcript = turns.transcript()
   const phase = yield* turnRender.progress
   let started = false
+  let runId: string | undefined
   // A turn refused before it started (an unknown agent, a model no one serves) leaves no thread this command created
   // for it (QA rerun 2026-12-12 N9): the thread holds only the message just sent, so it goes with the refusal.
   const discardCreated =
@@ -170,13 +207,18 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
         model: options.model,
         decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
         emit: turnRender.textRenderer(transcript.push, phase),
-        onRun: () =>
+        onRun: id =>
           Effect.sync(() => {
             started = true
+            runId = id
           }),
+        onInterrupt: served === undefined ? 'interrupt' : 'detach',
       }),
     )
-    .pipe(Effect.tapError(() => (started ? Effect.void : discardCreated)))
+    .pipe(
+      Effect.tapError(() => (started ? Effect.void : discardCreated)),
+      Effect.onInterrupt(() => (served === undefined ? Effect.void : out.status(detachedLine(served.url, threadId, runId)))),
+    )
   const run = outcome.run
   yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
   // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.
@@ -189,6 +231,10 @@ const chatTurn = Effect.fn('chat turn')(function* (options: ChatOptions, caller:
     )
   yield* render(run, Effect.void)
 })
+
+/** What `prepare` hands the boot: where the turn runs when the user named no server, and the serve to hand it to, if any. */
+const placed = (here: Placement, serve?: string): CliPreparation<Placement> =>
+  serve === undefined ? { value: here } : { value: here, handOff: { url: serve, value: { _tag: 'Served', url: serve } } }
 
 /**
  * `notre chat [<thread>] [<message>]`: one turn, its text streamed to stdout and its progress to stderr. One argument alone
@@ -237,11 +283,32 @@ export const chat = defineCliCommand({
     after: Schema.optionalKey(
       Schema.Int.annotate({ description: 'With --follow: the `cursor` of the last line you saw, to resume with no repeated and no lost event.' }),
     ),
+    local: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Run the turn in this process even when this home's `notre serve` runs; it then stops with this command.",
+      }),
+    ),
   }),
-  // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over. Every other turn boots
-  // the full profile, so `notre runs approve` resumes it on the same plugin set it pinned.
-  prepare: ({ flags }) => Effect.succeed(flags.follow === true ? { value: undefined, recoverRuns: false as const } : { value: undefined }),
-  run: ({ args, flags }) =>
+  // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over. A turn goes to this
+  // home's live `notre serve` when one answers, so it outlives this command; otherwise (or with `--local`) it boots the
+  // full profile here, so `notre runs approve` resumes it on the same plugin set it pinned.
+  prepare: ({ flags }) =>
+    Effect.gen(function* () {
+      const here: Placement = { _tag: 'Here', why: flags.local === true ? 'local' : 'alone' }
+      if (flags.follow === true) return { ...placed(here), recoverRuns: false as const }
+      if (flags.local === true) return placed(here)
+      const serve = yield* (yield* LiveServe).connection
+      if (Option.isNone(serve)) return placed(here)
+      // Only the owner's own credential is served every operation a turn calls; another token is held to `server.expose`,
+      // which may not serve `agent.run`, so its turn stays here rather than fail where it used to work.
+      if (serve.value.owner !== true) return placed({ _tag: 'Here', why: 'not-owner' })
+      // The serve runs a turn under its own folder's `.notrecode/` and approval mode: a repository that asks before each
+      // tool keeps its turn here rather than have the serve run its tools unasked.
+      const differs = serve.value.differs === undefined ? "this CLI cannot tell the serve's settings" : yield* serve.value.differs
+      if (differs !== undefined) return placed({ _tag: 'Here', why: 'settings', differs })
+      return placed(here, serve.value.url)
+    }),
+  run: ({ args, flags, prepared }) =>
     Effect.gen(function* () {
       const follow = flags.follow === true
       const target = resolve(args, follow)
@@ -280,6 +347,7 @@ export const chat = defineCliCommand({
           attach: flags.attach ?? [],
           follow,
           after: flags.after,
+          placement: prepared,
         },
         caller,
       )

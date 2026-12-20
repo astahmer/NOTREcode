@@ -104,6 +104,13 @@ export interface CliPreparation<P> {
   readonly environment?: Readonly<Record<string, string>>
   /** Handed back to `run`: the session the plugins guard, the queue they fill. */
   readonly value: P
+  /**
+   * This home's live `notre serve` (from `LiveServe`) to run the command's calls on, when the user named no server: work
+   * a one-shot process would start and then take down with it (a turn) is the serve's to keep. The CLI boots no kernel
+   * here, and `run` gets `value` from this entry instead. A command the user pointed at a server with `--remote`,
+   * `--remote-url` or `--server` goes there as before and gets the outer `value`, so `run` can tell the two apart.
+   */
+  readonly handOff?: { readonly url: string; readonly value: P }
 }
 
 export interface CliCommand {

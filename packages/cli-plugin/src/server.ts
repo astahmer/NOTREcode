@@ -29,6 +29,18 @@ export class Server extends Context.Service<Server, ServerShape>()('notrecode/cl
 export interface ServeConnection {
   readonly url: string
   readonly token: Redacted.Redacted<string>
+  /**
+   * `true`: the token speaks for the installation owner at a bind that grants the owner every operation, so work this
+   * process would do itself (a turn) is served there too. Otherwise `server.expose` limits the token like any other
+   * caller's, and a command that hands it work could be refused what it runs fine here.
+   */
+  readonly owner?: boolean
+  /**
+   * Why a turn handed there would run under other settings than this process boots with, or `undefined` when it would
+   * not: the serve reads its own folder's `.notrecode/` and approval mode, never the folder a thread names. Lazy, so
+   * only a command about to hand work over pays for the `runtime.info` call and the second config read.
+   */
+  readonly differs?: Effect.Effect<string | undefined>
 }
 
 /**
