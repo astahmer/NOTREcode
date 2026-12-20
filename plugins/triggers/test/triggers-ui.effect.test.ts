@@ -346,6 +346,7 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
         'triggersPanel',
         'triggerIdChip',
         'triggerCodeChip',
+        'triggerFireCard',
       ],
       'the triggers list is no Settings section any more',
     )

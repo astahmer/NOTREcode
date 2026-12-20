@@ -82,6 +82,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         '(when loaded) finalize agent-loop-failed-turn',
         '(when loaded) finalize agent-loop-state',
         '(when loaded) finalize agent-loop-working',
+        '(when loaded) around agent-loop-runs',
         '(when loaded) finalize agent-loop-used',
         '(when loaded) finalize agent-loop-state',
         '(when loaded) finalize ui-agent-loop-commands',
