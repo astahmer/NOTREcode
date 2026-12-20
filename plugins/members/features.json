@@ -182,7 +182,7 @@
     {
       "id": "guests",
       "title": "A browser guest reaches one thread only",
-      "summary": "A participant whose id starts with `guest:` is decided before anything else, with or without an organization: it is allowed exactly what its invitation's grant holds on the thread the call names, and a call naming no thread is refused. Unsharing the invitation's pattern ends the guest's open watches at once.",
+      "summary": "A participant whose id starts with `guest:` is decided before anything else, with or without an organization: it is allowed exactly what its invitation's grant holds on the thread the call names, and a call naming no thread is refused. A file (`artifacts.get`) is read only when it belongs to that thread or to none, so a viewer from outside the team opens no file of the team's (multiplayer D106). Unsharing the invitation's pattern ends the guest's open watches at once.",
       "surfaces": ["server"],
       "operations": [],
       "proof": [
@@ -205,6 +205,16 @@
           "kind": "unit",
           "file": "plugins/members/test/guests.test.ts",
           "test": "unsharing the invitation pattern ends the guest’s open watch streams"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "reads the one thread she was invited to, and every other read of the team is refused or filtered out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "a file stored with no thread stays readable by its id, so a card in her thread still draws"
         }
       ]
     },

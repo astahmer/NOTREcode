@@ -207,6 +207,17 @@ const decodeSearchHitSpace = Schema.decodeUnknownOption(SearchHitSpace)
 const DraftNotFoundOnTheWire = Schema.Struct({ _tag: Schema.Literal('DraftNotFound') })
 const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
 
+/**
+ * Just what the guest artifact guard reads (multiplayer M40, D106), so members never depends on the artifacts package:
+ * the id the caller named, the thread an artifact was stored for, and its own not-found or invalid id on the wire.
+ */
+const ArtifactNamed = Schema.Struct({ id: Schema.String })
+const decodeArtifactNamed = Schema.decodeUnknownOption(ArtifactNamed)
+const ArtifactThread = Schema.Struct({ artifact: Schema.Struct({ thread: Schema.NullOr(Schema.String) }) })
+const decodeArtifactThread = Schema.decodeUnknownOption(ArtifactThread)
+const ArtifactMissingOnTheWire = Schema.Struct({ _tag: Schema.Literals(['ArtifactNotFound', 'ArtifactIdInvalid']) })
+const decodeArtifactMissing = Schema.decodeUnknownOption(ArtifactMissingOnTheWire)
+
 const unavailable = (what: string) =>
   new MembersFailure({
     reason: 'storage',
@@ -267,6 +278,32 @@ export const makeAccess = (options: AccessOptions) => {
         error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError' ? Effect.succeed(undefined) : Effect.fail(unavailable(`read thread ${thread}`)),
       ),
     )
+  }
+
+  /** What the guest artifact guard learned: an artifact's id → the thread it was stored for (content-addressed, so fixed). */
+  const artifactThreads = new Map<string, string | null>()
+
+  /**
+   * The thread an artifact was stored for, as `artifacts.get` records it: `null` when it names none, `undefined` when no
+   * such artifact is here (the operation then reports its own not-found). A failure rather than a guess otherwise.
+   */
+  const threadOfArtifact = (id: string): Effect.Effect<string | null | undefined, MembersFailure, Kernel> => {
+    if (artifactThreads.has(id)) return Effect.succeed(artifactThreads.get(id))
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const output = yield* kernel.invokeEncoded('artifacts.get', { id, include: 'none' }).pipe(
+        asLookup,
+        Effect.catch(error => {
+          if (error._tag === 'OperationFailed' && Option.isSome(decodeArtifactMissing(error.error))) return Effect.succeed(undefined)
+          return Effect.fail(unavailable(`read artifact ${id}`))
+        }),
+      )
+      if (output === undefined) return undefined
+      const decoded = Option.getOrUndefined(decodeArtifactThread(output))
+      if (decoded === undefined) return yield* Effect.fail(unavailable(`read artifact ${id}`))
+
+      return remember(artifactThreads, id, decoded.artifact.thread)
+    })
   }
 
   const threadOfRun = (runId: string): Effect.Effect<string | null | undefined, MembersFailure, Kernel> => {
@@ -475,6 +512,27 @@ export const makeAccess = (options: AccessOptions) => {
     }).pipe(
       Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a thread to the wrong person. ${error.hint}`))),
     )
+
+  /**
+   * Multiplayer M40 (D106): a guest reads a file only from the thread its invitation granted. `artifacts.get` names an
+   * artifact, not a thread, so the thread the artifact was stored for is looked up and decided like any read there; an
+   * artifact stored for no thread (an agent's card that named none) stays readable by its content-addressed id, which only
+   * a reader of a message carrying it knows. Anyone but a guest is not this guard's business: their reads are unchanged.
+   */
+  const guestArtifact = (operation: string) => (input: unknown) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      if (invocation.participant === lookup || !Policy.isGuest(subjectOf(invocation))) return Verdict.allow
+      const named = Option.getOrUndefined(decodeArtifactNamed(input))
+      if (named === undefined) return Verdict.allow
+      const stored = yield* threadOfArtifact(named.id)
+      if (stored === undefined || stored === null) return Verdict.allow
+      const thread = yield* factsOf(stored)
+      if (thread === undefined) return Verdict.deny(`artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to`)
+      const decision = decide({ snapshot: yield* current, invocation, operation, right: 'read', thread, project: thread.project })
+
+      return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
+    }).pipe(Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a file to the wrong person. ${error.hint}`))))
 
   /** The thread one feed element is about: `undefined` when it names none, `missing` when the thread it names is gone. */
   const threadOfElement = (decoded: typeof Element.Type | undefined) =>
@@ -741,6 +799,10 @@ export const makeAccess = (options: AccessOptions) => {
           return admit(operation.id, rightOf(operation.id))(decoded, destinationOf(decoded, drafts))
         },
       }),
+    }),
+    contributeEach({
+      select: operation => operation.id === 'artifacts.get',
+      build: operation => ({ phase: 'admit', name: `admit-guest-${operation.id}`, guard: guestArtifact(operation.id) }),
     }),
     contributeEach({
       select: operation => agentChanges.has(operation.id),
