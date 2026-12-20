@@ -431,6 +431,7 @@ const watchedOn = (client: TransportClient, credential: HeldCredential): Effect.
 export class LoginSession {
   static readonly stored = LoginStore.stored
   static readonly clear = LoginStore.clear
+  static readonly endedSignedIn = LoginStore.endedSignedIn
   static readonly signIn = signIn
   static readonly probe = probe
   static readonly check = check

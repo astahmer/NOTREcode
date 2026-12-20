@@ -5,6 +5,7 @@ import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { afterEach, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { LoginMessage, LoginNoDeps, RequestAccessCommand } from '../src/web/login-page.ts'
+import { LoginStore } from '../src/login-store.ts'
 import { LoginSession } from '../src/web/session.ts'
 
 /**
@@ -32,6 +33,7 @@ describe('the sign-in page asks for a role on a thread', () => {
   afterEach(() =>
     Effect.sync(() => {
       LoginSession.forgetRequest()
+      globalThis.localStorage.clear()
       globalThis.history.replaceState(null, '', '/')
     }),
   )
@@ -78,6 +80,39 @@ describe('the sign-in page asks for a role on a thread', () => {
       s.expectHas(RequestAccessCommand.make({ name: '', thread: '', role: 'owner' }))
       s.resolve(RequestAccessCommand, requested)
       s.expect(byId('login-asked')).toBeAbsent()
+    }),
+  )
+
+  /** The session this browser held, then lost: the app keeps the open thread in the address, so the page lands there. */
+  const signedOut = (participant: string) =>
+    Effect.sync(() => {
+      LoginStore.save({ token: 'notre_web_x', participant: { id: participant, kind: 'human' } })
+      LoginStore.clear()
+    })
+
+  it.effect('the owner whose own session ended on a thread asks to sign in again, as before, with no picker', () =>
+    Effect.gen(function* () {
+      yield* signedOut('root')
+      yield* at('/?thread=thr_review')
+      const s = yield* HtmlScene.make(LoginNoDeps, { mode: 'signin' })
+      s.expect(Locator.tag('h1')).toHaveText('Sign in to NOTREcode')
+      s.expect(byId('login-role')).toBeAbsent()
+      s.click(byId('login-request'))
+      s.expectHas(RequestAccessCommand.make({ name: '', thread: '', role: 'owner' }))
+      s.resolve(RequestAccessCommand, requested)
+      s.expect(byId('login-asked')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a guest whose session ended on the thread asks to view it again, View picked', () =>
+    Effect.gen(function* () {
+      yield* signedOut('root')
+      yield* Effect.sync(() => LoginStore.save({ token: 'notre_web_y', participant: { id: 'guest:inv_a:1', kind: 'human' } }))
+      yield* Effect.sync(() => LoginStore.clear())
+      yield* at('/?thread=thr_review')
+      const s = yield* HtmlScene.make(LoginNoDeps, { mode: 'signin' })
+      s.expect(Locator.tag('h1')).toHaveText('Ask to join this thread')
+      s.expect(roleRow('viewer')).toHaveAttribute('aria-checked', 'true')
     }),
   )
 })

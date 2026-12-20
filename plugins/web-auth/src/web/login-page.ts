@@ -153,8 +153,13 @@ export class SubmitCode extends Command.Service<SubmitCode>()('login/SubmitCode'
   static readonly layer = this.toLayer(Effect.succeed(({ code }: { readonly code: string }) => submit(code)))
 }
 
-/** The thread the address names, as the page was opened; bounded like the server's field so a long query never asks. */
+/**
+ * The thread the address names, as the page was opened; bounded like the server's field so a long query never asks.
+ * None when this browser's own full sign-in just ended: the app keeps the open thread in the address, so an owner whose
+ * phone signed out there asks to sign in again exactly as before, never to view their own thread.
+ */
 const threadOfPage = (): string => {
+  if (LoginSession.endedSignedIn()) return ''
   const thread = new URLSearchParams(globalThis.location?.search ?? '').get('thread')?.trim() ?? ''
   return thread.length > 100 ? '' : thread
 }
