@@ -202,13 +202,11 @@ describe('per-device push routing', () => {
         const endpoint = `${fixture.stub.origin}/push/laptop`
 
         const listed = yield* fixture.kernel.invoke(pushList, { endpoint }).pipe(withInvocation(alice))
-        assert.deepStrictEqual(
-          listed.subscriptions.map(subscription => [subscription.label, subscription.thisDevice ?? false]),
-          [
-            ['iPhone · Safari', false],
-            ['Linux · Chrome', true],
-          ],
-        )
+        // Newest first by creation time: two subscriptions made in the same millisecond tie, so compare as a set.
+        assert.deepStrictEqual(listed.subscriptions.map(subscription => [subscription.label, subscription.thisDevice ?? false]).toSorted(), [
+          ['Linux · Chrome', true],
+          ['iPhone · Safari', false],
+        ])
         assert.notInclude(JSON.stringify(listed), '/push/', 'the capability URL stays on the server')
         assert.strictEqual(listed.subscriptions.find(subscription => subscription.thisDevice === true)?.id, laptop.id)
         const plain = yield* fixture.kernel.invoke(pushList, {}).pipe(withInvocation(alice))
