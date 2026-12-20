@@ -3,10 +3,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { makePresencePlugin, presenceWhereabouts } from '@notrecode/presence'
+import { makePresencePlugin, presenceWatch, presenceWhereabouts } from '@notrecode/presence'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, PubSub, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -156,7 +156,12 @@ const world = Effect.gen(function* () {
       )
       return seen
     })
-  return { start, end, call, follow }
+  /** The agent announcing where it is itself (`presence.watch` as `agent:didi`), as an agent outside any run does. */
+  const announce = (thread: string, anchor: string) =>
+    kernel
+      .invoke(presenceWatch, { thread, focus: { panel: 'thread', anchor } })
+      .pipe(withInvocation({ participant: { id: 'agent:didi', kind: 'agent' }, scope: { thread }, correlationId: 'corr-didi' }))
+  return { start, end, call, follow, announce }
 })
 
 describe('following an agent by its identity (M38, D102)', () => {
@@ -224,6 +229,21 @@ describe('following an agent by its identity (M38, D102)', () => {
       yield* start({ runId: 'r1', threadId: 't1', agent: 'didi', createdAt: 1_000 })
       yield* call('r1', 't1', 'call-1')
       assert.deepStrictEqual(yield* Queue.take(seen), { participant: identity, thread: 't1', anchor: 'call-1' })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('an agent with no live run that announces where it is (`presence.watch`) is followed there, as before M38', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const { announce, follow } = yield* world
+      yield* announce('t2', 'msg-2')
+      const seen = yield* follow({ participant: identity, thread: 't1' })
+      assert.deepStrictEqual(yield* Queue.take(seen), { participant: identity, thread: 't2', anchor: 'msg-2' }, 'where it said it is')
+      yield* TestClock.adjust(1_000)
+      yield* announce('t3', 'msg-3')
+      assert.deepStrictEqual(yield* Queue.take(seen), { participant: identity, thread: 't3', anchor: 'msg-3' }, 'each move it announces')
+      const bare = yield* follow({ participant: 'agent:didi' })
+      assert.deepStrictEqual(yield* Queue.take(bare), { participant: 'agent:didi', thread: 't3', anchor: 'msg-3' }, 'an old client’s bare id too')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

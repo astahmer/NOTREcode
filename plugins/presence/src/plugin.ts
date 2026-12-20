@@ -1084,7 +1084,10 @@ const makePresence = (options: {
   }) =>
     Effect.gen(function* () {
       const resting = input.last ?? input.scope ?? null
-      const at = (thread: string | null, run: string | null) => ({ where: { participant: input.participant, thread, focus: null } as Whereabouts, run })
+      const at = (thread: string | null, run: string | null, focus: Whereabouts['focus'] = null) => ({
+        where: { participant: input.participant, thread, focus } as Whereabouts,
+        run,
+      })
       if (!(yield* store.sharesWhere(`${agentPrefix}${input.handle}`))) return at(null, null)
       const runs = yield* liveRunsOf(input.handle, input.scope)
       const ordered = [...runs.filter(run => run.runId === input.held), ...runs.filter(run => run.runId !== input.held)]
@@ -1099,6 +1102,14 @@ const makePresence = (options: {
           return { where: { participant: input.participant, thread: move.thread, focus }, run: run.runId }
         }
         return at(run.thread, run.runId)
+      }
+      // No live run: an agent that announces where it is itself (`presence.watch` as `agent:<handle>`, an agent outside
+      // any run of this installation) is followed through those leases, as following it by its id did before M38.
+      const now = yield* Clock.currentTimeMillis
+      const announced = yield* store.moves({ participant: `${agentPrefix}${input.handle}`, runId: null, now, limit: settings.maxWatchers })
+      for (const move of announced) {
+        if (!(yield* readable(move.thread))) continue
+        return at(move.thread, null, move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor })
       }
       return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
     })
