@@ -128,6 +128,8 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         'secret-sharing: ownerMachine.secrets[].secrets',
         // A switch: whether to read DSH's stored keys, not a credential.
         'ai-accounts: dshCredentials',
+        // A switch: whether the judge turn may decide what the rules leave open, not a model.
+        'decide: rules.modelFallback',
       ])
       for (const entry of builtinPlugins) {
         if (entry.configSchema === undefined) continue

@@ -3,10 +3,11 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
-import { Redacted, type Scope } from 'effect'
+import { Redacted, Schema, type Scope } from 'effect'
 import { Effect } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
+import { decideBuiltin } from '../src/builtin.ts'
 import { decideAsk } from '../src/contracts.ts'
 import { decidePlugin, type DecideOptions, type ResolveSecret } from '../src/index.ts'
 import { jevSite, testKey } from './fixtures/jev.ts'
@@ -129,6 +130,23 @@ describe('decide.ask rules before the model', () => {
         }),
     })
   })
+
+  it.effect('decide.rules set in the config document reaches the plugin the runtime loads', () =>
+    Effect.gen(function* () {
+      const prompts: Array<Prompt.Prompt> = []
+      const config = Schema.decodeUnknownSync(decideBuiltin.config)({ model: 'scripted/judge', rules: { enabled: true } })
+      assert.deepStrictEqual(config.rules, { enabled: true }, 'the builtin config keeps the documented setting')
+      const loaded = yield* Effect.promise(() => decideBuiltin.load(config))
+      const kernel = yield* makeKernel([
+        modelsPlugin(),
+        scriptedModels({ provider: 'scripted', models: ['judge'], price: fakePrice, turns: [], onPrompt: prompt => prompts.push(prompt) }),
+        ...loaded,
+      ])
+      const outcome = yield* kernel.invoke(decideAsk, { ...asked, evidence: greenReceipt }).pipe(withInvocation(alice))
+      assert.strictEqual(outcome.decidedBy, 'decide/rule')
+      assert.lengthOf(prompts, 0)
+    }).pipe(Effect.scoped),
+  )
 
   it.effect('rules off by default: the judge turn still decides as it always did', () => {
     const prompts: Array<Prompt.Prompt> = []

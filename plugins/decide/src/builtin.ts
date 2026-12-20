@@ -1,6 +1,6 @@
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
-import { DecisionGate, JevConfig } from './config.ts'
+import { DecideRules, DecisionGate, JevConfig } from './config.ts'
 
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
 const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
@@ -16,6 +16,11 @@ const DecideConfig = Schema.Struct({
   gates: Schema.optionalKey(Schema.Array(DecisionGate)).annotate({
     description:
       'A judge in front of an operation: before each call, `decide.ask` reads the question and criteria against the call’s input, and a fail refuses the call with the reason. None by default; each gated call spends one judge call.',
+  }),
+  /** A deterministic layer before Jev and the judge turn: declared checks and their exit codes decide. Off by default. */
+  rules: Schema.optionalKey(DecideRules).annotate({
+    description:
+      'A rule before Jev and the judge turn: the evidence read as declared checks and their exit codes (0 passes, anything else fails), no model turn. Off by default; with it on and `modelFallback` off, a call nothing proves is refused instead of guessed.',
   }),
   /** TypeSafe's Jev classifier before the judge turn: off by default, abstains on every failure. */
   jev: Schema.optionalKey(JevConfig).annotate({
