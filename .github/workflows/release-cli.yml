@@ -156,7 +156,8 @@ jobs:
       # The repository is private, so a host with nothing installed cannot download a GitHub Release asset without a
       # token, which is exactly what `notre assist`'s one-liner does. Optional public mirror: the same verified bytes under
       # `cli/<version>/` in an S3-compatible bucket (Cloudflare R2), plus `cli/latest.txt` with the newest version's base
-      # URL and the installer (`deploy/install/install.sh`) as `cli/install.sh` and `cli/<version>/install.sh`, so the
+      # URL, the installer (`deploy/install/install.sh`) as `cli/install.sh` and `cli/<version>/install.sh`, and the Windows
+      # setup (`deploy/install/windows.ps1`) as `cli/windows.ps1` and `cli/<version>/windows.ps1`, so the
       # one-liner's URL never moves. Missing secrets or variable only skip this step with a notice: the GitHub Release
       # stays the source of truth. README.md#hosting-the-release-binaries lists the bucket, token, secrets and variable
       # to create.
@@ -189,6 +190,14 @@ jobs:
           sh -n deploy/install/install.sh
           for key in "cli/install.sh" "${prefix}/install.sh"; do
             aws s3 cp "deploy/install/install.sh" "s3://${R2_BUCKET}/${key}" \
+              --endpoint-url "${endpoint}" --only-show-errors
+          done
+          # The Windows setup (docs/start/windows.md) is `irm <bucket>/cli/windows.ps1 | iex`: same layout, latest and
+          # pinned. It is uploaded as-is; the job has no PowerShell to parse it, deploy/test/windows-install.test.ts does.
+          # An explicit text type: `.ps1` has none in the CLI's table, and `irm` must get a string for `iex` to run.
+          for key in "cli/windows.ps1" "${prefix}/windows.ps1"; do
+            aws s3 cp "deploy/install/windows.ps1" "s3://${R2_BUCKET}/${key}" \
+              --content-type 'text/plain; charset=utf-8' \
               --endpoint-url "${endpoint}" --only-show-errors
           done
           echo "::notice title=release mirrored::${NOTRE_RELEASE_BASE_URL%/}/${prefix}/ (one-liner: curl -fsSL ${NOTRE_RELEASE_BASE_URL%/}/cli/install.sh | sh)"
