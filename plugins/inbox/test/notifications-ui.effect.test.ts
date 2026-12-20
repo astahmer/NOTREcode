@@ -10,6 +10,7 @@ import { RepeatedRows } from '../src/ui/inbox-rows.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { notificationsPanel } from '../src/ui-metadata.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 const holding = (className: string) => new RegExp(className.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u')
 
@@ -199,6 +200,56 @@ describe('the Notifications panel', () => {
       s.fire(title, 'click', { ...pointer, meta: true }).emitted(
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1', newTab: true, background: true } }),
       )
+    }),
+  )
+
+  // Multiplayer M37: a mention or a reply names who wrote it, so its row leads with that person's picture once read,
+  // and keeps its dot without one; an agent's mention keeps its look.
+  it.effect('a mention or a reply leads with its writer’s picture once read, and its dot without one', () =>
+    Effect.gen(function* () {
+      const { actor: _actor, reason: _reason, ...plain } = ask
+      const row = (id: string, kind: InboxItem['kind'], from: InboxItem['from']): InboxItem => ({
+        ...plain,
+        id,
+        kind,
+        title: `${id} for you`,
+        body: '',
+        notification: null,
+        choices: [],
+        answers: [],
+        ...(from === undefined ? {} : { from }),
+      })
+      const sam = { id: 'sam', kind: 'human' as const, installation: 'did:key:zSam' }
+      const lee = { id: 'lee', kind: 'human' as const, installation: null }
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({
+          items: [
+            row('mention-1', 'mentioned', sam),
+            row('reply-1', 'replied', lee),
+            row('agent-1', 'mentioned', { id: 'claude', kind: 'agent', installation: null }),
+            row('old-1', 'replied', undefined),
+          ],
+        }),
+      )
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      const people = [
+        { id: 'sam', installation: 'did:key:zSam' },
+        { id: 'lee', installation: null },
+      ]
+      const read = ProfilePictures.watch(people, pictures => InboxMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, ['notification-inbox:"unread"', read], 'one read for the people the rows name, never an agent')
+      const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-inbox-item', id), locator)
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'kind'))).toExist()
+
+      s.subscription(read, InboxMessage.Faces({ pictures: { [ProfilePictures.keyOf(sam)]: 'data:image/png;base64,AA==' } }))
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'photo'))).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      s.expect(inRow('mention-1', Locator.attr('data-part', 'unread'))).toExist()
+      s.expect(inRow('reply-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+      s.expect(inRow('agent-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
+      s.expect(inRow('old-1', Locator.attr('data-part', 'kind'))).toExist()
     }),
   )
 

@@ -61,6 +61,11 @@ export interface TeamCommentRow {
   /** The owner-keyed thread resource id the comment belongs to. */
   readonly thread: string
   readonly author: string
+  /**
+   * The installation the author's call came from (this one's did for a local author), so their face is read for the right
+   * person (M37). NULL on a comment left before it was recorded: nothing tells whose installation that one came from.
+   */
+  readonly installation: string | null
   readonly text: string
   readonly at: number
 }
@@ -100,6 +105,9 @@ const rosterV2Columns = [
   `ALTER TABLE team_members ADD COLUMN person TEXT`,
 ]
 
+/** M37: where a comment's author came from, NULL on the comments written before, which stay without a face. */
+const commentInstallationColumns = [`ALTER TABLE team_comments ADD COLUMN installation TEXT`]
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-team',
@@ -123,6 +131,12 @@ const migrations: ReadonlyArray<Migration> = [
     id: '004-team-roster-v2',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.forEach(rosterV2Columns, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
+  {
+    id: '005-team-comment-installation',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(commentInstallationColumns, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
 ]
@@ -166,6 +180,7 @@ const CommentRowSchema = Schema.Struct({
   id: Schema.String,
   thread: Schema.String,
   author: Schema.String,
+  installation: Schema.NullOr(Schema.String),
   text: Schema.String,
   at: Schema.Number,
 })
@@ -220,6 +235,7 @@ const toComment = (row: typeof CommentRowSchema.Type): TeamCommentRow => ({
   id: row.id,
   thread: row.thread,
   author: row.author,
+  installation: row.installation,
   text: row.text,
   at: row.at,
 })
@@ -357,7 +373,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
     /** Comments, oldest first: stored here and never turned into thread messages, so no agent reads them. */
     comments: (thread: string) =>
       Effect.gen(function* () {
-        const rows = yield* sql`SELECT id, thread, author, text, at FROM team_comments WHERE thread = ${thread} ORDER BY at, id`.pipe(
+        const rows = yield* sql`SELECT id, thread, author, installation, text, at FROM team_comments WHERE thread = ${thread} ORDER BY at, id`.pipe(
           Effect.mapError(failure('be read')),
         )
         return yield* Effect.forEach(rows, row =>
@@ -365,7 +381,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
         )
       }),
     putComment: (row: TeamCommentRow) =>
-      sql`INSERT INTO team_comments (id, thread, author, text, at) VALUES (${row.id}, ${row.thread}, ${row.author}, ${row.text}, ${row.at})`.pipe(
+      sql`INSERT INTO team_comments (id, thread, author, installation, text, at) VALUES (${row.id}, ${row.thread}, ${row.author}, ${row.installation}, ${row.text}, ${row.at})`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('save a comment')),
       ),

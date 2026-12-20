@@ -7,6 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Effect, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
@@ -112,6 +113,8 @@ export class SaveProfile extends Command.Service<SaveProfile>()('profile-setting
 
       return ({ change }: { readonly change: typeof ProfileChange.Type }) =>
         client.invoke(participantsSet, change).pipe(
+          // Every face already drawn on this page (a comment's author, a team member) reads the saved picture now (M37).
+          Effect.tap(() => ProfilePictures.changed),
           Effect.flatMap(me => Effect.map(pictureOf(client, me), avatar => ProfileMessage.Saved({ me, avatar }))),
           Effect.catch(error => Effect.succeed(ProfileMessage.SaveRefused({ message: describeError(error) }))),
         )

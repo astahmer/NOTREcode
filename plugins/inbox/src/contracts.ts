@@ -121,6 +121,11 @@ export const AttentionItem = Schema.Struct({
   waitingOn: Schema.optionalKey(Schema.String),
   /** Where in the thread the row opens: a comment's message or tool call; absent on every other row. */
   anchor: Schema.optionalKey(InboxAnchor),
+  /**
+   * Who wrote what a `mentioned` or `replied` row is about, so the row shows their picture (M37); absent on every other
+   * row and on a row recorded before it was kept.
+   */
+  from: Schema.optionalKey(ParticipantRef),
 })
 export type AttentionItem = typeof AttentionItem.Type
 

@@ -21,6 +21,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { fsReadImage, fsReadText } from '@notrecode/tools-core/contracts'
 import { Highlight } from '@notrecode/web-plugin/highlight'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 /**
  * The Review panel (`plans/work/ui-parity.md`, redesigned in r54 after GitHub's "Files changed", Graphite, Linear's
@@ -66,13 +67,15 @@ const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
 /**
  * One comment of the people's discussions on a line of the workspace (comments, multiplayer M13's `path:line` anchor;
  * M15 posts a commenter's drafts there): who wrote it, whether the line changed since (`outdated`), and whether it replies
- * in a discussion. Only the new side: a line anchor names the file as it reads now.
+ * in a discussion. Only the new side: a line anchor names the file as it reads now. `person` is whose picture the line
+ * may show (M37): the author by id and installation, absent for an agent or an author the answer does not place.
  */
 const Discussion = Schema.Struct({
   id: Schema.String,
   path: Schema.String,
   line: Schema.Int,
   author: Schema.String,
+  person: Schema.optionalKey(Schema.Struct({ id: Schema.String, installation: Schema.NullOr(Schema.String) })),
   outdated: Schema.Boolean,
   reply: Schema.Boolean,
   text: Schema.String,
@@ -85,14 +88,29 @@ const PeopleComment = Schema.Struct({
   anchor: Schema.Struct({ kind: Schema.String, id: Schema.String }),
   anchorState: Schema.String,
   parent: Schema.NullOr(Schema.String),
-  author: Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) }),
+  author: Schema.Struct({
+    id: Schema.String,
+    name: Schema.NullOr(Schema.String),
+    kind: Schema.optionalKey(Schema.String),
+    installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
   text: Schema.String,
   resolvedAt: Schema.NullOr(Schema.Number),
 })
 const PeopleComments = Schema.Struct({ comments: Schema.Array(PeopleComment) })
 
+/**
+ * Whose picture a comment may show: a person the answer places, by id and the installation it came from (none for one
+ * of this installation). An agent keeps its name alone, as in the comment card, and an answer without an installation
+ * (an older comments plugin) cannot tell a local `lee` from a peer's, so it shows none rather than guess.
+ */
+const personOf = (author: (typeof PeopleComment.Type)['author']): Person | undefined =>
+  author.kind === 'agent' || author.id.startsWith('agent:') || author.id.startsWith('run:') || author.installation === undefined
+    ? undefined
+    : { id: author.id, installation: author.installation }
+
 /** The open discussions on file lines, oldest first, each reply after its first comment; a resolved one is left out. */
-const discussionsOf = (comments: ReadonlyArray<typeof PeopleComment.Type>): ReadonlyArray<Discussion> => {
+export const discussionsOf = (comments: ReadonlyArray<typeof PeopleComment.Type>): ReadonlyArray<Discussion> => {
   const resolved = new Set(comments.filter(comment => comment.resolvedAt !== null).map(comment => comment.id))
   const roots = comments.filter(comment => comment.parent === null && comment.anchor.kind === 'diffLine' && !resolved.has(comment.id))
   return roots.flatMap(root => {
@@ -100,17 +118,26 @@ const discussionsOf = (comments: ReadonlyArray<typeof PeopleComment.Type>): Read
     const line = Number(root.anchor.id.slice(at + 1))
     if (at <= 0 || !Number.isInteger(line)) return []
     const path = root.anchor.id.slice(0, at)
-    return [root, ...comments.filter(comment => comment.parent === root.id)].map(comment => ({
-      id: comment.id,
-      path,
-      line,
-      author: comment.author.name ?? comment.author.id,
-      outdated: root.anchorState === 'outdated',
-      reply: comment.parent !== null,
-      text: comment.text,
-    }))
+    return [root, ...comments.filter(comment => comment.parent === root.id)].map(comment => {
+      const person = personOf(comment.author)
+      return {
+        id: comment.id,
+        path,
+        line,
+        author: comment.author.name ?? comment.author.id,
+        ...(person === undefined ? {} : { person }),
+        outdated: root.anchorState === 'outdated',
+        reply: comment.parent !== null,
+        text: comment.text,
+      }
+    })
   })
 }
+
+/** Whose faces the panel reads: each person the discussions name, once, in the order they wrote. */
+const facePeopleOf = (discussions: ReadonlyArray<Discussion>): ReadonlyArray<Person> => [
+  ...new Map(discussions.flatMap(entry => (entry.person === undefined ? [] : [[ProfilePictures.keyOf(entry.person), entry.person] as const]))).values(),
+]
 
 /**
  * The person's rights on the thread (`threads.access`, multiplayer M14), read by operation id as plain words like the
@@ -172,6 +199,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   SubmittedComment: {},
   Commented: {},
   Failed: { message: Schema.String },
+  /** The discussions' people's profile pictures, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
   /** The Viewed checkbox (or `v`) flipped one file's mark: drawn at once, written by `MarkViewed`. */
   ToggledViewed: { path: Schema.String },
   MarkedViewed: {},
@@ -956,6 +985,8 @@ const ReviewModel = Schema.Struct({
   comments: Schema.NullOr(Schema.Array(LineComment)),
   /** The people's discussions on the workspace's lines (M15), read with the change set. */
   discussions: Schema.Array(Discussion),
+  /** Their authors' profile pictures from the last read, by `ProfilePictures.keyOf`; an author without one shows the name alone. */
+  faces: Schema.Record(Schema.String, Schema.String),
   /** The tree's filter, matched against each path. */
   filter: Schema.String,
   /** Files folded or opened by hand, by path; any other file is open unless it is viewed. */
@@ -1232,10 +1263,10 @@ const discussionsOn = (discussions: ReadonlyArray<Discussion>, file: FileRow, li
   line.kind === 'delete' ? [] : discussions.filter(entry => entry.path === file.path && entry.line === line.newLine)
 
 /**
- * One comment of the people's discussions (M15), drawn as the person's drafts are: its author, Outdated once the line
- * changed (GitHub), the line it is on when it reads under the file, and the words. Replies sit in under their first one.
+ * One comment of the people's discussions (M15), drawn as the person's drafts are: its author (their picture first once
+ * read, M37), Outdated once the line changed (GitHub), the line it is on when it reads under the file, and the words. Replies sit in under their first one.
  */
-const discussionView = ReviewDef.fragment((h, entry: Discussion, stranded: boolean) =>
+const discussionView = ReviewDef.fragment((h, entry: Discussion, stranded: boolean, faces: Readonly<Record<string, string>>) =>
   h.div
     .attr('data-discussion', entry.id)
     .class(entry.reply ? `${styles.comment} ${styles.reply}` : styles.comment)
@@ -1243,6 +1274,7 @@ const discussionView = ReviewDef.fragment((h, entry: Discussion, stranded: boole
       h.span
         .class(styles.discussionHead)
         .children(
+          ProfilePictures.face(h, entry.person === undefined ? undefined : faces[ProfilePictures.keyOf(entry.person)]),
           h.span.attr('data-discussion-author', '').class(styles.author).children(entry.author),
           stranded && !entry.reply && h.span.children(`Line ${String(entry.line)}`),
           entry.outdated && !entry.reply && h.span.attr('data-discussion-outdated', '').class(styles.outdated).children('Outdated'),
@@ -1295,7 +1327,7 @@ const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line:
   const editing = isEditing(model, file, line)
   if (!editing && comments.length === 0 && discussions.length === 0) return []
   return [
-    ...discussions.map(entry => discussionView(h, entry, false)),
+    ...discussions.map(entry => discussionView(h, entry, false, model.faces)),
     editing ? editorView(h, model) : null,
     ...comments.map(comment => commentView(h, comment)),
   ]
@@ -1501,7 +1533,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             .attr('data-review-no-hunks', '')
             .class(styles.note)
             .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.'),
-      ...strandedDiscussions(model.discussions, file).map(entry => discussionView(h, entry, true)),
+      ...strandedDiscussions(model.discussions, file).map(entry => discussionView(h, entry, true, model.faces)),
       ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
     )
   return h.div
@@ -1513,7 +1545,7 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
     .children(
       ...file.hunks.flatMap((hunk, index) => [...gapView(h, model, file, index), hunkView(h, model, file, hunk, index)]),
       ...gapView(h, model, file, file.hunks.length),
-      ...strandedDiscussions(model.discussions, file).map(entry => discussionView(h, entry, true)),
+      ...strandedDiscussions(model.discussions, file).map(entry => discussionView(h, entry, true, model.faces)),
       ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
     )
 })
@@ -1993,6 +2025,7 @@ export const ReviewNoDeps = ReviewDef.make({
       context: {},
       comments: null,
       discussions: [],
+      faces: {},
       tones: {},
       markViewedOnScroll: false,
     }).run(
@@ -2077,6 +2110,8 @@ export const ReviewNoDeps = ReviewDef.make({
     },
     Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    // Each read is the whole answer for the people shown: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
     ToggledViewed: ($, { path }) => {
       const diff = $.model.diff
       const file = diff?.files.find(known => known.path === path)
@@ -2112,6 +2147,8 @@ export const ReviewNoDeps = ReviewDef.make({
   subscriptions: ({ model }) => [
     Subscription.make('reviewUrl', reviewUrl.changes.pipe(Stream.map(values => ReviewMessage.ReadUrl(values)))),
     model.markViewedOnScroll ? Subscription.make('scrolledPast', model.threadId, () => scrolledPast) : false,
+    // The discussions' authors' faces, read again when the people change or a picture may have (M37).
+    facePeopleOf(model.discussions).length !== 0 && ProfilePictures.watch(facePeopleOf(model.discussions), pictures => ReviewMessage.Faces({ pictures })),
   ],
   view: (h, model) => {
     const key = { 'data-review-panel': '' }

@@ -131,6 +131,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '007-inbox-anchor',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN anchor TEXT`).pipe(Effect.asVoid),
   },
+  {
+    // Who wrote what a mention or a reply row is about (multiplayer M37), as JSON: the row shows their picture.
+    id: '008-inbox-from',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN from_participant TEXT`).pipe(Effect.asVoid),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -166,6 +171,7 @@ const ItemRow = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   waiting_on: Schema.NullOr(Schema.String),
   anchor: Schema.NullOr(AnchorJson),
+  from_participant: Schema.NullOr(ParticipantJson),
 })
 type ItemRow = typeof ItemRow.Type
 
@@ -184,12 +190,13 @@ const encodeSnooze = Schema.encodeEffect(Schema.NullOr(SnoozeJson))
 const encodeAnchor = Schema.encodeEffect(Schema.NullOr(AnchorJson))
 
 const columns = `id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at,
-  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on, anchor`
+  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on, anchor, from_participant`
 
 const toItem = (row: ItemRow, now?: number): InboxItem => {
   const stored = toStoredItem(row, now)
   const item = row.waiting_on === null ? stored : { ...stored, waitingOn: row.waiting_on }
-  return row.anchor === null ? item : { ...item, anchor: row.anchor }
+  const anchored = row.anchor === null ? item : { ...item, anchor: row.anchor }
+  return row.from_participant === null ? anchored : { ...anchored, from: row.from_participant }
 }
 
 const toStoredItem = (row: ItemRow, now?: number): InboxItem => ({
@@ -637,10 +644,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           const participant = yield* encodeParticipant(input.item.participant)
           const source = yield* encodeSource(input.item.source)
           const anchor = yield* encodeAnchor(input.item.anchor ?? null)
+          const from = input.item.from === undefined ? null : yield* encodeParticipant(input.item.from)
           const rows = yield* Effect.flatMap(
-            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on, anchor)
+            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on, anchor, from_participant)
             VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.participant.installation}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
-              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}, ${anchor}) RETURNING ${sql.literal(columns)}`,
+              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}, ${anchor}, ${from}) RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
           const row = rows[0]

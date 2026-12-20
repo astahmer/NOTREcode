@@ -1,5 +1,5 @@
 import { ResourceIds } from '@notrecode/federation/contracts'
-import { TeamFailure } from './contracts.ts'
+import { type TeamComment, TeamFailure } from './contracts.ts'
 import type { TeamCommentRow } from './store.ts'
 
 /**
@@ -21,6 +21,8 @@ export interface StoredComment {
   readonly id: string
   readonly thread: string
   readonly author: string
+  /** Where the author came from as the reader sees it: `null` for its own installation, absent when never recorded. */
+  readonly installation?: string | null
   readonly text: string
   readonly at: number
 }
@@ -48,12 +50,27 @@ export class Comments {
       'Pass the thread id (`notre threads list`) or the `notre://<owner>/thread/<id>` link a commit trailer carries.',
     )
 
-  /** One stored row, in the contract's shape. */
-  static readonly toComment = (row: TeamCommentRow): StoredComment => ({
+  /**
+   * One stored row, in the contract's shape, as `self` (this installation's did) answers it: the author's installation is
+   * `null` when it is this one, the way a face names a local person, and absent on a row that never recorded it (M37).
+   */
+  static readonly toComment = (row: TeamCommentRow, self: string): StoredComment => ({
     id: row.id,
     thread: row.thread,
     author: row.author,
+    ...(row.installation === null ? {} : { installation: row.installation === self ? null : row.installation }),
     text: row.text,
     at: row.at,
   })
+
+  /**
+   * A comment the thread's owner answered, as this installation reads it (M37): the owner's `null` is the owner itself,
+   * and this installation becomes `null`, so the same author reads as the same person on both sides. A comment without an
+   * installation (an owner before M37, a row it never recorded) stays without one: nothing tells whose it is.
+   */
+  static readonly fromOwner = (comment: TeamComment, options: { readonly owner: string; readonly self: string }): TeamComment => {
+    if (comment.installation === undefined) return comment
+    const installation = comment.installation ?? options.owner
+    return { ...comment, installation: installation === options.self ? null : installation }
+  }
 }

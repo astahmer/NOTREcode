@@ -20,6 +20,7 @@ import { unreadInbox } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
 
@@ -48,7 +49,23 @@ export const InboxMessage = UiSchema.TaggedEnum({
   Written: {},
   Decided: { notice: Schema.String },
   Refused: { message: Schema.String },
+  /** The pictures of the people the mention and reply rows name, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
+
+/**
+ * Whose picture a row shows (multiplayer M37): the person who wrote what a mention or a reply is about, by id and the
+ * installation they came from; an agent keeps the row's mark, and a row recorded before the writer was kept has none.
+ */
+const writerOf = (item: InboxItem): Person | undefined =>
+  (item.kind === 'mentioned' || item.kind === 'replied') && item.from !== undefined && item.from.kind !== 'agent'
+    ? { id: item.from.id, installation: item.from.installation }
+    : undefined
+
+/** The people the rows name, once each, in the rows' order. */
+const writersOf = (items: ReadonlyArray<InboxItem>): ReadonlyArray<Person> => [
+  ...new Map(items.flatMap(item => writerOf(item) ?? []).map(person => [ProfilePictures.keyOf(person), person] as const)).values(),
+]
 
 export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: InboxFilter }, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -364,6 +381,8 @@ const Definition = Html.component({
     /** Folded rows whose runs are listed. */
     unfolded: Schema.Array(Schema.String),
     view: InboxFilter,
+    /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its mark. */
+    faces: Schema.Record(Schema.String, Schema.String),
   }),
   message: InboxMessage,
   events: IslandEvents,
@@ -394,6 +413,7 @@ export const NotificationInboxNoDeps = Definition.make({
       expanded: [],
       unfolded: [],
       view: 'for-you',
+      faces: {},
     }).run(Load.make({ view: 'for-you' })),
   update: {
     Changed: $ => $.run(Load.make({ view: $.model.view })),
@@ -461,14 +481,18 @@ export const NotificationInboxNoDeps = Definition.make({
     Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make({ view: $.model.view })),
     // The answer in flight did not land: its row asks again (one decision runs at a time, so it is the last settled).
     Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make({ view: $.model.view })),
+    // Each read is the whole answer for the people shown: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('notification-inbox', 'unread', () =>
       unreadInbox.pipe(
         Stream.map(() => InboxMessage.Changed()),
         Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
       ),
     ),
+    // The writers' faces, read again when the rows name other people or a picture may have changed (M37).
+    writersOf(model.items).length !== 0 && ProfilePictures.watch(writersOf(model.items), pictures => InboxMessage.Faces({ pictures })),
   ],
   view: (h, model) => {
     const now = WallClock.currentTimeMillis()
@@ -597,6 +621,8 @@ export const NotificationInboxNoDeps = Definition.make({
       const long = isLong(body)
       const open = model.expanded.includes(item.id)
       const choices = item.reason === undefined ? [] : (item.choices ?? [])
+      const writer = writerOf(item)
+      const picture = writer === undefined ? undefined : model.faces[ProfilePictures.keyOf(writer)]
       return h.li
         .key(item.id)
         .attr('data-inbox-item', item.id)
@@ -618,9 +644,13 @@ export const NotificationInboxNoDeps = Definition.make({
                     .attr('data-dot', waits ? 'waiting' : unread ? 'unread' : 'read')
                     .attr('aria-label', unread ? 'Unread' : undefined)
                     .class(styles.dot, waits && styles.waiting, !(unread || waits) && styles.read),
-                  item.actor === undefined
-                    ? InboxRows.kindMark(h, item.kind)
-                    : askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
+                  // An ask leads with who asks (Linear's inbox, GitHub's notification rows); a mention or a reply with
+                  // who wrote it once their picture is read (M37), else its kind's mark.
+                  item.actor !== undefined
+                    ? askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor)
+                    : picture !== undefined
+                      ? ProfilePictures.face(h, picture)
+                      : InboxRows.kindMark(h, item.kind),
                 ),
               h.span.class(styles.titleLine).children(
                 item.thread === null

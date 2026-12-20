@@ -164,6 +164,11 @@
       "settings": [],
       "proof": [
         {
+          "kind": "unit",
+          "file": "plugins/participants/test/profile-ui.effect.test.ts",
+          "test": "Save reads every open face again; a refused save reads nothing"
+        },
+        {
           "kind": "scene",
           "file": "plugins/participants/test/profile-ui.effect.test.ts",
           "test": "scene: the name you set is in the field, and Save name writes only the name"

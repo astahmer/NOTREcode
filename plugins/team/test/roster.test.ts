@@ -8,6 +8,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamCreate, teamDemote, teamInvite, teamJoin, teamList, teamPeerRoster, teamPromote, teamRemove } from '../src/contracts.ts'
 import { makeMembersPlugin } from '@notrecode/members'
 import { teamPlugin } from '../src/plugin.ts'
+import { memberPerson } from '../src/ui/team.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id.slice(-6)}` })
@@ -105,6 +106,42 @@ describe('team roster over federation', () => {
         )
         assert.isTrue(Exit.isFailure(guarded))
         assert.include(JSON.stringify(guarded), 'forbidden')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // M37 (D101): the Team panel shows this installation's own roster row as a person of this installation, which a joined
+  // team's roster alone cannot tell. `team.list` names the installation it answers from, and that is the joiner's row.
+  it.live(
+    'team.list names the installation it answers from, so a joined team tells which roster row is its own',
+    () =>
+      Effect.gen(function* () {
+        const { a, b, project, owner, bob } = yield* installations('notrecode-team-self-')
+        const created = yield* a.kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(as(owner))
+        const invite = yield* a.kernel.invoke(teamInvite, { team: created.roster.team }).pipe(as(owner))
+        yield* b.kernel.invoke(teamJoin, { url: a.url, code: invite.code, name: 'bob' }).pipe(as(bob))
+
+        const [mine] = yield* a.kernel.invoke(teamList, {}).pipe(as(owner))
+        const [theirs] = yield* b.kernel.invoke(teamList, {}).pipe(as(bob))
+        assert.strictEqual(mine?.self, a.did)
+        if (theirs === undefined) return assert.fail('the joiner lists the team it joined')
+        assert.strictEqual(theirs.self, b.did)
+        assert.isFalse(theirs.own)
+        const members = theirs.signed.roster.members
+        assert.deepStrictEqual(
+          members.filter(member => member.installation === theirs.self).map(member => member.participant),
+          [bob.id],
+          'the joiner’s own row is the one `self` names',
+        )
+        const byId = (x: { readonly id: string }, y: { readonly id: string }) => x.id.localeCompare(y.id)
+        assert.deepStrictEqual(
+          members.map(member => memberPerson(theirs, member)).sort(byId),
+          [
+            { id: owner.id, installation: a.did },
+            { id: bob.id, installation: null },
+          ].sort(byId),
+          'on the joiner, its own row is a local person and the owner a peer',
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

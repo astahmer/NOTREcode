@@ -1,8 +1,9 @@
 import { Subscription } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { Deferred, Effect, Option, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './client.ts'
+import { pageShown } from './visibility.ts'
 
 /**
  * A person's profile picture wherever a plugin draws their face outside presence (owner 2026-12-20: "il y a des zones où
@@ -16,6 +17,12 @@ import { KernelClient } from './client.ts'
  * `faces` (M31) is for a face drawn from a participant id and the installation it came from (a comment's author, a team
  * member): it keeps a picture only when the profile resolve answers is that same person, so a local `lee` never wears
  * the picture of a peer's `lee`, and an agent keeps its own look.
+ *
+ * `watch` (M37) reads again whenever a picture may have changed, so an open card or panel follows a new picture without
+ * being reopened: the participants plugin has no stream of profile changes, so the one signal is cheap and local, a
+ * picture saved on this page (`changed`, which the profile settings run) and the person coming back to the page (its
+ * window focused, its tab shown), where another person's new picture shows. A re-read is one `participants.resolve`;
+ * an unchanged picture is not fetched again (its hash is the same).
  */
 
 type Client = KernelClient['Service']
@@ -98,6 +105,34 @@ const read = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Reco
   )
 }
 
+/** Each open `watch`'s wake-up for a picture saved on this page. */
+const savedHere = new Set<() => void>()
+
+/** Each time a picture saved on this page was saved: every open `watch` reads again. */
+const saved: Stream.Stream<void> = Stream.callback<void>(queue =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const wake = () => {
+        Queue.offerUnsafe(queue, undefined)
+      }
+      savedHere.add(wake)
+      return wake
+    }),
+    wake => Effect.sync(() => savedHere.delete(wake)),
+  ),
+)
+
+/** Tells every open `watch` on this page that a picture may have changed (the profile settings saved one). */
+const changed: Effect.Effect<void> = Effect.sync(() => {
+  for (const wake of savedHere) wake()
+})
+
+/** A focus and a shown tab both fire when the person comes back: one read for the pair. */
+const settle = Duration.millis(100)
+
+/** When a watch reads again: a picture saved here, or the person back on the page, settled into one signal per burst. */
+const again: Stream.Stream<void> = Stream.merge(saved, pageShown).pipe(Stream.debounce(settle))
+
 /** `read`, with profiles that cannot be read answering no picture, so every face stays the one drawn before. */
 const faces = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Record<string, string>> =>
   read(client, people).pipe(Effect.orElseSucceed(() => ({})))
@@ -115,6 +150,17 @@ const styles = {
     pointerEvents: 'none',
     userSelect: 'none',
   }),
+  /** A picture in a line of text (a byline, a row's name): a 20px round face, the comment card's (M31). */
+  face: css.class({
+    display: 'inline-block',
+    flex: 'none',
+    alignSelf: 'center',
+    verticalAlign: 'middle',
+    width: '20px',
+    height: '20px',
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
+  }),
 }
 
 export class ProfilePictures {
@@ -128,8 +174,15 @@ export class ProfilePictures {
   static readonly faces = faces
 
   /**
-   * `faces` as an island's Subscription: it reads while the island shows those people's faces and answers once, keyed by
-   * who they are, so a new person reads again and the same people never do while it lasts. The pictures arrive as
+   * Tells every open `watch` on this page to read again: run it after a picture is saved here (the profile settings do),
+   * so a card or panel already open shows the new picture at once.
+   */
+  static readonly changed = changed
+
+  /**
+   * `faces` as an island's Subscription: it reads while the island shows those people's faces, keyed by who they are, so
+   * a new person reads again. It reads once at the start and again whenever a picture may have changed (`changed`, the
+   * person back on the page), so an open card follows a new picture without being reopened. The pictures arrive as
    * `toMessage`, the whole answer for these people: an island replaces what it had, so a picture its person removed
    * goes on the next read rather than staying until the page reloads. A refused read answers nothing, so the faces an
    * island already drew stay.
@@ -148,11 +201,28 @@ export class ProfilePictures {
               const installation = deps[index + 1]
               if (typeof id === 'string') pairs.push({ id, installation: typeof installation === 'string' ? installation : null })
             }
-            const answer = yield* Effect.option(read(client, pairs))
-            return Option.isSome(answer) ? Stream.make(answer.value) : Stream.empty
+            return Stream.concat(Stream.make(undefined), again).pipe(
+              Stream.mapEffect(() => Effect.option(read(client, pairs))),
+              Stream.filter(Option.isSome),
+              Stream.map(answer => answer.value),
+            )
           }),
         ).pipe(Stream.map(toMessage)),
     )
+
+  /**
+   * A person's picture before their name in a line of text (a discussion's byline, an inbox row, a settings row), drawn
+   * only once it is read: until then, and without one, the line is the name alone, as before (D89). Hidden from assistive
+   * tech, since the name beside it says who it is.
+   */
+  static readonly face = <M>(h: Html.Tags<M>, url: string | undefined) =>
+    url === undefined || url === ''
+      ? null
+      : h.span
+          .class(`${styles.face} ${styles.holder}`)
+          .attr('aria-hidden', 'true')
+          .attr('data-part', 'face')
+          .children(...ProfilePictures.photo(h, url))
 
   /** The picture over a face's initials (the face carries `styles.holder`), or nothing without one. */
   static readonly photo = <M>(h: Html.Tags<M>, url: string | undefined) =>

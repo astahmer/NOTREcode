@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { Effect, Stream } from 'effect'
+import { Effect, Fiber, Option, Stream } from 'effect'
 import { KernelClient } from '../src/client.ts'
 import { ProfilePictures } from '../src/profile-pictures.ts'
 
@@ -27,7 +27,10 @@ const profile = (participant: string, installation: string | null, hash: string 
 })
 
 /** A page connection whose resolve answers `profiles`, and whose picture reads answer bytes except for `broken`. */
-const client = (options: { readonly profiles: ReadonlyArray<ReturnType<typeof profile>> | 'refused'; readonly asked?: Array<unknown> }) =>
+const client = (options: {
+  readonly profiles: ReadonlyArray<ReturnType<typeof profile>> | 'refused' | (() => ReadonlyArray<ReturnType<typeof profile>>)
+  readonly asked?: Array<unknown>
+}) =>
   KernelClient.of({
     participant: { id: 'sam', kind: 'human' },
     invoke: () => Effect.die('pictures are read by operation id'),
@@ -36,7 +39,7 @@ const client = (options: { readonly profiles: ReadonlyArray<ReturnType<typeof pr
       if (operation === 'participants.resolve')
         return options.profiles === 'refused'
           ? Effect.fail(new OperationDenied({ operationId: operation, by: 'guard', reason: 'not allowed' }))
-          : Effect.succeed({ profiles: options.profiles })
+          : Effect.succeed({ profiles: typeof options.profiles === 'function' ? options.profiles() : options.profiles })
       const hash = (input as { readonly hash: string }).hash
       return hash.startsWith('broken')
         ? Effect.fail(new OperationDenied({ operationId: operation, by: 'guard', reason: 'no such picture' }))
@@ -95,20 +98,54 @@ describe('ProfilePictures.faces', () => {
   )
 
   // The answer an island draws from: the whole set for these people, so a removed picture goes; nothing on a refusal.
-  it.effect('watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay', () =>
+  it.live('watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay', () =>
     Effect.gen(function* () {
       const people = [
         { id: 'sam', installation: null },
         { id: 'bea', installation: null },
       ]
-      const run = (connection: KernelClient['Service']) =>
-        ProfilePictures.watch(people, pictures => pictures).stream.pipe(Stream.runCollect, Effect.provideService(KernelClient, connection))
-      assert.deepStrictEqual(yield* run(client({ profiles: [profile('sam', null, 'watch-sam'), profile('bea', null, null)] })), [
-        { 'sam@': 'data:image/png;base64,watch-sam' },
-      ])
+      // The first answer only: the watch then waits for the next time the pictures may have changed.
+      const first = (connection: KernelClient['Service']) =>
+        ProfilePictures.watch(people, pictures => pictures).stream.pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.timeoutOption('200 millis'),
+          Effect.provideService(KernelClient, connection),
+        )
+      assert.deepStrictEqual(
+        yield* first(client({ profiles: [profile('sam', null, 'watch-sam'), profile('bea', null, null)] })),
+        Option.some([{ 'sam@': 'data:image/png;base64,watch-sam' }]),
+      )
       // Sam removed his picture: the read answers nobody, which is what the island draws next.
-      assert.deepStrictEqual(yield* run(client({ profiles: [profile('sam', null, null), profile('bea', null, null)] })), [{}])
-      assert.deepStrictEqual(yield* run(client({ profiles: 'refused' })), [])
+      assert.deepStrictEqual(yield* first(client({ profiles: [profile('sam', null, null), profile('bea', null, null)] })), Option.some([{}]))
+      assert.deepStrictEqual(yield* first(client({ profiles: 'refused' })), Option.none())
+    }),
+  )
+
+  // M37: a picture changed while a card is open shows there without reopening it. A save on this page (the profile
+  // settings) signals every open watch at once; the person coming back to the page (focus, a shown tab) reads again too.
+  it.live('watch reads again when a picture is saved on this page, and only then', () =>
+    Effect.gen(function* () {
+      let hash: string | null = 'live-1'
+      const asked: Array<unknown> = []
+      const connection = client({ asked, profiles: () => [profile('sam', null, hash)] })
+      const answers = yield* ProfilePictures.watch([{ id: 'sam', installation: null }], pictures => pictures).stream.pipe(
+        Stream.take(3),
+        Stream.runCollect,
+        Effect.provideService(KernelClient, connection),
+        Effect.forkChild,
+      )
+      const resolves = () => asked.filter(entry => (entry as { readonly operation: string }).operation === 'participants.resolve').length
+      const until = (count: number) => Effect.sleep('5 millis').pipe(Effect.repeat({ until: () => resolves() >= count }), Effect.timeout('2 seconds'))
+      yield* until(1)
+      yield* Effect.sleep('50 millis')
+      assert.strictEqual(resolves(), 1, 'nothing changed, nothing is read again')
+      hash = 'live-2'
+      yield* ProfilePictures.changed
+      yield* until(2)
+      hash = null
+      yield* ProfilePictures.changed
+      assert.deepStrictEqual(yield* Fiber.join(answers), [{ 'sam@': 'data:image/png;base64,live-1' }, { 'sam@': 'data:image/png;base64,live-2' }, {}])
     }),
   )
 })

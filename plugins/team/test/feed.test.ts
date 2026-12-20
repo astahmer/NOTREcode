@@ -66,6 +66,10 @@ const installations = (prefix: string) =>
     return { a, b, c, project, owner, bob, eve, team: created.roster.team }
   })
 
+/** Comments as `[text, author, installation]`, by text: two comments may share their millisecond. */
+const byText = (comments: ReadonlyArray<{ readonly text: string; readonly author: string; readonly installation?: string | null }>) =>
+  comments.map(comment => [comment.text, comment.author, comment.installation]).sort((left, right) => String(left[0]).localeCompare(String(right[0])))
+
 /** One private, one `team` and one `steerable` thread in the shared project, all created on `a`. */
 const threadsOf = (world: { readonly a: Installation; readonly owner: Participant; readonly project: string; readonly team: string }) =>
   Effect.gen(function* () {
@@ -149,6 +153,41 @@ describe('team space over federation', () => {
         )
         const agentView = yield* world.a.kernel.invoke(messagesList, { thread: shared.id }).pipe(as(world.owner))
         assert.notInclude(JSON.stringify(agentView), 'Looks good to me', 'a comment never becomes a thread message')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // M37: a comment's face is read by its author's id and installation, so each side answers where the author came from.
+  it.live(
+    'a comment names the installation its author came from, as each reader sees it',
+    () =>
+      Effect.gen(function* () {
+        const world = yield* installations('notrecode-team-comment-faces-')
+        const { shared, resourceOf } = yield* threadsOf(world)
+        yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
+
+        const written = yield* world.b.kernel.invoke(teamComment, { thread: resourceOf(shared.id), text: 'From bob' }).pipe(as(world.bob))
+        assert.strictEqual(written.installation, null, 'the teammate’s own comment is one of this installation, on its side')
+        yield* world.a.kernel.invoke(teamComment, { thread: shared.id, text: 'From the owner' }).pipe(as(world.owner))
+
+        const owners = yield* world.a.kernel.invoke(teamComments, { thread: shared.id }).pipe(as(world.owner))
+        assert.deepStrictEqual(
+          byText(owners.comments),
+          [
+            ['From bob', world.bob.id, world.b.did],
+            ['From the owner', world.owner.id, null],
+          ],
+          'on the owner, the teammate came from their installation and the owner’s own comment from this one',
+        )
+        const theirs = yield* world.b.kernel.invoke(teamComments, { thread: resourceOf(shared.id) }).pipe(as(world.bob))
+        assert.deepStrictEqual(
+          byText(theirs.comments),
+          [
+            ['From bob', world.bob.id, null],
+            ['From the owner', world.owner.id, world.a.did],
+          ],
+          'on the teammate, the same comments read from where it sits',
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

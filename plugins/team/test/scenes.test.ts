@@ -1,4 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
@@ -53,6 +55,26 @@ describe('the Team scenes', () => {
       const answer = yield* kernel.client.invoke(teamComments, { thread: feed.rows[0]?.thread ?? '' })
       assert.lengthOf(answer.comments, 2)
       assert.isTrue(answer.comments.every(comment => comment.thread === feed.rows[0]?.thread))
+    }),
+  )
+
+  it.effect('members and note authors wear their pictures, each read as the panel reads it: its own person, or a peer by installation', () =>
+    Effect.gen(function* () {
+      const populated = kernelFor('team-populated')
+      const owned = yield* ProfilePictures.faces(KernelClient.of(populated.client), [
+        { id: 'pat', installation: null },
+        { id: 'ada', installation: 'did:key:z6MkAda' },
+        { id: 'grace', installation: 'did:key:z6MkGrace' },
+      ])
+      assert.deepStrictEqual(Object.keys(owned).sort(), ['ada@did:key:z6MkAda', 'grace@did:key:z6MkGrace', 'pat@'])
+      assert.isTrue(Object.values(owned).every(url => url.startsWith('data:image/png;base64,')))
+      const commented = kernelFor('team-comments')
+      const authors = yield* ProfilePictures.faces(KernelClient.of(commented.client), [
+        { id: 'grace', installation: null },
+        { id: 'pat', installation: 'did:key:z6MkPatKey' },
+      ])
+      assert.deepStrictEqual(Object.keys(authors).sort(), ['grace@', 'pat@did:key:z6MkPatKey'])
+      assert.deepStrictEqual([...populated.refusedCalls(), ...commented.refusedCalls()], [])
     }),
   )
 })

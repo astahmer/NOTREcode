@@ -111,6 +111,11 @@ export const TeamView = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   /** The roster's members grouped by person, so one person's two installations read as one line. Absent before roster v2. */
   people: Schema.optionalKey(Schema.Array(TeamPerson)),
+  /**
+   * This installation's did, so a reader tells which roster row is its own on a team it joined (M37: that row's face is a
+   * person of this installation). Absent from a server before M37.
+   */
+  self: Schema.optionalKey(Schema.String),
 })
 export type TeamView = typeof TeamView.Type
 
@@ -456,6 +461,11 @@ export const TeamComment = Schema.Struct({
   thread: ResourceId,
   /** The participant id that wrote it, on the installation it came from. */
   author: Schema.String,
+  /**
+   * The installation the author came from, as the reader sees it: `null` for the reader's own, absent on a comment left
+   * before it was recorded (M37). With `author` it names the person whose picture the comment shows, never a guess.
+   */
+  installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
   text: Schema.String,
   at: Schema.Int,
 })
