@@ -30,12 +30,15 @@ const environment = (tokenEnv: string) =>
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Readonly<Record<string, string | undefined>> => ({})))
 
-/** `tui.mouse` from the installation's config.json; unreadable means unset (the default, on). */
-const mouseSetting = Effect.gen(function* () {
+/**
+ * The installation config.json's `tui` section: `tui.mouse` (unset means on) and `tui.statusItems`, which this command
+ * hands the loop as the thin entry does, so the sharing chip draws whichever way `notre tui` starts. Unreadable means unset.
+ */
+const tuiSection = Effect.gen(function* () {
   const paths = yield* runtimePaths({ project: null })
   const installation = yield* loadInstallation({ home: paths.home })
 
-  return installation.value.tui?.mouse
+  return installation.value.tui
 }).pipe(Effect.orElseSucceed(() => undefined))
 
 /**
@@ -136,7 +139,9 @@ export const tui = Effect.fn('cli tui')(function* (options: TuiOptions) {
   if (parsed._tag === 'Help') return yield* (yield* Output).line(usage)
   if (parsed._tag === 'Invalid') return yield* cliErrors.failure(parsed.message, 'Run `notre tui --help` for the flags.', 'invalid_value')
   const settings = parsed.options
-  const mouse = mouseEnabled({ flag: settings.mouse, setting: yield* mouseSetting, env })
+  const section = yield* tuiSection
+  const mouse = mouseEnabled({ flag: settings.mouse, setting: section?.mouse, env })
+  const statusItems = section?.statusItems ?? []
   const url = settings.url
   // `--hot` swaps this process's screen modules: a remote server's screens are its build, so the pair cannot mean
   // anything, and saying so here beats a TUI that silently ignores one of the two flags.
@@ -152,7 +157,7 @@ export const tui = Effect.fn('cli tui')(function* (options: TuiOptions) {
       try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'notre tui' } }),
       catch: connectFailure(url),
     })
-    return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput, editor: processEditor(env) }).pipe(
+    return yield* runTui({ connection: client.effect, color: settings.color, mouse, statusItems, input: processInput, editor: processEditor(env) }).pipe(
       Effect.ensuring(client.effect.close),
       Effect.provide(rawTerminal),
     )
@@ -160,7 +165,7 @@ export const tui = Effect.fn('cli tui')(function* (options: TuiOptions) {
   return yield* withCliRuntime(({ kernel, runtime, project }) => {
     const participant = runtime.config.participant
     const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
-    const base = { connection, color: settings.color, mouse, input: processInput, editor: processEditor(env) }
+    const base = { connection, color: settings.color, mouse, statusItems, input: processInput, editor: processEditor(env) }
     const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(rawTerminal))
     // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
     if (settings.hot !== true) return run(undefined)
