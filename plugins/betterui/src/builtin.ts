@@ -1,4 +1,3 @@
-import { Schema } from 'effect'
 import { BetterUiOptions } from './options.ts'
 
 /**
@@ -12,8 +11,9 @@ export const betteruiBuiltin = {
   enabledByDefault: true,
   config: BetterUiOptions,
   manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'BetterUI' },
-  load: async (config?: unknown) => {
+  // The runtime decodes `config` against `BetterUiOptions` before it calls `load` (`builtin()`, packages/runtime).
+  load: async (config: BetterUiOptions) => {
     const { betteruiPlugin } = await import('./index.ts')
-    return [betteruiPlugin(Schema.decodeUnknownSync(BetterUiOptions)(config ?? {}))]
+    return [betteruiPlugin(config)]
   },
 }

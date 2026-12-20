@@ -27,7 +27,10 @@ const PreviewModel = Schema.Struct({
 /** `root` is any evaluated value (the tagged values are JSON); `locked` draws it as an answered card. */
 export const previewOf = (root: Value, options: { readonly locked?: boolean; readonly answered?: ReadonlyArray<string> } = {}) =>
   Html.component({ name: 'BetterUiPreview', model: PreviewModel, message: PreviewMessage }).make({
-    init: $ => $.set({ root: root as Schema.Json, locked: options.locked ?? false, answered: options.answered ?? [], ui: {}, log: [] }),
+    init: $ =>
+      // SAFETY: every Value is plain JSON data (lang/types.ts): its tagged values are records of strings and Values,
+      // with no functions, classes or cycles; only their interface types lack the index signature `Schema.Json` asks for.
+      $.set({ root: root as Schema.Json, locked: options.locked ?? false, answered: options.answered ?? [], ui: {}, log: [] }),
     update: {
       SetUi: ($, { key, value }) => $.set({ ...$.model, ui: { ...$.model.ui, [key]: value } }),
       Logged: ($, { entry }) => $.set({ ...$.model, log: [...$.model.log, entry] }),
@@ -51,7 +54,7 @@ export const previewOf = (root: Value, options: { readonly locked?: boolean; rea
               bind: (binding, value) => PreviewMessage.Logged({ entry: JSON.stringify({ bind: binding.name, scope: binding.scope, value }) }),
               copy: copied => PreviewMessage.Logged({ entry: JSON.stringify({ copy: copied }) }),
             },
-            model.root as Value,
+            model.root,
             'root',
           ),
         ),

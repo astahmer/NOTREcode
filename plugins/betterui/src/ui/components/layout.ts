@@ -3,10 +3,12 @@ import type { Html } from '@effect/ui/html'
 import { Button, Collapsible, CollapsibleEvents, Tabs, TabsEvents } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { isBinding, isComponent, list, number, text, truthy, unbind } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { BindingValue, Json, Value } from '../../lang/types.ts'
 import type { Drawn, RenderContext, Renderers } from '../render-types.ts'
 import { type Board, badge, boardOf, type Child, icon, isList, moveCard, peelOptions, titled, toneOf } from './content-rich.ts'
+
+const { isBinding, isComponent, list, number, text, truthy, unbind } = Coerce
 
 /**
  * The layout components, ported from `rune-betterui` `components.js` (MIT): Card, Section, Columns, Grid, Row, Group,

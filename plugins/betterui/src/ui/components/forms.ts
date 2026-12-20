@@ -1,6 +1,8 @@
 import { Record } from 'effect'
-import { formatNumber, isBinding, isComponent, isOptions, isRecord, list, number, text, unbind } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { BindingValue, ComponentValue, Json, Value } from '../../lang/types.ts'
+
+const { formatNumber, isBinding, isComponent, isList, isOptions, isRecord, list, number, text, unbind } = Coerce
 
 /**
  * Field rules, validation and the form wiring the input components share, ported from `rune-betterui`
@@ -42,9 +44,6 @@ export interface SubmitMark {
 /** The components a form checks: upstream registers these (with rules) in every enclosing form. */
 const FIELD_NAMES = new Set(['Input', 'TextField', 'TextArea', 'Select', 'Stepper', 'MultiSelect'])
 const SCOPE_NAMES = new Set(['Form', 'Wizard'])
-
-/** A list value, typed as one (`Array.isArray` alone narrows a `Value` to `any[]`). */
-const isList = (value: Value | undefined): value is ReadonlyArray<Value> => Array.isArray(value)
 
 /** Arguments with a form's mark split off, when there was one. */
 interface Marked<Mark> {

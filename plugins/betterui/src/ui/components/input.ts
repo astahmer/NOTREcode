@@ -6,10 +6,12 @@ import { choiceMark } from '@notrecode/web-plugin/choice-mark'
 import { classes } from '@notrecode/web-plugin/design'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { switchTrack } from '@notrecode/web-plugin/switch'
-import { formatNumber, isAction, isBinding, isComponent, isOptions, list, number, text, truthy, unbind } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { BindingValue, Json, Value } from '../../lang/types.ts'
 import type { RenderContext, Renderer, Renderers } from '../render-types.ts'
 import { Forms } from './forms.ts'
+
+const { formatNumber, isAction, isBinding, isComponent, isList, isOptions, list, number, text, truthy, unbind } = Coerce
 
 /**
  * The input and choice components, ported from `rune-betterui` `components.js` (MIT): buttons, choices, fields, the
@@ -163,9 +165,6 @@ const styles = {
 }
 
 // ---------------------------------------------------------------- shared helpers
-
-/** A list value, typed as one (`Array.isArray` alone narrows a `Value` to `any[]`). */
-const isList = (value: Value | undefined): value is ReadonlyArray<Value> => Array.isArray(value)
 
 const domId = (key: string): string => `betterui-${key.replace(/[^A-Za-z0-9_-]/gu, '-')}`
 

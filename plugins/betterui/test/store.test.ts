@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Effect, Exit } from 'effect'
+import { Cause, Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
@@ -26,9 +26,9 @@ const database = temporaryDatabase('betterui.db')
 const program = (title: string) => `root = Card("${title}", [Text("hello")])`
 const failure = <A, E>(exit: Exit.Exit<A, E>): E => {
   if (Exit.isSuccess(exit)) throw new Error('expected a failure')
-  const error = exit.cause.reasons.find(reason => reason._tag === 'Fail')
+  const error = exit.cause.reasons.find(Cause.isFailReason)
   if (error === undefined) throw new Error('expected a typed failure')
-  return error.error as E
+  return error.error
 }
 
 describe('betterui.check', () => {
@@ -81,7 +81,7 @@ describe('betterui card state', () => {
       const stale = yield* Effect.exit(kernel.invoke(betteruiStatePut, { ...key, expectedRevision: 0, locked: false }))
       const conflict = failure(stale)
       assert.instanceOf(conflict, BetterUiConflict)
-      assert.deepStrictEqual((conflict as BetterUiConflict).current, written, 'the conflict carries the current state')
+      assert.deepStrictEqual(conflict.current, written, 'the conflict carries the current state')
 
       const other = yield* kernel.invoke(betteruiStateGet, { threadId: 't1', cardKey: 'id:second' })
       assert.deepStrictEqual(other.shared, { vars: { team: 'blue' }, initials: {} }, 'shared state is per thread, across cards')
@@ -167,7 +167,7 @@ describe('betterui saved cards', () => {
       yield* kernel.invoke(betteruiSavedSave, { source: program('Two') })
       const refused = failure(yield* Effect.exit(kernel.invoke(betteruiSavedSave, { source: program('Three') })))
       assert.instanceOf(refused, BetterUiStorageFailure)
-      assert.include((refused as BetterUiStorageFailure).hint, 'delete')
+      assert.include(refused.hint, 'delete')
       const refreshed = yield* kernel.invoke(betteruiSavedSave, { source: program('One'), title: 'Uno' })
       assert.strictEqual(refreshed.title, 'Uno')
     }).pipe(Effect.provide(database)),

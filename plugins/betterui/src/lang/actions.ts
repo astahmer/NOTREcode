@@ -1,6 +1,8 @@
-import { isAction, list, text, toJson, truthy } from './coerce.ts'
+import { Coerce } from './coerce.ts'
 import { Helpers, Machine, type MutableScope } from './evaluate.ts'
 import type { ActionEffect, ActionOutcome, ActionValue, Ast, BindingValue, Json, ProgramState, Program, Value } from './types.ts'
+
+const { isAction, list, text, toJson, truthy } = Coerce
 
 /**
  * The actions a press runs, ported from `rune-betterui` `init.js` `run` (MIT): `set`, `reset`, `toggle`, `push`,

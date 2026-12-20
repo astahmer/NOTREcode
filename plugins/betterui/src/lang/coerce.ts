@@ -6,34 +6,37 @@ import type { ActionValue, BindingValue, ComponentValue, Json, Value } from './t
  * `Metric("Orders", 1284)` draw the same.
  */
 
-export const isRecord = (value: unknown): value is { readonly [key: string]: Value } => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isRecord = (value: unknown): value is { readonly [key: string]: Value } => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export const isComponent = (value: unknown): value is ComponentValue => isRecord(value) && value['_tag'] === 'Component'
-export const isAction = (value: unknown): value is ActionValue => isRecord(value) && value['_tag'] === 'Action'
-export const isBinding = (value: unknown): value is BindingValue => isRecord(value) && value['_tag'] === 'Binding'
+const isComponent = (value: unknown): value is ComponentValue => isRecord(value) && value['_tag'] === 'Component'
+const isAction = (value: unknown): value is ActionValue => isRecord(value) && value['_tag'] === 'Action'
+const isBinding = (value: unknown): value is BindingValue => isRecord(value) && value['_tag'] === 'Binding'
+
+/** A list from the program: `Array.isArray` alone narrows a `Value` to `any[]`. */
+const isList = (value: Value | undefined): value is ReadonlyArray<Value> => Array.isArray(value)
 
 /** A plain map from the program (`{striped: true}`): not a component, action or binding. */
-export const isOptions = (value: unknown): value is { readonly [key: string]: Value } =>
+const isOptions = (value: unknown): value is { readonly [key: string]: Value } =>
   isRecord(value) && !isComponent(value) && !isAction(value) && !isBinding(value)
 
 /** A binding's current value; any other value as it is. */
-export const unbind = (value: Value | undefined): Value => (isBinding(value) ? value.value : (value ?? null))
+const unbind = (value: Value | undefined): Value => (isBinding(value) ? value.value : (value ?? null))
 
 /** A number as the card prints it: whole numbers as they are, others rounded to two decimals. */
-export const formatNumber = (n: number): string => {
+const formatNumber = (n: number): string => {
   if (!Number.isFinite(n)) return '0'
   if (Number.isInteger(n)) return String(n)
   return String(Math.round(n * 100) / 100)
 }
 
 /** A value as text: `null` → `''`, numbers formatted, lists joined with `, `, maps and components → `''`. */
-export const text = (value: Value | undefined): string => {
+const text = (value: Value | undefined): string => {
   const v = unbind(value)
   if (v === null) return ''
   if (typeof v === 'number') return formatNumber(v)
   if (typeof v === 'string') return v
   if (typeof v === 'boolean') return String(v)
-  if (Array.isArray(v)) return v.map(item => text(item as Value)).join(', ')
+  if (isList(v)) return v.map(item => text(item)).join(', ')
   return ''
 }
 
@@ -42,7 +45,7 @@ export const text = (value: Value | undefined): string => {
  * `1,240.50` are 1240.5); with only a comma it is decimal (`12,5` → 12.5) unless it groups thousands (`1,240` → 1240).
  * Currency, percent signs and spaces are ignored. Anything unreadable is 0.
  */
-export const number = (value: Value | undefined): number => {
+const number = (value: Value | undefined): number => {
   let v: unknown = unbind(value)
   if (typeof v === 'string') {
     let s = v.replace(/−/gu, '-').replace(/[$€%\s]/gu, '')
@@ -70,21 +73,38 @@ export const number = (value: Value | undefined): number => {
 }
 
 /** A value as a list: a list as it is, `null` as `[]`, anything else as a list of one. */
-export const list = (value: Value | undefined): ReadonlyArray<Value> => {
+const list = (value: Value | undefined): ReadonlyArray<Value> => {
   const v = unbind(value)
-  return Array.isArray(v) ? (v as ReadonlyArray<Value>) : v === null ? [] : [v]
+  return isList(v) ? v : v === null ? [] : [v]
 }
 
 /** Whether a value counts as true in a condition (JavaScript truthiness, as upstream). */
-export const truthy = (value: Value | undefined): boolean => Boolean(unbind(value))
+const truthy = (value: Value | undefined): boolean => Boolean(unbind(value))
 
 /** A value with every component, action and binding stripped to JSON: what state may hold. */
-export const toJson = (value: Value | undefined): Json => {
+const toJson = (value: Value | undefined): Json => {
   const v = unbind(value)
   if (v === null || typeof v !== 'object') return v
-  if (Array.isArray(v)) return v.map(item => toJson(item as Value))
+  if (isList(v)) return v.map(item => toJson(item))
   if (isComponent(v) || isAction(v)) return null
   const out: Record<string, Json> = {}
   for (const [key, item] of Object.entries(v)) out[key] = toJson(item)
   return out
+}
+
+/** The coercions as one namespace: importers destructure what they read (`const { text, list } = Coerce`). */
+export class Coerce {
+  static readonly isRecord = isRecord
+  static readonly isComponent = isComponent
+  static readonly isAction = isAction
+  static readonly isBinding = isBinding
+  static readonly isList = isList
+  static readonly isOptions = isOptions
+  static readonly unbind = unbind
+  static readonly formatNumber = formatNumber
+  static readonly text = text
+  static readonly number = number
+  static readonly list = list
+  static readonly truthy = truthy
+  static readonly toJson = toJson
 }

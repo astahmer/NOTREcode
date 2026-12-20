@@ -1,9 +1,12 @@
 import type { CheckResult } from './contracts.ts'
-import { isAction, isBinding, isComponent, isRecord, text } from './lang/coerce.ts'
+import { Coerce } from './lang/coerce.ts'
 import { evaluateProgram } from './lang/evaluate.ts'
 import { parseProgram } from './lang/parse.ts'
 import { emptyScope, type Value } from './lang/types.ts'
-import { canonicalName } from './ui/registry.ts'
+import { Catalog } from './ui/registry.ts'
+
+const { canonicalName } = Catalog
+const { isAction, isBinding, isComponent, isList, isRecord, text } = Coerce
 
 /**
  * What `betterui.check` answers, and what a pin needs to know about a program, without drawing it: parse, evaluate
@@ -20,8 +23,8 @@ interface Walk {
 /** Every component name reachable from `value`, canonical names and unknown names apart, each once, in first-use order. */
 const walk = (value: Value | undefined, into: Walk): void => {
   if (value === undefined || value === null || typeof value !== 'object') return
-  if (Array.isArray(value)) {
-    for (const item of value as ReadonlyArray<Value>) walk(item, into)
+  if (isList(value)) {
+    for (const item of value) walk(item, into)
     return
   }
   if (isAction(value) || isBinding(value)) return
@@ -33,13 +36,13 @@ const walk = (value: Value | undefined, into: Walk): void => {
     for (const arg of value.args) walk(arg, into)
     return
   }
-  if (isRecord(value)) for (const item of Object.values(value)) walk(item as Value, into)
+  if (isRecord(value)) for (const item of Object.values(value)) walk(item, into)
 }
 
 /** Whether `value` draws a catalog component: the root itself, or a component in a list at the root (maps draw nothing). */
 const draws = (value: Value | undefined): boolean => {
   if (value === undefined || value === null || typeof value !== 'object') return false
-  if (Array.isArray(value)) return (value as ReadonlyArray<Value>).some(draws)
+  if (isList(value)) return value.some(draws)
   return isComponent(value) && canonicalName(value.name) !== null
 }
 
@@ -70,7 +73,7 @@ export class ProgramCheck {
   }
 
   /** What a pin stores beside the program: whether it draws anything at all, and the title it is listed under. */
-  static readonly summary = (source: string): { readonly draws: boolean; readonly title: string } => {
+  static readonly summary = (source: string) => {
     const evaluation = evaluateProgram(parseProgram(source), { card: emptyScope, shared: emptyScope })
     return { draws: draws(evaluation.root), title: titleOf(evaluation.root) }
   }

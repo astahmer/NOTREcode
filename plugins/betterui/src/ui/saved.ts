@@ -14,7 +14,8 @@ import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/pane
 import { Effect, Layer, Schema } from 'effect'
 import { betteruiSavedList, betteruiSavedRemove, betteruiSavedSave, SavedCard } from '../contracts.ts'
 import { evaluateProgram } from '../lang/evaluate.ts'
-import { CardChrome, chromeClasses, CardState } from './card-chrome.ts'
+import type { Value } from '../lang/types.ts'
+import { chromeClasses, expandDialog, CardState } from './card-chrome.ts'
 import { renderValue } from './render.ts'
 
 /**
@@ -96,7 +97,6 @@ export class LoadSaved extends Command.Service<LoadSaved>()('betterui/SavedLoad'
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-
       return ({ search }: { readonly search: string }) =>
         client.invoke(betteruiSavedList, search.trim() === '' ? {} : { search: search.trim() }).pipe(
           Effect.match({
@@ -115,7 +115,6 @@ export class AskRemove extends Command.Service<AskRemove>()('betterui/SavedAskRe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
-
       return ({ id, title }: { readonly id: string; readonly title: string }) =>
         askPerson<SavedMessage>(dialogs, {
           plugin: 'betterui',
@@ -135,7 +134,6 @@ export class RemoveSaved extends Command.Service<RemoveSaved>()('betterui/SavedR
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-
       return ({ id }: { readonly id: string }) =>
         client.invoke(betteruiSavedRemove, { id, confirm: true }).pipe(
           Effect.match({
@@ -151,7 +149,6 @@ export class ImportCard extends Command.Service<ImportCard>()('betterui/SavedImp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-
       return ({ source }: { readonly source: string }) =>
         client.invoke(betteruiSavedSave, { source }).pipe(
           Effect.match({
@@ -192,7 +189,7 @@ const readOnly = SavedDef.fragment((h, model: SavedModel, card: SavedCard) => {
       bind: () => SavedMessage.Ignored(),
       copy: text => SavedMessage.CopyText({ text }),
     },
-    evaluation.root,
+    evaluation.root as Value,
     `saved/${card.id}`,
   )
   return drawn.length === 0 ? [h.pre.class(chromeClasses.code).children(card.source)] : drawn
@@ -381,7 +378,7 @@ export const SavedNoDeps = SavedDef.make({
                 .class(panelClasses.list)
                 .attr('data-betterui-saved-list', '')
                 .children(...model.cards.map(card => row(h, model, card))),
-        CardChrome.expandDialog(h, {
+        expandDialog(h, {
           key: 'betterui-saved-open',
           open: open !== undefined,
           title: open?.title ?? 'Saved card',

@@ -4,10 +4,12 @@ import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { searchField } from '@notrecode/web-plugin/search-field'
-import { isComponent, isOptions, isRecord, list, number, text, unbind } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { Json, Value } from '../../lang/types.ts'
 import type { RenderContext, Renderers } from '../render-types.ts'
 import { Chart } from './charts.ts'
+
+const { isComponent, isOptions, isRecord, list, number, text, unbind } = Coerce
 
 /**
  * `Table` and `DataTable`, ported from `rune-betterui` `components.js` (MIT). A table sits in a box of its own that

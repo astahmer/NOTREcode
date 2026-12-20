@@ -1,11 +1,13 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the seam layout.ts and content.ts share: pure readers of a program's arguments (tones, icons, URLs, pairs, boards), each picked by name where a component draws; a namespace class would only add a level between a renderer and the word it reads. */
+
+const { isComponent, isOptions, isRecord, list, text } = Coerce
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
-import { isComponent, isOptions, isRecord, list, text } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { Value } from '../../lang/types.ts'
 import type { RenderContext } from '../render-types.ts'
 

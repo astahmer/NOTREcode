@@ -1,6 +1,6 @@
 import type { Migration } from '@notrecode/storage'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Record, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SqlError } from 'effect/sql/SqlError'
 import { ProgramCheck } from './check.ts'
@@ -93,7 +93,7 @@ const storageFailure = (cause: { readonly message: string }) =>
 const withoutSecrets = (scope: ScopeState, secrets: ReadonlyArray<string>): ScopeState => {
   if (secrets.length === 0) return scope
   const names = new Set(secrets.map(name => name.replace(/^[$@]/u, '')))
-  const keep = (vars: ScopeState['vars']) => Object.fromEntries(Object.entries(vars).filter(([name]) => !names.has(name)))
+  const keep = (vars: ScopeState['vars']) => Record.filter(vars, (_, name) => !names.has(name))
   return { vars: keep(scope.vars), initials: keep(scope.initials) }
 }
 
@@ -136,6 +136,7 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
       )
       const shared = yield* sql`SELECT shared FROM betterui_shared WHERE thread_id = ${threadId}`.pipe(Effect.flatMap(decodeShared))
       const card = cards[0]
+
       return {
         threadId,
         cardKey,
@@ -155,6 +156,8 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
 
   /** Runs `body` in one write transaction; SQL and decoding failures become one storage failure, decisions pass through. */
   const inTransaction = <A, E>(body: Effect.Effect<A, E>): Effect.Effect<A, Exclude<E, SqlError | Schema.SchemaError> | BetterUiStorageFailure> =>
+    // SAFETY: the mapError turns every SqlError and SchemaError into a storage failure, so neither stays in the error
+    // channel; TypeScript cannot narrow the generic `E` through the `instanceof` and `isSchemaError` checks.
     body.pipe(
       sql.withTransaction,
       Effect.mapError(error => (error instanceof SqlError || Schema.isSchemaError(error) ? storageFailure(error) : error)),
@@ -190,6 +193,7 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
         if (input.shared !== undefined)
           yield* sql`INSERT INTO betterui_shared (thread_id, shared, updated_at) VALUES (${input.threadId}, ${encodeScope(next.shared)}, ${at})
             ON CONFLICT (thread_id) DO UPDATE SET shared = excluded.shared, updated_at = excluded.updated_at`
+
         return next
       }),
     )
@@ -233,6 +237,7 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
         const card: SavedCard = { id: `sv-${WallClock.randomId()}`, title, source: input.source, vars, threadId, createdAt: yield* Clock.currentTimeMillis }
         yield* sql`INSERT INTO betterui_saved (id, title, source, vars, thread_id, created_at)
           VALUES (${card.id}, ${card.title}, ${card.source}, ${encodeVars(card.vars)}, ${card.threadId}, ${card.createdAt})`
+
         return card
       }),
     )
@@ -247,6 +252,7 @@ export const makeStore = (sql: SqlClient.SqlClient, options: { readonly maxSaved
             hint: 'list the saved cards with betterui.saved.list and use one of their ids; it may have been deleted already',
           })
         yield* sql`DELETE FROM betterui_saved WHERE id = ${input.id}`
+
         return { removed: input.id }
       }),
     )

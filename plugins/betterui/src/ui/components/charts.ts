@@ -2,9 +2,11 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { srOnly } from '@notrecode/web-plugin/design'
-import { formatNumber, isComponent, isOptions, list, number, text, unbind } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { Value } from '../../lang/types.ts'
 import type { Renderers } from '../render-types.ts'
+
+const { formatNumber, isComponent, isOptions, list, number, text, unbind } = Coerce
 
 /**
  * The SVG chart engine and the chart renderers, ported from `rune-betterui` `charts.js` and the chart parts of

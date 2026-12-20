@@ -1,20 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import {
-  type ActionValue,
-  type ComponentValue,
-  emptyScope,
-  evaluateProgram,
-  isAction,
-  isBinding,
-  isComponent,
-  isRecord,
-  list,
-  parseProgram,
-  type Program,
-  type ProgramState,
-  runAction,
-  type Value,
-} from '../src/lang/index.ts'
+import { runAction } from '../src/lang/actions.ts'
+import { Coerce } from '../src/lang/coerce.ts'
+import { evaluateProgram } from '../src/lang/evaluate.ts'
+import { parseProgram } from '../src/lang/parse.ts'
+import { type ActionValue, type ComponentValue, emptyScope, type Program, type ProgramState, type Value } from '../src/lang/types.ts'
+
+const { isAction, isBinding, isComponent, isRecord, list } = Coerce
 
 /**
  * The sample programs of `rune-betterui` `betterui/test/programs/*.txt` (MIT, v0.7.3), copied so the tests run

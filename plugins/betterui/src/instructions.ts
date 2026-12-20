@@ -2,7 +2,9 @@ import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Effect } from 'effect'
-import { catalogNames } from './ui/registry.ts'
+import { Catalog } from './ui/registry.ts'
+
+const { names: catalogNames } = Catalog
 
 /**
  * The one paragraph every thread's instructions carry while BetterUI is on: when a ```betterui fence helps and when

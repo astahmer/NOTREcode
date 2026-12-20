@@ -4,7 +4,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { markdownNodes } from '@notrecode/web-plugin/markdown'
 import { codeBar, codeBlock, codeFrame, diffBlock, diffRow, prose } from '@notrecode/web-plugin/markdown-blocks'
-import { isAction, isComponent, isRecord, list, number, text } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { ActionValue, Value } from '../../lang/types.ts'
 import type { Drawn, RenderContext, Renderers } from '../render-types.ts'
 import {
@@ -26,6 +26,8 @@ import {
   toneOf,
   unifiedDiff,
 } from './content-rich.ts'
+
+const { isAction, isComponent, isRecord, list, number, text } = Coerce
 
 /**
  * The content components, ported from `rune-betterui` `components.js` (MIT): Text, Markdown, Rich, Code, DiffCard,

@@ -56,7 +56,6 @@ const mount = (kernel: KernelShape) =>
     )
     yield* BrowserHost.mountEffect(saved.component, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, clientOf(kernel)))
     yield* settled(element, () => element.querySelector('[data-betterui-saved-panel]')?.getAttribute('aria-busy') === 'false')
-
     return element
   })
 

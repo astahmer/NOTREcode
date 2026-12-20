@@ -4,11 +4,13 @@ import { Button, Progress } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { srOnly } from '@notrecode/web-plugin/design'
-import { formatNumber, isAction, isComponent, isOptions, list, number, text, unbind } from '../../lang/coerce.ts'
+import { Coerce } from '../../lang/coerce.ts'
 import type { Value } from '../../lang/types.ts'
 import type { RenderContext, Renderers } from '../render-types.ts'
 import { Chart, chartRenderers, markTones, textTones, type Tone } from './charts.ts'
 import { tableRenderers } from './table.ts'
+
+const { formatNumber, isAction, isComponent, isOptions, list, number, text, unbind } = Coerce
 
 /**
  * Figures, meters, lists of shares, products, tickers and the weather, ported from `rune-betterui` `components.js`

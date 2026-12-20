@@ -1,5 +1,7 @@
-import { formatNumber, isAction, isBinding, isComponent, isRecord, list, number, text, toJson, truthy } from './coerce.ts'
+import { Coerce } from './coerce.ts'
 import type { Ast, Diagnostic, Evaluation, Json, Program, ProgramState, Scope, Statement, Value } from './types.ts'
+
+const { formatNumber, isAction, isBinding, isComponent, isRecord, list, number, text, toJson, truthy } = Coerce
 
 // ---------------------------------------------------------------- helpers
 

@@ -106,7 +106,6 @@ const mount = (kernel: KernelShape, params: { readonly threadId: string; readonl
     yield* BrowserHost.mountEffect(island, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, clientOf(kernel)))
     // Loaded: the stored state was read, so presses are live.
     yield* settled(element, () => element.querySelector('[data-betterui-card-island]')?.getAttribute('aria-busy') === 'false')
-
     return element
   })
 

@@ -1,8 +1,11 @@
 import type { View } from '@effect/ui'
-import { isComponent, text } from '../lang/coerce.ts'
+import { Coerce } from '../lang/coerce.ts'
 import type { Value } from '../lang/types.ts'
-import { rendererOf } from './registry.ts'
+import { Catalog } from './registry.ts'
 import type { Drawn, RenderContext } from './render-types.ts'
+
+const { rendererOf } = Catalog
+const { isComponent, isList, text } = Coerce
 
 /**
  * Draws an evaluated value through the catalog. A component draws through its renderer with a context whose `path`
@@ -13,12 +16,14 @@ import type { Drawn, RenderContext } from './render-types.ts'
 
 type Host<M> = Omit<RenderContext<M>, 'render' | 'path'>
 
-const flatten = <M>(drawn: Drawn<M>): ReadonlyArray<View.Content<M> | string> =>
-  drawn === null ? [] : Array.isArray(drawn) ? (drawn as ReadonlyArray<View.Content<M> | string>) : [drawn as View.Content<M> | string]
+/** A renderer's several nodes: `Array.isArray` alone narrows a `Drawn` to `any[]` (a node or text is never an array). */
+const isDrawnList = <M>(drawn: Drawn<M>): drawn is ReadonlyArray<View.Content<M> | string> => Array.isArray(drawn)
+
+const flatten = <M>(drawn: Drawn<M>): ReadonlyArray<View.Content<M> | string> => (drawn === null ? [] : isDrawnList(drawn) ? drawn : [drawn])
 
 export const renderValue = <M>(host: Host<M>, value: Value | undefined, path: string): ReadonlyArray<View.Content<M> | string> => {
   if (value === undefined || value === null) return []
-  if (Array.isArray(value)) return value.flatMap((item, index) => renderValue(host, item as Value, `${path}/${String(index)}`))
+  if (isList(value)) return value.flatMap((item, index) => renderValue(host, item, `${path}/${String(index)}`))
   if (typeof value === 'string' || typeof value === 'number') return [text(value)]
   if (!isComponent(value)) return []
   const renderer = rendererOf(value.name)
