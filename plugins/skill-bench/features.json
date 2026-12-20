@@ -35,7 +35,7 @@
         {
           "kind": "unit",
           "file": "plugins/skill-bench/test/arena-ui.effect.test.ts",
-          "test": "scene: the latest match reads as a versus card with its verdict, gauges and pairs, then the leaderboard"
+          "test": "scene: the latest match reads as a fight card: corners, verdict, tale of the tape, gauges and rounds, then the leaderboard"
         },
         {
           "kind": "screenshot",

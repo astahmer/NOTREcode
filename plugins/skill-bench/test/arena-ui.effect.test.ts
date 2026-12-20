@@ -7,8 +7,8 @@ import type { Match, skillbenchLeaderboard, skillbenchMatches } from '../src/con
 import { ArenaMessage, ArenaNoDeps, LoadArena, OpenMatch } from '../src/ui/arena.ts'
 
 /**
- * The Skill arena: the open match as a versus card (each side's score and facts, the verdict, the score-delta and
- * win-rate gauges, each task's pair), the leaderboard, and the list of matches, any of which opens.
+ * The Skill arena: the open match as a fight card (two corners, the verdict, the tale of the tape as mirrored bars, the
+ * score-delta and win-rate gauges, each task's round), the leaderboard, and the list of matches, any of which opens.
  */
 
 const side = (player: string, score: number) => ({
@@ -81,7 +81,7 @@ const standings: typeof skillbenchLeaderboard.output.Type = [
 ]
 
 describe('Skill arena on Effect UI', () => {
-  it.effect('scene: the latest match reads as a versus card with its verdict, gauges and pairs, then the leaderboard', () =>
+  it.effect('scene: the latest match reads as a fight card: corners, verdict, tale of the tape, gauges and rounds, then the leaderboard', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
@@ -96,7 +96,11 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-side', 'B'))
         .toHaveText(/no skill.*0\.41/)
         .expect(Locator.attr('data-arena-metric', 'passed'))
-        .toHaveText(/5\/6.*2\/6.*\+3 A/)
+        .toHaveText(/5\/6.*Runs passed.*2\/6/)
+        .expect(Locator.attr('data-arena-metric', 'score'))
+        .toHaveText(/0\.82.*Score.*0\.41/)
+        .expect(Locator.attr('data-arena-metric', 'loaded'))
+        .toHaveText(/6\/6.*Skill loaded.*—/)
         .expect(Locator.attr('data-arena-metric', 'recall'))
         .toHaveText(/100 %.*—/)
         .expect(Locator.attr('data-arena-metric', 'specificity'))
@@ -106,7 +110,7 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-gauge', 'win'))
         .toHaveText(/75 %/)
         .expect(Locator.attr('data-arena-pair', 'notes#1'))
-        .toHaveText(/Judge: A.*lists each change/)
+        .toHaveText(/R1 notes #1.*0\.90.*Judge: A.*0\.40.*lists each change/)
         .expect(Locator.attr('data-arena-pair', 'notes#2'))
         .toHaveText(/tie/)
         .expect(Locator.attr('data-arena-standing', 'release-notes@aaaaaaaa'))
@@ -132,7 +136,18 @@ describe('Skill arena on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a long task list shows the first three and the judge’s tally, then all of them on request', () =>
+  it.effect('scene: a match with the skill inlined leaves out Skill loaded, which every run has by construction', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: { ...won, mode: 'inline' }, standings }))
+        .expect(Locator.attr('data-arena-metric', 'passed'))
+        .toExist()
+        .expect(Locator.attr('data-arena-metric', 'loaded'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a long scorecard shows the first three rounds and the judge’s tally, then all of them on request', () =>
     Effect.gen(function* () {
       const pair = won.pairs[0]!
       const long: Match = { ...won, pairs: [1, 2, 3, 4, 5].map(attempt => ({ ...pair, attempt })) }
@@ -148,7 +163,7 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-pair', 'notes#5'))
         .toExist()
         .expect(Locator.attr('data-arena-more', ''))
-        .toHaveText('Show fewer tasks')
+        .toHaveText('Show fewer rounds')
     }),
   )
 
