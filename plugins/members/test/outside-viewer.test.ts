@@ -7,7 +7,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { runsPlugin } from '@notrecode/runs'
 import { runsList } from '@notrecode/runs/contracts'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, threadsCreate, threadsGet, threadsList, threadsTitles } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsFork, threadsGet, threadsList, threadsTitles } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 // The real artifacts plugin, by path: a package dependency would link the artifact store into members for one test.
 import { artifactsGet, artifactsPut } from '../../artifacts/src/contracts.ts'
@@ -120,6 +120,55 @@ describe('a viewer from outside the team (multiplayer M40)', () => {
       // known only to a reader of a message that carries it, so refusing it would blank her thread and protect nothing.
       const loose = yield* kernel.invoke(artifactsPut, { text: '<p>chart</p>', mediaType: 'text/html' }).pipe(withInvocation(root))
       assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: loose.id, include: 'text' }).pipe(withInvocation(vi))).text, '<p>chart</p>')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('a file her thread carries though it was first stored for another thread (multiplayer M40)', () => {
+  it.effect('opens when a message of her thread carries it, and stays refused when none does', () =>
+    Effect.gen(function* () {
+      const kernel = yield* kernelOf()
+      const { teamThread, invited, teamFile } = yield* team(kernel)
+      // The owner attaches the same screenshot in the team thread first, then in the thread Vi reads: content-addressed,
+      // so the catalog keeps the team thread as the file's thread.
+      const shot = { base64: Buffer.from('the same screenshot bytes').toString('base64'), name: 'shot.txt', mediaType: 'text/plain' }
+      yield* kernel.invoke(messagesSend, { thread: teamThread, parts: [{ _tag: 'Text', text: 'here' }], attachments: [shot] }).pipe(withInvocation(root))
+      const sent = yield* kernel
+        .invoke(messagesSend, { thread: invited, parts: [{ _tag: 'Text', text: 'and here' }], attachments: [shot] })
+        .pipe(withInvocation(root))
+      const ref = sent.parts.find(part => part._tag === 'AttachmentRef')
+      const id = ref?._tag === 'AttachmentRef' ? ref.uri.slice('artifact:'.length) : assert.fail('the message carries no attachment')
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id, include: 'none' }).pipe(withInvocation(root))).artifact.thread, teamThread)
+
+      assert.strictEqual(
+        (yield* kernel.invoke(artifactsGet, { id, include: 'text' }).pipe(withInvocation(vi))).text,
+        'the same screenshot bytes',
+        'a picture her thread shows is hers to open',
+      )
+      assert.include(
+        refused(yield* Effect.exit(kernel.invoke(artifactsGet, { id: teamFile, include: 'text' }).pipe(withInvocation(vi)))),
+        'OperationDenied',
+        'a file only the team thread carries stays refused',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a fork of a team thread shared with her shows the pictures it copied', () =>
+    Effect.gen(function* () {
+      const kernel = yield* kernelOf()
+      const { teamThread } = yield* team(kernel)
+      const shot = { base64: Buffer.from('a chart of March').toString('base64'), name: 'chart.txt', mediaType: 'text/plain' }
+      const sent = yield* kernel
+        .invoke(messagesSend, { thread: teamThread, parts: [{ _tag: 'Text', text: 'the chart' }], attachments: [shot] })
+        .pipe(withInvocation(root))
+      const ref = sent.parts.find(part => part._tag === 'AttachmentRef')
+      const id = ref?._tag === 'AttachmentRef' ? ref.uri.slice('artifact:'.length) : assert.fail('the message carries no attachment')
+      const fork = yield* kernel.invoke(threadsFork, { threadId: teamThread }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsShare, { thread: fork.id, with: 'guest:inv_fk:*', rights: ['read'] }).pipe(withInvocation(root))
+      const fk = as('guest:inv_fk:1')
+
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id, include: 'text' }).pipe(withInvocation(fk))).text, 'a chart of March')
+      assert.include(refused(yield* Effect.exit(kernel.invoke(threadsGet, { thread: teamThread }).pipe(withInvocation(fk)))), 'OperationDenied')
     }).pipe(Effect.provide(database)),
   )
 })

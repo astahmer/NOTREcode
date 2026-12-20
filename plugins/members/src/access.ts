@@ -213,10 +213,15 @@ const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
  */
 const ArtifactNamed = Schema.Struct({ id: Schema.String })
 const decodeArtifactNamed = Schema.decodeUnknownOption(ArtifactNamed)
-const ArtifactThread = Schema.Struct({ artifact: Schema.Struct({ thread: Schema.NullOr(Schema.String) }) })
+const ArtifactThread = Schema.Struct({ artifact: Schema.Struct({ uri: Schema.String, thread: Schema.NullOr(Schema.String) }) })
 const decodeArtifactThread = Schema.decodeUnknownOption(ArtifactThread)
 const ArtifactMissingOnTheWire = Schema.Struct({ _tag: Schema.Literals(['ArtifactNotFound', 'ArtifactIdInvalid']) })
 const decodeArtifactMissing = Schema.decodeUnknownOption(ArtifactMissingOnTheWire)
+/** One page of `messages.list` as the guest artifact guard pages through it: the messages, kept encoded, and the next cursor. */
+const MessagesPage = Schema.Struct({ messages: Schema.Array(Schema.Unknown), next: Schema.NullOr(Schema.Number) })
+const decodeMessagesPage = Schema.decodeUnknownOption(MessagesPage)
+/** How many messages the guard reads, at most, to find a file in a guest's thread (20 pages of 500); past that it refuses. */
+const carriedPages = 20
 
 const unavailable = (what: string) =>
   new MembersFailure({
@@ -280,14 +285,16 @@ export const makeAccess = (options: AccessOptions) => {
     )
   }
 
-  /** What the guest artifact guard learned: an artifact's id → the thread it was stored for (content-addressed, so fixed). */
-  const artifactThreads = new Map<string, string | null>()
+  /** What the guest artifact guard learned: an artifact's id → its URI and the thread it was stored for (content-addressed, so fixed). */
+  const artifactThreads = new Map<string, { readonly uri: string; readonly thread: string | null }>()
+  /** `<thread> <uri>` pairs a message of that thread was found to carry: found once, a file stays one of the thread's. */
+  const carried = new Map<string, true>()
 
   /**
    * The thread an artifact was stored for, as `artifacts.get` records it: `null` when it names none, `undefined` when no
    * such artifact is here (the operation then reports its own not-found). A failure rather than a guess otherwise.
    */
-  const threadOfArtifact = (id: string): Effect.Effect<string | null | undefined, MembersFailure, Kernel> => {
+  const threadOfArtifact = (id: string): Effect.Effect<{ readonly uri: string; readonly thread: string | null } | undefined, MembersFailure, Kernel> => {
     if (artifactThreads.has(id)) return Effect.succeed(artifactThreads.get(id))
     return Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -302,7 +309,39 @@ export const makeAccess = (options: AccessOptions) => {
       const decoded = Option.getOrUndefined(decodeArtifactThread(output))
       if (decoded === undefined) return yield* Effect.fail(unavailable(`read artifact ${id}`))
 
-      return remember(artifactThreads, id, decoded.artifact.thread)
+      return remember(artifactThreads, id, { uri: decoded.artifact.uri, thread: decoded.artifact.thread })
+    })
+  }
+
+  /**
+   * Whether a message of `thread` carries the file `uri`, as a reader without `approve` sees the thread (tool content
+   * redacted, so a file only a tool call names is not found). Content-addressed storage keeps the first thread a file
+   * was stored for, so the same picture attached again, or copied by `threads.fork`, names another thread in the
+   * catalog while this thread's timeline shows it. Pages through at most `carriedPages`; past them it is not found.
+   */
+  const carries = (thread: string, uri: string): Effect.Effect<boolean, MembersFailure, Kernel> => {
+    const key = `${thread} ${uri}`
+    if (carried.has(key)) return Effect.succeed(true)
+    return Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const quoted = JSON.stringify(uri)
+      let cursor: number | null = null
+      for (let page = 0; page < carriedPages; page++) {
+        const input: Record<string, unknown> = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
+        const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
+          asLookup,
+          Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
+        )
+        const decoded = Option.getOrUndefined(decodeMessagesPage(redactToolContent(output)))
+        if (decoded === undefined) return yield* Effect.fail(unavailable(`read the messages of thread ${thread}`))
+        if (decoded.messages.some(message => JSON.stringify(message).includes(quoted))) {
+          remember(carried, key, true)
+          return true
+        }
+        if (decoded.next === null) return false
+        cursor = decoded.next
+      }
+      return false
     })
   }
 
@@ -517,7 +556,9 @@ export const makeAccess = (options: AccessOptions) => {
    * Multiplayer M40 (D106): a guest reads a file only from the thread its invitation granted. `artifacts.get` names an
    * artifact, not a thread, so the thread the artifact was stored for is looked up and decided like any read there; an
    * artifact stored for no thread (an agent's card that named none) stays readable by its content-addressed id, which only
-   * a reader of a message carrying it knows. Anyone but a guest is not this guard's business: their reads are unchanged.
+   * a reader of a message carrying it knows. A file the catalog files under another thread still opens when a message
+   * of a thread she reads carries it (`carries`), or her own thread's pictures would blank. Anyone but a guest is not
+   * this guard's business: their reads are unchanged.
    */
   const guestArtifact = (operation: string) => (input: unknown) =>
     Effect.gen(function* () {
@@ -526,12 +567,26 @@ export const makeAccess = (options: AccessOptions) => {
       const named = Option.getOrUndefined(decodeArtifactNamed(input))
       if (named === undefined) return Verdict.allow
       const stored = yield* threadOfArtifact(named.id)
-      if (stored === undefined || stored === null) return Verdict.allow
-      const thread = yield* factsOf(stored)
-      if (thread === undefined) return Verdict.deny(`artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to`)
-      const decision = decide({ snapshot: yield* current, invocation, operation, right: 'read', thread, project: thread.project })
+      if (stored === undefined || stored.thread === null) return Verdict.allow
+      const snapshot = yield* current
+      const thread = yield* factsOf(stored.thread)
+      const decision =
+        thread === undefined
+          ? { allowed: false as const, reason: `artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to` }
+          : decide({ snapshot, invocation, operation, right: 'read', thread, project: thread.project })
+      if (decision.allowed) return Verdict.allow
+      // Stored for another thread, the file may still be one her thread shows: the same bytes attached there again, or a
+      // fork's copy. Each thread her invitation lets her read is asked, and only a message she can read there counts.
+      const subject = subjectOf(invocation)
+      for (const [threadId, setting] of snapshot.threads) {
+        if (!setting.grants.some(grant => Policy.grantMatches(grant.participant, subject) && grant.rights.includes('read'))) continue
+        const facts = yield* factsOf(threadId)
+        if (facts === undefined) continue
+        if (!decide({ snapshot, invocation, operation, right: 'read', thread: facts, project: facts.project }).allowed) continue
+        if (yield* carries(threadId, stored.uri)) return Verdict.allow
+      }
 
-      return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
+      return Verdict.deny(decision.reason)
     }).pipe(Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a file to the wrong person. ${error.hint}`))))
 
   /** The thread one feed element is about: `undefined` when it names none, `missing` when the thread it names is gone. */
