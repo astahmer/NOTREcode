@@ -15,7 +15,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Match as EffectMatch, Option, Schema, Stream } from 'effect'
 import { AnyEntry, FsEntry, fsBrowseRoots, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
@@ -761,37 +761,37 @@ export class WriteComments extends Command.Service<WriteComments>()('files-islan
         Effect.map(Schema.decodeUnknownEffect(DraftsAnswer)(answer), decoded =>
           FilesMessage.LoadedDrafts({ drafts: decoded.annotations.filter(draft => draft.path !== '') }),
         )
+      /** One draft (`id`) or every one of them: removing asks `confirm`, and answers the drafts left. */
+      const remove = (input: { readonly threadId: string; readonly id?: string }) =>
+        client.invokeById('annotations.remove', { ...input, confirm: true }).pipe(Effect.flatMap(drafts))
+      const written = (thread: string, write: typeof CommentWrite.Type): Effect.Effect<FilesMessage, unknown> =>
+        EffectMatch.valueTags(write, {
+          Add: add =>
+            client
+              .invokeById('annotations.add', {
+                threadId: thread,
+                text: add.text,
+                comment: add.comment,
+                path: add.path,
+                startLine: add.startLine,
+                endLine: add.endLine,
+              })
+              .pipe(Effect.flatMap(drafts)),
+          Remove: one => remove({ threadId: thread, id: one.id }),
+          RemoveAll: () => remove({ threadId: thread }),
+          Discuss: () =>
+            client.invokeById('annotations.discuss', { threadId: thread }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(DiscussedAnswer)),
+              Effect.map(answer => FilesMessage.DiscussedComments({ drafts: answer.annotations.filter(draft => draft.path !== ''), posted: answer.posted })),
+            ),
+          Send: send =>
+            client.invokeById('annotations.send', send.to === '' ? { threadId: thread } : { threadId: thread, to: send.to }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(SentAnswer)),
+              Effect.map(sent => FilesMessage.SentComments({ threadId: sent.threadId })),
+            ),
+        })
       return ({ thread, write }) => {
-        const call: Effect.Effect<FilesMessage, unknown> =
-          write._tag === 'Add'
-            ? client
-                .invokeById('annotations.add', {
-                  threadId: thread,
-                  text: write.text,
-                  comment: write.comment,
-                  path: write.path,
-                  startLine: write.startLine,
-                  endLine: write.endLine,
-                })
-                .pipe(Effect.flatMap(drafts))
-            : write._tag === 'Remove' || write._tag === 'RemoveAll'
-              ? client
-                  .invokeById(
-                    'annotations.remove',
-                    write._tag === 'Remove' ? { threadId: thread, id: write.id, confirm: true } : { threadId: thread, confirm: true },
-                  )
-                  .pipe(Effect.flatMap(drafts))
-              : write._tag === 'Discuss'
-                ? client.invokeById('annotations.discuss', { threadId: thread }).pipe(
-                    Effect.flatMap(Schema.decodeUnknownEffect(DiscussedAnswer)),
-                    Effect.map(answer =>
-                      FilesMessage.DiscussedComments({ drafts: answer.annotations.filter(draft => draft.path !== ''), posted: answer.posted }),
-                    ),
-                  )
-                : client.invokeById('annotations.send', write.to === '' ? { threadId: thread } : { threadId: thread, to: write.to }).pipe(
-                    Effect.flatMap(Schema.decodeUnknownEffect(SentAnswer)),
-                    Effect.map(sent => FilesMessage.SentComments({ threadId: sent.threadId })),
-                  )
+        const call = written(thread, write)
         return call.pipe(Effect.catch(error => Effect.succeed(FilesMessage.CommentFailed({ message: `${describeError(error)}. Try again.` }))))
       }
     }),

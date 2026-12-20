@@ -94,13 +94,22 @@ const quoted = (text: string) =>
     .map(line => `> ${line}`)
     .join('\n')
 
+/** The `comments.add` input a draft becomes: a line (`path`, `line`) or a message, and the words. */
+type CommentsAddInput = {
+  readonly thread: string
+  readonly text: string
+  readonly path?: string
+  readonly line?: number
+  readonly message?: string
+}
+
 /**
  * What `comments.add` gets for one draft, or undefined when it has no anchor a discussion can hang on: a line of the
  * thread's change as the file reads now (`path:line`, the draft's first line, where the Review panel draws it), or the
  * message its passage was selected in. A removed line (`old`) is in no file any more, and a passage outside a message
  * has nothing to hang on: both stay drafts.
  */
-const discussionOf = (thread: string, draft: Annotation): Record<string, unknown> | undefined => {
+const discussionOf = (thread: string, draft: Annotation): CommentsAddInput | undefined => {
   if (draft.path !== '') {
     if (draft.side === 'old') return undefined
     const lines = draft.endLine > draft.startLine ? `Lines ${String(draft.startLine)}–${String(draft.endLine)}: ` : ''
@@ -385,6 +394,8 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
       })
     const kernel = yield* Kernel
     const posted: Array<string> = []
+    // In the drafts' order, so the discussions read oldest first as they were written.
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
     for (const draft of drafts) {
       const discussion = discussionOf(owner.thread, draft)
       if (discussion === undefined) continue
