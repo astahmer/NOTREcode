@@ -1,7 +1,7 @@
 ---
 readme: plugins/reviews/README.md
-screenshots: apps/web/artifacts/desktop-review-01-card.png, apps/web/artifacts/desktop-review-02-comment.png, apps/web/artifacts/desktop-review-03-accepted.png, apps/web/artifacts/phone-review-01-card.png
-recordings: apps/cli/artifacts/review.txt
+screenshots: plugins/reviews/artifacts/desktop-review-01-card.png, plugins/reviews/artifacts/desktop-review-02-comment.png, plugins/reviews/artifacts/desktop-review-03-accepted.png, plugins/reviews/artifacts/phone-review-01-card.png
+recordings: plugins/reviews/artifacts/review.txt
 ---
 
 Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to accept, request changes or reject. Also approval envelopes.

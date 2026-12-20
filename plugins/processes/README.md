@@ -106,8 +106,8 @@ Codex app's and Claude Code desktop's in-app browser (beside the conversation) a
 5. Agents: `page.processes.preview.open { url }` loads an address in the focused thread's preview (an open one is
    retargeted, `PanelKind.retargets`), `page.processes.preview.reload {}` loads it again.
 
-Evidence: [desktop](../../apps/web/artifacts/preview-desktop.png), [phone](../../apps/web/artifacts/preview-phone.png),
-[refused](../../apps/web/artifacts/preview-refused-desktop.png).
+Evidence: [desktop](artifacts/preview-desktop.png), [phone](artifacts/preview-phone.png),
+[refused](artifacts/preview-refused-desktop.png).
 
 ## Design decisions
 

@@ -1,6 +1,6 @@
 ---
 readme: plugins/spaces/README.md
-recordings: apps/cli/artifacts/spaces-session.txt
+recordings: plugins/spaces/artifacts/spaces-session.txt
 ---
 
 A titled tree of Markdown pages scoped to a thread, a project or the team, which people and agents edit at the same time. Each page body is a shared draft, so an agent edit merges with a person typing, and every edit leaves a revision you can rewind. Off by default.

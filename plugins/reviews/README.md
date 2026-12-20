@@ -92,7 +92,7 @@ viewed once its end scrolls above the lane and keeps it open, so the lines being
 
 Each claim was checked to fail with its code removed (gate seam, envelope seam, quote check, the kernel's issuer check).
 
-Proof: [apps/cli/artifacts/review.txt](../../apps/cli/artifacts/review.txt) (recorded CLI session), `apps/web/artifacts/{desktop,phone}-review-0{1,2,3}-*.png` (review card: diff, line comment, accepted; taken while the card lived in the shell, refresh them from the `reviews-card*` scenes).
+Proof: [plugins/reviews/artifacts/review.txt](artifacts/review.txt) (recorded CLI session), `plugins/reviews/artifacts/{desktop,phone}-review-0{1,2,3}-*.png` (review card: diff, line comment, accepted; taken while the card lived in the shell, refresh them from the `reviews-card*` scenes).
 
 ## Open
 
