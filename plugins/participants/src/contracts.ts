@@ -48,6 +48,20 @@ export type AvatarInput = typeof AvatarInput.Type
 const ProfileAvatar = Schema.Struct({ hash: Schema.String, mediaType: AvatarMediaType })
 type ProfileAvatar = typeof ProfileAvatar.Type
 
+/**
+ * Who an agent is on every surface (M33): its identity, unique across installations (`agent:<handle>@<installation
+ * did>`, `agent-identity.ts`), the handle its turns act as, and the glyph and tone slot its square face wears (`''`:
+ * the name's first letter; `null`: the slot the handle hashes to). Read from the agent directory for this installation's
+ * agents; another installation's agent announces only a name, so it wears its letter and its handle's slot.
+ */
+export const ProfileAgent = Schema.Struct({
+  identity: Schema.String,
+  handle: Schema.String,
+  glyph: Schema.String,
+  tone: Schema.NullOr(Schema.Int),
+})
+export type ProfileAgent = typeof ProfileAgent.Type
+
 /** The resolved view of one participant: what every renderer shows. */
 export const Profile = Schema.Struct({
   participant: Schema.String,
@@ -69,6 +83,8 @@ export const Profile = Schema.Struct({
    * any other caller, and when the name already is the id.
    */
   handle: Schema.NullOr(Schema.String),
+  /** The agent this profile is (M33); `null` for anyone else. Optional so a profile from an older server still decodes. */
+  agent: Schema.optionalKey(Schema.NullOr(ProfileAgent)),
 })
 export type Profile = typeof Profile.Type
 
@@ -108,7 +124,11 @@ export const participantsGet = defineOperation({
   description:
     'One participant’s profile: display name, kind badge, color, initials and optional avatar, plus where its name came from and the default it falls back to. Omitting `participant` answers the caller’s own profile. Read-only; a client reads the ids it already holds.',
   input: Schema.Struct({
-    participant: Schema.optionalKey(ParticipantId.annotate({ description: 'The participant id; omit for the caller.' })),
+    participant: Schema.optionalKey(
+      ParticipantId.annotate({
+        description: 'The participant id (an agent also by its identity, `agent:<handle>@<installation did>`); omit for the caller.',
+      }),
+    ),
   }),
   output: Profile,
   error: ParticipantsError,
@@ -118,7 +138,8 @@ export const participantsResolve = defineOperation({
   id: 'participants.resolve',
   kind: 'query',
   exposure: ['default', 'guest'],
-  description: 'Profiles for a page of participant ids, in the same order (at most 200): one call names every author of a thread page. Read-only.',
+  description:
+    'Profiles for a page of participant ids, in the same order (at most 200): one call names every author of a thread page. An agent answers its identity, unique across installations (`agent:<handle>@<installation did>`), its glyph and its tone, and may be asked by that identity. Read-only.',
   input: Schema.Struct({ ids: Schema.Array(ParticipantId) }),
   output: Schema.Struct({ profiles: Schema.Array(Profile) }),
   error: ParticipantsError,

@@ -1,3 +1,4 @@
+import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -6,8 +7,8 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Clock, Config, Context, Effect, Layer, Option, Result, Schema } from 'effect'
-import { Digest } from 'effect/crypto'
+import { Clock, Config, Context, Duration, Effect, Exit, Layer, Option, Result, Schema } from 'effect'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import {
@@ -26,9 +27,11 @@ import {
   ParticipantsInputInvalid,
   ParticipantsNotFound,
   type Profile,
+  type ProfileAgent,
   type ProfileKind,
   type ProfileSource,
 } from './contracts.ts'
+import { AgentIdentity } from './agent-identity.ts'
 import { ProfileDefaults } from './defaults.ts'
 import { participantsPeer } from './peer.ts'
 import { ParticipantsOptions, type ParticipantsSettings, settingsOf } from './settings.ts'
@@ -44,6 +47,9 @@ import { profileSection } from './ui-metadata.ts'
 
 const maxResolveIds = 200
 
+/** The signing services the installation key is restored with (`loadInstallationIdentity`). */
+const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
+
 /** One participant as this plugin keys it: a local identity has an empty installation, a peer its did. */
 interface Target {
   readonly id: string
@@ -53,24 +59,60 @@ interface Target {
 
 const installationOf = (participant: Participant): string => participant.installation ?? ''
 
-/** An agent acts as `agent:<id>` (`agent-loop`'s `participantIdOf`). */
-const agentPrefix = 'agent:'
+/** The fields of an `agents.get` answer this plugin reads: the agent's configured name, glyph and tone slot. */
+const decodeAgent = Schema.decodeUnknownOption(
+  Schema.Struct({
+    name: Schema.optionalKey(Schema.String),
+    glyph: Schema.optionalKey(Schema.String),
+    tone: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  }),
+)
 
-/** The field of an `agents.get` answer this plugin reads: the agent's configured name. */
-const decodeAgentName = Schema.decodeUnknownOption(Schema.Struct({ name: Schema.optionalKey(Schema.String) }))
+/** What the agent directory says of one of this installation's agents. */
+interface DirectoryAgent {
+  readonly name: string | undefined
+  readonly glyph: string
+  readonly tone: number | null
+}
 
 /**
- * An agent's configured name (D47), asked as the caller: no agent plugin, an unknown agent or a caller that may not read
- * the directory keeps the id as the name, the same fallback a profile without a row has.
+ * An agent's configured name (D47), glyph and tone (M33), asked as the caller: no agent plugin, an unknown agent or a
+ * caller that may not read the directory keeps the id as the name and draws the name's letter in the handle's slot, the
+ * same fallback a profile without a row has.
  */
-const agentNameOf = (id: string) =>
+const directoryAgentOf = (handle: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel =>
-    kernel.invokeEncoded('agents.get', { id }).pipe(
-      Effect.map(answer => Option.getOrUndefined(Option.flatMap(decodeAgentName(answer), agent => Option.fromNullishOr(agent.name)))),
+    kernel.invokeEncoded('agents.get', { id: handle }).pipe(
+      Effect.map(answer => Option.getOrUndefined(decodeAgent(answer))),
       Effect.catch(() => Effect.succeed(undefined)),
-      Effect.map(name => (name === undefined || name.trim() === '' ? null : ([`${agentPrefix}${id}`, name] as const))),
+      Effect.map((agent): readonly [string, DirectoryAgent] => [
+        AgentIdentity.participantOf(handle),
+        {
+          name: agent?.name === undefined || agent.name.trim() === '' ? undefined : agent.name,
+          glyph: agent?.glyph ?? '',
+          tone: agent?.tone ?? null,
+        },
+      ]),
     ),
   )
+
+/**
+ * One id a caller asked for, and the row it reads: an agent identity (`agent:<handle>@<did>`) reads its handle's row of
+ * that installation, this installation's own when the did is ours; any other id reads as it always did (`targetOf`).
+ */
+interface Lookup {
+  readonly asked: string
+  readonly id: string
+  /** The installation an agent identity named (`''` for this one); `undefined` for an id that named none. */
+  readonly installation: string | undefined
+}
+
+const lookupOf = (asked: string, localDid: string | undefined): Lookup => {
+  const parsed = AgentIdentity.parse(asked)
+  if (parsed === null || parsed.installation === null) return { asked, id: asked, installation: undefined }
+  const id = AgentIdentity.participantOf(parsed.handle)
+  return { asked, id, installation: parsed.installation === localDid ? '' : parsed.installation }
+}
 
 const targetOf = (options: { readonly id: string; readonly caller: Participant; readonly rows: ReadonlyArray<ProfileRow> }): Target => {
   if (options.id === options.caller.id) return { id: options.id, kind: ProfileDefaults.kindOf(options.caller), installation: installationOf(options.caller) }
@@ -129,11 +171,13 @@ const makeParticipants = (options: {
   readonly store: ParticipantsStore
   readonly sha256Hex: (bytes: Uint8Array) => Effect.Effect<string>
   readonly localUser: string | undefined
+  /** This installation's did, the namespace of its agents' identities (M33); `undefined` when its key cannot be read. */
+  readonly installationDid: Effect.Effect<string | undefined>
 }) => {
   const { settings, store, localUser } = options
 
   /** The rows, nicknames and device names one profile answer needs, loaded once for a whole page of ids. */
-  const load = (request: { readonly ids: ReadonlyArray<string>; readonly participant: Participant }) =>
+  const load = (request: { readonly ids: ReadonlyArray<string>; readonly participant: Participant; readonly agentHandles: ReadonlyArray<string> }) =>
     Effect.gen(function* () {
       const rows = yield* store.rows({ ids: request.ids })
       const nicknameRows = yield* store.nicknames({ viewer: request.participant.id, ids: request.ids })
@@ -146,37 +190,65 @@ const makeParticipants = (options: {
         ),
       )
       const guests = yield* store.guestNumbers(request.ids.filter(ProfileDefaults.isGuest))
-      const agents = new Map<string, string>(
-        (yield* Effect.forEach(
-          request.ids.filter(id => id.startsWith(agentPrefix)),
-          id => agentNameOf(id.slice(agentPrefix.length)),
-          {
-            concurrency: 'unbounded',
-          },
-        )).flatMap(entry => (entry === null ? [] : [entry])),
+      const agents = new Map<string, DirectoryAgent>(
+        yield* Effect.forEach(request.agentHandles, handle => directoryAgentOf(handle), {
+          concurrency: 'unbounded',
+        }),
       )
 
       return { rows, nicknames, devices, guests, agents }
     })
 
+  /**
+   * The agent a profile is (M33): this installation's agents read their glyph and tone from the directory and are
+   * namespaced by this installation's did; another installation's agent by its own did, with its letter and its handle's
+   * slot. A key that cannot be read leaves a local agent's identity the id its turns act as, never a guess.
+   */
+  const agentOf = (target: Target, localDid: string | undefined, directory: DirectoryAgent | undefined): ProfileAgent | null => {
+    const parsed = target.kind === 'agent' ? AgentIdentity.parse(target.id) : null
+    if (parsed === null || parsed.installation !== null) return null
+    const installation = target.installation === '' ? localDid : target.installation
+    const local = target.installation === ''
+    return {
+      identity: installation === undefined ? target.id : AgentIdentity.key({ handle: parsed.handle, installation }),
+      handle: parsed.handle,
+      glyph: local ? (directory?.glyph ?? '') : '',
+      tone: local ? (directory?.tone ?? null) : null,
+    }
+  }
+
   const profiles = (ids: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const caller = (yield* CurrentInvocation).participant
       const owner = yield* callerRootedAtOwner
-      const loaded = yield* load({ ids, participant: caller })
+      // Only a page naming an agent reads the installation's key: a page of people never touches it.
+      const localDid = ids.some(id => AgentIdentity.parse(id) !== null) ? yield* options.installationDid : undefined
+      const lookups = ids.map(id => lookupOf(id, localDid))
+      const canonical = [...new Set(lookups.map(lookup => lookup.id))]
+      const localHandles = lookups.flatMap(lookup => {
+        const parsed = lookup.installation === undefined || lookup.installation === '' ? AgentIdentity.parse(lookup.id) : null
+        return parsed === null ? [] : [parsed.handle]
+      })
+      const loaded = yield* load({ ids: canonical, participant: caller, agentHandles: [...new Set(localHandles)] })
 
-      return ids.map(id =>
-        profileOf({
-          target: targetOf({ id, caller, rows: loaded.rows }),
+      return lookups.map(lookup => {
+        const target: Target =
+          lookup.installation === undefined
+            ? targetOf({ id: lookup.id, caller, rows: loaded.rows })
+            : { id: lookup.id, kind: 'agent', installation: lookup.installation }
+        const directory = target.installation === '' ? loaded.agents.get(lookup.id) : undefined
+        const profile = profileOf({
+          target,
           rows: loaded.rows,
           nicknames: loaded.nicknames,
-          deviceName: loaded.devices.get(id),
-          guestNumber: loaded.guests.get(id),
-          agentName: loaded.agents.get(id),
+          deviceName: loaded.devices.get(lookup.id),
+          guestNumber: loaded.guests.get(lookup.id),
+          agentName: directory?.name,
           localUser,
           owner,
-        }),
-      )
+        })
+        return { ...profile, participant: lookup.asked, agent: agentOf(target, localDid, directory) }
+      })
     })
 
   const profileFor = (id: string) =>
@@ -472,12 +544,28 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
       const provided = yield* Effect.serviceOption(Digest.Digest)
       const digest = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
       const localUser = Option.getOrUndefined(yield* Config.String('USER').pipe(Config.option))
+      const sql = yield* SqlClient.SqlClient
+      /**
+       * This installation's did, the namespace of its agents' identities (M33): the same key federation signs with, read
+       * from this installation's own database the way the relay and task receipts read it, so an identity is the same
+       * with federation loaded or not. Read the first time a page names an agent, never at boot; a success is kept for the
+       * generation, a failure is retried on the next read and leaves the local id meanwhile.
+       */
+      const installationDid = yield* Effect.cachedWithTTL(
+        Effect.map(loadInstallationIdentity.pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.provide(cryptoLayer)), identity => identity.did),
+        exit => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+      )
 
       const participants = makeParticipants({
         settings,
         store,
         sha256Hex: bytes => digest.digestHex(Digest.sha256, bytes),
         localUser,
+        installationDid: installationDid.pipe(
+          Effect.catch(error =>
+            Effect.as(Effect.logWarning(`participants: the installation key could not be read for agent identities: ${error.message}`), undefined),
+          ),
+        ),
       })
       return [
         contribute(participantsGet).impl({ name: 'sqlite', strength: 'default', run: participants.get }),

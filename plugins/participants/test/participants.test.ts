@@ -222,6 +222,86 @@ describe('participant profiles', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('an agent has one identity: its handle namespaced by this installation, with its glyph and tone (M33)', () =>
+    Effect.gen(function* () {
+      class AgentNotFound extends Schema.TaggedError<AgentNotFound>()('AgentNotFound', { id: Schema.String }) {}
+      const agentsGet = defineOperation({
+        id: 'agents.get',
+        kind: 'query',
+        input: Schema.Struct({ id: Schema.String }),
+        output: Schema.Struct({
+          id: Schema.String,
+          name: Schema.optionalKey(Schema.String),
+          glyph: Schema.optionalKey(Schema.String),
+          tone: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+        }),
+        error: AgentNotFound,
+      })
+      const directory = definePlugin({
+        id: 'agents-fixture',
+        version: '1.0.0',
+        operations: [agentsGet],
+        setup: Effect.succeed([
+          contribute(agentsGet).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input =>
+              input.id === 'didi' ? Effect.succeed({ id: 'didi', name: 'Didi', glyph: 'sparkles', tone: 3 }) : Effect.fail(new AgentNotFound({ id: input.id })),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([directory, makeParticipantsPlugin()])
+      const first = yield* kernel.invoke(participantsResolve, { ids: ['agent:didi', 'agent:gone', 'alice'] }).pipe(withInvocation(alice))
+      const [didi, gone, person] = first.profiles
+      const identity = didi?.agent?.identity ?? ''
+      assert.match(identity, /^agent:didi@did:key:z[1-9A-HJ-NP-Za-km-z]+$/u, 'the handle, then this installation’s did')
+      assert.deepStrictEqual(didi?.agent, { identity, handle: 'didi', glyph: 'sparkles', tone: 3 })
+      const installation = identity.slice('agent:didi@'.length)
+      assert.deepStrictEqual(gone?.agent, { identity: `agent:gone@${installation}`, handle: 'gone', glyph: '', tone: null }, 'never "Agent": its handle')
+      assert.isNull(person?.agent ?? null, 'a person has no agent identity')
+
+      // The same in every turn and thread: a later read, as anyone, answers the same identity.
+      const again = yield* kernel.invoke(participantsGet, { participant: 'agent:didi' }).pipe(withInvocation(bob))
+      assert.strictEqual(again.agent?.identity, identity)
+
+      // The identity is an id of its own: it reads back the same agent, under the id it was asked by.
+      const byIdentity = yield* kernel.invoke(participantsResolve, { ids: [identity] }).pipe(withInvocation(alice))
+      assert.deepInclude(byIdentity.profiles[0], { participant: identity, kind: 'agent', name: 'Didi', installation: null })
+      assert.deepStrictEqual(byIdentity.profiles[0]?.agent, didi?.agent)
+
+      // Another installation's agent of the same handle is another identity: its own announcement, never this Didi.
+      const peerAgent = agent('agent:didi', { installation: 'did:key:zPeer', correlationId: 'corr-peer-agent' })
+      yield* kernel.invoke(participantsAnnounce, { resource: 'thread:t1', name: 'Bea’s Didi' }).pipe(withInvocation(peerAgent))
+      const theirs = yield* kernel.invoke(participantsResolve, { ids: ['agent:didi@did:key:zPeer'] }).pipe(withInvocation(alice))
+      assert.deepInclude(theirs.profiles[0], { participant: 'agent:didi@did:key:zPeer', kind: 'agent', name: 'Bea’s Didi', installation: 'did:key:zPeer' })
+      assert.deepStrictEqual(theirs.profiles[0]?.agent, { identity: 'agent:didi@did:key:zPeer', handle: 'didi', glyph: '', tone: null })
+      assert.notStrictEqual(theirs.profiles[0]?.agent?.identity, identity)
+      const mine = yield* kernel.invoke(participantsResolve, { ids: [identity] }).pipe(withInvocation(alice))
+      assert.strictEqual(mine.profiles[0]?.name, 'Didi', 'an announcement from elsewhere never renames this installation’s agent')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent identity is stable across restarts of one installation and differs on another (M33)', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const identityIn = (filename: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([makeParticipantsPlugin()])
+          const resolved = yield* kernel.invoke(participantsResolve, { ids: ['agent:coder'] })
+          return resolved.profiles[0]?.agent?.identity ?? ''
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+      const home = yield* fs.makeTempDirectoryScoped()
+      const here = path.join(home, 'here.db')
+      const before = yield* identityIn(here)
+      const after = yield* identityIn(here)
+      const elsewhere = yield* identityIn(path.join(home, 'elsewhere.db'))
+      assert.match(before, /^agent:coder@did:key:/u)
+      assert.strictEqual(after, before, 'a restart keeps the identity')
+      assert.notStrictEqual(elsewhere, before, 'another installation’s coder is another agent')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a storage failure is reported as ParticipantsStorageFailure, never as a successful write', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeParticipantsPlugin()])
