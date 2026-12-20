@@ -173,6 +173,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "two presses of Send to people at once post each draft once"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/annotations/test/context-card.test.ts",
           "test": "offers a commenter Send to people in Send’s place"
         },

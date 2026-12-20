@@ -2,7 +2,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Semaphore, Stream } from 'effect'
 import {
   type Annotation,
   type AnnotationDrafts,
@@ -366,8 +366,10 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
    * The drafts as people's discussions (multiplayer M15): each one, in order, is a `comments.add` as the caller, so the
    * members guard decides it as `comment` and a file line is read with the caller's own rights. Nothing reaches the
    * thread's messages, which are what the agent reads. A draft that cannot be anchored or posted stays, for the person to
-   * delete or for someone who may send it to the agent.
+   * delete or for someone who may send it to the agent. One discuss runs at a time: two presses at once (a double click,
+   * the card and the Files bar in two tabs) would each read the same drafts and post every discussion twice.
    */
+  const discussing = Semaphore.makeUnsafe(1)
   const discuss = Effect.fn('annotations discuss')(function* (request: typeof annotationsDiscuss.input.Type) {
     const owner = yield* ownerOf(request.threadId)
     const drafts = yield* store.list(owner)
@@ -396,7 +398,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     const left = yield* answer(owner)
 
     return { ...left, posted: posted.length }
-  })
+  }, discussing.withPermit)
 
   return { list, add, update, remove, reveal, send, discuss, watch, quotesFor, sent, restore }
 }

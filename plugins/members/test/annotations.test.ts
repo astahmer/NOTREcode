@@ -247,6 +247,34 @@ describe('a commenter’s line comments go to people (multiplayer M15)', () => {
     }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
   )
 
+  it.effect('two presses of Send to people at once post each draft once', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* withProject
+      const cleo = withInvocation(people.commenter)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text: 'retry(fetch)', comment: 'Retry forever?', path: 'src/a.ts', startLine: 2 }).pipe(cleo)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text: 'return a', comment: 'Return what?', path: 'src/a.ts', startLine: 3 }).pipe(cleo)
+
+      // A double click on the card, or the card and the Files bar in two tabs: both calls read the same drafts.
+      const presses = yield* Effect.all(
+        [0, 1].map(() => kernel.invoke(annotationsDiscuss, { threadId: thread }).pipe(cleo, Effect.result)),
+        {
+          concurrency: 'unbounded',
+        },
+      )
+      assert.strictEqual(
+        presses.reduce((sum, press) => sum + (press._tag === 'Success' ? press.success.posted : 0), 0),
+        2,
+        'the two drafts went out once between them',
+      )
+      const read = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        read.comments.map(comment => comment.text),
+        ['Retry forever?', 'Return what?'],
+        'no discussion is posted twice',
+      )
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
+  )
+
   it.effect('the card offers Send to people only to whoever cannot send to the agent; a viewer is refused it', () =>
     Effect.gen(function* () {
       const { kernel, thread } = yield* withProject
