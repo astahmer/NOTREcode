@@ -2,6 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -1711,7 +1712,14 @@ export interface ThreadViewStep {
 /** Author ids the timeline would draw that this page has neither resolved nor asked for, in one batch (≤200). */
 const missingNames = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>) =>
   [
-    ...new Set(messages.flatMap(message => (message.author.id in model.names || model.askedNames.includes(message.author.id) ? [] : [message.author.id]))),
+    ...new Set(
+      messages.flatMap(message =>
+        // The people who typed a message with its author (M41) are named on its author line too.
+        [message.author.id, ...DraftCoauthorParts.of(message.parts).map(person => person.id)].filter(
+          id => !(id in model.names) && !model.askedNames.includes(id),
+        ),
+      ),
+    ),
   ].slice(0, 200)
 
 /**

@@ -37,6 +37,15 @@ export interface DraftCrdt {
   readonly state: (doc: Doc) => string
   readonly apply: (doc: Doc, update: string) => Result.Result<void, DraftInputInvalid>
   readonly text: (doc: Doc) => string
+  /**
+   * The Yjs client ids `update` brings into `doc` for the first time, read before it is applied: who wrote a client's
+   * first edit is who wrote it (multiplayer M41). A client the document already knew is left out, so a delta that
+   * re-sends others' edits (a server-made one carries the whole state) credits nobody else. None for bytes that are not
+   * an update; `apply` reports those.
+   */
+  readonly newClients: (doc: Doc, update: string) => ReadonlyArray<number>
+  /** The client ids that typed the body's characters still standing: a writer whose words were all deleted is not one. */
+  readonly textClients: (doc: Doc) => ReadonlyArray<number>
   readonly title: (doc: Doc, fallback: string) => string
   /**
    * The update that turns `current` into `after` in the document at `state`, or `Option.none()` when the text already is
@@ -86,6 +95,23 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
     return Result.succeed(undefined)
   },
   text: doc => doc.getText(draftTextName).toString(),
+  newClients: (doc, update) => {
+    const decoded = Base64.decode(update)
+    if (Result.isFailure(decoded)) return []
+    try {
+      const clients = new Set(Y.decodeUpdate(decoded.success).structs.map(struct => struct.id.client))
+      return [...clients].filter(client => Y.getState(doc.store, client) === 0)
+    } catch {
+      return []
+    }
+  },
+  textClients: doc => {
+    const clients = new Set<number>()
+    for (let item = doc.getText(draftTextName)._start; item !== null; item = item.right) {
+      if (!item.deleted && item.countable) clients.add(item.id.client)
+    }
+    return [...clients]
+  },
   title: (doc, fallback) => {
     const value = doc.getMap(draftMetaName).get(draftTitleKey)
     return typeof value === 'string' && value.trim().length > 0 ? value : fallback

@@ -23,7 +23,16 @@ import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import { type AuthorName, type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
+import {
+  type AuthorName,
+  type Coauthor,
+  type FileRef,
+  type Item,
+  MessageLines,
+  type SteerStatus,
+  TimelineRead,
+  type ToolRow,
+} from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -445,6 +454,23 @@ const styles = {
     lineHeight: 'none',
   }),
   faceAgent: css.class({ borderRadius: 'md' }),
+  /**
+   * "· with Lee" after the author (M41): the people who typed the message with them, in the line's own muted type. Their
+   * faces follow the names, shown while the pointer is on the message and always on touch, where nothing hovers; kept
+   * in the line when hidden, so showing them never moves it.
+   */
+  coauthors: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
+  coauthorFaces: css.class({
+    display: 'inline-flex',
+    gap: 0.25,
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    _groupHover: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
+  coauthorFace: css.class({ width: '14px', height: '14px' }),
   /** An agent's glyph inside its 18 px square (M33): the tile's mark, scaled to the face. */
   faceGlyph: css.class({ width: '12px', height: '12px' }),
   faceColor: {
@@ -2384,40 +2410,73 @@ export const Timeline = TimelineDef.make({
         .children(glyph === '' ? name.slice(0, 1).toUpperCase() : h.span.attr('data-part', 'agent-glyph').class(classes(iconMasks[glyph], styles.faceGlyph)))
     }
 
-    /** The line over another author's message: their face (picture, else initial in their colour), then their name. */
-    const authorLine = (item: { readonly author: string | undefined; readonly authorName: AuthorName | undefined }) => {
-      if (item.author === undefined) return []
-      const profile = item.authorName
-      const face =
-        profile === undefined
-          ? []
-          : profile.kind === 'agent' && profile.agent != null
-            ? [agentFace(profile.agent, profile.name)]
+    /** "Lee", "Lee and you", "Lee, Kim and you": names as a sentence says them. */
+    const spokenList = (names: ReadonlyArray<string>) => {
+      const last = names.at(-1) ?? ''
+      return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
+    }
+
+    /** One person's face, 18 px unless `size` says otherwise: their picture, else their initial in their colour. */
+    const personFace = (profile: AuthorName, size?: string) =>
+      profile.kind === 'agent' && profile.agent != null
+        ? agentFace(profile.agent, profile.name)
+        : h.span
+            .attr('aria-hidden', 'true')
+            .attr('data-part', 'author-face')
+            .class(classes(styles.face, styles.faceColor[profile.color], profile.kind === 'agent' && styles.faceAgent, size ?? false))
+            .children(
+              profile.initials.slice(0, 1),
+              ...(profile.avatar === undefined || profile.kind === 'agent'
+                ? []
+                : [h.img.attr('src', profile.avatar).attr('alt', '').attr('draggable', 'false').attr('data-part', 'author-photo').class(styles.facePhoto)]),
+            )
+
+    /**
+     * "with Lee", or "with Lee and you": the others who typed a person's message with its author (M41). The names are
+     * the text, read aloud and on a phone alike; the faces only repeat them, so they are hidden from a screen reader.
+     */
+    const coauthorsLine = (people: ReadonlyArray<Coauthor>, after: boolean) => {
+      const names = spokenList(people.map(person => person.name))
+      const faces = people.flatMap(person => (person.authorName === undefined ? [] : [personFace(person.authorName, styles.coauthorFace)]))
+      return h.span
+        .class(styles.coauthors)
+        .attr('data-part', 'coauthors')
+        .attr('data-tip', `Typed together with ${names}`)
+        .children(
+          `${after ? '· ' : ''}with ${names}`,
+          ...(faces.length === 0
+            ? []
             : [
                 h.span
-                  .attr('aria-hidden', 'true')
-                  .attr('data-part', 'author-face')
-                  .class(classes(styles.face, styles.faceColor[profile.color], profile.kind === 'agent' && styles.faceAgent))
-                  .children(
-                    profile.initials.slice(0, 1),
-                    ...(profile.avatar === undefined || profile.kind === 'agent'
-                      ? []
-                      : [
-                          h.img
-                            .attr('src', profile.avatar)
-                            .attr('alt', '')
-                            .attr('draggable', 'false')
-                            .attr('data-part', 'author-photo')
-                            .class(styles.facePhoto),
-                        ]),
-                  ),
-              ]
+                  .class(styles.coauthorFaces)
+                  .attr('data-part', 'coauthor-faces')
+                  .children(...faces),
+              ]),
+        )
+    }
+
+    /**
+     * The line over a message: another author's face (picture, else initial in their colour) and name, then who typed
+     * it with them. My own message has a line only when someone typed it with me.
+     */
+    const authorLine = (item: {
+      readonly author: string | undefined
+      readonly authorName: AuthorName | undefined
+      readonly coauthors?: ReadonlyArray<Coauthor> | undefined
+    }) => {
+      const people = item.coauthors ?? []
+      if (item.author === undefined && people.length === 0) return []
+      const profile = item.author === undefined ? undefined : item.authorName
       return [
         h.p
-          .class(classes(styles.author, profile !== undefined && styles.authorFaced))
+          .class(classes(styles.author, (profile !== undefined || people.length > 0) && styles.authorFaced))
           .attr('data-part', 'author')
           .attr('data-tip', profile?.handle ?? undefined)
-          .children(...face, item.author),
+          .children(
+            ...(profile === undefined ? [] : [personFace(profile)]),
+            ...(item.author === undefined ? [] : [item.author]),
+            ...(people.length === 0 ? [] : [coauthorsLine(people, item.author !== undefined)]),
+          ),
       ]
     }
 

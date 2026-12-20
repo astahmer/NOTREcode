@@ -44,7 +44,7 @@
     {
       "id": "messages",
       "title": "Post and read messages, live",
-      "summary": "messages.send stamps author, on-behalf-of, delegation chain and correlation from the invocation, and fields smuggled into the input are ignored. messages.list pages by seq oldest or newest; messages.watch sends a snapshot then one delta per message with a cursor, resumes after a reconnect without gaps or repeats, and a lagging watcher reads what it missed instead of losing it.",
+      "summary": "messages.send stamps author, on-behalf-of, delegation chain and correlation from the invocation, and fields smuggled into the input are ignored. messages.list pages by seq oldest or newest; messages.watch sends a snapshot then one delta per message with a cursor, resumes after a reconnect without gaps or repeats, and a lagging watcher reads what it missed instead of losing it. A message sent from a composer others typed in names them after its author, \"Sam · with Lee\" (M41).",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["messages.send", "messages.list", "messages.watch", "presence.get"],
       "proof": [
@@ -77,6 +77,16 @@
           "kind": "unit",
           "file": "plugins/threads/test/lag.test.ts",
           "test": "a messages.watch that lags past the bus capacity resumes from its seq: every message once, in order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "names the people a co-typed message records beside its author, \"you\" for me, and leaves the words alone (M41)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/coauthors-line.effect.test.ts",
+          "test": "reads \"Sam · with Lee and you\" over theirs and \"with Lee\" over mine, with the faces after the names"
         },
         {
           "kind": "cli",

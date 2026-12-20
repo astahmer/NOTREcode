@@ -1,6 +1,6 @@
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -31,6 +31,7 @@ import {
   draftsWatch,
   operations,
 } from './contracts.ts'
+import { type DraftCoauthor, draftCoauthorsKind } from './coauthors.ts'
 import { defaultsOf, DraftsOptions, type DraftsOptions as DraftsOptionsType } from './settings.ts'
 import { DraftDocuments } from './document.ts'
 import { type DraftBounds, type DraftStore, makeStore, migrations } from './store.ts'
@@ -62,6 +63,23 @@ const boundsOf = (options: DraftsOptionsType): DraftBounds => ({
  * resume from, so a dropped notice costs a re-read, not a lost edit, and the bus table stays small.
  */
 export const draftsTopicName = 'drafts.changes'
+
+/** Who an edit credits: the caller as its invocation names it, never a name the update carries. */
+const writerOf = (participant: Participant): DraftCoauthor =>
+  participant.installation === undefined
+    ? { id: participant.id, kind: participant.kind }
+    : { id: participant.id, kind: participant.kind, installation: participant.installation }
+
+/**
+ * What the co-author hook reads of a `messages.send` input, without a dependency on the threads plugin that defines it
+ * (threads depends on drafts). A part is read for its tag, its words and its extension kind only; the input is passed on
+ * whole.
+ */
+const SendShape = Schema.Struct({
+  thread: Schema.String,
+  parts: Schema.Array(Schema.Struct({ _tag: Schema.String, text: Schema.optionalKey(Schema.String), kind: Schema.optionalKey(Schema.String) })),
+})
+const decodeSend = Schema.decodeUnknownOption(SendShape)
 
 const DraftNotice = Schema.Struct({ draft: Schema.String, seq: Schema.Number, removed: Schema.Boolean })
 export const draftsTopic = EventTopic.make({ name: draftsTopicName, schema: DraftNotice })
@@ -517,7 +535,8 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
             serialized(
               Effect.gen(function* () {
                 const at = yield* Clock.currentTimeMillis
-                const applied = yield* store.applyUpdate({ id: input.draftId, update: input.update, at })
+                const writer = writerOf((yield* CurrentInvocation).participant)
+                const applied = yield* store.applyUpdate({ id: input.draftId, update: input.update, at, writer })
                 yield* announce({ draft: input.draftId, seq: applied.seq, removed: false })
 
                 return { draft: applied.summary, seq: applied.seq, compacted: applied.compacted }
@@ -537,11 +556,12 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                   })
                 const crdt = yield* DraftDocuments.load()
                 const at = yield* Clock.currentTimeMillis
+                const writer = writerOf((yield* CurrentInvocation).participant)
                 const { summary, doc } = yield* store.get(input.draftId)
                 const state = crdt.state(doc)
                 let head = { draft: summary, seq: summary.seq }
                 const apply = Effect.fn('drafts append apply')(function* (update: string) {
-                  const applied = yield* store.applyUpdate({ id: input.draftId, update, at })
+                  const applied = yield* store.applyUpdate({ id: input.draftId, update, at, writer })
                   yield* announce({ draft: input.draftId, seq: applied.seq, removed: false })
                   head = { draft: applied.summary, seq: applied.seq }
                 })
@@ -576,6 +596,35 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
               const at = yield* Clock.currentTimeMillis
               return yield* store.claim({ id: input.draftId, seq: input.seq, text: input.text, by: invocation.participant.id, at })
             }),
+        }),
+        // A message sent from the thread's composer names the others whose words it holds (multiplayer M41, D109): the
+        // claim of the revision sent recorded them, this send by the claimer takes them. A part the caller wrote is
+        // dropped, so a co-author is always derived. Best effort: a send never fails for it.
+        contributeEach({
+          select: operation => operation.id === 'messages.send',
+          build: () => ({
+            phase: 'prepare',
+            name: 'drafts-coauthors',
+            map: (input: { readonly parts: ReadonlyArray<unknown> }) =>
+              Effect.gen(function* () {
+                const message = Option.getOrUndefined(decodeSend(input))
+                if (message === undefined) return input
+                const invocation = yield* CurrentInvocation
+                const at = yield* Clock.currentTimeMillis
+                const texts = message.parts.flatMap(part => (part._tag === 'Text' && part.text !== undefined ? [part.text] : []))
+                const people = yield* store
+                  .takeCoauthors({ thread: message.thread, by: invocation.participant.id, texts, at })
+                  .pipe(Effect.orElseSucceed((): ReadonlyArray<DraftCoauthor> => []))
+                const forged = message.parts.some(part => part._tag === 'Extension' && part.kind === draftCoauthorsKind)
+                if (people.length === 0 && !forged) return input
+                const kept = input.parts.filter((_, index) => {
+                  const part = message.parts[index]
+                  return !(part?._tag === 'Extension' && part.kind === draftCoauthorsKind)
+                })
+                const recorded = people.length === 0 ? [] : [{ _tag: 'Extension', kind: draftCoauthorsKind, data: { people } }]
+                return { ...input, parts: [...kept, ...recorded] }
+              }),
+          }),
         }),
         contribute(draftsSnapshot).impl({
           name: 'sqlite',

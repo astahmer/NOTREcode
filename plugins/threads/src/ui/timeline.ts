@@ -12,6 +12,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '../contracts.ts'
+import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
 import { MailTexts } from './mail-text.ts'
 import { Option, Schema } from 'effect'
@@ -81,6 +82,13 @@ export const AuthorName = Schema.Struct({
 })
 export type AuthorName = typeof AuthorName.Type
 
+/**
+ * Someone else whose words a person's message holds, typed with them in the thread's shared composer (multiplayer M41,
+ * D109): named on its author line, "Sam · with Lee", their face beside the name on hover. "you" when it is me.
+ */
+export const Coauthor = Schema.Struct({ id: Schema.String, name: Schema.String, authorName: Schema.optionalKey(AuthorName) })
+export type Coauthor = typeof Coauthor.Type
+
 /** One row the timeline draws, as data: what `timelineItems` answers and the Effect UI timeline decodes. */
 export const TimelineItem = Schema.Union([
   Schema.TaggedStruct('User', {
@@ -98,6 +106,8 @@ export const TimelineItem = Schema.Union([
     at: Schema.Number,
     /** Sent by this page and not acknowledged yet: drawn at once, marked as sending, instead of a bare "Working". */
     pending: Schema.optionalKey(Schema.Boolean),
+    /** The others who typed it with its author, from the part the drafts plugin records on a co-typed send. */
+    coauthors: Schema.optionalKey(Schema.Array(Coauthor)),
   }),
   Schema.TaggedStruct('Prose', {
     key: Schema.String,
@@ -335,6 +345,18 @@ const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boo
 
 const nameOf = (id: string, names: ReadonlyMap<string, AuthorName> | undefined): string => names?.get(id)?.name ?? id.replace(/^agent:/, '')
 
+/** The people a message records as having typed it with its author, each once, never its author. */
+const coauthorsOf = (message: ThreadMessage, me: string, names: ReadonlyMap<string, AuthorName> | undefined): ReadonlyArray<Coauthor> => {
+  const seen = new Set([message.author.id])
+  return DraftCoauthorParts.of(message.parts).flatMap(person => {
+    if (seen.has(person.id)) return []
+    seen.add(person.id)
+    if (person.id === me) return [{ id: person.id, name: 'you' }]
+    const authorName = names?.get(person.id)
+    return [authorName === undefined ? { id: person.id, name: nameOf(person.id, names) } : { id: person.id, name: authorName.name, authorName }]
+  })
+}
+
 /**
  * Who the author acts for, when that is someone else: the last hop of its message chain, the person at the root. A
  * chain that ends at the author or at me names nobody.
@@ -447,6 +469,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
         if (divided) items.push({ _tag: 'Divider', key: `divider:${key}`, at: message.at })
+        const coauthors = isHuman ? coauthorsOf(message, input.me, input.names) : []
         items.push({
           _tag: 'User',
           key,
@@ -458,6 +481,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           files,
           quotes,
           at: message.at,
+          ...(coauthors.length === 0 ? {} : { coauthors }),
         })
       }
       continue

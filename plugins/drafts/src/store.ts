@@ -1,9 +1,10 @@
 import { ContentHash } from '@notrecode/kernel/hash'
 import type { Migration } from '@notrecode/storage'
-import { Effect, Result, Schema } from 'effect'
+import { Effect, Option, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
 import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound, DraftStorageFailure, type DraftSummary, DraftTooLarge } from './contracts.ts'
+import { type DraftCoauthor, DraftCoauthors } from './coauthors.ts'
 import { type DraftCrdt, DraftDocuments } from './document.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -99,6 +100,27 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '005-drafts-writers-m41',
+    // Who typed in a shared composer (multiplayer M41, D109): each Yjs client id, by the participant whose update first
+    // brought it, so a claim can name the people whose words the sent text still holds. The claim keeps them until the
+    // claimer's `messages.send` takes them, once.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE draft_writers (
+            draft_id TEXT NOT NULL,
+            client INTEGER NOT NULL,
+            participant TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            installation TEXT,
+            PRIMARY KEY (draft_id, client)
+          )`,
+          sql`ALTER TABLE draft_claims ADD COLUMN coauthors TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 /** How long a claimed revision is remembered: a double press or a simultaneous Send lands within seconds. */
@@ -109,6 +131,11 @@ const digestOf = (text: string) => `${String(text.length)}:${ContentHash.short(t
 
 const ClaimRow = Schema.Struct({ claimed_by: Schema.String, at: Schema.Number })
 const decodeClaims = Schema.decodeUnknownEffect(Schema.Array(ClaimRow))
+
+const WriterRow = Schema.Struct({ client: Schema.Number, participant: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) })
+const decodeWriters = Schema.decodeUnknownEffect(Schema.Array(WriterRow))
+const decodeTaken = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ claim: Schema.Number, coauthors: Schema.NullOr(Schema.String) })))
+const decodeCoauthorsJson = Schema.decodeUnknownOption(Schema.fromJsonString(DraftCoauthors))
 
 /** The bounds one plugin instance runs with; each is a config field, `plugin.ts` supplies the defaults. */
 export interface DraftBounds {
@@ -263,6 +290,39 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   /** The draft and its document; the document may be the cached one, so callers only read from it. */
   const documentFor = (row: DraftRow, crdt: DraftCrdt): Effect.Effect<{ readonly summary: DraftSummary; readonly doc: Doc }, DraftStorageFailure> =>
     Effect.map(documentAt(row, crdt), doc => ({ doc, summary: toSummary(row) }))
+
+  /**
+   * The people other than `by` whose words the draft's body holds at revision `seq`, in the order they first typed in
+   * it. The claimed revision, not the latest: the sending page empties its field as Send is pressed, and that edit can
+   * reach the server before the claim does. A revision the log no longer holds reads from the snapshot after it. Best
+   * effort: a claim decides one send per revision, so a document it cannot read names nobody rather than refusing it.
+   */
+  const coauthorsIn = (row: DraftRow, seq: number, by: string): Effect.Effect<ReadonlyArray<DraftCoauthor>> =>
+    Effect.gen(function* () {
+      const crdt = yield* DraftDocuments.load()
+      const at = { ...row, seq: Math.min(Math.max(seq, 0), row.seq) }
+      const doc = yield* documentAt(at, crdt)
+      const typed = new Set(crdt.textClients(doc))
+      // A document built for an earlier revision is this read's own; the latest one may be the cache's.
+      if (cache.get(row.id)?.doc !== doc) doc.destroy()
+      if (typed.size === 0) return []
+      const writers = yield* sql`SELECT client, participant, kind, installation FROM draft_writers WHERE draft_id = ${row.id} ORDER BY rowid`.pipe(
+        Effect.flatMap(decodeWriters),
+        Effect.mapError(storageFailure),
+      )
+      const people = new Map<string, DraftCoauthor>()
+      for (const writer of writers) {
+        const key = `${writer.participant}\u0000${writer.installation ?? ''}`
+        if (!typed.has(writer.client) || writer.participant === by || people.has(key)) continue
+        people.set(
+          key,
+          writer.installation === null
+            ? { id: writer.participant, kind: writer.kind }
+            : { id: writer.participant, kind: writer.kind, installation: writer.installation },
+        )
+      }
+      return [...people.values()]
+    }).pipe(Effect.orElseSucceed((): ReadonlyArray<DraftCoauthor> => []))
 
   const forget = (id: string) => {
     const cached = cache.get(id)
@@ -424,6 +484,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly id: string
       readonly update: string
       readonly at: number
+      /** Who sent it: credited with each Yjs client the update brings for the first time. */
+      readonly writer?: DraftCoauthor | undefined
     }): Effect.Effect<
       { readonly summary: DraftSummary; readonly seq: number; readonly compacted: number },
       DraftNotFound | DraftInputInvalid | DraftTooLarge | DraftStorageFailure
@@ -446,6 +508,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           const row = yield* readRow(input.id)
           if (row === undefined) return yield* Effect.fail(notFound(input.id))
           const doc = yield* documentAt({ ...row, seq: next.seq - 1 }, crdt)
+          const fresh = input.writer === undefined ? [] : crdt.newClients(doc, input.update)
           const applied = crdt.apply(doc, input.update)
           if (Result.isFailure(applied)) {
             // The rejected bytes may be half-applied to the cached document: rebuild it from the store next time.
@@ -467,6 +530,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           yield* sql`INSERT INTO draft_updates (draft_id, seq, update_bytes, at) VALUES (${input.id}, ${next.seq}, ${input.update}, ${input.at})`.pipe(
             Effect.mapError(storageFailure),
           )
+          const writer = input.writer
+          if (writer !== undefined)
+            for (const client of fresh)
+              yield* sql`INSERT INTO draft_writers (draft_id, client, participant, kind, installation)
+                VALUES (${input.id}, ${client}, ${writer.id}, ${writer.kind}, ${writer.installation ?? null}) ON CONFLICT DO NOTHING`.pipe(
+                Effect.mapError(storageFailure),
+              )
           yield* sql`UPDATE draft_documents SET title = ${title}, characters = ${text.length} WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           let compactedThrough = next.compacted_through
           let compacted = 0
@@ -534,6 +604,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           if (row === undefined) return yield* Effect.fail(notFound(input.id))
           yield* sql`DELETE FROM draft_updates WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_claims WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
+          yield* sql`DELETE FROM draft_writers WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_snapshots WHERE draft_id = ${input.id}`.pipe(Effect.mapError(storageFailure))
           yield* sql`DELETE FROM draft_documents WHERE id = ${input.id}`.pipe(Effect.mapError(storageFailure))
 
@@ -554,11 +625,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly at: number
     }): Effect.Effect<{ readonly claimed: boolean; readonly by: string; readonly at: number }, DraftNotFound | DraftStorageFailure> =>
       Effect.gen(function* () {
-        if ((yield* readRow(input.id)) === undefined) return yield* Effect.fail(notFound(input.id))
+        const row = yield* readRow(input.id)
+        if (row === undefined) return yield* Effect.fail(notFound(input.id))
         const digest = digestOf(input.text)
+        const people = yield* coauthorsIn(row, input.seq, input.by)
+        const coauthors = people.length === 0 ? null : JSON.stringify({ people } satisfies DraftCoauthors)
         yield* sql`DELETE FROM draft_claims WHERE draft_id = ${input.id} AND at < ${input.at - claimRetentionMillis}`.pipe(Effect.mapError(storageFailure))
-        const inserted = yield* sql`INSERT INTO draft_claims (draft_id, seq, digest, claimed_by, at)
-            VALUES (${input.id}, ${input.seq}, ${digest}, ${input.by}, ${input.at})
+        const inserted = yield* sql`INSERT INTO draft_claims (draft_id, seq, digest, claimed_by, at, coauthors)
+            VALUES (${input.id}, ${input.seq}, ${digest}, ${input.by}, ${input.at}, ${coauthors})
             ON CONFLICT DO NOTHING RETURNING claimed_by, at`.pipe(Effect.flatMap(decodeClaims), Effect.mapError(storageFailure))
         const won = inserted[0]
         if (won !== undefined) return { claimed: true, by: won.claimed_by, at: won.at }
@@ -569,6 +643,35 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
         const winner = rows[0]
         return winner === undefined ? { claimed: false, by: '', at: 0 } : { claimed: false, by: winner.claimed_by, at: winner.at }
+      }),
+
+    /**
+     * The co-authors the caller's claim of `texts` in the thread's composer recorded, taken once: a claim names one
+     * message, so the next send of the same words (a retry the claim refused, a send from elsewhere) takes none. Only a
+     * claim younger than `claimRetentionMillis` counts, the window a page has between the claim and its send.
+     */
+    takeCoauthors: (input: {
+      readonly thread: string
+      readonly by: string
+      readonly texts: ReadonlyArray<string>
+      readonly at: number
+    }): Effect.Effect<ReadonlyArray<DraftCoauthor>, DraftStorageFailure> =>
+      Effect.gen(function* () {
+        if (input.texts.length === 0) return []
+        const digests = input.texts.map(digestOf)
+        const found = yield* sql`SELECT claim.rowid AS claim, claim.coauthors AS coauthors
+            FROM draft_claims AS claim JOIN draft_documents AS draft ON draft.id = claim.draft_id
+            WHERE draft.thread = ${input.thread} AND draft.purpose = 'composer' AND claim.claimed_by = ${input.by}
+              AND claim.coauthors IS NOT NULL AND claim.at >= ${input.at - claimRetentionMillis} AND claim.digest IN ${sql.in(digests)}
+            ORDER BY claim.at DESC LIMIT 1`.pipe(Effect.flatMap(decodeTaken), Effect.mapError(storageFailure))
+        const claim = found[0]
+        if (claim === undefined) return []
+        // Taken only by the send whose update cleared it: two sends racing on one claim, one of them records the people.
+        const cleared = yield* sql`UPDATE draft_claims SET coauthors = NULL WHERE rowid = ${claim.claim} AND coauthors IS NOT NULL RETURNING rowid`.pipe(
+          Effect.mapError(storageFailure),
+        )
+        const json = cleared.length === 0 ? null : claim.coauthors
+        return json === null ? [] : Option.match(decodeCoauthorsJson(json), { onNone: () => [], onSome: found => found.people })
       }),
 
     /** Log rows after `cursor`, for a watcher catching up from the store rather than from bus payloads. */
