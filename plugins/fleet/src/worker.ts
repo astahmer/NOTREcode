@@ -5,7 +5,26 @@ import { makeSampler } from '@notrecode/host-monitor/sampler'
 import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { WorkerHold } from '@notrecode/keep-awake/worker-hold'
 import { makeMasker } from '@notrecode/secret-sharing/mask'
-import { Duration, Effect, Exit, FileSystem, Fiber, Latch, Match, Option, Path, Queue, Record, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import {
+  Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Fiber,
+  Latch,
+  Match,
+  Option,
+  Path,
+  Queue,
+  Record,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from 'effect'
 import { Digest, KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -13,21 +32,20 @@ import { Socket } from 'effect/socket'
 import type { CollectedFile, CommandResult } from './contracts.ts'
 import {
   type ChangedFile,
-  type CoordinatorMessage,
-  CoordinatorMessageJson,
+  CoordinatorMessage,
   type FileEntry,
   fleetWireVersions,
   legacyFleetWireVersion,
   noCommonWireVersionPrefix,
   speaksFleetWireVersion,
-  type WorkerMessage,
-  WorkerMessageJson,
+  WorkerMessage,
   workerDrainedCloseCode,
 } from './protocol.ts'
 import { HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
+import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
 import { WorkerClaudeProfile } from './worker-claude-profile.ts'
 import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
@@ -159,8 +177,8 @@ export interface WorkerOptions {
   readonly probeEveryMs?: number | undefined
 }
 
-const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
-const decodeInbound = Schema.decodeUnknownExit(CoordinatorMessageJson)
+const encodeOutbound = makeFrameEncoder(WorkerMessage)
+const decodeInbound = makeFrameDecoder(CoordinatorMessage)
 
 /** `Output` frames a stream may still send: `forward` takes one per frame and waits at zero, a `Credit` grants more. */
 interface CreditGate {
@@ -249,25 +267,31 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const materialized = new Set<string>()
 
   const socket = yield* Socket.makeWebSocket(options.url)
-  const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dialFailed(options.url, error.message)))
+  const { pull } = yield* socket.reader.pipe(Effect.mapError(error => dialFailed(options.url, error.message)))
   const writer = yield* socket.writer
   // audit-justified unbounded-queue: the coordinator waits for each reply (Ready, ShardDone, CommandDone), so few frames are in flight; the socket reader must not drop one
   const inbox = yield* Queue.unbounded<CoordinatorMessage>()
   /** Reads coordinator frames into `inbox` until the socket ends; a close fails this with the `SocketError` that carries it. */
   const pump = pull.pipe(
+    // In order, one at a time: a content frame inflates off the event loop, and the frames after it must not overtake it.
     Effect.flatMap(frames =>
-      Effect.sync(() => {
-        for (const frame of frames) {
-          const decoded = decodeInbound(frame)
-          if (Exit.isSuccess(decoded)) Queue.offerUnsafe(inbox, decoded.value)
-        }
-      }),
+      Effect.forEach(
+        frames,
+        frame =>
+          Effect.map(decodeInbound(frame), decoded => {
+            if (Exit.isSuccess(decoded)) Queue.offerUnsafe(inbox, decoded.value)
+          }),
+        { discard: true },
+      ),
     ),
     Effect.forever,
   )
   /** Before `Welcome` every end is the same thing: nothing greeted this worker, so `joinWorker` may dial again. */
   const receive = pump.pipe(Effect.ignore)
-  const send = (message: WorkerMessage) => writer.write(encodeOutbound(message)).pipe(Effect.mapError(toWorkerError))
+  // One frame at a time: a content frame deflates off the event loop, and a frame sent after it must not overtake it.
+  const sending = yield* Semaphore.make(1)
+  const send = (message: WorkerMessage) =>
+    sending.withPermit(Effect.flatMap(encodeOutbound(message), frame => writer.write(frame))).pipe(Effect.mapError(toWorkerError))
 
   /**
    * The latest reading of this machine: sampled before the join, so the coordinator can refuse work from the first

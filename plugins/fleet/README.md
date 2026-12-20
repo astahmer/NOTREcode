@@ -310,8 +310,13 @@ two runs:
    only the last batch materializes the snapshot. Measured 2026-12-01 on this Mac, 7,588 files / 128,996,000 B: the batched
    cold sync plus its `ls | wc -l` finished in **6.3 s** as **16 frames**, the largest 8,381,000 B, where encoding the same
    bytes as **one frame** costs **0.74 s** of blocked event loop and a real single-frame sync **did not finish inside
-   180 s** — that is the silence the dogfood saw as `lease expired after 11985 ms of silence`. Still open: base64 costs 33%
-   on the wire, there is no compression, and the worker blob cache is never garbage-collected. Streamed output is bounded per stream by its
+   180 s** — that is the silence the dogfood saw as `lease expired after 11985 ms of silence`. A frame that carries file
+   content (`Blobs`, `StageChunk`, `Changed`) is a binary WebSocket frame (`src/wire.ts`): a JSON header that points into
+   raw bytes, never base64. Compressible content is deflated in sections of about 1 MiB, all of them at once on the thread
+   pool; content that starts like gzip, zip, zstd, an image or a font is sent as it is. Every other frame stays JSON text.
+   Measured 2026-12-20 on this repo's `plugins/` (5,805 files, 75.4 MiB, loopback, median of 3,
+   `node plugins/fleet/bench/wire.ts`): **101.7 → 39.8 MiB** on the wire, **1,863 → 1,580 ms** wall, longest event-loop
+   block **54 → 13 ms**. Still open: the worker blob cache is never garbage-collected. Streamed output is bounded per stream by its
    credit (item 10). The transfer caps above refuse an oversized snapshot before the
    first blob.
 4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Each `Welcome` also hands the worker a rejoin token bound to its id and valid for 24 h, spent by its next join: that is how `notre worker join` comes back by itself, with backoff and one stderr line per disconnect, after a lease expiry, a generation swap or a coordinator restart, and a refused rejoin stops with the `notre fleet enroll --worker-id <id>` step instead of retrying a token that coordinator never issued. The coordinator keeps the SHA-256 hash of every rejoin token it handed out in `<dataDir>/fleet/rejoin-tokens.json` (`rejoinFile`; mode 0600, rewritten through a temp file and a rename whenever a token is issued, spent or revoked, and read back once at start with expired entries dropped), never the token itself, so a coordinator that restarted in a new process still admits the workers that were talking to the old one — the file is what makes a restart a restart instead of a fleet-wide re-enrollment. A completed `fleet.drain` revokes that token and closes on `workerDrainedCloseCode`, so a drained machine ends instead of coming back (see [Draining a worker](#draining-a-worker)), and the revocation reaches the file too, so a drain stays final across those restarts. Only rejoin tokens are kept there: a `fleet.enroll` token lives in memory and dies with the process. Nothing authenticates the coordinator to the worker. Workers

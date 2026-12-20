@@ -2,7 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Exit, Fiber, Option, PubSub, Ref, Schema, Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetRun, FleetRunInput, fleetWorkers, testsPlan, testsRun } from '../src/contracts.ts'
-import { type CoordinatorMessage, CoordinatorMessageJson, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { CoordinatorMessage, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { makeFrameDecoder } from '../src/wire.ts'
 import { live, makeWorkspace, startCluster } from './cluster.ts'
 
 /**
@@ -12,7 +13,8 @@ import { live, makeWorkspace, startCluster } from './cluster.ts'
  * this process cannot pretend to run on two architectures at once.
  */
 
-const decodeCoordinatorFrame = Schema.decodeUnknownOption(CoordinatorMessageJson)
+// `Blobs` arrives as a binary frame, so this fixture reads frames the way a worker does.
+const decodeCoordinatorFrame = makeFrameDecoder(CoordinatorMessage)
 const encodeWorkerFrame = Schema.encodeSync(WorkerMessageJson)
 const decodeWorkerFrame = Schema.decodeUnknownExit(WorkerMessageJson)
 const decodeFleetRunInput = Schema.decodeUnknownExit(FleetRunInput)
@@ -76,7 +78,7 @@ const connectWorker = (input: {
     const body = Effect.gen(function* () {
       const socket = yield* Socket.makeWebSocket(input.url)
       const writer = yield* socket.writer
-      const pull = yield* Socket.readerString(socket)
+      const { pull } = yield* socket.reader
       const answer = (frame: CoordinatorMessage): Effect.Effect<void, Socket.SocketError> =>
         Effect.gen(function* () {
           yield* Ref.update(frames, list => [...list, frame])
@@ -117,10 +119,7 @@ const connectWorker = (input: {
         Effect.flatMap(texts =>
           Effect.forEach(
             texts,
-            text => {
-              const decoded = decodeCoordinatorFrame(text)
-              return Option.isNone(decoded) ? Effect.void : answer(decoded.value)
-            },
+            frame => Effect.flatMap(decodeCoordinatorFrame(frame), decoded => (Exit.isFailure(decoded) ? Effect.void : answer(decoded.value))),
             { discard: true },
           ),
         ),

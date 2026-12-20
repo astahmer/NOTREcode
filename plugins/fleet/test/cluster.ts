@@ -104,11 +104,14 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly plugins?: ReadonlyArray<Plugin> | undefined
   /** Output frames one stream may hold unconsumed; the coordinator's default when unset. */
   readonly streamWindow?: number | undefined
+  /** Content bytes per `Blobs` frame; the coordinator's default when unset. */
+  readonly blobBatchBytes?: number | undefined
 }) {
   const coordinator = yield* makeTestCoordinator({
     leaseTtlMs: input.leaseTtlMs ?? 10_000,
     heartbeatMs: input.heartbeatMs ?? 1_000,
     ...(input.streamWindow === undefined ? {} : { streamWindow: input.streamWindow }),
+    ...(input.blobBatchBytes === undefined ? {} : { blobBatchBytes: input.blobBatchBytes }),
   })
   const workspaceRoot = input.workspaceRoot ?? installationRoot
   const setupServices = yield* Layer.build(Layer.merge(Workspace.layer(workspaceRoot), ShellJobs.layer))

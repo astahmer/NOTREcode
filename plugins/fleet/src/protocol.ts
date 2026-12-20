@@ -47,14 +47,14 @@ export type WorkerCapabilities = typeof WorkerCapabilities.Type
 /** A count of `Output` frames a stream may still send. */
 const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
+const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8Array })
 
 /** One file a program changed: the content it left, or null when it deleted the path. */
-export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8ArrayFromBase64) })
+export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8Array) })
 export type ChangedFile = typeof ChangedFile.Type
 
 /** One file of a staged workspace upload: its `/`-separated path under the staged root, its content hash, and the bytes. */
-export const StagedFile = Schema.Struct({ path: Schema.String, hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
+export const StagedFile = Schema.Struct({ path: Schema.String, hash: Schema.String, content: Schema.Uint8Array })
 export type StagedFile = typeof StagedFile.Type
 
 /** Why a worker refused a staged workspace frame. Every one of them is a refusal, never a silent skip. */
@@ -321,5 +321,9 @@ export const CoordinatorMessage = Schema.Union([
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 
+/**
+ * A frame as JSON text: what every frame without file content is on the wire. A frame that carries content (`Blobs`,
+ * `StageChunk`, `Changed`) is a binary frame instead, written and read by `wire.ts`; these schemas do not read it.
+ */
 export const WorkerMessageJson = Schema.fromJsonString(WorkerMessage)
 export const CoordinatorMessageJson = Schema.fromJsonString(CoordinatorMessage)
