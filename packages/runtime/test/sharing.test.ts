@@ -4,9 +4,10 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { orgsCreate } from '@notrecode/members/contracts'
+import { DatabaseSync } from 'node:sqlite'
 import { Effect, Layer, type Schema } from 'effect'
 import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
-import { sharingFromConfig } from '../src/sharing.ts'
+import { peopleTables, sharingFromConfig } from '../src/sharing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
@@ -112,6 +113,37 @@ describe('sharing: solo by default', () => {
         })
         for (const id of people) assert.include(loaded, id)
       }),
+    20_000,
+  )
+
+  it.live(
+    'every table the database probe reads is one a shared home creates: a renamed table would silently read as solo',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { sharing: true, plugins: { builtin: { 'share-links': { enabled: true } } } })
+        const sqlite = yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // Members and invitations create their tables on first use, not at boot: one call each opens them.
+            const owner = human('local', { correlationId: 'corr-sharing-tables' })
+            yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(owner))
+            yield* kernel.invokeEncoded('invites.list', {}).pipe(withInvocation(owner))
+            return (yield* kernel.invoke(runtimeInfo, {})).sqlite
+          }),
+        })
+        const database = new DatabaseSync(sqlite, { readOnly: true })
+        const created = new Set(
+          database
+            .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+            .all()
+            .map(row => String(row.name)),
+        )
+        database.close()
+        for (const table of peopleTables) assert.isTrue(created.has(table), `${table} is created by a people built-in`)
+      }).pipe(Effect.provide(platform)),
     20_000,
   )
 

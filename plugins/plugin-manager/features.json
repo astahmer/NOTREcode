@@ -729,6 +729,11 @@
         },
         {
           "kind": "unit",
+          "file": "packages/runtime/test/sharing.test.ts",
+          "test": "every table the database probe reads is one a shared home creates: a renamed table would silently read as solo"
+        },
+        {
+          "kind": "unit",
           "file": "packages/runtime/test/solo-audience.test.ts",
           "test": "a fresh solo home routes an Owner notification to its owner, and still refuses a Team one"
         },
