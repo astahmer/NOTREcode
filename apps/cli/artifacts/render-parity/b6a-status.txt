@@ -9,6 +9,7 @@ Installation
   plugins   off: no plugin files load
   builtins  <n> (--verbose lists them)
   trust     trusted
+  sharing   Solo: only you use this installation
 
 Model & approvals
   model none — nothing answers yet
