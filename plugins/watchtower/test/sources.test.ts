@@ -42,6 +42,18 @@ describe('watchtower sources', () => {
     }
   })
 
+  it('watches Tern from its repository: README, FEATURES.md, the user guide and its changelog, never its CLI', () => {
+    const rows = rowsOf('tern')
+    assert.strictEqual(rows.length, 1, 'one row, so the column and the cache directory are stable')
+    const row = rows[0]
+    assert.isDefined(row)
+    assert.strictEqual(row.repo, 'https://github.com/stencil-hq/tern.git', 'cloned from its public repository, read only')
+    assert.strictEqual(row.cohort, 'Workbenches', 'a terminal workbench with agent chats, beside cmux and herdr')
+    assert.includeMembers([...(row.docs ?? [])], ['README.md', 'FEATURES.md'], 'FEATURES.md is its feature list with code pointers')
+    assert.strictEqual(row.changelog, 'app/tern/CHANGELOG.md', 'the app changelog, not a root one')
+    assert.isUndefined(row.help, 'Tern is never executed: no --help capture, no product run')
+  })
+
   it('watches devlanes from its product repository only, and never runs its CLI', () => {
     const rows = rowsOf('devlanes')
     assert.strictEqual(rows.length, 1, 'one row, so the column and the cache directory are stable')

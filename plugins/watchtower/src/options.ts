@@ -398,6 +398,21 @@ export const defaultSources: ReadonlyArray<Source> = [
     packageDirs: ['packages'],
   },
   {
+    id: 'tern',
+    name: 'Tern',
+    cohort: workbenches,
+    // A Rust-native multiplexing terminal (Stencil, the omp team) whose session daemon, agent chats over ACP, command
+    // lenses and in-band Surface Protocol are the comparison points; FEATURES.md lists every claim with its code path.
+    // Read only, never run here.
+    repo: 'https://github.com/stencil-hq/tern.git',
+    localPath: '~/.references/tern',
+    refreshLocal: true,
+    docs: ['README.md', 'FEATURES.md', 'docs/src/guide'],
+    packageDirs: ['app', 'lib'],
+    changelog: 'app/tern/CHANGELOG.md',
+    feeds: ['https://github.com/stencil-hq/tern/releases.atom'],
+  },
+  {
     id: 'musubi',
     name: 'jj-musubi',
     cohort: vcsTooling,
