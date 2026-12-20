@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Option, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Logger, Option, Stream } from 'effect'
 import { contribute, Verdict } from '../src/contribution.ts'
 import { GenerationRejected } from '../src/errors.ts'
 import { DecisionLog, type Decision } from '../src/explain.ts'
@@ -272,11 +272,17 @@ describe('generations', () => {
       const events: Array<string> = []
       const gate = yield* Deferred.make<void>()
       const started = yield* Deferred.make<void>()
+      const closed = yield* Deferred.make<void>()
       const slow = (version: string) =>
         plugin(
           'slow',
           Effect.gen(function* () {
-            yield* Effect.addFinalizer(() => Effect.sync(() => events.push(`close ${version}`)))
+            yield* Effect.addFinalizer(() =>
+              Effect.andThen(
+                Effect.sync(() => events.push(`close ${version}`)),
+                version === 'v1' ? Deferred.succeed(closed, undefined) : Effect.void,
+              ),
+            )
 
             return [
               contribute(threadsList).impl({
@@ -298,7 +304,67 @@ describe('generations', () => {
       assert.deepStrictEqual(events, ['ran v2'])
       yield* Deferred.succeed(gate, undefined)
       yield* Fiber.join(inflight)
+      // The drained generation closes off the last call's fiber, so that call answers whatever its finalizers do.
+      yield* Deferred.await(closed)
       assert.deepStrictEqual(events, ['ran v2', 'ran v1', 'close v1'])
+    }),
+  )
+
+  it.live('a plugin finalizer that never finishes holds neither the reloading call nor the next reload', () => {
+    const warnings: Array<string> = []
+    const logger = Logger.make(options => {
+      if (options.logLevel === 'Warn') warnings.push(String(options.message))
+    })
+    return Effect.gen(function* () {
+      const stuck = (hangs: boolean) =>
+        plugin(
+          'stuck',
+          Effect.gen(function* () {
+            yield* Effect.addFinalizer(() => (hangs ? Effect.never : Effect.void))
+
+            return []
+          }),
+        )
+      const kernel = yield* makeKernel([coreThreads, stuck(true)], { generationCloseTimeout: '50 millis' })
+      // Detached, so a call that never answers fails the assertion instead of hanging the test.
+      const answers = <A, E>(effect: Effect.Effect<A, E>) =>
+        Effect.flatMap(Effect.forkDetach(effect), fiber => Effect.map(Effect.timeoutOption(Fiber.await(fiber), '2 seconds'), Option.isSome))
+      assert.isTrue(yield* answers(kernel.reload([coreThreads, stuck(false)])), 'the reloading call answers')
+      assert.isTrue(yield* answers(kernel.reload([coreThreads, stuck(false)])), 'the next reload (a later config.set) answers')
+      assert.isTrue(
+        warnings.some(line => line.includes('stuck')),
+        `a warning names the plugin whose finalizer is slow: ${warnings.join(' | ')}`,
+      )
+    }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])))
+  })
+
+  it.live('a plugin that leaves and comes back re-acquires what it held only after its old scope closed', () =>
+    Effect.gen(function* () {
+      let held = false
+      const port = plugin(
+        'port',
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.suspend(() => (held ? Effect.die('port in use') : Effect.sync(() => (held = true)))),
+            () =>
+              Effect.andThen(
+                Effect.yieldNow,
+                Effect.sync(() => (held = false)),
+              ),
+          )
+
+          return []
+        }),
+      )
+      const kernel = yield* makeKernel([coreThreads, port])
+      yield* kernel.reload([coreThreads])
+      const back = yield* kernel.reload([coreThreads, port], { strict: true })
+      assert.include(
+        back.plugins.map(each => each.id),
+        'port',
+      )
+      yield* kernel.reload([coreThreads], { awaitRetired: true })
+      assert.isFalse(held, 'awaitRetired answers once the replaced generation closed')
     }),
   )
 

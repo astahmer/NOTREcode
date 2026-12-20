@@ -1,4 +1,4 @@
-import { Context, Effect, Schema, type Stream } from 'effect'
+import { Context, type Duration, Effect, Schema, type Stream } from 'effect'
 import type { GenerationRejected, InvokeError, ResolutionError, WireError } from './errors.ts'
 import type { ErasedEncoded, ErasedValue } from './erase.ts'
 import type { PlanExplanation } from './explain.ts'
@@ -75,11 +75,23 @@ export interface KernelOptions {
    * `health.report`). Default: a warning in the log. Plans without observers never call it.
    */
   readonly onObserverFailure?: ObserverFailureHandler
+  /**
+   * How long the kernel waits for one plugin's scope of a replaced generation to close before it logs a warning naming
+   * the plugin and stops waiting (the close keeps running detached). Bounds the wait of the next reload, of
+   * `awaitRetired` and of the kernel's own shutdown on a finalizer that never finishes. Default 10 seconds.
+   */
+  readonly generationCloseTimeout?: Duration.Input
 }
 
 export interface ReloadOptions {
   /** Reject the whole generation when any plugin's setup fails, instead of committing without it. */
   readonly strict?: boolean
+  /**
+   * Answer only once the generation this reload replaced has closed (each plugin scope bounded by
+   * `generationCloseTimeout`), or still serves in-flight calls or pins. Default: answer once the new generation is live
+   * and close the old one in the background.
+   */
+  readonly awaitRetired?: boolean
 }
 
 export interface Pin extends PinRef {
@@ -123,8 +135,8 @@ export interface KernelShape {
   /** Size, capacity and evictions of the current generation's keyed plan cache. */
   readonly planCache: Effect.Effect<PlanCacheStats>
   /**
-   * Make-before-break: builds and validates the new generation, then swaps. The old one closes once drained.
-   * Plugin setups get the services the kernel was created with; a plugin needing anything else fails its setup and
+   * Make-before-break: builds and validates the new generation, then swaps. The old one closes once drained, in the
+   * background (see `awaitRetired`). Plugin setups get the services the kernel was created with; a plugin needing anything else fails its setup and
    * is excluded with a diagnostic.
    */
   readonly reload: (plugins: ReadonlyArray<Plugin<unknown>>, options?: ReloadOptions) => Effect.Effect<GenerationInfo, GenerationRejected>
