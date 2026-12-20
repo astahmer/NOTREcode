@@ -8,11 +8,12 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { settledInbox } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
-import { emptyNotes, iconMask, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
+import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
@@ -165,12 +166,6 @@ const watchInbox = settledInbox.pipe(
   Stream.map(() => BellMessage.Changed()),
   Stream.catchCause(() => Stream.empty),
 )
-
-const glyphs = {
-  bell: css.class(iconMask, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9'/%3E%3Cpath d='M10 21h4'/%3E%3C/svg%3E")`,
-  }),
-}
 
 const styles = {
   host: css.class({ display: 'contents' }),
@@ -440,7 +435,7 @@ export const InboxBellNoDeps = Def.make({
           .attr('data-tip', 'Notifications')
           .class(buttonClasses.ghost, styles.menuRow)
           .on('click', BellMessage.Toggled({ open: !model.open }))
-          .children(h.span.attr('aria-hidden', 'true').children(h.span.class(glyphs.bell)), 'Notifications', pill(styles.menuBadge)),
+          .children(h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks.bell)), 'Notifications', pill(styles.menuBadge)),
         model.open &&
           h.div
             .class(styles.layer)
@@ -516,7 +511,7 @@ export const InboxBellNoDeps = Def.make({
             .attr('data-tip', 'Notifications')
             .attr('data-tip-side', 'right')
             .class(buttonClasses.iconHeader, styles.rail)
-            .children(h.span.attr('aria-hidden', 'true').children(h.span.class(glyphs.bell)), pill(styles.railBadge)),
+            .children(h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks.bell)), pill(styles.railBadge)),
           menu.positioner(h.div.class(styles.positioner)).children(
             menu
               .popup(h.div.class(styles.popup))

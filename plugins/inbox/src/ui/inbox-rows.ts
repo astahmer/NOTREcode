@@ -43,7 +43,7 @@ export const kinds = {
   notification: { mark: '•', label: 'Notice', tone: 'neutral' },
 } as const satisfies Record<AttentionKind, { readonly mark: string; readonly label: string; readonly tone: string }>
 
-export const iconMask = {
+const iconMask = {
   display: 'inline-flex',
   flex: 'none',
   width: '16px',
