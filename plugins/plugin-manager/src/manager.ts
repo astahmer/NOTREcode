@@ -1132,6 +1132,13 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const shares = (yield* control.sharing).on
       const team = input.team === true
       const previous = defaultProfileOf(installation)
+      // A default profile a person chose carries their own switches, accounts and approval mode, and the way back only
+      // drops `team`: replacing it would lose it for good. `minimal` changes nothing, so the team profile may take its place.
+      if (team && previous !== null && previous !== 'team' && previous !== 'minimal')
+        return yield* new PluginOperationFailed({
+          message: `the ${previous} profile is this installation's default, and the team profile would replace it`,
+          hint: `Keep ${previous} and share without the team profile (\`notre sharing start\`), or leave ${previous} yourself with \`notre profiles use team\`, then \`notre sharing start --team\`.`,
+        })
       const edits: Array<Edit> = [
         ...((team ? installation['sharing'] === true : shares)
           ? []

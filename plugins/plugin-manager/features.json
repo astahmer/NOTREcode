@@ -881,6 +881,11 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "sharing.start --team never replaces a default profile the person chose: it refuses and writes nothing, unless that is minimal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
           "test": "sharing.stop on a team home writes sharing = false, unloads the people built-ins live and keeps every thread"
         },
         {

@@ -165,6 +165,45 @@ describe('sharing: the team profile and back to solo', () => {
   )
 
   it.live(
+    'sharing.start --team never replaces a default profile the person chose: it refuses and writes nothing, unless that is minimal',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        const config = JSON.stringify({ profile: { default: 'full' } })
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, config)
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const refused = yield* Effect.flip(kernel.invoke(sharingStart, { team: true }))
+            assert.strictEqual(refused._tag, 'PluginOperationFailed')
+            assert.include(refused.message, 'full')
+            assert.notInclude(yield* loaded, 'members', 'a refused team Share loads nothing')
+          }),
+        })
+        assert.strictEqual(yield* fs.readFileString(installation), config, 'the chosen profile stays the default')
+
+        yield* fs.writeFileString(installation, JSON.stringify({ profile: { default: 'minimal' } }))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const started = yield* (yield* Kernel).invoke(sharingStart, { team: true })
+            assert.deepStrictEqual(
+              started.files.map(each => each.change),
+              ['sharing = true', 'profile.default = team (was minimal)'],
+              'minimal changes nothing, so the team profile may take its place',
+            )
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'a home already shared by `sharing: true` becomes a team home with one more key',
     () =>
       Effect.gen(function* () {
