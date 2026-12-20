@@ -124,7 +124,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['profile', 'default'],
     description:
-      'The user profile laid over the installation (`notre profiles list`): minimal, full or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
+      'The user profile laid over the installation (`notre profiles list`): minimal, full, team or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',
     scopes: both,
     machine: true,
     merge: 'installation-first',

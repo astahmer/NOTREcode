@@ -80,13 +80,13 @@ describe('the profiles screen', () => {
         assert.match(palette.text, /› Open Profiles/u, 'the row the query ranks first is the screen, not a profiles.* operation')
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inScreen, 'the profile rows')
-        assert.include(opened.text, 'Profiles · 3', 'the built-ins and the one on disk, active one included')
+        assert.include(opened.text, 'Profiles · 4', 'the built-ins and the one on disk, active one included')
         assert.include(opened.text, '○ mine')
         assert.include(opened.text, 'home · Mine', 'a row says where its profile comes from: mine lives in the home')
         assert.include(opened.text, '○ full')
         assert.include(opened.text, 'builtin')
         assert.include(opened.text, '[u] Use  [d] Defaults  [esc] close')
-        assert.deepStrictEqual(screenRows(opened), ['○ full', '○ mine', '○ minimal'], 'sorted by name, so a switch is one key away')
+        assert.deepStrictEqual(screenRows(opened), ['○ full', '○ mine', '○ minimal', '○ team'], 'sorted by name, so a switch is one key away')
 
         // The rows are sorted, so `mine` is the second one: one key away, as the screen says.
         yield* term.press('down')
@@ -113,7 +113,7 @@ describe('the profiles screen', () => {
         // Esc goes back to the screen (reloaded: the active marker moved) and a second Esc closes it.
         yield* term.press('escape')
         const reloaded = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('● mine'), 'the reloaded rows with mine active')
-        assert.include(reloaded.text, 'Profiles · 3')
+        assert.include(reloaded.text, 'Profiles · 4')
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),

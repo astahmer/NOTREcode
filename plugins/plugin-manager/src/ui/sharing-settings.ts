@@ -8,19 +8,23 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
-import { sharingStart, sharingStatus, SharingStatus } from '../contracts.ts'
+import { sharingStart, sharingStatus, SharingStatus, sharingStop } from '../contracts.ts'
 
 /**
  * Settings › People & sharing › Sharing (multiplayer M36): whether this installation is solo or shared, in the one
  * sentence `notre status` and `notre sharing status` print too, so a person never wonders why Members or Share is missing.
  * On a solo home it offers the first Share without a thread to start from: Turn on sharing (`sharing.start`) is the only
- * write; the thread header's Share and the palette's "Share this thread" then open the real Share.
+ * write; the thread header's Share and the palette's "Share this thread" then open the real Share. Turn on for a team
+ * (M42) writes the `team` profile with it. A shared home offers the way back, Switch back to solo (`sharing.stop`), and
+ * while something is still shared with someone it lists each thing instead, the same list the server refuses with.
  */
 
 export const SharingSettingsMessage = UiSchema.TaggedEnum({
   /** The server's answer, read or written by Turn on sharing. */
   Loaded: { status: SharingStatus },
   ClickedStart: {},
+  ClickedTeam: {},
+  ClickedStop: {},
   Failed: { message: Schema.String },
 })
 
@@ -41,14 +45,34 @@ export class LoadSharing extends Command.Service<LoadSharing>()('sharing-setting
   )
 }
 
-/** Turn on sharing: the person's press, answered with the status that now holds. */
-export class TurnOnSharing extends Command.Service<TurnOnSharing>()('sharing-settings/Start', { args: {}, success: SharingSettingsMessage }) {
+/** Turn on sharing, or Turn on for a team (`team`): the person's press, answered with the status that now holds. */
+export class TurnOnSharing extends Command.Service<TurnOnSharing>()('sharing-settings/Start', {
+  args: { team: Schema.Boolean },
+  success: SharingSettingsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ team }) =>
+        client.invoke(sharingStart, team ? { team } : {}).pipe(
+          Effect.match({
+            onSuccess: answer => SharingSettingsMessage.Loaded({ status: answer.status }),
+            onFailure: error => SharingSettingsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Switch back to solo: answered with the solo status, or with the server's refusal, which names what is still shared. */
+export class SwitchToSolo extends Command.Service<SwitchToSolo>()('sharing-settings/Stop', { args: {}, success: SharingSettingsMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(sharingStart, {}).pipe(
+        client.invoke(sharingStop, {}).pipe(
           Effect.match({
             onSuccess: answer => SharingSettingsMessage.Loaded({ status: answer.status }),
             onFailure: error => SharingSettingsMessage.Failed({ message: describeError(error) }),
@@ -72,23 +96,59 @@ const styles = {
 const Model = Schema.Struct({
   /** `null` until the first read answers: nothing claims solo or shared before the server says. */
   status: Schema.NullOr(SharingStatus),
-  busy: Schema.Boolean,
+  /** The press in flight, `''` for none: one write at a time, and the pressed button says what it is doing. */
+  busy: Schema.Literals(['', 'start', 'team', 'stop']),
   error: Schema.String,
 })
 
+/**
+ * The way back to solo on a home that shares: Switch back to solo with what it unloads and what stays, or, while
+ * something is still shared with someone, that list instead and the button disabled, so the press never meets a refusal
+ * the page already knew about.
+ */
+const backToSolo = (h: Html.H<typeof SharingSettingsMessage.Type>, status: SharingStatus, busy: string) => {
+  const held = status.holds.length > 0
+  return [
+    held
+      ? h.div
+          .attr('data-sharing-settings', 'holds')
+          .children(
+            h.p.class(styles.lead).attr('id', 'sharing-holds').children('Switching back to solo waits until nothing here is shared with someone else:'),
+            h.ul
+              .class(styles.list)
+              .children(
+                ...status.holds.map(hold => h.li.key(`${hold.kind}:${hold.id}`).class(styles.description).attr('data-hold', hold.kind).children(hold.label)),
+              ),
+          )
+      : h.p
+          .class(settingsNote)
+          .attr('data-sharing-settings', 'solo-note')
+          .children('Back to solo unloads members, invitations, comments, presence and multiplayer. Threads, runs and accounts stay.'),
+    h.div.class(classes(styles.actions, phoneTargets)).children(
+      Button(h, { props: { type: 'button', disabled: held || busy !== '' }, onPress: SharingSettingsMessage.ClickedStop() })
+        .attr('data-sharing-settings', 'stop')
+        .attr('aria-describedby', held ? 'sharing-holds' : undefined)
+        .class(buttonClasses.secondarySm)
+        .children(busy === 'stop' ? 'Switching back…' : 'Switch back to solo'),
+    ),
+  ]
+}
+
 export const sharingSettingsComponent = Html.component({ name: 'SharingSettings', model: Model, message: SharingSettingsMessage, events: IslandEvents }).make({
-  init: $ => $.set({ status: null, busy: false, error: '' }).run(LoadSharing.make()),
+  init: $ => $.set({ status: null, busy: '', error: '' }).run(LoadSharing.make()),
   update: {
-    Loaded: ($, { status }) => $.evolve({ status, busy: false, error: '' }),
-    ClickedStart: $ => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(TurnOnSharing.make())),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Loaded: ($, { status }) => $.evolve({ status, busy: '', error: '' }),
+    ClickedStart: $ => ($.model.busy !== '' ? $ : $.evolve({ busy: 'start', error: '' }).run(TurnOnSharing.make({ team: false }))),
+    ClickedTeam: $ => ($.model.busy !== '' ? $ : $.evolve({ busy: 'team', error: '' }).run(TurnOnSharing.make({ team: true }))),
+    ClickedStop: $ => ($.model.busy !== '' || ($.model.status?.holds.length ?? 0) > 0 ? $ : $.evolve({ busy: 'stop', error: '' }).run(SwitchToSolo.make())),
+    Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
   },
   view: (h, model) => {
     const status = model.status
     return h.section
       .attr('data-sharing-settings', 'section')
       .attr('aria-label', 'Sharing')
-      .attr('aria-busy', String(model.busy))
+      .attr('aria-busy', String(model.busy !== ''))
       .class(styles.section)
       .children(
         status === null
@@ -97,6 +157,7 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
               .class(styles.summary)
               .attr('data-sharing-settings', 'summary')
               .attr('data-sharing', status.on ? 'shared' : 'solo')
+              .attr('data-sharing-mode', status.mode)
               .children(status.summary),
         status === null || status.on
           ? []
@@ -114,19 +175,30 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
                       .children(h.span.class(styles.name).children(add.name), h.span.class(styles.description).children(add.description)),
                   ),
                 ),
-              h.p.class(settingsNote).children('Nothing is shared until you invite someone. Settings › Plugins turns each one off again.'),
+              h.p
+                .class(settingsNote)
+                .children(
+                  'Nothing is shared until you invite someone. For a team, the team profile also turns on sign-in, presence and multiplayer. Switch back to solo here while nothing is shared.',
+                ),
               h.div.class(classes(styles.actions, phoneTargets)).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SharingSettingsMessage.ClickedStart() })
+                Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: SharingSettingsMessage.ClickedStart() })
                   .attr('data-sharing-settings', 'start')
                   .class(buttonClasses.primarySm)
-                  .children(model.busy ? 'Turning on…' : 'Turn on sharing'),
+                  .children(model.busy === 'start' ? 'Turning on…' : 'Turn on sharing'),
+                Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: SharingSettingsMessage.ClickedTeam() })
+                  .attr('data-sharing-settings', 'team')
+                  .class(buttonClasses.secondarySm)
+                  .children(model.busy === 'team' ? 'Turning on…' : 'Turn on for a team'),
               ),
             ],
         status?.on === true
-          ? h.p
-              .class(settingsNote)
-              .attr('data-sharing-settings', 'next')
-              .children('Invite someone from a thread’s Share, in its header or with “Share this thread” in the command palette.')
+          ? [
+              h.p
+                .class(settingsNote)
+                .attr('data-sharing-settings', 'next')
+                .children('Invite someone from a thread’s Share, in its header or with “Share this thread” in the command palette.'),
+              ...backToSolo(h, status, model.busy),
+            ]
           : [],
         model.error === '' ? [] : h.p.class(inlineError).attr('role', 'alert').attr('data-sharing-settings', 'error').children(model.error),
       )
@@ -134,6 +206,6 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
 })
 
 export default {
-  component: sharingSettingsComponent.pipe(Component.provide([LoadSharing.layer, TurnOnSharing.layer], { local: true })),
+  component: sharingSettingsComponent.pipe(Component.provide([LoadSharing.layer, TurnOnSharing.layer, SwitchToSolo.layer], { local: true })),
   events: IslandEvents,
 } satisfies IslandModule

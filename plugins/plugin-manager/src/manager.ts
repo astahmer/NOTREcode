@@ -40,6 +40,9 @@ import {
   type PluginSummary,
   type Requirement,
   SetupPlace,
+  type SharingHold,
+  type SharingStatus,
+  SharingStopRefused,
   sharingSummary,
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
@@ -97,6 +100,32 @@ const changeOf = (info: GenerationInfo): GenerationChange => ({ generation: info
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
 const matchesOperation = Anatomy.matchesOperation
+
+/** How a refusal names a people table's rows, one and many: the words a person would use, not the table. */
+const peopleRows: Readonly<Record<string, readonly [string, string]>> = {
+  members_orgs: ['organization', 'organizations'],
+  members_memberships: ['membership', 'memberships'],
+  members_grants: ['thread grant', 'thread grants'],
+  members_invitations: ['organization invitation', 'organization invitations'],
+  members_threads: ['thread visibility setting', 'thread visibility settings'],
+  invites: ['invitation', 'invitations'],
+  share_links: ['share link', 'share links'],
+  comments: ['comment', 'comments'],
+}
+
+/** What to do about each kind of hold, in the order they are listed. */
+const stopHint = (holds: ReadonlyArray<SharingHold>) => {
+  const kinds = new Set(holds.map(each => each.kind))
+  return [
+    kinds.has('data') ? 'Each listed row is shared with someone: revoke the invitations and share links, remove the members and organizations.' : null,
+    kinds.has('token') ? 'Take the other people’s tokens out of server.tokens in config.json.' : null,
+    kinds.has('switch') ? 'Turn the listed switches off where they are written (`notre plugins disable <id> --scope project`), or pick another profile.' : null,
+    kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,
+    'Then `notre sharing stop` again. `sharing: false` in config.json hides them without deleting anything.',
+  ]
+    .filter(each => each !== null)
+    .join(' ')
+}
 
 export interface ManagerOptions {
   /** Where relative local sources resolve (the project, else the current directory). */
@@ -1006,10 +1035,72 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }
     })
 
+  /** The people switches (`plugins.builtin.<id>.enabled: true`) one config file holds. */
+  const peopleSwitchesIn = (file: JsonObject) =>
+    control.catalog.filter(entry => entry.people === true && Store.pluginSettings(file, 'builtin', entry.id)['enabled'] === true).map(entry => entry.id)
+
+  const readFile = (file: string | null) =>
+    file === null
+      ? Effect.succeed<JsonObject>({})
+      : Effect.map(
+          Store.readJsonObject(file),
+          Option.getOrElse((): JsonObject => ({})),
+        )
+
+  /** `profile.default` of the installation file, the only profile selection `sharing.start --team` and `sharing.stop` write. */
+  const defaultProfileOf = (file: JsonObject) => {
+    const profile = file['profile']
+    return isJsonObject(profile) && typeof profile['default'] === 'string' ? profile['default'] : null
+  }
+
+  const withDefaultProfile = (file: JsonObject, name: string | undefined): JsonObject => {
+    const { profile: _profile, ...rest } = file
+    const { default: _default, ...others } = isJsonObject(_profile) ? _profile : {}
+    const next = name === undefined ? others : { ...others, default: name }
+    return Object.keys(next).length === 0 ? rest : { ...rest, profile: next }
+  }
+
+  /**
+   * What switching back to solo would strand, in words (multiplayer M42): the runtime's probe (people rows, other people's
+   * tokens, an unreadable database), then each people switch that `sharing.stop` does not own. Stop writes the installation
+   * file and drops the `team` default it selects; a switch in the project file or in another profile would keep its
+   * built-in loaded after `sharing: false`, so the way back would not be solo.
+   */
+  const sharingHolds = (config: Effect.Success<PluginControlShape['read']>) =>
+    Effect.gen(function* () {
+      const probed = yield* control.sharingHolds
+      const project = yield* readFile(control.files.project)
+      const installation = yield* readFile(control.files.installation)
+      const profile = config.profile
+      const dropsProfile = profile?.name === 'team' && profile.selectedBy === 'installation' && defaultProfileOf(installation) === 'team'
+      const switches = control.catalog
+        .filter(entry => entry.people === true && config.plugins.builtin[entry.id]?.enabled === true)
+        .flatMap((entry): ReadonlyArray<SharingHold> => {
+          if (peopleSwitchesIn(project).includes(entry.id)) return [{ kind: 'switch', id: entry.id, label: `${entry.id} is switched on in the project config` }]
+          if (profile !== undefined && profile.builtinIds.includes(entry.id) && !dropsProfile)
+            return [{ kind: 'switch', id: entry.id, label: `${entry.id} is switched on by the ${profile.name} profile` }]
+          return []
+        })
+      const worded = probed.map((hold): SharingHold => {
+        switch (hold.kind) {
+          case 'data': {
+            const [one, many] = peopleRows[hold.id] ?? ['row', 'rows']
+            return { kind: 'data', id: hold.id, label: `${hold.count} ${hold.count === 1 ? one : many}` }
+          }
+          case 'token':
+            return { kind: 'token', id: hold.id, label: `${hold.id} signs in with a server token` }
+          default:
+            return { kind: 'unreadable', id: hold.id, label: 'the database could not be read' }
+        }
+      })
+      return [...worded, ...switches]
+    })
+
   /**
    * Whether the installation shares and the built-ins the first Share would load: those a solo home leaves off and its
    * own switches do not, so the preview never promises a plugin a person turned off by hand (multiplayer M34). One that
-   * already serves as another plugin's requirement (members under drop) is not news.
+   * already serves as another plugin's requirement (members under drop) is not news. A home that shares also says what
+   * keeps it shared (M42), which Settings shows before it offers the way back.
    */
   const sharingStatus = Effect.gen(function* () {
     const state = yield* control.sharing
@@ -1021,18 +1112,73 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
           .filter(entry => entry.people === true && !isBuiltinEnabled(entry, config) && isBuiltinEnabled(entry, { ...config, sharing: true }))
           .filter(entry => (active.members[entry.id] ?? []).length === 0)
           .map(entry => ({ id: entry.id, name: entry.manifest?.name ?? entry.id, description: entry.description }))
-    return { ...state, summary: sharingSummary(state), adds }
+    const profile = config.profile?.name ?? null
+    const mode: SharingStatus['mode'] = !state.on ? 'solo' : profile === 'team' ? 'team' : 'shared'
+    const holds = state.on ? yield* sharingHolds(config) : []
+    return { ...state, summary: sharingSummary({ ...state, mode }), adds, mode, profile, holds } satisfies SharingStatus
   })
 
   /**
    * The first Share: `sharing: true` in the installation file, applied as one generation. An installation that already
-   * shares is left alone, so a second click (or another tab) writes nothing and reloads nothing.
+   * shares is left alone, so a second click (or another tab) writes nothing and reloads nothing. `team` also makes the
+   * `team` profile the installation default (M42): the profile owns the plugin set, so the file gains one key, not six
+   * switches, and the way back drops that key.
    */
-  const sharingStart = Effect.gen(function* () {
-    if ((yield* control.sharing).on) return { files: [], generation: null, status: yield* sharingStatus }
-    const result = yield* transact({
-      edits: [{ file: control.files.installation, change: 'sharing = true', update: config => ({ ...config, sharing: true }) }],
+  const sharingStart = (input: { readonly team?: boolean | undefined }) =>
+    Effect.gen(function* () {
+      const installation = yield* readFile(control.files.installation)
+      const shares = (yield* control.sharing).on
+      const team = input.team === true
+      const previous = defaultProfileOf(installation)
+      const edits: Array<Edit> = [
+        ...((team ? installation['sharing'] === true : shares)
+          ? []
+          : [{ file: control.files.installation, change: 'sharing = true', update: (config: JsonObject) => ({ ...config, sharing: true }) }]),
+        ...(!team || previous === 'team'
+          ? []
+          : [
+              {
+                file: control.files.installation,
+                change: previous === null ? 'profile.default = team' : `profile.default = team (was ${previous})`,
+                update: (config: JsonObject) => withDefaultProfile(config, 'team'),
+              },
+            ]),
+      ]
+      if (edits.length === 0) return { files: [], generation: null, status: yield* sharingStatus }
+      const result = yield* transact({ edits })
+      return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus }
     })
+
+  /**
+   * Back to solo (multiplayer M42): `sharing: false`, the `team` default and the people switches of the installation file
+   * removed, applied as one generation that unloads the people built-ins; threads, runs and accounts live in tables and
+   * files no people built-in owns, so they stay. Refused while anything is shared with someone, listing each: hiding it
+   * would strand the people it was shared with. A solo home writes nothing.
+   */
+  const sharingStop = Effect.gen(function* () {
+    const before = yield* sharingStatus
+    if (!before.on) return { files: [], generation: null, status: before }
+    if (before.holds.length > 0)
+      return yield* new SharingStopRefused({
+        holds: before.holds,
+        message: `this installation still shares: ${before.holds.map(each => each.label).join(', ')}`,
+        hint: stopHint(before.holds),
+      })
+    const installation = yield* readFile(control.files.installation)
+    const file = control.files.installation
+    const edits: Array<Edit> = [
+      ...(installation['sharing'] === false ? [] : [{ file, change: 'sharing = false', update: (config: JsonObject) => ({ ...config, sharing: false }) }]),
+      ...(defaultProfileOf(installation) === 'team'
+        ? [{ file, change: 'profile.default removed', update: (config: JsonObject) => withDefaultProfile(config, undefined) }]
+        : []),
+      ...peopleSwitchesIn(installation).map((id): Edit => ({
+        file,
+        change: `plugins.builtin.${id}.enabled removed`,
+        update: config => Store.withPluginSetting({ config, section: 'builtin', id, key: 'enabled', value: undefined }),
+      })),
+    ]
+    if (edits.length === 0) return { files: [], generation: null, status: before }
+    const result = yield* transact({ edits })
     return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus }
   })
 
@@ -1590,6 +1736,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     configure,
     sharingStatus,
     sharingStart,
+    sharingStop,
     ...packs,
     presetsList: presets.list,
     presetsPreview: presets.preview,

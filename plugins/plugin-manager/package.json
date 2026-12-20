@@ -15,6 +15,7 @@
     "./discover/builder": "./src/ui/discover/builder.ts",
     "./tui/plugins": "./src/tui/plugins.ts",
     "./tui/setup": "./src/tui/setup.ts",
+    "./tui/sharing": "./src/tui/sharing.ts",
     "./page/setup": "./src/ui/setup-route.ts",
     "./plugin-versions": "./src/plugin-versions.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -311,6 +312,17 @@
         "operations": [
           "onboarding.status",
           "onboarding.skip"
+        ]
+      },
+      {
+        "screen": "sharing",
+        "title": "Sharing",
+        "slash": "sharing",
+        "module": "./tui/sharing",
+        "operations": [
+          "sharing.status",
+          "sharing.start",
+          "sharing.stop"
         ]
       }
     ]

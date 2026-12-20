@@ -267,7 +267,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     if (problem !== null)
       return yield* failure(
         problem,
-        '`notre profile list` shows the profiles this installation has (minimal and full ship with it); pass one of them, or `notre profile create <name>` first, then install again.',
+        '`notre profile list` shows the profiles this installation has (minimal, full and team ship with it); pass one of them, or `notre profile create <name>` first, then install again.',
       )
   }
   const runnable = currentCommand(host, serviceArgs(resolved, options.profile))

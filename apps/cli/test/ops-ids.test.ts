@@ -425,6 +425,7 @@ sessions.show
 sessions.sources
 sharing.start
 sharing.status
+sharing.stop
 shell.environment
 shell.guard
 shell.kill

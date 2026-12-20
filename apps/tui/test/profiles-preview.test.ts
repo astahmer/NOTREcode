@@ -84,7 +84,9 @@ describe('profiles: preview before switching', () => {
         assert.include(opened.text, '[u] Use  [d] Defaults', 'the switching keys are still there')
         yield* record('screen-80x24', opened)
 
-        // `zed` sorts last of the four rows: three steps down, then Enter runs the read-only diff.
+        // `zed` sorts last of the five rows (the built-in team sits before it): four steps down, then Enter runs the
+        // read-only diff.
+        yield* term.type('j')
         yield* term.type('j')
         yield* term.type('j')
         yield* term.type('j')
@@ -107,7 +109,8 @@ describe('profiles: preview before switching', () => {
         assert.include(back.text, '○ zed', 'still the same rows, and still not the active profile')
         assert.notInclude(back.text, '● zed')
 
-        // A profile that changes no setting says so instead of showing an empty box.
+        // A profile that changes no setting says so instead of showing an empty box: two up, past team.
+        yield* term.type('k')
         yield* term.type('k')
         yield* term.press('return')
         const nothing = yield* frameMatching(frames, seen => inResult(seen) && seen.text.includes('no changes'), 'the empty diff')
@@ -119,6 +122,7 @@ describe('profiles: preview before switching', () => {
         yield* term.resize(120, 40)
         const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the list at 120×40')
         yield* record('screen-120x40', wide)
+        yield* term.type('j')
         yield* term.type('j')
         yield* term.press('return')
         const widePreview = yield* frameMatching(

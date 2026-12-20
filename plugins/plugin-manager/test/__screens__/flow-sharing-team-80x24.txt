@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Sharing · this installation · 2 ────────────────────────────────────────┐ │
+│ │   ● Team       Shared: the team profile is on for this installation      │ │
+│ │ › Back to solo Unloads members, invitations, comments, presence and mul… │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [o] Back to solo twice  [esc] close                                      │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                      esc close · ↑↓ move

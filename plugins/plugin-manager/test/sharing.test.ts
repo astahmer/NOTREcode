@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runtimeInfo } from '@notrecode/runtime'
 import { Effect, FileSystem, Path } from 'effect'
-import { sharingStart, sharingStatus } from '../src/contracts.ts'
+import { sharingStart, sharingStatus, sharingStop } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 // Each test boots a runtime (SQLite, built-ins): seconds, not milliseconds.
@@ -76,8 +76,11 @@ describe('sharing: the first Share', () => {
               on: true,
               reason: 'plugin',
               detail: 'presence',
+              mode: 'shared',
+              profile: null,
               summary: 'Shared: the presence plugin is switched on',
               adds: [],
+              holds: [],
             })
           }),
         })
@@ -114,6 +117,227 @@ describe('sharing: the first Share', () => {
             assert.deepStrictEqual([status.on, status.reason, status.adds], [true, 'data', []])
             assert.strictEqual(status.summary, 'Shared: this installation holds people data (members_orgs)')
             assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments'])
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+})
+
+const owner = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'sharing-team' })
+
+const readConfig = (file: string) => Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => Effect.map(fs.readFileString(file), text => JSON.parse(text)))
+
+/**
+ * The team profile and the way back (multiplayer M42, solo-and-team M3–M5): one switch writes `sharing` and the `team`
+ * profile, never a list of plugin switches; the way back is refused while anything another person relies on is here, and
+ * otherwise unloads the people built-ins live while threads stay.
+ */
+describe('sharing: the team profile and back to solo', () => {
+  it.live(
+    'sharing.start --team writes sharing and the team profile, and loads sign-in, presence, comments, members, invites and multiplayer live',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const started = yield* kernel.invoke(sharingStart, { team: true })
+            assert.deepStrictEqual(
+              started.files.map(each => each.change),
+              ['sharing = true', 'profile.default = team'],
+            )
+            assert.includeMembers([...(started.generation?.added ?? [])], ['members', 'invites', 'comments', 'presence', 'multiplayer'])
+            assert.deepStrictEqual([started.status.on, started.status.mode, started.status.profile], [true, 'team', 'team'])
+            assert.strictEqual(started.status.summary, 'Shared: the team profile is on for this installation')
+            assert.includeMembers([...(yield* loaded)], ['web-auth', 'members', 'invites', 'comments', 'presence', 'multiplayer'])
+
+            const again = yield* kernel.invoke(sharingStart, { team: true })
+            assert.deepStrictEqual([again.files, again.generation], [[], null], 'a second team Share writes and reloads nothing')
+          }),
+        })
+        const written = yield* readConfig(path.join(dirs.home, 'config.json'))
+        assert.deepStrictEqual(written, { sharing: true, profile: { default: 'team' } }, 'the profile owns the plugin set: no switch is written')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'a home already shared by `sharing: true` becomes a team home with one more key',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sharing: true }))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const started = yield* kernel.invoke(sharingStart, { team: true })
+            assert.deepStrictEqual(
+              started.files.map(each => each.change),
+              ['profile.default = team'],
+            )
+            assert.include(started.generation?.added ?? [], 'multiplayer')
+            assert.strictEqual(started.status.mode, 'team')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'sharing.stop on a team home writes sharing = false, unloads the people built-ins live and keeps every thread',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ sharing: true, profile: { default: 'team' }, plugins: { builtin: { comments: { enabled: true } } } }),
+        )
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = (yield* kernel.invokeEncoded('threads.create', { title: 'kept' }).pipe(owner)) as { readonly id: string }
+            const before = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual([before.mode, before.holds], ['team', []], 'a thread is not people data')
+
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.sameMembers(
+              stopped.files.map(each => each.change),
+              ['sharing = false', 'profile.default removed', 'plugins.builtin.comments.enabled removed'],
+            )
+            assert.includeMembers([...(stopped.generation?.removed ?? [])], ['members', 'invites', 'comments', 'presence', 'multiplayer'])
+            assert.deepStrictEqual([stopped.status.on, stopped.status.mode, stopped.status.profile], [false, 'solo', null])
+            assert.strictEqual(stopped.status.summary, 'Solo: sharing is turned off for this installation')
+            const now = yield* loaded
+            for (const id of ['members', 'invites', 'comments', 'presence', 'multiplayer']) assert.notInclude(now, id, `${id} unloads live`)
+            assert.include(now, 'threads')
+            const kept = (yield* kernel.invokeEncoded('threads.get', { thread: thread.id }).pipe(owner)) as { readonly title: string }
+            assert.strictEqual(kept.title, 'kept')
+
+            const again = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual([again.files, again.generation], [[], null], 'a solo home writes and reloads nothing')
+          }),
+        })
+        const written = yield* readConfig(path.join(dirs.home, 'config.json'))
+        assert.deepStrictEqual(written, { sharing: false }, 'what --team wrote is undone; the empty objects it leaves are pruned')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'sharing.stop is refused while people data or another person’s token is here, naming each, and writes nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        const config = JSON.stringify({
+          sharing: true,
+          server: { tokens: [{ token: 'secret:NOTRE_TEST_TOKEN_BOB', participant: { id: 'bob', kind: 'human' } }] },
+        })
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, config)
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invokeEncoded('orgs.create', { id: 'acme', name: 'Acme' }).pipe(owner)
+            const status = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual(
+              (status.holds ?? []).map(each => [each.kind, each.id, each.label]),
+              [
+                ['data', 'members_orgs', '1 organization'],
+                ['data', 'members_memberships', '1 membership'],
+                ['token', 'bob', 'bob signs in with a server token'],
+              ],
+            )
+            const refused = yield* Effect.flip(kernel.invoke(sharingStop, {}))
+            assert.strictEqual(refused._tag, 'SharingStopRefused')
+            if (refused._tag !== 'SharingStopRefused') return
+            assert.strictEqual(refused.message, 'this installation still shares: 1 organization, 1 membership, bob signs in with a server token')
+            assert.deepStrictEqual(
+              refused.holds.map(each => each.id),
+              ['members_orgs', 'members_memberships', 'bob'],
+            )
+            assert.include(yield* loaded, 'members', 'a refused stop unloads nothing')
+          }),
+        })
+        assert.strictEqual(yield* fs.readFileString(installation), config, 'a refused stop writes nothing')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'an owner’s live setup (people plugins switched on by hand, with data) reads Shared and cannot be switched back',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        const config = JSON.stringify({
+          plugins: { builtin: { presence: { enabled: true }, 'share-links': { enabled: true }, multiplayer: { enabled: true } } },
+        })
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, config)
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invokeEncoded('orgs.create', { id: 'acme', name: 'Acme' }).pipe(owner)
+            const status = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual([status.on, status.reason, status.mode, status.profile], [true, 'plugin', 'shared', null])
+            assert.include(
+              (status.holds ?? []).map(each => each.id),
+              'members_orgs',
+            )
+            const refused = yield* Effect.flip(kernel.invoke(sharingStop, {}))
+            assert.strictEqual(refused._tag, 'SharingStopRefused')
+            assert.includeMembers([...(yield* loaded)], ['presence', 'share-links', 'multiplayer', 'members'])
+          }),
+        })
+        assert.strictEqual(yield* fs.readFileString(installation), config, 'the owner’s file is left exactly as it was')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'a people switch the installation file does not hold (the project’s) is a reason to refuse, since stop would leave it on',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sharing: true, trust: { default: 'trusted' } }))
+        yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.project, '.notrecode', 'config.json'),
+          JSON.stringify({ plugins: { builtin: { comments: { enabled: true } } } }),
+        )
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const refused = yield* Effect.flip(kernel.invoke(sharingStop, {}))
+            assert.strictEqual(refused._tag, 'SharingStopRefused')
+            if (refused._tag !== 'SharingStopRefused') return
+            assert.deepStrictEqual(
+              refused.holds.map(each => [each.kind, each.id]),
+              [['switch', 'comments']],
+            )
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

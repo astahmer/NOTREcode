@@ -19,7 +19,8 @@ import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } fr
  * and on a phone. A scene answers `sharing.status`.
  *
  * Settings › People & sharing › Sharing (`src/ui/sharing-settings.ts`, multiplayer M36): a solo home with Turn on sharing,
- * on a desktop and on a phone. A scene answers `sharing.status`.
+ * on a desktop and on a phone. A scene answers `sharing.status`. M42 adds a team home offering Switch back to solo, and a
+ * shared home listing what keeps it shared with the button disabled, each on a desktop and on a phone.
  */
 
 const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'>): PluginSummary => ({
@@ -172,6 +173,37 @@ const solo = {
     { id: 'invites', name: 'Invites', description: 'Invitations into a thread: a browser link for one person or anyone.' },
     { id: 'comments', name: 'Comments', description: 'Comment on a thread’s messages for the people sharing it.' },
     { id: 'drafts', name: 'Drafts', description: 'Shared drafts several people and agents co-edit.' },
+  ],
+  mode: 'solo',
+  profile: null,
+  holds: [],
+}
+
+/** A team home nothing is shared from yet: `sharing.start --team` ran, nobody was invited, so the way back is open. */
+const team = {
+  on: true,
+  reason: 'setting',
+  summary: 'Shared: the team profile is on for this installation',
+  adds: [],
+  mode: 'team',
+  profile: 'team',
+  holds: [],
+}
+
+/** A home that shares with people: what it holds for them is listed, and Switch back to solo waits. */
+const held = {
+  on: true,
+  reason: 'plugin',
+  detail: 'presence',
+  summary: 'Shared: the presence plugin is switched on',
+  adds: [],
+  mode: 'shared',
+  profile: null,
+  holds: [
+    { kind: 'data', id: 'members_orgs', label: '1 organization' },
+    { kind: 'data', id: 'invites', label: '3 invitations' },
+    { kind: 'data', id: 'comments', label: '12 comments' },
+    { kind: 'token', id: 'josselin', label: 'josselin signs in with a server token' },
   ],
 }
 
@@ -327,6 +359,34 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-team',
+      label: 'Settings › Sharing on a team home, with Switch back to solo',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(team) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-team-phone',
+      label: 'Settings › Sharing on a team home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(team) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-held',
+      label: 'Settings › Sharing on a home that shares with people: what keeps it shared, and no way back yet',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(held) }],
+    },
+    {
+      id: 'plugin-manager-sharing-settings-held-phone',
+      label: 'Settings › Sharing on a home that shares with people, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(held) }],
     },
   ],
 })

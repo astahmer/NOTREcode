@@ -218,6 +218,7 @@ describe('notre profiles', () => {
           [
             ['full', 'builtin', true],
             ['minimal', 'builtin', false],
+            ['team', 'builtin', false],
           ],
           'the names, sources and the marker as data',
         )

@@ -7,6 +7,7 @@ import { orgsCreate } from '@notrecode/members/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, type Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { peopleTables, sharingFromConfig } from '../src/sharing.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -14,8 +15,11 @@ import { environment, platform, scratch } from './harness.ts'
 /** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
-const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+const session = <A, E>(options: {
+  readonly home: string
+  readonly profile?: ProfileOptions
+  readonly use: Effect.Effect<A, E, Kernel | Runtime | PluginControl>
+}) => options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
 /** The built-ins a second person needs and one person never calls: what a solo home leaves off (solo-and-team M1). */
 const people = ['members', 'invites', 'comments']
@@ -139,6 +143,55 @@ describe('sharing: solo by default', () => {
           Effect.map(sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table'`, rows => new Set(rows.map(row => row.name))),
         ).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite, readonly: true })))
         for (const table of peopleTables) assert.isTrue(created.has(table), `${table} is created by a people built-in`)
+      }).pipe(Effect.provide(platform)),
+    20_000,
+  )
+
+  it.live('the team profile turns the team set on: sign-in, presence, comments, members, invitations and multiplayer', () =>
+    Effect.gen(function* () {
+      const team = ['web-auth', 'presence', 'comments', 'members', 'invites', 'multiplayer']
+      const loaded = yield* loadedOn({ config: { sharing: true, profile: { default: 'team' } } })
+      for (const id of team) assert.include(loaded, id, `${id} is in the team set`)
+      const shared = yield* loadedOn({ config: { sharing: true } })
+      assert.notInclude(shared, 'multiplayer', 'sharing alone leaves multiplayer to the team profile or its own switch')
+    }),
+  )
+
+  it.live(
+    'sharingHolds names every people row and every other person’s token: what switching back to solo would strand',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, {
+          sharing: true,
+          participant: { id: 'ada', kind: 'human' },
+          server: {
+            tokens: [
+              { token: 'secret:NOTRE_TEST_TOKEN_ADA', participant: { id: 'ada', kind: 'human' } },
+              { token: 'secret:NOTRE_TEST_TOKEN_BOB', participant: { id: 'bob', kind: 'human' } },
+              { token: 'secret:NOTRE_TEST_TOKEN_BOT', participant: { id: 'bot', kind: 'agent' } },
+            ],
+          },
+        })
+        const holds = yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const control = yield* PluginControl
+            assert.deepStrictEqual(yield* control.sharingHolds, [{ kind: 'token', id: 'bob' }], 'no row yet: only bob')
+            yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(human('local', { correlationId: 'corr-holds' })))
+            return yield* control.sharingHolds
+          }),
+        })
+        assert.deepStrictEqual(
+          holds.filter(each => each.kind === 'data').map(each => each.id),
+          ['members_orgs', 'members_memberships'],
+        )
+        assert.deepStrictEqual(
+          holds.find(each => each.id === 'members_orgs'),
+          { kind: 'data', id: 'members_orgs', count: 1 },
+        )
       }).pipe(Effect.provide(platform)),
     20_000,
   )

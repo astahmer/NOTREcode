@@ -83,7 +83,7 @@ export const profilesList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'User profiles: the built-in ones (minimal, full), those in the home and those committed in the project, each with the built-ins it turns on, and which one applies here and why (--profile, NOTRECODE_PROFILE, the installation default, the project suggestion).',
+    'User profiles: the built-in ones (minimal, full, team), those in the home and those committed in the project, each with the built-ins it turns on, and which one applies here and why (--profile, NOTRECODE_PROFILE, the installation default, the project suggestion).',
   input: Schema.Struct({ project: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
   output: ProfileList,
   error: Errors,
