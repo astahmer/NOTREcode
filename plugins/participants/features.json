@@ -49,6 +49,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "a page of people never reads the installation key, and an unreadable key leaves an agent its bare id (M33)"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/models/test/thread-view-part.test.ts",
           "test": "an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)"
         },

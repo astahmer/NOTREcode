@@ -302,6 +302,24 @@ describe('participant profiles', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('a page of people never reads the installation key, and an unreadable key leaves an agent its bare id (M33)', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const kernel = yield* makeKernel([makeParticipantsPlugin()])
+      const keyTable = sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'identities'`
+      // A solo page of people pays nothing for agent identities: federation's tables are not even created.
+      yield* kernel.invoke(participantsResolve, { ids: ['alice', 'bob'] }).pipe(withInvocation(alice))
+      assert.lengthOf(yield* keyTable, 0, 'resolving people never touched the installation key')
+
+      // A key that cannot be restored is not guessed at: the agent keeps the id its turns act as, and still resolves.
+      yield* sql`CREATE TABLE identities (name TEXT PRIMARY KEY, did TEXT NOT NULL UNIQUE, seed BLOB NOT NULL)`
+      yield* sql`INSERT INTO identities (name, did, seed) VALUES ('installation', 'did:key:zBroken', 'not a seed')`
+      const resolved = yield* kernel.invoke(participantsResolve, { ids: ['agent:coder', 'alice'] }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(resolved.profiles[0]?.agent, { identity: 'agent:coder', handle: 'coder', glyph: '', tone: null })
+      assert.isNull(resolved.profiles[1]?.agent ?? null)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a storage failure is reported as ParticipantsStorageFailure, never as a successful write', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeParticipantsPlugin()])
