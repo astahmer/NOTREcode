@@ -1,4 +1,4 @@
-import { type EvalConfig, type EvalResult, evalsEstimate, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
+import { type EvalConfig, type EvalResult, evalsAsk, evalsEstimate, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
 import { skillsGet } from '@notrecode/skills/contracts'
@@ -290,7 +290,7 @@ export const makeBench = (services: BenchServices) => {
       input.judge === undefined || prepared.judgePrice === null
         ? null
         : yield* makePairwise({
-            kernel,
+            ask: request => kernel.invoke(evalsAsk, request),
             model: input.judge.model,
             account: input.judge.account,
             budgetMicros: input.judge.budgetMicros,
@@ -313,13 +313,16 @@ export const makeBench = (services: BenchServices) => {
         if (pairwise === null || aRow.submission === null || bRow.submission === null)
           return { ...base, firstOrder: null, secondOrder: null, winner: null, reason: 'not judged' } satisfies PairVerdict
         const prompt = task.prompt
+        // The rubric is the task's definition of done: without it the judge cannot credit a convention the prompt leaves unsaid.
+        const rubrics = task.scorers.flatMap(scorer => (scorer.type === 'judge' ? [scorer.rubric] : []))
+        const requires = rubrics.length === 0 ? null : rubrics.join('\n\n')
         // Which side is shown first is drawn per pair, and the second call swaps them: the judge never learns a side's place.
         const aFirst = yield* Random.nextBoolean
         const first = aFirst ? 'a' : 'b'
         const second = aFirst ? 'b' : 'a'
         const sub = { a: aRow.submission, b: bRow.submission }
-        const one = yield* pairwise.compare({ prompt, first: sub[first], second: sub[second] })
-        const two = yield* pairwise.compare({ prompt, first: sub[second], second: sub[first] })
+        const one = yield* pairwise.compare({ prompt, requires, first: sub[first], second: sub[second] })
+        const two = yield* pairwise.compare({ prompt, requires, first: sub[second], second: sub[first] })
         const firstOrder = toSide(one, first)
         const secondOrder = toSide(two, second)
         const winner = firstOrder === null || secondOrder === null ? null : firstOrder === secondOrder ? firstOrder : 'tie'

@@ -1,6 +1,5 @@
 import { evalsAsk, type Submission } from '@notrecode/evals/contracts'
-import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Option, Ref, Schema } from 'effect'
+import { type Effect as EffectType, Effect, Option, Ref, Schema } from 'effect'
 
 /**
  * A blind pairwise judge: one model turn reads the task and two anonymous submissions, labelled only by the order they
@@ -10,6 +9,7 @@ import { Effect, Option, Ref, Schema } from 'effect'
 const system = [
   'You compare the work of two AI coding agents given the same task.',
   'Read the task, then submission 1 and submission 2: each is the agent’s final reply and the files it changed.',
+  'When the task lists what it requires, those requirements are part of what it asked, even where the prompt is silent.',
   'Decide which better does what the task asked: correct, complete, and nothing it did not ask for. Length is not quality.',
   'If neither is clearly better, answer a tie.',
   'Answer with one JSON object and nothing else: {"winner": "1" | "2" | "tie", "reason": "<one or two sentences>"}',
@@ -52,8 +52,13 @@ export interface PairwisePick {
  * A judge bound to one model (on a subscription account when one is named) and one budget for a whole match: a call whose
  * guess would pass what is left does not run. Each call is an `evals.ask` turn, the same judge the eval's rubric uses.
  */
+/** One `evals.ask` turn: what the match passes in, so the judge is the same one the eval's rubric uses. */
+export type Ask = (
+  request: typeof evalsAsk.input.Type,
+) => EffectType.Effect<{ readonly text: string; readonly costMicros: number }, { readonly message: string }>
+
 export const makePairwise = (input: {
-  readonly kernel: KernelShape
+  readonly ask: Ask
   readonly model: string
   readonly account: string | undefined
   readonly budgetMicros: number
@@ -61,10 +66,17 @@ export const makePairwise = (input: {
 }) =>
   Effect.map(Ref.make(0), spent => {
     const label = input.account === undefined ? input.model : `${input.model} on ${input.account}`
-    const compare = (request: { readonly prompt: string; readonly first: Submission; readonly second: Submission }) =>
+    const compare = (request: {
+      readonly prompt: string
+      /** The task's own rubric, when it has one: the conventions the prompt leaves unsaid, which a skill exists to teach. */
+      readonly requires: string | null
+      readonly first: Submission
+      readonly second: Submission
+    }) =>
       Effect.gen(function* () {
         const content = [
           `## The task both agents were given\n${request.prompt}`,
+          ...(request.requires === null ? [] : [`## What the task requires\n${request.requires}`]),
           `## Submission 1\n${shown(request.first)}`,
           `## Submission 2\n${shown(request.second)}`,
         ].join('\n\n')
@@ -72,7 +84,7 @@ export const makePairwise = (input: {
         if (before + guessOf(content, input.price) > input.budgetMicros)
           return { winner: null, reason: `not compared: the judge budget of ${input.budgetMicros} µ$ is spent (${before} µ$ so far)` } satisfies PairwisePick
         const judge = input.account === undefined ? { model: input.model } : { model: input.model, account: input.account }
-        const answered = yield* input.kernel.invoke(evalsAsk, { judge, system, content }).pipe(Effect.result)
+        const answered = yield* input.ask({ judge, system, content }).pipe(Effect.result)
         if (answered._tag === 'Failure') return { winner: null, reason: `the judge ${label} failed: ${answered.failure.message}` } satisfies PairwisePick
         yield* Ref.update(spent, total => total + answered.success.costMicros)
 
