@@ -470,6 +470,7 @@ tests.plan
 tests.run
 thread.pullRequest.list
 thread.pullRequest.open
+threads.adopt
 threads.archive
 threads.archiveHolds
 threads.create

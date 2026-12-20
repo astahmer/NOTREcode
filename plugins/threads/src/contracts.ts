@@ -126,6 +126,12 @@ export class ThreadsStorageFailure extends Schema.TaggedError<ThreadsStorageFail
   hint: Schema.String,
 }) {}
 
+/** `threads.adopt` was handed a thread whose id this installation already stores. */
+export class ThreadAlreadyExists extends Schema.TaggedError<ThreadAlreadyExists>()('ThreadAlreadyExists', {
+  thread: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** `threads.create` was given an absolute project path that is not a directory on the machine recording the thread. */
 export class ThreadProjectUnavailable extends Schema.TaggedError<ThreadProjectUnavailable>()('ThreadProjectUnavailable', {
   project: Schema.String,
@@ -398,6 +404,19 @@ export const threadsImport = defineOperation({
   input: Schema.Struct({ document: ThreadExport, asNew: Schema.Literal(true) }),
   output: Thread,
   error: ThreadsStorageFailure,
+})
+
+/**
+ * Takes over an exported thread as it is: same thread id, message ids and seq, so a resource id, a peer's cursor and a
+ * live watch stay valid on the new host. A hosting move uses it; `threads.import` is the user-facing copy with new ids.
+ */
+export const threadsAdopt = defineOperation({
+  id: 'threads.adopt',
+  kind: 'mutation',
+  description: 'Adopt an exported thread keeping its thread id, message ids and seq, for a hosting move. Refuses a thread this installation already stores.',
+  input: Schema.Struct({ document: ThreadExport }),
+  output: Thread,
+  error: Schema.Union([ThreadAlreadyExists, ThreadsStorageFailure]),
 })
 
 /**
@@ -885,6 +904,7 @@ export const operations = [
   threadsWatch,
   threadsExport,
   threadsImport,
+  threadsAdopt,
   threadsFork,
   threadsLink,
   threadsTree,

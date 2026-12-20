@@ -49,6 +49,7 @@ import {
   threadsModel,
   threadsReplay,
   type ThreadsEvent,
+  threadsAdopt,
   threadsExport,
   threadsFork,
   threadsGet,
@@ -64,6 +65,7 @@ import {
   type ThreadSearchHit,
   threadsUnarchive,
   threadsWatch,
+  ThreadAlreadyExists,
   ThreadNotFound,
   ThreadsStorageFailure,
   type ReadError,
@@ -879,6 +881,40 @@ export const makePortableThreadsPlugin = (
 
               return { format: threadExportFormat, version: 1, exportedAt: yield* Clock.currentTimeMillis, thread, messages }
             }),
+        }),
+        contribute(threadsAdopt).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const document = input.document
+              const stored = yield* store.getThread(document.thread.id).pipe(
+                Effect.as(true),
+                Effect.catchTag('ThreadNotFound', () => Effect.succeed(false)),
+              )
+              if (stored) {
+                return yield* new ThreadAlreadyExists({
+                  thread: document.thread.id,
+                  hint: 'this installation already stores the thread; adopt only on an installation that does not',
+                })
+              }
+              // Ids and seq are kept as exported: a resource id, a peer's cursor and a live watch resume against them.
+              const created = yield* store.createThreadWithMessages({
+                thread: document.thread,
+                messages: document.messages.map(message => ({
+                  id: message.id,
+                  thread: document.thread.id,
+                  seq: message.seq,
+                  parts: message.parts,
+                  author: message.author,
+                  onBehalfOf: message.onBehalfOf,
+                  chain: message.chain ?? null,
+                  correlationId: message.correlationId,
+                  at: message.at,
+                })),
+              })
+              return yield* publishThread(created)
+            }).pipe(Semaphore.withPermit(live.writes)),
         }),
         contribute(threadsImport).impl({
           name: 'sqlite',
