@@ -165,6 +165,16 @@ const quotaResumeOf = (failedRunId: string) => {
   return depth >= maxQuotaResumes ? null : `${quotaResumePrefix}${depth + 1}-${root}`
 }
 
+/** The quota follow-ups still waiting for their reset on a thread, of any external agent. */
+const parkedQuotaFollowUps = Effect.fn('parked quota follow-ups')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const waiting = yield* kernel
+    .invoke(runsList, { threadId, states: ['waiting'], limit: 50 })
+    .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+
+  return waiting.flatMap(run => (run.runId.startsWith(quotaResumePrefix) ? [run.runId] : []))
+})
+
 const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
   const kernel = yield* Kernel
   const runs = yield* kernel
@@ -899,13 +909,21 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 pending === undefined || pendingState === undefined || RunStates.isTerminal(pendingState)
                   ? yield* activeRun(thread.id, definition.id)
                   : { runId: pending.runId, state: pendingState, execution: pending.execution }
-              // A person's new message replaces a quota follow-up still waiting for its reset: the turn it starts reads both
-              // messages, and a refusal of that turn starts a chain of its own.
-              const superseded = active !== null && input.message !== undefined && active.state === 'waiting' && active.runId.startsWith(quotaResumePrefix)
-              if (superseded)
-                yield* kernel
-                  .invoke(runsCancel, { runId: active.runId, reason: 'a new message replaced this quota follow-up' })
-                  .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+              // A person who asks for a turn now (a new message, a retry, a fresh session: what a switch of account or
+              // provider sends) replaces every quota follow-up still waiting for its reset on the thread, this agent's or
+              // another provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its
+              // own. Joining the parked follow-up would leave the switch waiting for a reset it no longer needs.
+              const asksNow = input.message !== undefined || input.retry === true || input.freshSession === true
+              const parked = asksNow ? yield* parkedQuotaFollowUps(thread.id) : []
+              yield* Effect.forEach(
+                parked,
+                runId =>
+                  kernel
+                    .invoke(runsCancel, { runId, reason: 'a turn the person asked for replaced this quota follow-up' })
+                    .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error)))),
+                { discard: true },
+              )
+              const superseded = active !== null && parked.includes(active.runId)
               const running = superseded ? null : active
               if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
                 return yield* joinRefusal(running.runId, input.execution, running.execution)

@@ -14,10 +14,11 @@ import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { Clock, Effect, Ref, Schedule, type Scope } from 'effect'
-import { scratch, session } from './harness.ts'
+import { messagesOf, scratch, session, textOf } from './harness.ts'
 
 /**
- * Issue #41: a thread whose every account is spent reads as blocked on quota, with its reset and the way out.
+ * Issue #41: a thread whose every account is spent reads as blocked on quota, with its reset and the way out, and a switch
+ * to another account or provider runs the turn now instead of leaving it parked until the reset.
  */
 const timeout = 30_000
 
@@ -127,6 +128,41 @@ describe.concurrent('a thread every account refused for quota', () => {
         assert.strictEqual(facts?.waitingOn, 'quota')
         assert.strictEqual(facts?.activity, 'Quota spent')
         assert.strictEqual(facts?.resumesAt, follow.pendingWait?.until)
+      }),
+    ),
+  )
+
+  live('a switch to another account runs the turn now on a retry, never leaving it parked', () =>
+    boot('claude', fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { follow } = yield* spendIt(fixture.threadId)
+        // The person switches account (accounts.useForThread), then asks the turn to run again.
+        yield* Ref.set(fixture.spent, false)
+        const again = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', retry: true, wait: true })
+        assert.notStrictEqual(again.runId, follow.runId, 'a retry never joins the parked follow-up')
+        assert.strictEqual(again.state, 'completed')
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: follow.runId })).state, 'cancelled')
+        const text = textOf(yield* messagesOf(fixture.threadId))
+        assert.strictEqual(text.split('prompt:first').length - 1, 1)
+        assert.include(text, `profile:${fixture.profiles}/ok`)
+
+        const facts = yield* factsOf(fixture.threadId)
+        assert.strictEqual(facts?.waitingOn, '')
+        assert.strictEqual(facts?.resumesAt, null)
+      }),
+    ),
+  )
+
+  live('a switch to another provider cancels the parked follow-up, so the reset never answers twice', () =>
+    boot('both', fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { follow } = yield* spendIt(fixture.threadId)
+        yield* Ref.set(fixture.spent, false)
+        const codex = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'codex', retry: true, wait: true })
+        assert.strictEqual(codex.state, 'completed', (yield* kernel.invoke(runsGet, { runId: codex.runId })).reason ?? '')
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: follow.runId })).state, 'cancelled')
       }),
     ),
   )
