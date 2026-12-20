@@ -728,6 +728,11 @@
           "test": "an organization in the database keeps every people built-in after the upgrade, with nothing in the config"
         },
         {
+          "kind": "unit",
+          "file": "packages/runtime/test/solo-audience.test.ts",
+          "test": "a fresh solo home routes an Owner notification to its owner, and still refuses a Team one"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/plugin-manager/artifacts/sharing-start.txt"
         },
