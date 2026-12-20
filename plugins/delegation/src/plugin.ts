@@ -158,6 +158,12 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A delegation found by its run (`delegation.lineage`, a child's step, a resume): presence asks the lineage of each
+    // run a follower sees (M38), which scanned every delegation without it (M43). Additive: no row changes.
+    id: '007-delegations-run-m43',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`CREATE INDEX IF NOT EXISTS delegations_run ON delegations (run_id)`),
+  },
 ]
 
 const Row = Schema.Struct({
