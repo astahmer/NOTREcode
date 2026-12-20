@@ -407,6 +407,7 @@ export const makeBench = (services: BenchServices) => {
       verdict: match.verdict,
       scoreDelta: match.scoreDelta,
       winRate: match.winRate,
+      judgeOpen: match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5,
       runs: match.a.runs + match.b.runs,
       dry: match.dry,
     }))

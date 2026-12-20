@@ -71,6 +71,7 @@ const rows: typeof skillbenchMatches.output.Type = [won, unjudged].map(match => 
   verdict: match.verdict,
   scoreDelta: match.scoreDelta,
   winRate: match.winRate,
+  judgeOpen: false,
   runs: 12,
   dry: match.dry,
 }))
@@ -89,13 +90,13 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-verdict', 'a'))
         .toHaveText('A wins')
         .expect(Locator.attr('data-arena-note', 'clear'))
-        .toHaveText(/significant · the judge’s picks agree/)
+        .toHaveText(/Score: significant.*Judge: agrees/)
         .expect(Locator.attr('data-arena-side', 'A'))
         .toHaveText(/release-notes@aaaaaaaa.*0\.82/)
         .expect(Locator.attr('data-arena-side', 'B'))
         .toHaveText(/no skill.*0\.41/)
         .expect(Locator.attr('data-arena-metric', 'passed'))
-        .toHaveText(/5\/6.*2\/6/)
+        .toHaveText(/5\/6.*2\/6.*\+3 A/)
         .expect(Locator.attr('data-arena-metric', 'recall'))
         .toHaveText(/100 %.*—/)
         .expect(Locator.attr('data-arena-metric', 'specificity'))
@@ -105,11 +106,49 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-gauge', 'win'))
         .toHaveText(/75 %/)
         .expect(Locator.attr('data-arena-pair', 'notes#1'))
-        .toHaveText(/A wins.*lists each change/)
+        .toHaveText(/Judge: A.*lists each change/)
         .expect(Locator.attr('data-arena-pair', 'notes#2'))
         .toHaveText(/tie/)
         .expect(Locator.attr('data-arena-standing', 'release-notes@aaaaaaaa'))
         .toHaveText(/1029/)
+        .expect(Locator.attr('data-arena-provisional', ''))
+        .toHaveText(/fewer than 3 matches/)
+    }),
+  )
+
+  it.effect('scene: while the judge’s interval crosses 50 % the leader only leads, and rows equal on both sides read once', () =>
+    Effect.gen(function* () {
+      const open: Match = { ...won, triggers: { ...won.triggers, b: { recall: 1, specificity: 0.5, cases: 4 } }, winRateLow: 0.43, winRateHigh: 0.92 }
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: open, standings }))
+        .expect(Locator.attr('data-arena-verdict', 'a'))
+        .toHaveText('A leads')
+        .expect(Locator.attr('data-arena-note', 'caution'))
+        .toHaveText(/Judge: not settled yet/)
+        .expect(Locator.attr('data-arena-metric', 'specificity'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-same', ''))
+        .toHaveText(/trigger recall 100 %, trigger specificity 50 %/)
+    }),
+  )
+
+  it.effect('scene: a long task list shows the first three and the judge’s tally, then all of them on request', () =>
+    Effect.gen(function* () {
+      const pair = won.pairs[0]!
+      const long: Match = { ...won, pairs: [1, 2, 3, 4, 5].map(attempt => ({ ...pair, attempt })) }
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: long, standings }))
+        .expect(Locator.attr('data-arena-tally', ''))
+        .toHaveText('Judge picked A 5 · B 0 · tie 0')
+        .expect(Locator.attr('data-arena-pair', 'notes#3'))
+        .toExist()
+        .expect(Locator.attr('data-arena-pair', 'notes#4'))
+        .toBeAbsent()
+        .click(Locator.attr('data-arena-more', ''))
+        .expect(Locator.attr('data-arena-pair', 'notes#5'))
+        .toExist()
+        .expect(Locator.attr('data-arena-more', ''))
+        .toHaveText('Show fewer tasks')
     }),
   )
 

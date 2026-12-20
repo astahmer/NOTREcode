@@ -259,6 +259,8 @@ const MatchRow = Schema.Struct({
   verdict: Schema.Literals(['a', 'b', 'unclear']),
   scoreDelta: Schema.Number,
   winRate: Schema.NullOr(Schema.Number),
+  /** True while the judge's win-rate interval still crosses 50 %: the leader leads, it has not won the judge yet. */
+  judgeOpen: Schema.Boolean,
   runs: Count,
   dry: Schema.Boolean,
 })
