@@ -32,6 +32,8 @@ export const RowAvatarsMessage = UiSchema.TaggedEnum({
   Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
   /** A picture was read (`''`: it could not be). */
   Pictured: { hash: Schema.String, url: Schema.String },
+  /** One of the people on the row may have a new picture (M44): resolve them again. */
+  FacesChanged: {},
 })
 export type RowAvatarsMessage = typeof RowAvatarsMessage.Type
 
@@ -128,7 +130,15 @@ const namesOf = (presence: ThreadPresence) => {
 
 export const RowAvatarsNoDeps = Def.make({
   init: $ => $.set({ threadId: '', presence: null, colors: {}, asked: [], avatars: {}, pictures: {} }).run(Configure.make()),
-  subscriptions: $ => ($.model.threadId === '' ? [] : [Subscription.make('presence-row', $.model.threadId, watch)]),
+  subscriptions: $ => {
+    if ($.model.threadId === '') return []
+    const people = AvatarPictures.people($.model.presence?.watchers ?? [])
+    return [
+      Subscription.make('presence-row', $.model.threadId, watch),
+      // Only a row with people on it follows their pictures (M44): most rows have none, and open no stream.
+      ...(people === '' ? [] : [Subscription.make('presence-faces', people, ids => AvatarPictures.changes(ids, RowAvatarsMessage.FacesChanged()))]),
+    ]
+  },
   update: {
     Configured: ($, { threadId }) => $.evolve({ threadId }),
     Received: ($, { presence }) => {
@@ -136,12 +146,16 @@ export const RowAvatarsNoDeps = Def.make({
       return $.evolve({ presence, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
     Colored: ($, { colors, avatars }) => {
-      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      const next = AvatarPictures.unloaded($.model, avatars ?? {}, Object.keys(colors))
       return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
         ...next.hashes.map(hash => LoadPicture.make({ hash })),
       )
     },
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
+    FacesChanged: $ => {
+      const people = AvatarPictures.people($.model.presence?.watchers ?? [])
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+    },
   },
   view: (h, model) => {
     const presence = model.presence

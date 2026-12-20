@@ -205,4 +205,54 @@ describe('ProfilePictures.faces', () => {
       ])
     }),
   )
+
+  // M44: surfaces that read profiles with their own resolve (the timeline's authors, a row's creator face, Here now)
+  // follow the same signal as `watch`: no initial event (they read already), then one per change from the server, a
+  // picture saved here or the person back on the page, so a new picture redraws with no reload.
+  it.live('changes signals each change participants.watch reports and a picture saved here, never the subscription’s first event', () =>
+    Effect.gen(function* () {
+      const watched: Array<unknown> = []
+      const changes = yield* Queue.unbounded<unknown>()
+      const connection = client({ watched, changes: Stream.fromQueue(changes), profiles: [] })
+      const signals = yield* ProfilePictures.changes(['sam', 'ada', 'sam']).pipe(
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.provideService(KernelClient, connection),
+        Effect.forkChild,
+      )
+      yield* Effect.sleep('20 millis')
+      yield* Queue.offer(changes, { changed: [] })
+      yield* Queue.offer(changes, { changed: ['ada'] })
+      yield* Effect.sleep('20 millis')
+      yield* ProfilePictures.changed
+      assert.strictEqual((yield* Fiber.join(signals).pipe(Effect.timeout('2 seconds'))).length, 2)
+      assert.deepStrictEqual(watched, [{ ids: ['sam', 'ada'] }], 'each id once')
+    }),
+  )
+
+  it.live('changes falls back to the page signals on a server without participants.watch, and asks nothing for nobody', () =>
+    Effect.gen(function* () {
+      const watched: Array<unknown> = []
+      const connection = client({ watched, changes: Stream.fail('OperationNotFound'), profiles: [] })
+      const signal = yield* ProfilePictures.changes(['sam']).pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.provideService(KernelClient, connection),
+        Effect.forkChild,
+      )
+      yield* Effect.sleep('20 millis')
+      yield* ProfilePictures.changed
+      assert.strictEqual((yield* Fiber.join(signal).pipe(Effect.timeout('2 seconds'))).length, 1)
+      const none: Array<unknown> = []
+      const nobody = client({ watched: none, changes: Stream.make({ changed: [] }), profiles: [] })
+      yield* ProfilePictures.changes([]).pipe(
+        Stream.take(1),
+        Stream.runDrain,
+        Effect.provideService(KernelClient, nobody),
+        Effect.timeout('30 millis'),
+        Effect.ignore,
+      )
+      assert.deepStrictEqual(none, [], 'no ids, no subscription')
+    }),
+  )
 })

@@ -68,6 +68,7 @@ import type { TimelineEvents } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
@@ -637,6 +638,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedNames: { profiles: Schema.Array(Profile) },
   /** An author's profile picture arrived, or could not be read (`url: ''`). */
   ReceivedPicture: { hash: Schema.String, url: Schema.String },
+  /** A person the timeline names may have a new picture (`ProfilePictures.changes`, M44): read their profiles again. */
+  ProfilesChanged: {},
   /**
    * The thread's most recent run, read when the view opens (a reload shows the run state it ended in). `active`: it is
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
@@ -2837,6 +2840,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
     },
     ReceivedPicture: (message): ThreadViewStep => only({ ...model, pictures: { ...model.pictures, [message.hash]: message.url } }),
+    ProfilesChanged: (): ThreadViewStep => {
+      const ids = facePeople(model)
+      // ReceivedNames replaces each answered profile whole: a new hash loads its picture, a removed one leaves the initials.
+      return model.replay || ids.length === 0 ? only(model) : { model, commands: [ResolveNames.make({ ids })] }
+    },
     ReceivedEarlier: (message): ThreadViewStep => {
       // Only the open that asked can take the answer, and only the page it is still waiting for: a reply for a thread
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
@@ -3274,6 +3282,16 @@ const replaySubscriptions = <M>(
   ]
 }
 
+/**
+ * The people whose faces the timeline draws: the authors it named who are not agents (an agent wears its own tile, and
+ * its look changes with its definition, not its profile picture). Sorted, so the same people follow one subscription.
+ */
+const facePeople = (model: ThreadViewModel) =>
+  Object.entries(model.names)
+    .filter(([, profile]) => profile.kind !== 'agent')
+    .map(([id]) => id)
+    .toSorted()
+
 /** `panel` prefixes each key (the shell passes the panel id) and names the composer whose Answering chip the seat follows. */
 const subscriptions = <M>(
   model: ThreadViewModel,
@@ -3317,6 +3335,15 @@ const subscriptions = <M>(
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
+                // The authors' faces were read once; a picture changed since (theirs, saved here, or seen on coming back)
+                // reads them again, so the timeline redraws it with no reload (M44).
+                ...(facePeople(model).length === 0
+                  ? []
+                  : [
+                      Subscription.make(`${prefix}faces`, facePeople(model).join(','), ids =>
+                        ProfilePictures.changes(ids.split(',')).pipe(Stream.map(() => wrap(ThreadViewMessage.ProfilesChanged()))),
+                      ),
+                    ]),
               ]),
         ]),
     ...replaySubscriptions(model, wrap, prefix),

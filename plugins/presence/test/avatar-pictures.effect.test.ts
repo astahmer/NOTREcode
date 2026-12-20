@@ -268,6 +268,76 @@ describe('profile pictures in the presence faces', () => {
     s.expect(photo(mark)).toHaveAttribute('src', url('mark'))
   })
 
+  // M44: a picture another person changes redraws in Here now, the rows and the header with no reload. Each island
+  // follows `ProfilePictures.changes` for the people it draws (an agent keeps its square) and resolves them again: a new
+  // hash loads its picture, and a picture its person removed goes, leaving the initials.
+  it.effect('Here now follows the people it draws: a changed picture loads, a removed one leaves the initials', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HereNowNoDeps, {})
+      s.resolve(HereNowPlaced, HereNowMessage.Placed({ header: false }))
+      const here = { ...ada, focus: { panel: 'thread', anchor: 'm-1' }, runId: null, activity: null }
+      const agentHere = { ...agentFace, focus: null, runId: 'r1', activity: null }
+      s.subscription(
+        'presence-here',
+        HereNowMessage.Received({ overview: { threads: [{ thread: 't1', title: 'Release notes', watching: 2, watchers: [here, agentHere] }] } }),
+      )
+      s.resolve(HereNowColors, HereNowMessage.Colored({ colors: { ada: 'cobalt' }, avatars: { ada: 'h-here-1' } }))
+      s.resolve(HereNowPicture, HereNowMessage.Pictured({ hash: 'h-here-1', url: url('here-1') }))
+      const face = Locator.inside(Locator.attr('data-here', 'ada'), Locator.attr('data-shape', 'circle'))
+      s.expect(photo(face)).toHaveAttribute('src', url('here-1'))
+
+      s.subscription(Subscription.keyOf('presence-faces', 'ada'), HereNowMessage.FacesChanged())
+      s.expectHas(HereNowColors.make({ ids: ['ada'] })).resolve(
+        HereNowColors,
+        HereNowMessage.Colored({ colors: { ada: 'cobalt' }, avatars: { ada: 'h-here-2' } }),
+      )
+      s.expectHas(HereNowPicture.make({ hash: 'h-here-2' })).resolve(HereNowPicture, HereNowMessage.Pictured({ hash: 'h-here-2', url: url('here-2') }))
+      s.expect(photo(face)).toHaveAttribute('src', url('here-2'))
+
+      s.subscription(Subscription.keyOf('presence-faces', 'ada'), HereNowMessage.FacesChanged())
+      s.resolve(HereNowColors, HereNowMessage.Colored({ colors: { ada: 'cobalt' }, avatars: {} }))
+      s.expect(photo(face)).toBeAbsent()
+      s.expect(face).toHaveText('A')
+    }),
+  )
+
+  it.effect('a thread row follows the people on it and redraws a changed picture', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
+      const tile = Locator.attr('data-watcher', 'ada')
+      s.resolve(RowPlaced, RowAvatarsMessage.Configured({ threadId: 't1' }))
+      s.subscription(
+        Subscription.keyOf('presence-row', 't1'),
+        RowAvatarsMessage.Received({ presence: { thread: 't1', watching: 2, watchers: [ada, agentFace] } }),
+      )
+      s.resolve(RowColors, RowAvatarsMessage.Colored({ colors: { ada: 'green' }, avatars: { ada: 'h-row-1' } }))
+      s.resolve(RowPicture, RowAvatarsMessage.Pictured({ hash: 'h-row-1', url: url('row-1') }))
+      s.subscription(Subscription.keyOf('presence-faces', 'ada'), RowAvatarsMessage.FacesChanged())
+      s.expectHas(RowColors.make({ ids: ['ada'] })).resolve(RowColors, RowAvatarsMessage.Colored({ colors: { ada: 'green' }, avatars: { ada: 'h-row-2' } }))
+      s.resolve(RowPicture, RowAvatarsMessage.Pictured({ hash: 'h-row-2', url: url('row-2') }))
+      s.expect(photo(tile)).toHaveAttribute('src', url('row-2'))
+    }),
+  )
+
+  it('the header’s stack follows the other people here and redraws a changed picture', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    const me = watcher({ participant: 'ada', name: 'Ada' })
+    const bea = watcher({ participant: 'bea', name: 'Bea Rivers' })
+    s.resolve(
+      Watch,
+      WatchingMessage.Seen({ answer: { ...view([me, bea]), joined: false, self: { participant: 'ada', session: 'web-ada', presenting: false } }, sent: false }),
+    )
+    s.resolve(WatchingColors, WatchingMessage.Colored({ colors: { bea: 'green' }, avatars: { bea: 'h-head-1' } }))
+    s.resolve(WatchingPicture, WatchingMessage.Pictured({ hash: 'h-head-1', url: url('head-1') }))
+    s.subscription(Subscription.keyOf('presence-faces', 'bea'), WatchingMessage.FacesChanged())
+    s.expectHas(WatchingColors.make({ ids: ['bea'] })).resolve(
+      WatchingColors,
+      WatchingMessage.Colored({ colors: { bea: 'green' }, avatars: { bea: 'h-head-2' } }),
+    )
+    s.resolve(WatchingPicture, WatchingMessage.Pictured({ hash: 'h-head-2', url: url('head-2') }))
+    s.expect(photo(Locator.attr('data-watcher', 'bea'))).toHaveAttribute('src', url('head-2'))
+  })
+
   it.effect('one participants.resolve names each face’s colour and picture hash; a refused one names none', () =>
     Effect.gen(function* () {
       const calls = yield* Ref.make<ReadonlyArray<string>>([])
