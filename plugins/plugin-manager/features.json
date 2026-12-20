@@ -862,7 +862,8 @@
           "recordings": [
             "plugins/plugin-manager/artifacts/sharing-team.txt",
             "plugins/plugin-manager/artifacts/sharing-stop.txt",
-            "plugins/plugin-manager/artifacts/sharing-stop-refused.txt"
+            "plugins/plugin-manager/artifacts/sharing-stop-refused.txt",
+            "plugins/plugin-manager/artifacts/sharing-stop-revoked.txt"
           ]
         }
       },
@@ -896,6 +897,16 @@
           "kind": "unit",
           "file": "plugins/plugin-manager/test/sharing.test.ts",
           "test": "a people switch the installation file does not hold (the project\u2019s) is a reason to refuse, since stop would leave it on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "a revoked invitation no longer holds: the refusal\u2019s own advice clears it, and stop then goes back to solo"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/sharing.test.ts",
+          "test": "sharingHolds counts only what still shares: a revoked or expired invitation or link and a private thread hold nothing"
         },
         {
           "kind": "unit",
@@ -953,6 +964,10 @@
         {
           "kind": "cli",
           "recording": "plugins/plugin-manager/artifacts/sharing-stop-refused.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/plugin-manager/artifacts/sharing-stop-revoked.txt"
         },
         {
           "kind": "screenshot",

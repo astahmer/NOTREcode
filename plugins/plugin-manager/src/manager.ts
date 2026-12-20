@@ -117,8 +117,9 @@ const stopHint = (holds: ReadonlyArray<SharingHold>) => {
   const kinds = new Set(holds.map(each => each.kind))
   return [
     kinds.has('data')
-      ? 'Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations. Comments are never deleted, so they keep a home shared.'
+      ? 'Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations.'
       : null,
+    holds.some(each => each.id === 'comments') ? 'Comments are never deleted, so they keep a home shared.' : null,
     kinds.has('token') ? 'Take the other people’s tokens out of server.tokens in config.json.' : null,
     kinds.has('switch') ? 'Turn the listed switches off where they are written (`notre plugins disable <id> --scope project`), or pick another profile.' : null,
     kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,
