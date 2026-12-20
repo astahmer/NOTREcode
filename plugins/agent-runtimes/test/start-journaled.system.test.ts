@@ -50,4 +50,21 @@ describe('an external turn started without waiting', () => {
       ),
     spawns(1),
   )
+
+  // A fan-out (`swarm.run`, `agent.delegate`) journals each child under its own run: an external child that drops the
+  // parent is missing from `runs.children`, so the run tree and the thread list never nest it under its coordinator.
+  live(
+    'the run row keeps the parent run the caller named',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('start as a child')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', parentRunId: 'fan-out-parent' })
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.strictEqual(run.parentRunId, 'fan-out-parent')
+        }),
+      ),
+    spawns(1),
+  )
 })

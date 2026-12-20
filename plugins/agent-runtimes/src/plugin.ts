@@ -1056,7 +1056,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const briefed: typeof ExternalTurnInput.Type = instructions === undefined || instructions === '' ? basedTurn : { ...basedTurn, instructions }
           const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...briefed, strictQuota: true } : briefed
-          const startRun = kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId }).pipe(
+          // A fan-out child (`swarm.run`'s task, a delegated child) is journaled under the caller's run, as a native turn is:
+          // without it `runs.children` misses this turn and the thread list cannot nest it under its coordinator.
+          const parent = input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }
+          const startRun = kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, ...parent }).pipe(
             Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
             // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
@@ -1069,7 +1072,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (input.wait !== true) {
             // The run row is written before the answer: a caller that does not wait reads `started` as a journaled turn,
             // so a refusal fails this call instead of a forked start that only logs it.
-            yield* kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true }).pipe(
+            yield* kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true, ...parent }).pipe(
               Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
               Effect.onExit(exit =>
                 exit._tag === 'Success'
