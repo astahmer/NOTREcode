@@ -485,13 +485,21 @@ const face = Def.fragment((h, model: Model, entry: Pick<Row, 'participant' | 'ki
     )
 })
 
+/**
+ * Whether the page follows this row's one: an agent followed by its identity is followed from one thread (M38), the
+ * open one the follow keeps it in, so its rows in other threads are not followed and their eye follows it there.
+ */
+const followsRow = (model: Pick<Model, 'following' | 'active'>, follow: string, thread: string) =>
+  model.following === follow && (!Here.followsAgent(follow) || thread === model.active)
+
 const entryRow = Def.fragment((h, model: Model, entry: Row) => {
-  const followed = model.following === entry.follow
+  const followed = followsRow(model, entry.follow, entry.thread)
   const current = entry.thread === model.active
   return h.li
     .key(`${entry.thread}/${entry.participant}`)
     .class(styles.entry)
     .attr('data-here', entry.follow)
+    .attr('data-here-thread', entry.thread)
     .children(
       // The row is the jump (Live Share's participant row): their thread, at their message or tool call; never a follow.
       Link.on(
@@ -831,17 +839,16 @@ export const HereNowNoDeps = Def.make({
       return closed.emit(opened(thread, title, where))
     },
     // Open their thread at once, then follow them from there in their colour for the frame (read by their participant:
-    // an agent is followed by its run, `run:<id>`, but coloured as itself). The one already followed stops (D42).
+    // an agent is followed by its identity from that thread, M38, or by its run, but coloured as itself). The one
+    // already followed stops (D42).
     PressedFollow: ($, { thread, title, participant, follow, name }) => {
       const closed = $.evolve({ sheetOpen: false })
-      if ($.model.following === follow) return closed.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
+      if (followsRow($.model, follow, thread)) return closed.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
       const color = $.model.colors[participant]
+      const placed = Here.followsAgent(follow) ? { participant: follow, name, thread } : { participant: follow, name }
       return closed.emit(
         opened(thread, title, 'current'),
-        IslandEvents.RunCommand({
-          command: 'presence.follow',
-          input: color === undefined ? { participant: follow, name } : { participant: follow, name, color },
-        }),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? placed : { ...placed, color } }),
       )
     },
     SheetOpened: $ => $.evolve({ sheetOpen: true }),

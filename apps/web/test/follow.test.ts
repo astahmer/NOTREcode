@@ -1,8 +1,15 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
+import { Effect } from 'effect'
+import { pageActions } from '../src/web/shell-actions.ts'
+import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
-import { shellUpdate } from './fixtures/shell-root.ts'
+import { makeShellSubscriptions } from '../src/web/shell/shell-subscriptions.ts'
+import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
+import { commandMessages, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
  * Follow mode (M2, D2/D3/D7): the focused thread tab tracks where a participant is, never the follower's layout. The
@@ -97,5 +104,33 @@ describe('following an agent’s live work (owner round 40 council)', () => {
     assert.include(shown.model.threads[shown.model.currentPanel]?.threadView.expanded ?? [], 'call-7', 'the tool row is open')
     const revealed = shown.commands.flatMap(command => (command._tag !== 'Interrupt' && command.name === 'RevealCall' ? [command.args] : []))
     assert.deepStrictEqual(revealed, [{ root: 'thread-scroll', callId: 'call-7' }])
+  })
+})
+
+describe('following an agent by its identity (M38, D102)', () => {
+  const registry = createRegistry<ShellBodyRequirements>()
+  ShellLayout.registerKinds(registry)
+  const shellActions = makeShellActions(Effect.succeed(pageActions))
+  const dialogs = makeDialogHost()
+  const shell = makeShellUpdate({ registry, shellActions, dialogs })
+  const subscriptions = makeShellSubscriptions({ shell, registry, shellActions, dialogs, loadPluginUi: () => Effect.die('no plugin UI in this test') })
+  const identity = 'agent:didi@did:key:z6Mkinstall'
+  const followKey = (model: ShellModel) => subscriptions(model).find(each => each.name === 'follow')?.key
+  const followFrom = (thread: string) =>
+    commandMessages('presence.follow', shell.init('').model, { participant: identity, name: 'Didi', thread }).reduce(
+      (model, message) => shell.update(model, message).model,
+      shell.init('').model,
+    )
+
+  it('keeps the thread the agent was followed from, so the server follows its runs there, the next one included', () => {
+    const following = followFrom('t1')
+    assert.deepStrictEqual(following.follow, { participant: identity, name: 'Didi', color: null, folded: false, thread: 't1' })
+    assert.notStrictEqual(followKey(following), followKey(followFrom('t2')), 'following it from another thread is another follow')
+    assert.include(followKey(following) ?? '', 't1')
+  })
+
+  it('a person, or a `run:<id>` from an older client, is followed as before, with no thread', () => {
+    const run = shell.update(shell.init('').model, ShellMessage.Followed({ participant: 'run:r1', name: 'agent r1' })).model
+    assert.deepStrictEqual(run.follow, { participant: 'run:r1', name: 'agent r1', color: null, folded: false })
   })
 })

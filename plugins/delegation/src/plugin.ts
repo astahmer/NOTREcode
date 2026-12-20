@@ -38,6 +38,7 @@ import {
   type ChildStatus,
   delegationActivity,
   delegationChildCounts,
+  delegationLineage,
   DelegationFailure,
   DelegationRefused,
   delegationReport,
@@ -1632,6 +1633,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationChildCounts).impl({
           name: 'threads',
           run: input => Effect.map(childCounts(input.threads), counts => ({ counts: [...counts].map(([thread, count]) => ({ thread, count })) })),
+        }),
+        contribute(delegationLineage).impl({
+          name: 'threads',
+          run: input =>
+            Effect.map(byRuns(input.runIds), rows => ({
+              lineage: rows.flatMap(row => (row.parent_run === null ? [] : [{ runId: row.run_id, parentRunId: row.parent_run }])),
+            })),
         }),
         contribute(delegationSettled).impl({
           name: 'threads',

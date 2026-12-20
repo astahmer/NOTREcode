@@ -4,7 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@notrecode/threads/contracts'
 import { projectsList } from '@notrecode/threads/projects'
 import { type FsFailure, fsRead, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Effect, Option, Predicate } from 'effect'
+import { Clock, Effect, Option, Predicate, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentsList } from './contracts.ts'
 import { type Mention, Mentions } from '@notrecode/runtime-contracts/mention-tokens'
@@ -65,17 +65,47 @@ const threadBlock = Effect.fn('thread block')(function* (target: string) {
   return tail.length === 0 ? head : `${head}\n${tail.join('\n')}`
 })
 
-/** An agent mention: who it is, and the operation that hands it work. */
+/** The field of a `participants.resolve` answer an agent mention reads: the identity this installation gives a handle (M33). */
+const AgentIdentityAnswer = Schema.Struct({
+  profiles: Schema.Array(Schema.Struct({ agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ identity: Schema.String }))) })),
+})
+const decodeAgentIdentity = Schema.decodeUnknownOption(AgentIdentityAnswer)
+
+/**
+ * The identity this installation gives `agent:<handle>` (`agent:<handle>@<did>`), or none: an installation without the
+ * participants plugin, or one that cannot answer, names its agents by handle alone, as before identities.
+ */
+const identityOf = (handle: string) =>
+  Effect.gen(function* () {
+    if (!(yield* registered('participants.resolve'))) return undefined
+    const answer = yield* (yield* Kernel).invokeEncoded('participants.resolve', { ids: [`agent:${handle}`] }).pipe(Effect.option)
+    return Option.getOrUndefined(Option.flatMap(answer, decodeAgentIdentity))?.profiles[0]?.agent?.identity ?? undefined
+  })
+
+/**
+ * An agent mention: who it is, and the operations that reach it. The target is a handle, or the agent's identity
+ * `<handle>@<did>` (D102): this installation's identity resolves to its agent like the bare handle, and the block names
+ * the identity and `agents.send`, which reaches whichever of its runs is live, so a mention binds to the agent and never
+ * to one run. Another installation's identity is not one of this installation's agents; the block says so instead of
+ * claiming no such agent exists.
+ */
 const agentBlock = Effect.fn('agent block')(function* (target: string) {
   const kernel = yield* Kernel
   const token = Mentions.token({ kind: 'agent', target })
+  const at = target.indexOf('@')
+  const handle = at === -1 ? target : target.slice(0, at)
+  const identity = yield* identityOf(handle)
+  if (at !== -1 && identity !== `agent:${target}`)
+    return `${token} — an agent of another installation (${target.slice(at + 1)}), not one of this installation's agents; reach it through the peer that shares it.`
   const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
 
-  const agent = agents.find(candidate => candidate.id === target)
+  const agent = agents.find(candidate => candidate.id === handle)
   if (agent === undefined) return `${token} — no agent with this id; list them with agents.list.`
   if (agent.enabled === false) return `${token} — this agent is turned off, so mentions do not reach it; turn it on in the Agents panel (agents.enable).`
   const model = agent.model === null ? '' : ` (model ${agent.model})`
-  return `${token} "${agent.description}"${model} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".`
+  const named = identity === undefined ? '' : `, identity ${identity}`
+  const live = (yield* registered('agents.send')) ? ` To reach whichever of its runs is live, call agents.send with to: "agent:${agent.id}".` : ''
+  return `${token} "${agent.description}"${model}${named} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".${live}`
 })
 
 /** A project mention: its name, its folder and how many open threads run there. */

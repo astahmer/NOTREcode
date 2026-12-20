@@ -284,9 +284,18 @@ export const presenceWhereabouts = defineOperation({
   kind: 'subscription',
   exposure: ['default'],
   description:
-    'Follow where one participant is (a person, or `run:<id>` for an agent run, whose every tool call is a move to that call): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, or watches nothing, is nowhere (`thread: null`). Read-only.',
+    'Follow where one participant is (a person; an agent by its identity `agent:<handle>@<did>`, whichever of its runs is live, each tool call a move to that call; or `run:<id>` for one run): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, watches nothing, or is another installation’s agent, is nowhere (`thread: null`). Read-only.',
   input: Schema.Struct({
-    participant: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The participant id to follow, or `run:<id>`.' }),
+    participant: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
+      description: 'The participant id to follow, an agent identity `agent:<handle>[@<did>]`, or `run:<id>`.',
+    }),
+    /**
+     * Where an agent was followed from (M38): its runs in this thread are the ones followed, the next one included, so
+     * following it from one thread never jumps to its work in another. Ignored for a person or a `run:<id>`.
+     */
+    thread: Schema.optionalKey(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'For an agent: follow only its runs in this thread.' }),
+    ),
   }),
   output: Whereabouts,
   error: PresenceError,

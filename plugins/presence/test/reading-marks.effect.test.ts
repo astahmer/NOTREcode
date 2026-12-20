@@ -200,6 +200,20 @@ describe('the presence reading marks', () => {
     assert.notInclude(s.subscriptions, where, 'an agent that left is not followed any more')
   })
 
+  // M38 (D102): the mark stays its run's, the press follows the agent itself from this thread.
+  it('a press on an agent with an identity follows the agent from this thread, and following it hides its mark', () => {
+    const identity = 'agent:coder@did:key:z6Mkinstall'
+    const named = { ...coder, agent: { id: 'coder', name: 'notrecode', glyph: '', tone: 2, identity } }
+    const s = toolRow('call-2')
+    s.subscription(changes, changed([me, named]))
+    s.subscription(agentWhere, runs('call-2'))
+    s.expect(mark('run:r1')).toHaveAttribute('data-shape', 'square')
+    s.click(mark('run:r1'))
+    s.emitted(IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: identity, name: 'notrecode', thread: 't1' } }))
+    s.subscription('following', ReadingMarksMessage.FollowingChanged({ participant: identity }))
+    s.expect(marks).toBeAbsent()
+  })
+
   it('a message row follows no agent, and a hidden tab follows nothing', () => {
     const s = messageRow('m1')
     s.subscription(changes, changed([me, coder]))

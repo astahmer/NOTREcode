@@ -109,6 +109,20 @@ export const delegationChildCounts = defineOperation({
   error: DelegationError,
 })
 
+/**
+ * Whose subagents these runs are (M38): each delegated run's coordinator turn, the run that called `agent.delegate`, so
+ * presence draws a subagent as its coordinator's agent ("Scout via Didi") the way it does a child run (`parentRunId`).
+ */
+export const delegationLineage = defineOperation({
+  id: 'delegation.lineage',
+  kind: 'query',
+  description:
+    'Internal to presence: the coordinator turn (`parentRunId`) that delegated each of these runs, for the runs a delegation started within a turn. Not exposed. Read-only.',
+  input: Schema.Struct({ runIds: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({ lineage: Schema.Array(Schema.Struct({ runId: Schema.String, parentRunId: Schema.String })) }),
+  error: DelegationError,
+})
+
 /** What one subagent still working is doing now: the composer stack's subagent row (owner round 6, r6-img4/5). */
 export const ChildActivity = Schema.Struct({
   threadId: Schema.String,
@@ -414,6 +428,7 @@ export const operations = [
   agentDelegate,
   agentChildren,
   delegationChildCounts,
+  delegationLineage,
   delegationActivity,
   delegationTurnChildren,
   delegationPageTurnChildren,

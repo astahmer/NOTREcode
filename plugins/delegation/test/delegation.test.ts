@@ -40,6 +40,7 @@ import {
   delegationSettled,
   delegationPageTurnChildren,
   delegationThreadSubagents,
+  delegationLineage,
   delegationTurnChildren,
 } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
@@ -334,6 +335,13 @@ describe('coordinator and subagents', () => {
               ['apples', 'completed', true, 'apples: 3', 1],
               ['pears', 'completed', true, 'pears: 5', 1],
             ])
+            // Presence reads a subagent as its coordinator's agent (M38): each child run names the turn that delegated it.
+            const lineage = yield* kernel.invoke(delegationLineage, { runIds: [...children.map(child => child.runId), first.runId] })
+            assert.deepStrictEqual(
+              lineage.lineage.map(entry => entry.parentRunId),
+              children.map(() => first.runId),
+              'each child names the delegating turn; the coordinator, delegated by nobody, names none',
+            )
             const ofTurn = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: first.runId })
             assert.deepStrictEqual(
               ofTurn.map(child => [child.source, child.name, child.task, child.state, child.result, child.callId]).toSorted(),

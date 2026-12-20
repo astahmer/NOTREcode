@@ -77,7 +77,15 @@ describe('web: the watching chip', () => {
             if (viewport.touch !== true) {
               yield* seeAttached(first, '#presence-chip [data-presence="avatars"] [data-shape="square"][data-activity="waiting-approval"]')
               yield* Effect.promise(() => first.locator('#presence-chip').click())
-              yield* Effect.promise(() => first.locator('ul[aria-label="Watching this thread"] button[data-follow^="run:"]').click())
+              // M38: the row follows the agent by its identity (`agent:<handle>@<did>`), else by its run.
+              yield* Effect.promise(() =>
+                first
+                  .locator(
+                    'ul[aria-label="Watching this thread"] button[data-follow^="agent:"], ul[aria-label="Watching this thread"] button[data-follow^="run:"]',
+                  )
+                  .first()
+                  .click(),
+              )
               yield* seeText(first, '#follow-frame-name', 'Following')
               yield* paths.shoot(first, `presence-${viewport.name}-03-following-agent.png`)
               yield* Effect.promise(() => first.keyboard.press('Escape'))

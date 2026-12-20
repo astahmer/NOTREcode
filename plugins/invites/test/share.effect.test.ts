@@ -154,6 +154,39 @@ describe('Share', () => {
     }),
   )
 
+  it.effect('an agent who reaches the thread wears its square face, glyph on its tone, the one rows and presence draw (M38)', () =>
+    Effect.gen(function* () {
+      const reviewer = { identity: 'agent:reviewer@did:key:zLocal', handle: 'reviewer', glyph: 'search', tone: 2 }
+      const scout = { identity: 'agent:scout@did:key:zLocal', handle: 'scout', glyph: '', tone: null }
+      const grants = [
+        ...manager.grants,
+        { participant: 'agent:reviewer', rights: ['read' as const, 'comment' as const], grantedBy: 'local', at: 4 },
+        { participant: 'agent:scout', rights: ['read' as const], grantedBy: 'local', at: 5 },
+      ]
+      const s = yield* openSheetWith(
+        ShareMessage.Loaded({
+          ...shared,
+          access: { ...manager, grants },
+          names: { ...shared.names, 'agent:reviewer': 'Reviewer', 'agent:scout': 'Scout' },
+          agents: { 'agent:reviewer': reviewer, 'agent:scout': scout },
+        }),
+      )
+      const face = (participant: string) => Locator.inside(Locator.attr('data-share-person', participant), Locator.attr('data-part', 'face'))
+      s.expect(face('agent:reviewer')).toHaveAttribute('data-shape', 'square')
+      s.expect(face('agent:reviewer')).toHaveAttribute('data-agent-identity', reviewer.identity)
+      s.expect(Locator.inside(face('agent:reviewer'), Locator.attr('data-agent-glyph', 'search'))).toHaveAttribute('data-agent-tone', '2')
+      // No glyph: its name's letter, on the slot its handle hashes to.
+      s.expect(Locator.inside(face('agent:scout'), Locator.attr('data-agent-glyph', 'letter'))).toHaveText('S')
+      // A person keeps their round initials, and a server older than `Profile.agent` draws every row so.
+      s.expect(face('bea')).toHaveAttribute('data-shape', 'circle')
+      const older = yield* openSheetWith(
+        ShareMessage.Loaded({ ...shared, access: { ...manager, grants }, names: { ...shared.names, 'agent:reviewer': 'Reviewer' } }),
+      )
+      older.expect(face('agent:reviewer')).toHaveAttribute('data-shape', 'circle')
+      older.expect(face('agent:reviewer')).toHaveText('RE')
+    }),
+  )
+
   it.effect('Share wears a padlock while nobody but its creator reaches the thread, the people once it is shared', () =>
     Effect.gen(function* () {
       const trigger = Locator.attr('data-share', 'open')

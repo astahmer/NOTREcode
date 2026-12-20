@@ -12,9 +12,10 @@ import {
   threadsShare,
   threadsUnshare,
 } from '@notrecode/members/contracts'
-import { participantsResolve } from '@notrecode/participants/contracts'
+import { ProfileAgent, participantsResolve } from '@notrecode/participants/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { agentTile, agentToneSlot } from '@notrecode/web-plugin/agent-tile'
 import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -189,6 +190,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     names: Schema.Record(Schema.String, Schema.String),
     /** People's profile pictures as `data:` URLs, by participant: only the ones that have one. */
     pictures: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    /** Who each agent with access is (M33's `Profile.agent`), by participant; absent from a server older than the field. */
+    agents: Schema.optionalKey(Schema.Record(Schema.String, ProfileAgent)),
     /** The links the server keeps (D43), by invitation id: what Copy hands out after a reload. */
     links: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
@@ -361,10 +364,18 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                     Effect.map(read => ({
                       names: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.name] as const)),
                       pictures: Object.fromEntries(read.filter(([, url]) => url !== '')),
+                      // The same answer says which of them is an agent, so its row wears its face with no second read.
+                      agents: Object.fromEntries(
+                        answer.profiles.flatMap(profile => (profile.agent == null ? [] : [[profile.participant, profile.agent] as const])),
+                      ),
                     })),
                   ),
                 ),
-                Effect.orElseSucceed((): { names: Record<string, string>; pictures: Record<string, string> } => ({ names: {}, pictures: {} })),
+                Effect.orElseSucceed((): { names: Record<string, string>; pictures: Record<string, string>; agents: Record<string, ProfileAgent> } => ({
+                  names: {},
+                  pictures: {},
+                  agents: {},
+                })),
               )
               // The caller's teams, for Invite by name to suggest (D73); none when membership is not enforced.
               const teams = client.invoke(orgsList, {}).pipe(
@@ -400,6 +411,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 // A team's row reads its name: profiles know people only, and answer a team's id as its name.
                 names: { ...named.names, ...Object.fromEntries(orgs.map(org => [`org:${org.id}`, org.name] as const)) },
                 pictures: named.pictures,
+                agents: named.agents,
                 links: Object.fromEntries(kept.flat()),
                 now,
                 reach: reached,
@@ -696,6 +708,7 @@ const styles = {
     fontWeight: 'medium',
   }),
   person: css.class({ borderRadius: 'full' }),
+  agentFace: css.class({ flex: 'none', display: 'inline-flex' }),
   linkTile: css.class({ width: '14px', height: '14px' }),
   who: css.class({ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -763,6 +776,8 @@ const Model = Schema.Struct({
   names: Schema.Record(Schema.String, Schema.String),
   /** Profile pictures by participant id, drawn over their initials. */
   pictures: Schema.Record(Schema.String, Schema.String),
+  /** The agents with access by participant id: each wears its square face instead of a person's round initials. */
+  agents: Schema.Record(Schema.String, ProfileAgent),
   invites: Schema.Array(Invite),
   now: Schema.Number,
   open: Schema.Boolean,
@@ -849,6 +864,8 @@ const personRow = (
     readonly label: string
     /** Their profile picture as a `data:` URL, over the initials; absent for someone without one. */
     readonly photo?: string | undefined
+    /** The agent this row is (M33): it wears its square face instead of round initials; absent for a person. */
+    readonly agent?: ProfileAgent | undefined
     readonly facts: string
     readonly needsApproval: boolean
     readonly role: RoleChoice | 'owner'
@@ -861,10 +878,21 @@ const personRow = (
     .attr(row.attr, row.key)
     .attr('data-role', row.role)
     .children(
-      h.span
-        .class(classes(styles.tile, styles.person, ProfilePictures.styles.holder))
-        .attr('aria-hidden', 'true')
-        .children(initials(row.label), ...ProfilePictures.photo(h, row.photo)),
+      row.agent === undefined
+        ? h.span
+            .class(classes(styles.tile, styles.person, ProfilePictures.styles.holder))
+            .attr('data-part', 'face')
+            .attr('data-shape', 'circle')
+            .attr('aria-hidden', 'true')
+            .children(initials(row.label), ...ProfilePictures.photo(h, row.photo))
+        : // The agent directory's tile, the face its thread rows and presence wear (M35): one agent, one mark everywhere.
+          h.span
+            .class(styles.agentFace)
+            .attr('data-part', 'face')
+            .attr('data-shape', 'square')
+            .attr('data-agent-identity', row.agent.identity)
+            .attr('aria-hidden', 'true')
+            .children(agentTile(h, { glyph: row.agent.glyph, name: row.label, tone: agentToneSlot(row.agent), large: true })),
       h.span.class(styles.who).children(h.span.class(styles.name).children(row.label), row.facts !== '' && h.span.class(styles.facts).children(row.facts)),
       row.needsApproval &&
         h.span.class(styles.badge).attr('data-share', 'needs-approval').attr('data-tip', 'Their agent’s changes wait for the owner').children('Needs approval'),
@@ -1262,6 +1290,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               attr: 'data-share-person',
               label: ownerName,
               photo: model.pictures[access.createdBy],
+              agent: model.agents[access.createdBy],
               facts: '',
               needsApproval: false,
               role: 'owner',
@@ -1275,6 +1304,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               attr: 'data-share-person',
               label,
               photo: model.pictures[grant.participant],
+              agent: model.agents[grant.participant],
               facts: grant.until === undefined || grant.until === null ? '' : `Until ${until(model.now, grant.until)} from now`,
               needsApproval: needsApproval(grant.rights, access.approvals),
               role: managing ? 'owner' : choiceOf(grant.rights),
@@ -1420,6 +1450,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       access: null,
       names: {},
       pictures: {},
+      agents: {},
       invites: [],
       now: 0,
       open: false,
@@ -1450,7 +1481,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       code: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, pictures, links, now, reach, waiting, orgs, open }) =>
+    Loaded: ($, { threadId, access, invites, names, pictures, agents, links, now, reach, waiting, orgs, open }) =>
       $.evolve({
         ...(open === true ? { open: true } : {}),
         threadId,
@@ -1458,6 +1489,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         invites: [...invites],
         names: { ...names },
         pictures: { ...(pictures ?? {}) },
+        agents: { ...(agents ?? {}) },
         links: { ...links },
         now,
         reach,

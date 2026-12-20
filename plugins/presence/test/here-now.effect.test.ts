@@ -192,6 +192,60 @@ describe('the presence "Here now" list', () => {
     }),
   )
 
+  // M38 (D102): an agent with an identity is followed as itself, from the thread its row names, so its next run is too.
+  it.effect('the eye follows an agent by its identity from its row’s thread; a subagent wearing its lead’s identity, by its run', () =>
+    Effect.gen(function* () {
+      const identity = 'agent:coder@did:key:z6Mkinstall'
+      const named: RowWatcher = { ...coder, agent: { id: 'coder', name: 'notrecode', glyph: '', tone: 2, identity } }
+      const scout: RowWatcher = {
+        ...agent('scout', 'Scout', 'r2'),
+        participant: 'run:r2',
+        agent: { id: 'scout', name: 'Scout', glyph: '', tone: 2, identity, via: { id: 'coder', name: 'notrecode' } },
+      }
+      const s = yield* sidebar(overviewOf([{ thread: 't1', title: 'Release notes', watching: 2, watchers: [named, scout, ada] }]), { 'agent:coder': 'ink' })
+      s.click(Locator.attr('data-part', 'here-agents'))
+      s.click(eye(identity))
+      s.emitted(
+        opens('t1', 'Release notes'),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: identity, name: 'notrecode', thread: 't1', color: 'ink' } }),
+      )
+      s.click(eye('run:r2'))
+      s.emitted(
+        opens('t1', 'Release notes'),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: 'run:r2', name: 'Scout via notrecode' } }),
+      )
+    }),
+  )
+
+  // M38: one agent runs in many threads at once (the default agent does), and its identity is followed from one of them.
+  it.effect('an agent followed by its identity from one thread is not followed on its row in another: that eye follows it there', () =>
+    Effect.gen(function* () {
+      const identity = 'agent:coder@did:key:z6Mkinstall'
+      const face = { id: 'coder', name: 'notrecode', glyph: '', tone: 2, identity }
+      const inT1: RowWatcher = { ...coder, participant: 'run:r1', agent: face }
+      const inT2: RowWatcher = { ...agent('coder', 'notrecode', 'r2'), participant: 'run:r2', agent: face }
+      const s = yield* sidebar(
+        overviewOf([
+          { thread: 't1', title: 'Release notes', watching: 1, watchers: [inT1] },
+          { thread: 't2', title: 'Billing bug', watching: 1, watchers: [inT2] },
+        ]),
+      )
+      s.click(agentsRow)
+      s.subscription('shell', HereNowMessage.ReceivedActive({ thread: 't1' }))
+      s.subscription('following', HereNowMessage.FollowingChanged({ participant: identity }))
+      const eyeIn = (thread: string) => Locator.inside(Locator.attr('data-here-thread', thread), Locator.attr('data-part', 'here-follow'))
+      s.expect(eyeIn('t1')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(eyeIn('t2')).toHaveAttribute('aria-pressed', 'false')
+      s.click(eyeIn('t2'))
+      s.emitted(
+        opens('t2', 'Billing bug'),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: identity, name: 'notrecode', thread: 't2' } }),
+      )
+      s.click(eyeIn('t1'))
+      s.emitted(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
+    }),
+  )
+
   it.effect('folds the agents into one row that opens on a press', () =>
     Effect.gen(function* () {
       const s = yield* sidebar(
