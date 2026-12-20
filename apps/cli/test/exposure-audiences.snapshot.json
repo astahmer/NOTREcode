@@ -378,6 +378,7 @@
     "invites.link",
     "invites.list",
     "invites.pending",
+    "invites.removeGuest",
     "invites.reset",
     "invites.revoke",
     "landing.fleetSetup",
