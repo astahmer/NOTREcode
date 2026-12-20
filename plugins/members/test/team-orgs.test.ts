@@ -2,7 +2,19 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
-import { membersAdd, membersMe, membersRemove, orgsCreate, orgsGet, orgsList, orgsRemove, orgsTeamsForget, orgsTeamsRecord } from '../src/contracts.ts'
+import {
+  membersAdd,
+  membersMe,
+  membersRemove,
+  membersRequest,
+  membersRequests,
+  orgsCreate,
+  orgsGet,
+  orgsList,
+  orgsRemove,
+  orgsTeamsForget,
+  orgsTeamsRecord,
+} from '../src/contracts.ts'
 import { alice, bob, createThread, database, membersKernel, root, send } from './harness.ts'
 
 /** A team the team plugin records (M39, D104): this installation's person owns it, a peer installation is a member. */
@@ -87,6 +99,15 @@ describe('a team recorded as an organization (M39, D104)', () => {
         'is a team',
       )
       assert.include(failed(yield* kernel.invoke(orgsRemove, { org: 'team-alpha', confirm: true }).pipe(withInvocation(root), Effect.exit)), 'is a team')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('nobody asks to join it here: the request would wait for an answer nobody here can give', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      yield* kernel.invoke(orgsTeamsRecord, alpha).pipe(withInvocation(alice))
+      assert.include(failed(yield* kernel.invoke(membersRequest, { org: 'team-alpha' }).pipe(withInvocation(bob), Effect.exit)), 'notre team join')
+      assert.lengthOf(yield* kernel.invoke(membersRequests, { org: 'team-alpha' }).pipe(withInvocation(root)), 0)
     }).pipe(Effect.provide(database)),
   )
 
