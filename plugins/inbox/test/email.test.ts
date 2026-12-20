@@ -131,7 +131,7 @@ const setup = (input: {
         { timeout: '2 seconds' },
       ),
     ])
-    const publish = (event: ReturnType<typeof accessEvent>) =>
+    const publish = (event: typeof notifyPublish.input.Type) =>
       Effect.flatMap(kernel.invoke(notifyPublish, event).pipe(withInvocation(alice)), outcome =>
         Effect.sync(() => assert.strictEqual(outcome._tag, 'Accepted')),
       )
