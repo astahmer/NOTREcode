@@ -2388,6 +2388,44 @@ describe("a thread's sub-threads in the list", () => {
     }),
   )
 
+  // Owner 2026-12-20: 17 of a running lead's 25 failed subagents hid behind "Show 43 finished": only its newest 8 were read.
+  it.effect('scene: a running parent that holds its finished subagents back reads them all, so every failed one is drawn', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), state: 'working', activity: 'Thinking', subagents: 51 }] }),
+      )
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 200]))
+    }),
+  )
+
+  // Owner 2026-12-20: after a reload the failed subagents sat in "Show 51 finished" for 12 to 30 s, then jumped out.
+  it.effect('scene: a subagent page brings its facts, so a failed subagent is drawn as one at once', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['lead', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), state: 'working', activity: 'Thinking', subagents: 2 }] }),
+      )
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('broke-sub', 2), thread('done-sub', 1)],
+          next: null,
+          facts: [
+            { ...fact('broke-sub', false), state: 'failed', parent: 'lead' },
+            { ...fact('done-sub', false), parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+    }),
+  )
+
   // Owner 2026-12-17 (asked before): opening "92 subagents" drew all 92. An opened row draws `web.subagentsShown` (8),
   // running first then the latest, and each Show more reads and draws `web.subagentsMore` (20) more from the server.
   it.effect('draws the first eight subagents, running first, and Show more reads the next page by its cursor', () =>
@@ -2411,7 +2449,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-06')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-05')).toBeAbsent()
       s.subscription(
-        Subscription.keyOf('children:lead', 'lead'),
+        Subscription.keyOf('children:lead', ['lead', 200]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: children.slice(4).toReversed(), next: 'page-2' }),
       )
       s.click(Locator.attr('data-row-children-more', 'lead'))
@@ -2485,7 +2523,7 @@ describe("a thread's sub-threads in the list", () => {
       // A settled parent stays folded: its chevron opens it.
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription(
-        Subscription.keyOf('children:lead', 'lead'),
+        Subscription.keyOf('children:lead', ['lead', 200]),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), { ...thread('sub-b', 10), title: 'Second helper' }], next: null }),
       )
       s.click(Locator.attr('data-row-children-finished', 'lead'))
@@ -2647,8 +2685,8 @@ describe('the thread list reads only what it draws', () => {
           { ...fact('old-lead', false), settled: true, subagents: 40 },
         ],
       )
-      assert.include(s.subscriptions, Subscription.keyOf('children:lead', 'lead'))
-      assert.notInclude(s.subscriptions, Subscription.keyOf('children:old-lead', 'old-lead'), 'its row sits under the folded Earlier')
+      assert.include(s.subscriptions, Subscription.keyOf('children:lead', ['lead', 200]))
+      assert.notInclude(s.subscriptions, Subscription.keyOf('children:old-lead', ['old-lead', 200]), 'its row sits under the folded Earlier')
       globalThis.localStorage.clear()
     }).pipe(Effect.scoped),
   )

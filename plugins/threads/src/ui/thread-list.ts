@@ -362,7 +362,13 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
   ShowMoreChildren: { threadId: Schema.String },
   ToggledFinishedChildren: { threadId: Schema.String },
-  ReceivedChildren: { parent: Schema.String, threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) },
+  /** A subagent page and its rows' facts, read with it so a failed subagent is drawn as one at once. */
+  ReceivedChildren: {
+    parent: Schema.String,
+    threads: Schema.Array(Thread),
+    next: Schema.NullOr(Schema.String),
+    facts: Schema.optionalKey(Schema.Array(Facts)),
+  },
   ChildrenFailed: { parent: Schema.String, message: Schema.String },
   /** The active subagents and their ancestors no page held, read for the Active section. */
   LoadedActiveSubagents: { threads: Schema.Array(Thread) },
@@ -652,14 +658,35 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
   )
 }
 
-/** One page of a row's subagent threads: only what the opened row draws, never the parent's whole list. */
+/** The most subagents one `threads.list` page takes (its input's max `limit`). */
+const childPageMax = 200
+
+/**
+ * One page of a row's subagent threads, with their facts: a page whose rows waited for the list's own facts read drew
+ * its failed subagents behind "Show N finished" until that read answered (owner 2026-12-20: 12 to 30 s on :7340). A
+ * server that cannot read facts leaves them to that read.
+ */
 const readChildPage = (input: { readonly parent: string; readonly limit: number; readonly cursor?: string | undefined }) => {
-  const request: ListInput = { parent: input.parent, limit: Math.min(input.limit, 200) }
+  const request: ListInput = { parent: input.parent, limit: Math.min(input.limit, childPageMax) }
   if (input.cursor !== undefined) request.cursor = input.cursor
-  return KernelClient.use(client => client.invoke(threadsList, request)).pipe(
-    Effect.map(page => ThreadListMessage.ReceivedChildren({ parent: input.parent, threads: page.threads, next: page.next })),
-    Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))),
-  )
+  return KernelClient.use(client =>
+    Effect.gen(function* () {
+      const page = yield* client.invoke(threadsList, request)
+      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+      const facts = yield* Effect.forEach(
+        Array.chunksOf(
+          page.threads.map(thread => thread.id),
+          factsBatch,
+        ),
+        threads => client.invoke(contracts.threadsFacts, { threads }),
+      ).pipe(
+        Effect.map(batches => batches.flatMap(batch => batch.facts)),
+        Effect.orElseSucceed(() => []),
+      )
+
+      return ThreadListMessage.ReceivedChildren({ parent: input.parent, threads: page.threads, next: page.next, facts })
+    }),
+  ).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))))
 }
 
 /**
@@ -722,6 +749,14 @@ const opensChildren = (model: ChildFolds, threadId: string) =>
 
 /** Whether a row is open only because it runs: the one Only running subagents narrows to its running subagents. */
 const opensByItself = (model: ChildFolds, threadId: string) => !model.expandedParents.includes(threadId) && opensChildren(model, threadId)
+
+/**
+ * How many subagents an opened row's first page reads: a row that holds its finished ones behind "Show N finished" reads
+ * them all (up to `childPageMax`), since a failed one past its newest few is drawn too (owner 2026-12-20: 17 of 25 failed
+ * subagents hid behind the line); any other reads `web.subagentsShown`.
+ */
+const childPageLimit = (model: ChildFolds & { readonly runningSubagentsOnly: boolean; readonly subagentsShown: number }, threadId: string) =>
+  !opensByItself(model, threadId) || model.runningSubagentsOnly ? childPageMax : model.subagentsShown
 
 /** The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. */
 const openedParents = (model: ChildFolds & { readonly threads: ReadonlyArray<Thread> }): ReadonlyArray<string> => {
@@ -2953,7 +2988,10 @@ const makeThreadList = (compact: boolean) =>
       // Expand subagents is on, every row with a subagent it has not folded; never one under a folded section or group.
       ...openedParents($.model)
         .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
-        .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
+        .map(parent => {
+          const limit = childPageLimit($.model, parent)
+          return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit })))
+        }),
       Subscription.make('project-icons', [...new Set([...$.model.known, ...$.model.projects])].sort().join('\n'), readProjectIcons),
       ...(missingActive($.model) === '' ? [] : [Subscription.make('active-subagents', missingActive($.model), readActiveSubagents)]),
       // A change while a read runs waits for its answer, then reads once: the server can take seconds to count, and a
@@ -3455,14 +3493,18 @@ const makeThreadList = (compact: boolean) =>
         const opened = $.evolve({ childPages: { ...$.model.childPages, [threadId]: { ...page, shown, loading: reads } } })
         return reads && page.next !== null ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next })) : opened
       },
-      ReceivedChildren: ($, { parent, threads, next }) => {
+      ReceivedChildren: ($, { parent, threads, next, facts = [] }) => {
         if (!opensChildren($.model, parent)) return $.evolve({})
         const page = $.model.childPages[parent]
+        // The page's facts count as this facts version's read, so the list's own read does not ask for them again.
+        const fresh = facts.filter(fact => $.model.factsAt[fact.thread] !== factsStale)
         return $.evolve({
           childPages: {
             ...$.model.childPages,
             [parent]: { threads: mergePage(page?.threads ?? [], threads), next, shown: page?.shown ?? $.model.subagentsShown, loading: false },
           },
+          facts: { ...$.model.facts, ...Object.fromEntries(fresh.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])) },
+          factsAt: { ...$.model.factsAt, ...Object.fromEntries(fresh.map(fact => [fact.thread, $.model.factsVersion])) },
         })
       },
       LoadedActiveSubagents: ($, { threads }) => {
