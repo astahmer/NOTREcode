@@ -130,14 +130,28 @@ hosted public plugin directory.
 
 ## Together
 
+Alone, NOTREcode stays solo: a fresh installation loads no members, invitations or comments. The first Share turns
+them on live, and `notre sharing status` says which mode you are in and why.
+
 1. **Shared threads.** Several people and agents work in the same thread live, with per-thread permissions for who may
-   read, queue, steer or approve, and presence showing who is watching.
-2. **Invites and join links.** Invite a guest to one thread, or share a join link for a team; the owner approves.
-3. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
+   read, comment, queue, steer or approve. Presence shows who is watching, and one person can lead while the others
+   follow across threads.
+2. **Invites, join links and access requests.** Invite a guest to one thread or share a join link for a team. Someone
+   signed out on a thread link can ask to View, Comment or get Full access. The owner grants what was asked or less, and
+   Share lists who has access, each with Remove.
+3. **Comments for people, not the agent.** Discuss any message, diff line or tool call, with replies, Resolve,
+   @mentions that reach the inbox, and a commenter role that never feeds the agent.
+4. **Faces and names.** People appear as round faces with their profile picture. Each agent has one identity
+   (`agent:<handle>@<installation>`) and one square face with its glyph, the same in the timeline, thread rows,
+   presence and mentions.
+5. **Teams.** A signed roster of installations on one repository, with a shared feed, and commits that name the thread
+   they came from.
+6. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
    every call.
 
 Partial: co-editing a shared draft converges in browser tests, but has no real phone keyboard test yet. Not built:
-merging edits made offline.
+merging edits made offline, chat bridges beyond Discord, and several teams per person.
+[plans/work/multiplayer-overview.md](plans/work/multiplayer-overview.md) says what is done and what is left.
 
 ## Not built yet
 
