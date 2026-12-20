@@ -318,8 +318,8 @@ const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
 /**
  * One scheme of a theme: an opaque colour per dshfiles role (`plugin-ui/src/theme/theme-definition.ts` `ROLE_GUIDE`, so a
  * dshfiles theme ports as is; `@notrecode/design/theme` places them on the semantic colors and fits text to AA), and an
- * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export whose `decorate`
- * mounts the picture `name` names. `animation` says it animates and draws at most `fps` frames a second (its budget: the
+ * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export (or, with `path`, an
+ * installed plugin's prebuilt module) whose `decorate` mounts the picture `name` names. `animation` says it animates and draws at most `fps` frames a second (its budget: the
  * frame rate the person picks beside Motion caps it further); the page lets it move unless the person turned Motion off
  * or the system asks for reduced motion, and the decoration draws its still picture otherwise
  * (`docs/guide/animated-themes.md`).
@@ -350,7 +350,15 @@ const ThemeSchemeColors = Schema.Struct({
     danger: ThemeColor,
     info: ThemeColor,
   }),
-  decoration: Schema.optionalKey(Schema.Struct({ module: Schema.NonEmptyString, name: Schema.NonEmptyString, animation: Schema.optionalKey(ThemeAnimation) })),
+  decoration: Schema.optionalKey(
+    Schema.Struct({
+      module: Schema.NonEmptyString,
+      name: Schema.NonEmptyString,
+      /** An installed plugin's own decoration: the prebuilt ES module under its `ui/` folder (read with `ui.module`) when `module` is not one the page bundles. */
+      path: Schema.optionalKey(Schema.NonEmptyString),
+      animation: Schema.optionalKey(ThemeAnimation),
+    }),
+  ),
 })
 
 /**
