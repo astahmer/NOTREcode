@@ -232,10 +232,13 @@ describe('web: Settings › Multiplayer', () => {
           // draws its icon, its words kept for a screen reader.
           yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
           yield* Effect.promise(async () => {
-            const row = sam.locator('#threads li[data-thread]', { hasText: title })
-            await row.waitFor({ state: 'visible', timeout: 30_000 })
-            await row.locator('button').first().click()
-            await sam.locator(`[data-thread-panel="${thread}"] button[aria-label="Thread actions"]:visible`).first().click()
+            // The open thread may stay on screen as the window narrows; otherwise the list comes first and opens it.
+            await sam.locator('[data-wb-root][data-phone]').waitFor({ timeout: 30_000 })
+            const row = sam.locator('#threads li[data-thread]:visible', { hasText: title })
+            const actions = sam.locator(`[data-thread-panel="${thread}"] button[aria-label="Thread actions"]:visible`).first()
+            await row.or(actions).first().waitFor({ state: 'visible', timeout: 30_000 })
+            if (!(await actions.isVisible())) await row.locator('button').first().click()
+            await actions.click()
           })
           const phoneChip = sam.locator('button[data-multiplayer-reach]:visible').first()
           yield* Effect.promise(() => phoneChip.waitFor({ state: 'visible', timeout: 30_000 }))
