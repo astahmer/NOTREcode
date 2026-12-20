@@ -1,0 +1,96 @@
+# betterui
+
+An agent answers with an interactive card instead of a wall of text. A closed ` ```betterui ` fence in an answer holds a
+tiny declarative program; the page draws it as a card (layout, text, metrics, charts, tables, forms, choices, wizards,
+kanban…) whose presses set local state or reply in the thread as the person.
+
+A port of [rune-betterui](https://github.com/anak1n-twelf/rune-betterui) v0.7.3 (MIT, © 2026 Anak1n, TWELF Tech and Design;
+licence in `NOTICE-betterui-upstream.LICENSE`). The language, the catalog and every component's behaviour are
+upstream's; the look is NOTREcode's: Effect UI, `@effect/ui-kit` controls and the tokens of `@notrecode/design`. One
+renderer, one look: upstream's 17 palettes and per-card themes are not ported.
+
+On by default. With the plugin off a betterui fence reads as code.
+
+## The fence
+
+````text
+```betterui
+root = Card("Weekly revenue", "Dec 14 – Dec 20", "chart", [stats, trend])
+stats = Metrics([Metric("Revenue", money(48210, "$"), "+12.4%", [31, 34, 38, 44, 48]), Metric("Orders", 1284, "+5.1%")])
+trend = AreaChart("By day", ["Mon", "Tue", "Wed"], [Series("This week", [52, 61, 58])])
+```
+````
+
+One statement per line, `name = expression`; `root` is the card. Names resolve lazily, so order does not matter. A
+line that does not parse, an unknown name or a cycle is left out and listed under the card (`2 lines left out`, each
+with its line number and why); the rest still draws. A program that draws nothing shows its code. A streaming fence stays
+code until its closing fence arrives.
+
+Agents learn the language from the `betterui` skill (`skill/betterui/SKILL.md`, read on demand) and one short paragraph
+in every thread's instructions. `betterui.check` validates a program before it is sent: the components it draws, names
+outside the catalog, and every line left out.
+
+## Catalog
+
+102 component names (upstream's full set, aliases included), registered in `src/ui/registry.ts`:
+
+| Group                                                | Components                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Layout (`ui/components/layout.ts`)                   | Card, Section, Row, Columns, Grid, Stack, Group, Surface, Divider, Spacer, Tabs, Accordion, Panel, Disclosure, Kanban / Board                                                                                                                                           |
+| Content (`content*.ts`)                              | Text, Title, Heading, Header, Caption, Markdown, Rich, Code, DiffCard, Quote, Notice, Alert, Callout, Badge, Status, Tags, KeyValue, Facts, Comparison, List, Item, Timeline, Event, Steps, Step, Avatar, Image, Gallery, Carousel, Video, Link, Sources                |
+| Data and charts (`data.ts`, `charts.ts`, `table.ts`) | Metric(s), Stat(s), Progress, Meter, Ring, Gauge, LineChart, AreaChart, BarChart, ColumnChart, StackedBarChart, DonutChart / Donut / PieChart, FunnelChart, ScatterChart, Heatmap, Sparkline, BarList, ShareBar, Series, Table, DataTable, ProductCard, Ticker, Weather |
+| Input and choice (`input.ts`, `forms.ts`)            | Choice, Option(s), OptionList, Suggestions, FollowUps, Chips, Button, Actions, Submit, Input, TextField, TextArea, Select, MultiSelect, Segmented, Radio, RadioGroup, Toggle, Switch, Checkbox, Checklist, Stepper, Slider, Form, Wizard                                |
+
+Charts are inline SVG with a `viewBox`, a `<title>` and a visually hidden table of their numbers; series take the
+`graph-1…6` tokens and positive / negative / warning the status tokens, so light and dark both read. Tables and boards
+scroll inside their own box at phone width.
+
+## State, replies and locking
+
+- `$name = value` declares card state, `@name = value` state shared by every card of the thread. A press or a field
+  writes through its binding; the card stores its state with `betterui.state.put` (revision-checked: a write another
+  page beat is refused with the current state, which the card adopts) and reads it back with `betterui.state.get`, so a
+  card keeps what was typed and picked across reloads and pages. A card is keyed by its `Card({id: "…"})` or, without
+  one, by the hash of its program.
+- Actions: `set`, `toggle`, `push`, `toggleIn`, `remove`, `reset()`, `copy`, `open(https URL)`, `seq`, and
+  `reply(text, mode)`. A reply posts the text as the person's next message (`messages.send`) and starts a turn
+  (`agent.run`). In `once` mode (the default) the card locks first: controls disable, the answer shows in a strip with
+  **Change**, which unlocks it; a refused post unlocks it again. `"multi"` never locks; `reset()` also unlocks.
+- Presentation state (tab, page, search, open accordion, drafts) stays on the page, so tabs, accordions and pagination
+  still work on a locked card.
+- Password fields are masked, never replied as text, never stored and never pinned.
+
+## Saved cards
+
+Under every card: **Expand** (the same live card in a wide dialog), **Pin / Unpin** (`betterui.saved.save` /
+`betterui.saved.remove`: title, program, public `$` variables, thread) and **Copy program** (the program as a betterui
+fence). The **Saved cards** panel (`betterui-saved`) lists pinned and imported cards across threads, searches them on
+the server, opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in a
+` ```betterui ` or ` ```ui ` fence); a paste that draws nothing is refused.
+
+## Options
+
+`plugins.builtin.betterui.config`:
+
+- `instructions` (default `true`): the paragraph in every thread's instructions. Off, the fences still draw.
+- `maxSaved` (default `500`): saved cards kept; pinning past it is refused with a hint to delete some.
+
+## Operations
+
+`betterui.check`, `betterui.state.get`, `betterui.state.put`, `betterui.saved.list`, `betterui.saved.save`,
+`betterui.saved.remove` (`src/contracts.ts`), stored in the plugin's own SQLite tables (`src/store.ts`).
+
+## Not ported
+
+- Palettes, per-card themes and the style stores: the design tokens replace them.
+- Upstream's hidden `<!--betterui … -->` comment transport: the fence is the transport (import still takes a ` ```ui `
+  fence).
+- Retiring a thread's unanswered cards when the person types a free-text message (Rune's `Composer.Submitted`).
+- Upstream's Spanish locale: the chrome is in English, the card's own text is whatever the program says.
+
+## Proof
+
+`test/lang.test.ts` (the language, and all 52 upstream sample programs evaluate clean), `test/layout-content.test.ts`,
+`test/data.test.ts`, `test/input.test.ts` (renderers through `previewOf`), `test/card.effect.test.ts` (the island on a
+real kernel: replies, locking, Change, pin, copy), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
+`test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).

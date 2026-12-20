@@ -1,0 +1,166 @@
+{
+  "plugin": "betterui",
+  "features": [
+    {
+      "id": "betterui-cards",
+      "title": "Read a betterui fence as an interactive card",
+      "summary": "A closed betterui fence in an answer draws its program as a card through a 102-name catalog (layout, content, metrics, SVG charts, tables, forms, choices, wizards, kanban) in the design tokens; broken lines are left out and listed under the card, a program that draws nothing shows its code, and with the plugin off the fence reads as code.",
+      "surfaces": ["web"],
+      "operations": ["betterui.state.get", "betterui.saved.list"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/card.effect.test.ts",
+          "test": "draws a program through the catalog, with the lines it left out folded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/lang.test.ts",
+          "test": "has the 52 upstream programs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/data.test.ts",
+          "test": "LineChart and AreaChart: a point per value, a line per series, a legend once there are two"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/betterui/test/scenes.test.ts",
+          "test": "populated: the dashboard draws its metrics, its chart with a title and its table"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-betterui-populated-1280-dark.webp",
+          "phone": "apps/web/artifacts/scene-betterui-phone-390-dark.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["betterui-populated", "betterui-phone", "betterui-error"],
+          "screenshots": ["apps/web/artifacts/scene-betterui-populated-1280-dark.webp", "apps/web/artifacts/scene-betterui-phone-390-dark.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "betterui-replies",
+      "title": "Answer a card: state that persists, replies that lock until Change",
+      "summary": "Fields and presses write the card's $ state and the thread's shared @ state, stored per thread and card with a revision check so a reload or a second page keeps them. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Forms and wizards validate before they send; a password is never replied, stored or pinned.",
+      "surfaces": ["web"],
+      "operations": ["betterui.state.get", "betterui.state.put"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/card.effect.test.ts",
+          "test": "a once-mode pick posts the reply, starts a turn and locks the card; Change unlocks it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/store.test.ts",
+          "test": "starts empty, bumps the revision per write and refuses a stale write with the current state"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/input.test.ts",
+          "test": "a wizard blocks Next on a bad field, goes back and forth, and the last step submits"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/betterui/test/scenes.test.ts",
+          "test": "answered: the choice is locked, its pick named in the strip, and Change is offered"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-betterui-populated-answered-1280-dark.webp",
+          "phone": "apps/web/artifacts/scene-betterui-phone-answered-390-dark.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["betterui-populated-answered", "betterui-phone-answered", "betterui-populated-wizard"],
+          "screenshots": [
+            "apps/web/artifacts/scene-betterui-populated-answered-1280-dark.webp",
+            "apps/web/artifacts/scene-betterui-phone-answered-390-dark.webp",
+            "apps/web/artifacts/scene-betterui-populated-wizard-1280-dark.webp"
+          ],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "betterui-saved",
+      "title": "Pin cards and reopen them from Saved cards",
+      "summary": "Under every card, Expand, Pin / Unpin and Copy program (as a betterui fence). The Saved cards panel lists pinned and imported cards across threads, searches them, opens one read-only, copies its program, deletes after asking, and imports a pasted program, refusing one that draws nothing.",
+      "surfaces": ["web"],
+      "operations": ["betterui.saved.list", "betterui.saved.save", "betterui.saved.remove"],
+      "settings": ["plugins.builtin.betterui.config"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/card.effect.test.ts",
+          "test": "Copy program writes the program as a betterui fence; Pin saves it from its thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/host.test.ts",
+          "test": "starts empty, refuses a paste that draws nothing, and imports a fenced program"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/store.test.ts",
+          "test": "refuses a pin past maxSaved with a hint, but still refreshes an existing one"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/betterui/test/scenes.test.ts",
+          "test": "saved: the panel lists the pinned and imported cards, each with its actions"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-betterui-saved-1280-dark.webp",
+          "phone": "apps/web/artifacts/scene-betterui-saved-phone-390-dark.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["betterui-saved", "betterui-saved-phone"],
+          "screenshots": ["apps/web/artifacts/scene-betterui-saved-1280-dark.webp", "apps/web/artifacts/scene-betterui-saved-phone-390-dark.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "betterui-check",
+      "title": "Agents validate a program before they send it",
+      "summary": "betterui.check parses and evaluates a program and answers the components it draws, names outside the catalog and every line left out with why; the betterui skill teaches the language on demand and one paragraph in each thread's instructions says when a card helps (instructions: false turns it off).",
+      "surfaces": ["cli", "mcp"],
+      "operations": ["betterui.check"],
+      "settings": ["plugins.builtin.betterui.config"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/store.test.ts",
+          "test": "lists canonical components in first-use order, unknown names and lines left out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/store.test.ts",
+          "test": "teaches only programs that check clean"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/betterui-check.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/betterui-check.txt"]
+        }
+      }
+    }
+  ]
+}

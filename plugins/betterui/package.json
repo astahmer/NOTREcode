@@ -10,7 +10,8 @@
     "./contracts": "./src/contracts.ts",
     "./lang": "./src/lang/index.ts",
     "./ui/card": "./src/ui/card.ts",
-    "./ui/saved": "./src/ui/saved.ts"
+    "./ui/saved": "./src/ui/saved.ts",
+    "./scenes": "./ui/scenes.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

@@ -804,6 +804,39 @@ const drawn = {
         })
       }),
   },
+  betterui: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        // The Saved cards panel's scenes draw the panel; every other scene is one card.
+        if (scene.startsWith('betterui-saved')) {
+          const saved = yield* loading(() => import('@notrecode/betterui/ui/saved'))
+          return yield* mountIsland({
+            component: saved.default.component,
+            events: saved.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+        }
+        // The fence each scene's card holds (`plugins/betterui/ui/scenes.ts`), as the Markdown renderer hands it.
+        const [module, declared] = yield* Effect.all([
+          loading(() => import('@notrecode/betterui/ui/card')),
+          loading(() => import('@notrecode/betterui/scenes')),
+        ])
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: Layer.merge(
+            kernelLayer(client),
+            Layer.succeed(IslandParams, { threadId: sceneThread, language: 'betterui', text: declared.fenceOf(scene) }),
+          ),
+          onEvent: () => {},
+        })
+      }),
+  },
   team: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
