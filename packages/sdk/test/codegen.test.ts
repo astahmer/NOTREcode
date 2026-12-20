@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Schema } from 'effect'
 import { generateOperations } from '../src/codegen.ts'
-import { firstPartyOptions, generateFromClient } from '../src/generate.ts'
+import { firstPartyInstallation, firstPartyOptions, generateFromClient } from '../src/generate.ts'
 import { connectLocal } from '../src/index.ts'
 import { attempt, scratch, scoped } from './harness.ts'
 
@@ -70,7 +70,7 @@ describe('sdk:gen', () => {
         Effect.gen(function* () {
           const dirs = yield* scratch
           // `backlog` ships off by default: turning it on makes the live `tools.list` differ from the checked-in registry.
-          yield* dirs.writeInstallation({ plugins: { builtin: { backlog: { enabled: true } } } })
+          yield* dirs.writeInstallation({ ...firstPartyInstallation, plugins: { builtin: { backlog: { enabled: true } } } })
           const client = yield* scoped(() => connectLocal(firstPartyOptions(dirs.home)))
           const listed = yield* attempt(() => client.tools.list())
           const generated = yield* attempt(() => generateFromClient(client))
@@ -90,6 +90,7 @@ describe('sdk:gen', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const dirs = yield* scratch
+          yield* dirs.writeInstallation(firstPartyInstallation)
           const client = yield* scoped(() => connectLocal(firstPartyOptions(dirs.home)))
           const first = yield* attempt(() => generateFromClient(client))
           const second = yield* attempt(() => generateFromClient(client))

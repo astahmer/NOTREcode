@@ -422,6 +422,8 @@ sessions.settings.apply
 sessions.settings.preview
 sessions.show
 sessions.sources
+sharing.start
+sharing.status
 shell.environment
 shell.guard
 shell.kill

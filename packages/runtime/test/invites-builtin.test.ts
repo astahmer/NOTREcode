@@ -36,10 +36,12 @@ describe('the invites built-in', () => {
   })
 
   it.live(
-    'loads on a fresh home, registers every operation and writes no table at setup',
+    'loads on a shared home, registers every operation and writes no table at setup',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        // A shared installation: a solo home leaves invitations off until the first Share (multiplayer M34).
+        yield* dirs.writeJson(dirs.installationFile, { sharing: true })
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project, pluginLoad: 'off' },

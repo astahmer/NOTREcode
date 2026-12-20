@@ -378,6 +378,44 @@ export const pluginsConfigure = defineOperation({
   error: PluginManagerError,
 })
 
+/**
+ * Whether the installation shares, and what the first Share would turn on (solo-and-team M1, multiplayer M34). A solo
+ * home leaves the people built-ins off; the Share entry reads this to say what one click changes before it changes it.
+ */
+export const SharingStatus = Schema.Struct({
+  on: Schema.Boolean,
+  reason: Schema.Literals(['setting', 'plugin', 'tokens', 'data', 'solo']).annotate({
+    description:
+      '`setting`: `sharing` in the installation file. `plugin`: a people built-in a config switches on. `tokens`: a server token for another person. `data`: a row in a people table. `solo`: none of these.',
+  }),
+  detail: Schema.optionalKey(Schema.String.annotate({ description: 'The built-in, token holder or table that decided it.' })),
+  adds: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String })).annotate({
+    description: 'The built-ins `sharing.start` would load. Empty once the installation shares.',
+  }),
+})
+export type SharingStatus = typeof SharingStatus.Type
+
+export const sharingStatus = defineOperation({
+  id: 'sharing.status',
+  kind: 'query',
+  exposure: ['admin'],
+  description: 'Whether this installation shares with other people, why, and the plugins the first Share would turn on.',
+  input: Schema.Struct({}),
+  output: SharingStatus,
+  error: PluginManagerError,
+})
+
+export const sharingStart = defineOperation({
+  id: 'sharing.start',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'The first Share: write `sharing: true` to the installation and load members, invitations, comments and shared drafts live. Does nothing on an installation that already shares. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ files: Schema.Array(FileChange), generation: Schema.NullOr(GenerationChange), status: SharingStatus }),
+  error: PluginManagerError,
+})
+
 /** The released version a change note describes: a version, never a range, a branch or a build timestamp. */
 const NoteVersion = Schema.String.check(
   Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u, { message: 'a change note names the released version it describes (0.2.0, 0.2.0-rc.1)' }),
@@ -1563,6 +1601,8 @@ export const operations = [
   pluginsEnable,
   pluginsDisable,
   pluginsConfigure,
+  sharingStatus,
+  sharingStart,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
   installationVersion,

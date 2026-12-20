@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { recordOutput, runCliIn, sharingScratch } from './harness.ts'
 
 /**
  * `notre comments` (multiplayer M7): the generated commands for people's comments on a message, with their render specs.
@@ -16,7 +16,7 @@ describe('notre comments', () => {
     'add starts a discussion on a message and replies in it, list prints them, resolve answers the discussion',
     () =>
       Effect.gen(function* () {
-        const dirs = yield* scratch
+        const dirs = yield* sharingScratch
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const thread = Schema.decodeUnknownSync(Created)((yield* notre('ops', 'run', 'threads.create', '{"title":"Review"}', '--json')).stdout).id
         const message = Schema.decodeUnknownSync(Created)(

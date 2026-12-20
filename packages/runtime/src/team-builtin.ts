@@ -22,6 +22,8 @@ export const teamBuiltin = (): BuiltinPlugin =>
     description:
       'Team space: a signed roster of installations on the same repository, commit trailers back to a thread, and resolving a commit or link to its thread.',
     enabledByDefault: false,
+    // A switch turned on here means the installation shares (M34).
+    people: true,
     config: TeamOptions,
     // A thread may switch its own commit trailer off: Settings writes it, config.resolve reads it.
     threadSettings: ['commitTrailers'],

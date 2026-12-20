@@ -147,6 +147,8 @@ describe('web: who must approve in a shared thread', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
+                // Only the owner signs in until a guest joins by an invitation: the people plugins load anyway (multiplayer M34).
+                sharing: true,
                 // Locally nothing asks: what asks below is the shared thread's policy, nothing else.
                 approvals: { mode: 'full-access' },
                 server: {

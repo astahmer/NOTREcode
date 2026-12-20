@@ -5,7 +5,7 @@ import { Config, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from
 import { connectLocal } from '../local.ts'
 import { connect } from '../remote.ts'
 import { errorHint } from '../errors.ts'
-import { firstPartyOptions, generateFromClient } from '../generate.ts'
+import { firstPartyInstallation, firstPartyOptions, generateFromClient } from '../generate.ts'
 
 const usage = `pnpm run sdk:gen [--out <file>] [--augment] [--only <id|prefix.*>]... [--check]
                 [--url <ws://host:port> [--token-env <VAR>]] [--home <dir>] [--project <dir>]
@@ -107,8 +107,11 @@ const program = Effect.gen(function* () {
       const url = args.url
       return yield* Effect.tryPromise({ try: () => connect(url, { token: token.value }), catch: failed(`cannot connect to ${url}`) })
     }
-    if (args.home === undefined && args.project === undefined)
-      return connectLocal(firstPartyOptions(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-gen-' })))
+    if (args.home === undefined && args.project === undefined) {
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-gen-' })
+      yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(firstPartyInstallation))
+      return connectLocal(firstPartyOptions(home))
+    }
 
     return connectLocal({ ...(args.home === undefined ? {} : { home: args.home }), project: args.project ?? null })
   })

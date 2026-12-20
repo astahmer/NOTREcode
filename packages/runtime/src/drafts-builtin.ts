@@ -16,6 +16,8 @@ export const draftsBuiltin = (): BuiltinPlugin =>
     id: 'drafts',
     description: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.',
     enabledByDefault: true,
+    // Co-editing needs a second person: a solo installation leaves it off until the first Share (M34).
+    people: true,
     config: DraftsOptions,
     manifest: { tags: ['collaboration'], area: 'general', name: 'Drafts', capabilities: { operations: ['drafts.*'] } },
     // Imported lazily: a boot with drafts off never evaluates the plugin, and a boot that loads it never evaluates Yjs.

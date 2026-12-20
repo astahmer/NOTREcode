@@ -25,6 +25,7 @@
     "./ui/plugin": "./src/ui/plugin.ts",
     "./ui/update": "./src/ui/update.ts",
     "./ui/update-chip": "./src/ui/update-chip.ts",
+    "./ui/share-entry": "./src/ui/share-entry.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",
     "./market-match": "./src/market-match.ts",
     "./web/onboarding": "./src/ui/onboarding.ts",

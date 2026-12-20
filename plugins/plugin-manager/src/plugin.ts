@@ -70,6 +70,8 @@ import {
   pluginsUpdate,
   PluginManagerError,
   PluginOperationFailed,
+  sharingStart,
+  sharingStatus,
 } from './contracts.ts'
 import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
@@ -92,6 +94,7 @@ import {
   pluginsSettingsSection,
   setupSettingsSection,
   updateChip,
+  shareEntry,
   updatePanel,
   whatsNewPanel,
 } from './ui-metadata.ts'
@@ -241,6 +244,27 @@ const exposures = exposeTools({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
+    // `notre sharing status` / `notre sharing start`: the first Share from a terminal, saying what it loads before it does.
+    {
+      _tag: 'Tool' as const,
+      operation: sharingStatus.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{on|map:true=Sharing is on,*=Solo: only you use this installation} · {reason}[[ {detail}]]',
+          { each: 'adds', lines: ['  + {name} ({id})'] },
+          { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: sharingStart.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [{ each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] }, 'Sharing is on · {status.reason}'],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: onboardingPlace.id,
@@ -720,6 +744,8 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
         contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
         contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
+        contribute(sharingStatus).impl({ name: 'manager', run: () => run(manager.sharingStatus) }),
+        contribute(sharingStart).impl({ name: 'manager', run: () => run(manager.sharingStart) }),
         contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
         contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
         contribute(installationUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.status()) }),
@@ -886,7 +912,18 @@ export const makePluginManagerPlugin = (options: {
       // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
       const ui = contributeUi({
         plugin: managerId,
-        entries: [pluginsSettingsSection, setupSettingsSection, discoverPanel, packsPanel, pluginPanel, whatsNewPanel, updatePanel, updateChip, pluginRowKind],
+        entries: [
+          pluginsSettingsSection,
+          setupSettingsSection,
+          discoverPanel,
+          packsPanel,
+          pluginPanel,
+          whatsNewPanel,
+          updatePanel,
+          updateChip,
+          shareEntry,
+          pluginRowKind,
+        ],
       })
       const catalog = whenLoaded(exposeTools({ name: 'plugin-manager-catalog', defaults: true, entries: catalogRows }))
       return active.builtin.includes('mcp') ? [...contributions, exposures, catalog, ui] : [...contributions, ui]

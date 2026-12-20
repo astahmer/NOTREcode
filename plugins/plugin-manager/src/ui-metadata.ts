@@ -133,6 +133,21 @@ export const updateChip = {
 } satisfies UiContribution
 
 /**
+ * Share on a solo home (multiplayer M34): stands where the invitations plugin draws Share while sharing is off, and turns
+ * it on at the person's press. Pinned like that Share, so a phone keeps it; it draws nothing once the home shares.
+ */
+export const shareEntry = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'thread.header.actions',
+  id: 'plugin-manager.share-entry',
+  title: 'Share',
+  pinned: true,
+  requires: ['sharing.start'],
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/share-entry' },
+} satisfies UiContribution
+
+/**
  * A plugin row (`data-plugin`, Settings › Plugins and Discover): Mod+. lists the plugin manager's exposed operations that
  * take the plugin's `id`, Info on Enter and Disable on Mod+Enter.
  */

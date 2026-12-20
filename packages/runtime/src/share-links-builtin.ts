@@ -16,6 +16,8 @@ export const shareLinksBuiltin = (): BuiltinPlugin =>
     id: 'share-links',
     description: 'Read-only public links to a thread: one token per link, optional passphrase and expiry, redacted text-only pages.',
     enabledByDefault: false,
+    // A switch turned on here means the installation shares (M34).
+    people: true,
     config: ShareLinksOptions,
     manifest: {
       tags: ['collaboration', 'remote'],

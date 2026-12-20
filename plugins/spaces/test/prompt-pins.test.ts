@@ -22,7 +22,7 @@ const withSetupServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plug
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
-/** A fresh installation home and a plain directory for the tools, which no JJ workspace backs. */
+/** A fresh installation home that shares and a plain directory for the tools, which no JJ workspace backs. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -30,6 +30,10 @@ const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
+  // Spaces is added as a plain plugin, so no requirement turns drafts on: the home shares, as a fresh one does not
+  // (multiplayer M34).
+  yield* fs.makeDirectory(home, { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
 
   return { home, workspace }
 })

@@ -125,6 +125,9 @@ const snapshot = Effect.gen(function* () {
   const home = yield* fs.makeTempDirectory({ prefix: 'notre-snapshot-home-' })
   const project = yield* fs.makeTempDirectory({ prefix: 'notre-snapshot-project-' })
   const output = yield* bufferedOutput
+  // A shared home (multiplayer M34): a fresh one is solo and leaves the people plugins off, and the table lists every
+  // command an installation can serve, so `notre invites` and `notre orgs` keep their rows for the homes that share.
+  yield* fs.writeFileString(`${home}/config.json`, JSON.stringify({ sharing: true }))
   return yield* Effect.gen(function* () {
     const { withCliRuntime } = yield* Effect.tryPromise({
       try: () => import('../../apps/cli/src/runtime.ts'),

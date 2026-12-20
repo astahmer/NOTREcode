@@ -134,6 +134,8 @@ describe('web: plugin frames on the served UI', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
+                // Only the owner signs in until a guest joins by an invitation: the people plugins load anyway (multiplayer M34).
+                sharing: true,
                 // Off by default, and their panels are the frames this test opens.
                 plugins: { builtin: { backlog: { enabled: true } } },
                 server: {

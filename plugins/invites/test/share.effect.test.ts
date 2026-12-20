@@ -119,6 +119,14 @@ describe('Share', () => {
     }),
   )
 
+  it.effect('opens by itself when the first Share on a solo home asked for it (multiplayer M34)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(shareComponent, {})
+      s.resolve(LoadShare, ShareMessage.Loaded({ ...shared, open: true }))
+      s.expect(sheet).toExist()
+    }),
+  )
+
   it.effect('lists the owner, then people and guests with a role named by what it allows; the live link is General access', () =>
     Effect.gen(function* () {
       const s = yield* openSheet

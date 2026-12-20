@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import { pluginsAnatomy, pluginsDisable, pluginsEnable, pluginsImpact, pluginsList } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
@@ -76,6 +76,11 @@ describe('plugins.anatomy and plugins.impact', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // The people built-ins load only on a home that shares (multiplayer M34): members and its dependents are on here.
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sharing: true }))
         yield* session({
           home: dirs.home,
           use: Effect.gen(function* () {

@@ -1,0 +1,178 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { human } from '@notrecode/kernel-test/invocation'
+import { orgsCreate } from '@notrecode/members/contracts'
+import { Effect, Layer, type Schema } from 'effect'
+import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
+import { sharingFromConfig } from '../src/sharing.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+/** The distribution's built-in entries, the runtime's and those its plugin packages carry. */
+const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
+
+const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
+  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+
+/** The built-ins a second person needs and one person never calls: what a solo home leaves off (solo-and-team M1). */
+const people = ['members', 'invites', 'comments', 'drafts']
+
+/** The built-ins one person still needs alone: sign-in follows the bind, not the profile (M1). */
+const solo = ['threads', 'participants', 'web-app', 'web-auth']
+
+const loadedOn = (options: { readonly config?: Schema.Json; readonly before?: (home: string) => Effect.Effect<void, unknown, Kernel | Runtime> }) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const profile = { project: dirs.project, pluginLoad: 'off' as const }
+    if (options.before !== undefined) {
+      yield* dirs.writeJson(dirs.installationFile, { sharing: true })
+      yield* session({ home: dirs.home, profile, use: options.before(dirs.home) })
+    }
+    if (options.config !== undefined) yield* dirs.writeJson(dirs.installationFile, options.config)
+    else if (options.before !== undefined) yield* dirs.writeJson(dirs.installationFile, {})
+    return yield* session({
+      home: dirs.home,
+      profile,
+      use: Effect.gen(function* () {
+        const kernel = yield* Kernel
+        return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
+      }),
+    })
+  }).pipe(Effect.provide(platform))
+
+/**
+ * Solo by default (solo-and-team M1, multiplayer M34): a home nobody shares loads none of the people built-ins, and the
+ * first Share turns them on. An installation that already shares — its config names a people built-in, a token lets
+ * another person in, or its database holds an organization, an invitation, a comment or a shared draft — keeps every
+ * plugin exactly as it was before the upgrade, with no edit to its files.
+ */
+describe('sharing: solo by default', () => {
+  it.live('a fresh home starts solo: no members, invitations, comments or shared drafts, and sign-in stays', () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadedOn({})
+      for (const id of people) assert.notInclude(loaded, id, `${id} waits for the first Share`)
+      for (const id of solo) assert.include(loaded, id, `${id} serves one person too`)
+    }),
+  )
+
+  it.live('`sharing: true` in the installation turns every people built-in on', () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadedOn({ config: { sharing: true } })
+      for (const id of people) assert.include(loaded, id)
+    }),
+  )
+
+  it.live('a people built-in the config switches on keeps them all, as on an owner’s live install', () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadedOn({ config: { plugins: { builtin: { presence: { enabled: true }, 'share-links': { enabled: true } } } } })
+      for (const id of [...people, 'presence', 'share-links']) assert.include(loaded, id)
+    }),
+  )
+
+  it.live('a server token for another person keeps them all: someone else already signs in here', () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadedOn({
+        config: {
+          participant: { id: 'ada', kind: 'human' },
+          server: { tokens: [{ token: 'secret:NOTRE_TEST_TOKEN_BOB', participant: { id: 'bob', kind: 'human' } }] },
+        },
+      })
+      for (const id of people) assert.include(loaded, id)
+    }),
+  )
+
+  it.live('a token for the owner alone, or for an agent, stays solo', () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadedOn({
+        config: {
+          participant: { id: 'ada', kind: 'human' },
+          server: {
+            tokens: [
+              { token: 'secret:NOTRE_TEST_TOKEN_ADA', participant: { id: 'ada', kind: 'human' } },
+              { token: 'secret:NOTRE_TEST_TOKEN_BOT', participant: { id: 'bot', kind: 'agent' } },
+            ],
+          },
+        },
+      })
+      for (const id of people) assert.notInclude(loaded, id)
+    }),
+  )
+
+  it.live(
+    'an organization in the database keeps them all, with nothing in the config',
+    () =>
+      Effect.gen(function* () {
+        const loaded = yield* loadedOn({
+          before: () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(human('local', { correlationId: 'corr-sharing' })))
+            }),
+        })
+        for (const id of people) assert.include(loaded, id)
+      }),
+    20_000,
+  )
+
+  it.live('`sharing: false` wins over every signal, and an explicit switch still wins over it', () =>
+    Effect.gen(function* () {
+      const off = yield* loadedOn({ config: { sharing: false, plugins: { builtin: { presence: { enabled: true } } } } })
+      for (const id of ['members', 'invites', 'drafts']) assert.notInclude(off, id)
+      const comments = yield* loadedOn({ config: { sharing: false, plugins: { builtin: { comments: { enabled: true } } } } })
+      assert.include(comments, 'comments', 'a switch a person wrote for one built-in is theirs')
+    }),
+  )
+})
+
+describe('the sharing rule', () => {
+  const entry = (id: string) => {
+    const found = builtinPlugins.find(each => each.id === id)
+    assert.isDefined(found, `the distribution ships ${id}`)
+    return found
+  }
+  const config = (fields: Partial<{ sharing: boolean; builtin: Record<string, { enabled?: boolean }>; tokens: ReadonlyArray<unknown> }>) => ({
+    plugins: { builtin: fields.builtin ?? {} },
+    ...(fields.sharing === undefined ? {} : { sharing: fields.sharing }),
+  })
+
+  it('marks the built-ins a second person needs, and nothing one person needs alone', () => {
+    for (const id of people) assert.isTrue(entry(id).people, `${id} is for people`)
+    for (const id of solo) assert.isUndefined(entry(id).people, `${id} serves one person`)
+  })
+
+  it('isBuiltinEnabled leaves a people built-in off while the installation is solo, unless its own switch says on', () => {
+    assert.isTrue(isBuiltinEnabled(entry('members'), config({})), 'no resolved sharing: the legacy default, on')
+    assert.isTrue(isBuiltinEnabled(entry('members'), config({ sharing: true })))
+    assert.isFalse(isBuiltinEnabled(entry('members'), config({ sharing: false })))
+    assert.isTrue(isBuiltinEnabled(entry('members'), config({ sharing: false, builtin: { members: { enabled: true } } })))
+    assert.isTrue(isBuiltinEnabled(entry('threads'), config({ sharing: false })), 'a solo built-in is untouched')
+  })
+
+  it('reads the config signals in order: the setting, then a people switch, then another person’s token', () => {
+    const base = {
+      participant: { id: 'ada', kind: 'human' as const },
+      plugins: { builtin: {} },
+      server: { tokens: [] },
+    }
+    assert.deepStrictEqual(sharingFromConfig({ catalog: builtinPlugins, config: { ...base, sharing: false } }), { on: false, reason: 'setting' })
+    assert.deepStrictEqual(sharingFromConfig({ catalog: builtinPlugins, config: { ...base, plugins: { builtin: { multiplayer: { enabled: true } } } } }), {
+      on: true,
+      reason: 'plugin',
+      detail: 'multiplayer',
+    })
+    assert.deepStrictEqual(
+      sharingFromConfig({ catalog: builtinPlugins, config: { ...base, plugins: { builtin: { members: { enabled: false } } } } }),
+      null,
+      'a switch turning one off is no sign of sharing',
+    )
+    assert.deepStrictEqual(
+      sharingFromConfig({
+        catalog: builtinPlugins,
+        config: { ...base, server: { tokens: [{ participant: { id: 'bob', kind: 'human' } }] } },
+      }),
+      { on: true, reason: 'tokens', detail: 'bob' },
+    )
+    assert.isNull(sharingFromConfig({ catalog: builtinPlugins, config: base }))
+  })
+})

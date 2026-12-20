@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
+import { type CliResult, runCliIn, type Scratch, sharingScratch } from './harness.ts'
 
 /**
  * Sharing a thread on an installation with no organization reached nobody, and said so twice: "shared" first, then
@@ -19,7 +19,7 @@ const threadIdOf = (created: CliResult): string => created.stdout.split('\n')[0]
 describe('notre threads share with no organization yet', () => {
   live('says the share reaches nobody, instead of repeating that there is no organization', () =>
     Effect.gen(function* () {
-      const dirs = yield* scratch
+      const dirs = yield* sharingScratch
       const created = yield* notre(dirs, ['threads', 'new', 'share me'])
       assert.isTrue(created.success, created.output)
       const thread = threadIdOf(created)

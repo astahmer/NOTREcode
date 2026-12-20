@@ -10,6 +10,8 @@ export const multiplayerBuiltin = {
   description:
     'Settings › Multiplayer: the sharing options of share-links, invites and members in one place, everything shared right now with a Revoke each and a Revoke all, and the thread header chip saying who can reach a thread.',
   enabledByDefault: false,
+  // A switch turned on here means the installation shares (M34).
+  people: true as const,
   config: Schema.Struct({}),
   manifest: {
     tags: ['collaboration', 'security'] as const,

@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Path } from 'effect'
 import { recordOutput as recordOutputIn, type RecordedOutput } from '@notrecode/cli-plugin/testing/recording'
+import { scratch } from '@notrecode/cli-plugin/testing/scratch'
 // This app's tests boot through the harness itself: importing the boot here registers it exactly as `runCliIn` always
 // did. A plugin test reaches the same module by path, so either way one boot serves the run.
 import './cli-boot.ts'
@@ -13,6 +14,17 @@ export { runCliIn, runMainIn, startCli } from '@notrecode/cli-plugin/testing'
 export type { CliResult, CliRunOptions, CliStream } from '@notrecode/cli-plugin/testing'
 export { scratch, withScript } from '@notrecode/cli-plugin/testing/scratch'
 export type { Scratch } from '@notrecode/cli-plugin/testing/scratch'
+
+/**
+ * A scratch home that shares (`sharing: true`), as after the first Share: members, invitations, comments and drafts
+ * load though one person uses it. A fresh home is solo and leaves them off (multiplayer M34).
+ */
+export const sharingScratch = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const dirs = yield* scratch
+  yield* dirs.writeFile(path.join(dirs.home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
+  return dirs
+})
 
 /** A fixture profile, keyed by its directory's basename (`claude`, `codex`, `opencode`): whether it is signed in. */
 export interface FixtureProfiles {

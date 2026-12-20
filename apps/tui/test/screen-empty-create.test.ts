@@ -23,7 +23,8 @@ const inForm = (seen: Seen, operation: string) => seen.model.overlay._tag === 'O
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// The drafts screen lists shared drafts, which load on a home that shares (multiplayer M34: a fresh one is solo).
+const config = { sharing: true, plugins: { builtin: { inbox: { enabled: false } } } }
 
 /** Opens one screen by its `/slash` name, from the composer of a runtime that has settled. */
 type Term = Effect.Success<ReturnType<typeof makeTestTerminal>>

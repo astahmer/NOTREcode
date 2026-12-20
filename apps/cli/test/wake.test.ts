@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schedule } from 'effect'
-import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, scratch, sharingScratch, startCli } from './harness.ts'
 
 /** The agent answers whatever woke it: two scripted turns (a test fire and a timer wake). */
 const modelScript = JSON.stringify([{ text: ['On it: the deploy check is green.'] }, { text: ['Timer wake: nothing left to do.'] }])
@@ -141,7 +141,7 @@ describe('notre wake / notre triggers', () => {
     'the trigger and shared-draft screens fit 80 columns: a table under a header, one empty state, no tabs',
     () =>
       Effect.gen(function* () {
-        const dir = yield* scratch
+        const dir = yield* sharingScratch
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args })
         const created = yield* notre('threads', 'new', 'column check')
         const thread = /[0-9a-f-]{36}/.exec(created.stdout)?.[0] ?? ''

@@ -4,8 +4,15 @@ import type { NotrecodeConfig } from './config.ts'
 /** What `isBuiltinEnabled` reads: the record of built-in switches, so a caller asking about one id builds no more than that. */
 type BuiltinSwitches = Pick<NotrecodeConfig['plugins'], 'builtin'>
 
-/** Whether `entry` loads under `config`: an explicit `enabled` wins, then the default, then what its config asks for. */
-export const isBuiltinEnabled = (entry: BuiltinPlugin, config: { readonly plugins: BuiltinSwitches }) => {
+/**
+ * Whether `entry` loads under `config`: an explicit `enabled` wins, then the default, then what its config asks for. A
+ * people built-in (`BuiltinPlugin.people`) has no default while the installation is solo (`sharing: false`, as
+ * `sharing.ts` resolves it): one person pays nothing for members, invitations or comments until the first Share. An
+ * unresolved `sharing` keeps the shipped default, so a caller that never resolves it reads what it always read.
+ */
+export const isBuiltinEnabled = (entry: BuiltinPlugin, config: { readonly plugins: BuiltinSwitches; readonly sharing?: boolean }) => {
   const settings = config.plugins.builtin[entry.id]
-  return settings?.enabled ?? (entry.enabledByDefault || (entry.enabledWhen?.(settings?.config ?? {}) ?? false))
+  if (settings?.enabled !== undefined) return settings.enabled
+  if (entry.people === true && config.sharing === false) return false
+  return entry.enabledByDefault || (entry.enabledWhen?.(settings?.config ?? {}) ?? false)
 }

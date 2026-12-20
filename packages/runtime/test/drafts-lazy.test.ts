@@ -25,13 +25,15 @@ describe('the drafts built-in at boot', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        // A shared installation: a solo home leaves drafts off until the first Share (multiplayer M34).
+        yield* dirs.writeJson(dirs.installationFile, { sharing: true })
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project, pluginLoad: 'off' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const info = yield* kernel.invoke(runtimeInfo, {})
-            assert.include(info.plugins.builtin, 'drafts', 'drafts is on by default')
+            assert.include(info.plugins.builtin, 'drafts', 'drafts is on by default once the installation shares')
             // Test files share one module graph (`isolate: false`), so an earlier file in this worker may already have
             // evaluated Yjs. Forget it first: `loaded` is one-way, so only this boot can then answer for itself.
             DraftDocuments.forgetLoaded()

@@ -111,6 +111,8 @@ export const runtimeSettings: RuntimeSettingTable = {
     restart: { reason: '`notre serve` chooses the address it binds when it starts', hint: 'Run `notre serve --restart`.' },
   },
   'server.tokens': live,
+  // The first Share writes it: the next generation loads the people built-ins, and nobody reconnects.
+  sharing: live,
   'server.expose': live,
   // Read by `notre serve --restart` on each run, so a longer boot wait applies to the next restart.
   'server.restartReadyMs': live,

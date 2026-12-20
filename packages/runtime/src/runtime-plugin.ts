@@ -20,6 +20,7 @@ import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-cont
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure, ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
 import { RestartFailures } from './restart-failure.ts'
+import { soloAudience } from './solo-audience.ts'
 import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -211,17 +212,23 @@ export const runtimePlugin = (
             },
           ],
         }),
-        // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed.
+        // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed. A solo
+        // installation (`sharing.ts`) loads no roster, yet its owner must still hear about their own runs: there, every
+        // audience but Team is the owner, as membership answers it before the first organization.
         contribute(notificationsAudience).impl({
           name: 'undecided',
           run: request =>
-            Effect.fail(
-              new NotificationAudienceUnsupported({
+            Effect.gen(function* () {
+              const config = yield* live.current
+              const caller = (yield* CurrentInvocation).participant
+              const ids = config.sharing === false ? soloAudience({ request, owners: ['local', config.participant.id], caller: caller.id }) : []
+              if (ids.length > 0) return ids.map(id => ({ id, kind: 'human' as const, installation: caller.installation ?? null }))
+              return yield* new NotificationAudienceUnsupported({
                 audience: request.audience._tag,
                 message: `no loaded plugin decides the ${request.audience._tag} audience`,
                 hint: 'Turn on members (Owner, Thread, Participant, Caller) with `notre plugins enable members`, or team (Team) with `notre plugins enable team`: an audience is a selector, never a broadcast.',
-              }),
-            ),
+              })
+            }),
         }),
         contribute(configResolve).impl({ name: 'live', run: input => live.resolve(input) }),
         contribute(operationsExplain).impl({

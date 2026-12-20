@@ -682,6 +682,61 @@
           "recordings": ["plugins/plugin-manager/artifacts/plugins-catalog-sources.txt"]
         }
       }
+    },
+    {
+      "id": "solo-by-default",
+      "title": "Solo by default, sharing at the first Share",
+      "summary": "An installation only one person uses leaves the people plugins (members, invitations, comments, shared drafts) off, so it pays nothing for them. It counts as shared, and keeps every plugin as it was, as soon as the sharing setting is on, a people plugin is switched on in config, a server token names another person, or an organization, member, grant, invitation or share link is in the database. sharing.status says which, and what sharing would add; the thread header shows Share on a solo home, which lists those plugins, and Turn on sharing (sharing.start) writes sharing = true, loads them live and opens the invitations Share for that thread.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["sharing.status", "sharing.start"],
+      "settings": ["sharing"],
+      "vision": ["6.31"],
+      "evidence": {
+        "web": {
+          "scenes": ["plugin-manager-share-populated", "plugin-manager-share-phone"],
+          "screenshots": [
+            "plugins/plugin-manager/artifacts/share-solo-desktop-01-preview.png",
+            "plugins/plugin-manager/artifacts/share-solo-phone-01-preview.png"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/plugin-manager/artifacts/sharing-start.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "a solo home lists what sharing adds, and sharing.start loads it live and writes one key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "an installation that already shares adds nothing and says why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/share-entry-ui.effect.test.ts",
+          "test": "a press lists what sharing turns on; Cancel writes nothing, Turn on sharing starts it and steps aside"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/sharing.test.ts",
+          "test": "an organization in the database keeps every people built-in after the upgrade, with nothing in the config"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/plugin-manager/artifacts/sharing-start.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/plugin-manager/artifacts/share-solo-desktop-01-preview.png",
+          "phone": "plugins/plugin-manager/artifacts/share-solo-phone-01-preview.png"
+        }
+      ]
     }
   ]
 }

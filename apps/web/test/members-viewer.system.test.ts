@@ -310,6 +310,8 @@ describe('web: a viewer session', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
+                // Only the owner signs in until a guest joins by an invitation: the people plugins load anyway (multiplayer M34).
+                sharing: true,
                 server: {
                   host: '127.0.0.1',
                   port,

@@ -81,6 +81,8 @@ const base64url = (bytes: Uint8Array): string =>
     .replaceAll('=', '')
 
 const install = (input: { readonly stubOrigin: string; readonly routingChannels?: ReadonlyArray<string>; readonly desktop?: boolean }) => ({
+  // Alice and Bob share this installation: membership resolves a thread's readers (a solo home answers only its owner).
+  sharing: true,
   plugins: {
     builtin: {
       inbox: {
@@ -318,6 +320,7 @@ describe('committed inbox notices are delivered through the routing policy', () 
           const jwk = yield* vapidJwk
           const keys = yield* subscriptionKeys
           yield* dirs.writeJson(dirs.installationFile, {
+            sharing: true,
             plugins: { builtin: { ...install({ stubOrigin: stub.origin }).plugins.builtin, 'fixture-router': { enabled: true } } },
           })
           const refusing = refusingRouter({ _tag: 'Failed', message: 'the preference store is unreadable' })

@@ -30,7 +30,8 @@ const inForm = (seen: Seen, operation: string) => seen.model.overlay._tag === 'O
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const config = { plugins: { builtin: { inbox: { enabled: false } } } }
+// The drafts screen lists shared drafts, which load on a home that shares (multiplayer M34: a fresh one is solo).
+const config = { sharing: true, plugins: { builtin: { inbox: { enabled: false } } } }
 
 /** The older draft, listed second; the newer one's title sorts first too, so a tie on the millisecond cannot reorder them. */
 const parser = 'Read line buffering, not the parser.\nThe last line stays whole.'

@@ -21,6 +21,7 @@
     "./anchored-panel": "./src/anchored-panel.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
+    "./share-intent": "./src/share-intent.ts",
     "./profile-pictures": "./src/profile-pictures.ts",
     "./status-chip": "./src/status-chip.ts",
     "./hover-card": "./src/hover-card.ts",
