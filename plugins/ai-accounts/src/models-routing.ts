@@ -5,7 +5,17 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
 import { Clock, Effect, Option, Ref, Result, Stream } from 'effect'
-import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost, type NoAccountAvailable } from './contracts.ts'
+import {
+  type Account,
+  type AccountKind,
+  type AccountView,
+  accountsList,
+  accountsMarkRefused,
+  accountsSelect,
+  localHost,
+  type NoAccountAvailable,
+} from './contracts.ts'
+import { defaultAgents } from './default-agents.ts'
 import { QuotaLanes } from './quota-lanes.ts'
 
 type Next = (request: ModelRequest) => Stream.Stream<ModelPart, ModelError | InvokeError, Kernel>
@@ -234,16 +244,27 @@ const shortWhy = (view: AccountView, selection: string | undefined, now: number)
   return { reason: selection?.split(':')[0]?.trim() || 'not usable now', until: null } satisfies SkipWhy
 }
 
+/** The local accounts of one CLI runtime (`vibe`): a route a CLI runs is paid by the plan its CLI is signed in to. */
+const cliAccountsFor = (kind: AccountKind) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(accountsList, { kind }).pipe(
+      Effect.orElseSucceed(() => []),
+      Effect.map(views => views.filter(view => view.account.host === localHost)),
+    ),
+  )
+
 /**
- * Every local API-key account for a provider, best first: the usable ones in `accounts.select`'s order, then the others
- * with why (`pinRefusal`'s words, else what the selection skipped them for). A provider with no local row falls through
- * to the settings.
+ * Every local account for a provider, best first: the usable ones in `accounts.select`'s order, then the others with why
+ * (`pinRefusal`'s words, else what the selection skipped them for). A provider is an API's, paid by its keys, or a CLI
+ * runtime's, paid by its signed-in profiles. One with no local row falls through to the settings.
  */
-const payersFor = Effect.fn('accounts payers')(function* (provider: string) {
+const payersFor = Effect.fn('accounts payers')(function* (provider: string, cliKind: AccountKind | undefined) {
   const kernel = yield* Kernel
-  const rows = yield* apiAccountsFor(provider)
+  const keys = yield* apiAccountsFor(provider)
+  const onCli = keys.length === 0 && cliKind !== undefined
+  const rows = onCli ? yield* cliAccountsFor(cliKind) : keys
   if (rows.length === 0) return Option.none()
-  const selected = yield* Effect.result(kernel.invoke(accountsSelect, { kind: 'api', provider }))
+  const selected = yield* Effect.result(kernel.invoke(accountsSelect, onCli ? { kind: cliKind } : { kind: 'api', provider }))
   const now = yield* Clock.currentTimeMillis
 
   const ranked = Result.isSuccess(selected) ? [selected.success.account.id, ...selected.success.alternatives] : []
@@ -273,7 +294,7 @@ const payersFor = Effect.fn('accounts payers')(function* (provider: string) {
  * ai-accounts built-in; contributes nothing when the models plugin is off. Providers without a local API-key account
  * keep the `models.accounts` settings, and a row on a fleet worker is never routed here: its key lives on that worker.
  */
-export const aiAccountsModelsPlugin = () =>
+export const aiAccountsModelsPlugin = (agents: Readonly<Record<string, AccountKind>> = defaultAgents) =>
   definePlugin({
     id: 'ai-accounts-models',
     version: '0.1.0',
@@ -316,7 +337,7 @@ export const aiAccountsModelsPlugin = () =>
           name: 'accounts',
           strength: 'normal',
           run: (input, previous) =>
-            Effect.flatMap(payersFor(input.provider), found =>
+            Effect.flatMap(payersFor(input.provider, agents[input.provider]), found =>
               Option.match(found, {
                 onSome: payers => Effect.succeed(payers),
                 onNone: () => Option.match(previous, { onNone: () => Effect.succeed([]), onSome: settings => settings(input) }),

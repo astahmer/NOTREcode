@@ -30,6 +30,11 @@
           "test": "two panels keep their own selection and edits"
         },
         {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "a fallback picks its own harness: the model moves into that CLI’s namespace and the plan reads it with the others"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/agents/artifacts/agents-cli.txt"
         },

@@ -3,6 +3,7 @@ import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { Schema } from 'effect'
 import { Count } from './count.ts'
+import { RouteMove } from '@notrecode/runtime-contracts/route-pick'
 import { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 
 /** What one CLI process produced. Thread messages are the durable output; this is the process activity's journal entry. */
@@ -157,6 +158,8 @@ export const ExternalTurnInput = Schema.Struct({
   accounts: Schema.optionalKey(AccountSet),
   /** The agent profile (role) this turn carries, so the turn that follows it runs as the same one: its brief and its accounts. */
   profile: Schema.optionalKey(Schema.NonEmptyString),
+  /** The routes its agent's turn moved past to run here, for the thread's model line. */
+  movedFrom: Schema.optionalKey(RouteMove),
   /**
    * Strict quota for this turn, frozen when it was claimed: the account lease may only be one whose own fresh, known
    * reading shows plan headroom, and a turn that cannot get one is refused instead of running the CLI's ambient login.

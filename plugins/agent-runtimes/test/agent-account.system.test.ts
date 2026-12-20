@@ -6,9 +6,9 @@ import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesSend, ModelChanges, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Ref, Schema } from 'effect'
-import { scratch, session } from './harness.ts'
+import { messagesOf, scratch, session } from './harness.ts'
 import { configSet, threadSettings } from './thread-settings.ts'
 
 const pinned = (id: string, account: AccountChoice, harness = 'claude-code'): AgentInfo => ({
@@ -28,6 +28,15 @@ const agents = [
   pinned('one-account', { ids: ['work'], rest: 'stop' }),
   pinned('two-accounts', { ids: ['work', 'spare'], rest: 'stop' }),
   pinned('codex-account', 'cx-work', 'codex'),
+  {
+    ...pinned('api-agent', 'api-key'),
+    harness: null,
+    model: 'scripted/default',
+    fallbacks: [
+      { model: 'claude-code/claude-opus-5-5', account: 'work', harness: 'claude-code', enabled: false },
+      { model: 'claude-code/claude-opus-5-5', account: 'spare', harness: 'claude-code' },
+    ],
+  },
 ]
 
 type Request = typeof agentExternalAccount.input.Type
@@ -92,6 +101,46 @@ describe('a CLI turn that carries an agent', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Five fake CLI starts, plus the first boot of a worker.
+    30_000,
+  )
+
+  // Ask sfp94rvk: the thread says which account took the turn and why the ones before it were skipped.
+  it.live(
+    'a turn moved to a CLI fallback runs as that fallback’s account and says why once',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const asked = yield* Ref.make<ReadonlyArray<Pick<Request, 'requiredAccount' | 'accounts'>>>([])
+        yield* session(
+          { ...dirs, mode: 'claude', plugins: [accountsAsked(asked)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'moved' })
+            const go = Effect.gen(function* () {
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+              const turn = yield* kernel.invoke(agentRun, {
+                threadId: thread.id,
+                agent: 'claude-code',
+                profile: 'api-agent',
+                model: 'claude-code/claude-opus-5-5',
+                movedFrom: { model: 'scripted/default', why: 'api-key spent until 2027-01-01T00:00Z' },
+                wait: true,
+              })
+              assert.strictEqual(turn.state, 'completed')
+            })
+            yield* go
+            yield* go
+            // One start may ask for its lease more than once: every ask names the fallback's account.
+            assert.deepStrictEqual([...new Set((yield* Ref.get(asked)).map(ask => ask.requiredAccount))], ['spare'])
+            const moves = ModelChanges.changesOf(yield* messagesOf(thread.id)).filter(change => change.reason === 'failover')
+            assert.deepStrictEqual(
+              moves.map(move => [move.from?.model, move.detail]),
+              [['scripted/default', 'runs on spare; api-key spent until 2027-01-01T00:00Z']],
+            )
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two fake CLI starts, plus the first boot of a worker.
     30_000,
   )
 

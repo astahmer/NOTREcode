@@ -20,6 +20,10 @@ history.
 The Agents panel (`Open Agents` in the palette) lists the loop's own agents beside an editor with Settings, Threads and
 Events tabs. Start thread runs `page.thread.new { agent }`: a new tab whose first message runs that agent.
 
+A fallback route may name the CLI that runs it (`"harness": "vibe"`, with a model and an account of that CLI). Each turn
+starts on the first route with room, on the API or on that CLI, and the thread says which account took it and why the
+ones before it were skipped.
+
 ## Templates
 
 A template is an agent draft, not a third concept (Claude Code subagents, opencode agents and Raycast's "Create from

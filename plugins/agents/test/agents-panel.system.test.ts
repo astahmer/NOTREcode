@@ -1,7 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openSession,
+  paletteRow,
+  phone,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  seeVisible,
+  stubCli,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * The Agents panel (DSH's Agents › Directory) on the real dev app: a person creates an agent, gives it a brief and a
@@ -99,6 +114,86 @@ describe('web: the Agents panel', () => {
           yield* seeVisible(page, `#agents-panel [data-agent-thread="${used.threads[0]?.threadId ?? ''}"]`, 20_000)
           yield* paths.shoot(page, 'threads-desktop.png')
 
+          assert.deepStrictEqual(pageErrors, [], 'no page or console error')
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    // Owner ask sfp94rvk: @executor goes on with the Vibe CLI when its API accounts are spent.
+    it.effect(
+      'the editor names the CLI and the account that run a fallback, on a desktop and a phone',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const { paths, open, pageErrors, invoke } = yield* openSession(script, {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          yield* invoke('config.set', { key: 'ai-accounts.enabled', value: true })
+          yield* invoke('config.set', { key: 'agent-runtimes.enabled', value: true })
+          yield* invoke('config.set', { key: 'ai-accounts.cli', value: { vibe: { binary: yield* stubCli('vibe') } } })
+          // References only: no key exists behind them, and nothing here calls a provider.
+          yield* invoke('accounts.add', { id: 'go-1', kind: 'api', provider: 'opencode-go', displayName: 'OpenCode Go', secret: 'secret:SCRATCH_GO_KEY' })
+          yield* invoke('accounts.add', { id: 'mistral-1', kind: 'api', provider: 'mistral', displayName: 'Mistral API', secret: 'secret:SCRATCH_MISTRAL_KEY' })
+          yield* invoke('accounts.add', { id: 'vibe-cli-1', kind: 'vibe', displayName: 'Mistral plan' })
+          const model = 'vibe/deepseek-v4-1-flash-1017'
+          yield* invoke('config.set', {
+            key: 'agent-loop.agents',
+            value: [
+              {
+                id: 'executor',
+                model: 'opencode-go/deepseek-v4.1-flash',
+                account: 'go-1',
+                fallbacks: [
+                  { model: 'mistral/deepseek-v4-1-flash-1017', account: 'mistral-1' },
+                  { model, account: 'vibe-cli-1', harness: 'vibe' },
+                ],
+              },
+            ],
+          })
+          const route = `#agents-panel [data-agent-route="2"][data-route-model="${model}"]`
+
+          // Each model's whole name, and each account's, is inside its own box: nothing cut, nothing hidden behind a control.
+          const cutNames = (page: Page) =>
+            Effect.promise(() =>
+              page
+                .locator('#agents-panel [data-agent-route] :is([data-route-name], [data-route-account-chip] > span:first-child)')
+                .evaluateAll(names => names.filter(name => name.scrollWidth > name.clientWidth + 1 || name.clientWidth === 0).map(name => name.textContent)),
+            )
+
+          // Every row says who pays and which harness runs it, and a row that cannot run now says why itself.
+          const rowsRead = (page: Page) =>
+            Effect.gen(function* () {
+              for (const [index, account, harness] of [
+                ['0', 'OpenCode Go', 'NOTREcode'],
+                ['1', 'Mistral API', 'NOTREcode'],
+                ['2', 'Mistral plan', 'Mistral Vibe'],
+              ] as const) {
+                yield* seeText(page, `#agents-panel [data-route-account-chip="${index}"]`, account)
+                yield* seeText(page, `#agents-panel [data-route-harness="${index}"]`, harness)
+              }
+              yield* seeText(page, `${route} [data-route-skips="2"]`, 'not usable now')
+              yield* seeText(page, `${route}`, 'Fallback')
+            })
+
+          const large = yield* open(desktop)
+          yield* openAgents(large)
+          yield* clickOn(large, '#agents-panel [data-agent-row="executor"] [aria-current]')
+          yield* seeAttached(large, route)
+          yield* rowsRead(large)
+          yield* seeText(large, `${route} [data-route-name]`, 'deepseek-v4-1-flash-1017')
+          yield* Effect.promise(() => large.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
+          assert.deepStrictEqual(yield* cutNames(large), [], 'every model and account name reads in full on a desktop')
+          yield* paths.shoot(large, 'cli-fallback-desktop.png')
+
+          const small = yield* open(phone)
+          yield* paletteRow({ page: small, query: 'Open Agents', value: 'action:panel.open:agents' })
+          yield* seeVisible(small, '#agents-panel [data-agents-list]')
+          yield* clickOn(small, '#agents-panel [data-agent-row="executor"] [aria-current]')
+          yield* rowsRead(small)
+          yield* seeText(small, `${route} [data-route-name]`, 'deepseek-v4-1-flash-1017')
+          yield* Effect.promise(() => small.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
+          assert.deepStrictEqual(yield* cutNames(small), [], 'every model and account name reads in full on a phone')
+          yield* paths.shoot(small, 'cli-fallback-phone.png')
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
         }).pipe(Effect.scoped),
       liveTimeout,
