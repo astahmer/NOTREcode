@@ -9,6 +9,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { settledInbox } from './inbox-feed.ts'
@@ -23,7 +24,8 @@ import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from
  * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
  * hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows
  * (owner 2026-12-17), and "Open in a tab" opens the full
- * Notifications panel.
+ * Notifications panel. A mention or a reply leads with its writer's picture once read (multiplayer M41, the panel's
+ * M37 rows), read only while the list is open.
  *
  * A wide screen draws a 30 px rail square and the kit's Menu (keyboard rows, Escape and an outside press close it); the
  * phone's menu draws a worded row and a bottom sheet. Every read and write is an `inbox.*` operation.
@@ -47,6 +49,8 @@ export const BellMessage = UiSchema.TaggedEnum({
   PressedRead: { ids: Schema.Array(Schema.String) },
   PressedArchive: { id: Schema.String },
   Done: {},
+  /** The pictures of the people the open list's mention and reply rows name, by `ProfilePictures.keyOf` (M41). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 type BellMessage = typeof BellMessage.Type
 
@@ -266,6 +270,8 @@ const styles = {
     outline: 'none',
   }),
   backdrop: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'backdrop' }),
+  /** A writer's picture in the kind mark's 22 px box, so a row with one lines up with a row without. */
+  lead: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: '22px', height: '22px' }),
   sheet: css.class({
     position: 'fixed',
     insetInline: 0,
@@ -299,6 +305,8 @@ const Model = Schema.Struct({
   rows: Schema.NullOr(Schema.Array(Row)),
   now: Schema.Number,
   error: Schema.String,
+  /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its mark. */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
 
@@ -307,12 +315,15 @@ type BellH = Html.H<BellMessage>
 
 const timeOf = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 
-const rowContent = (h: BellH, row: Row) => {
+const rowContent = (h: BellH, model: Model, row: Row) => {
   const kind = kinds[row.item.kind]
   const unread = row.item.status === 'unread'
+  const writer = InboxRows.writerOf(row.item)
+  const picture = writer === undefined ? undefined : model.faces[ProfilePictures.keyOf(writer)]
   return [
     unread ? h.span.class(styles.unreadDot).attr('aria-label', 'Unread') : null,
-    InboxRows.kindMark(h, row.item.kind),
+    // A mention or a reply leads with who wrote it once their picture is read, as the panel's row does (M37), else its mark.
+    picture === undefined ? InboxRows.kindMark(h, row.item.kind) : h.span.class(styles.lead).children(ProfilePictures.face(h, picture)),
     h.span
       .class(styles.text)
       .children(
@@ -373,11 +384,15 @@ const readNow = (model: Model, ids: ReadonlyArray<string> | 'all') => {
 
 export const InboxBellNoDeps = Def.make({
   init: $ =>
-    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '' })
+    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '', faces: {} })
       .run(Configure.make())
       .run(Count.make()),
   subscriptions: ({ model }) => [
     Subscription.make('inbox', watchInbox),
+    model.open &&
+      model.rows !== null &&
+      InboxRows.writersOf(model.rows.map(row => row.item)).length !== 0 &&
+      ProfilePictures.watch(InboxRows.writersOf(model.rows.map(row => row.item)), pictures => BellMessage.Faces({ pictures })),
     // The sheet is a dialog: Escape closes it wherever the focus is (the wide menu handles its own).
     model.open &&
       model.compact === false &&
@@ -411,6 +426,7 @@ export const InboxBellNoDeps = Def.make({
     PressedRead: ($, { ids }) => $.evolve(readNow($.model, ids)).run(Write.make({ write: 'read', ids })),
     PressedArchive: ($, { id }) => $.evolve({ rows: $.model.rows?.filter(row => row.item.id !== id) ?? null }).run(Write.make({ write: 'archive', ids: [id] })),
     Done: $ => $,
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
@@ -465,7 +481,7 @@ export const InboxBellNoDeps = Def.make({
                             .attr('data-inbox-row', row.item.id)
                             .class(styles.open)
                             .on('click', BellMessage.Picked({ value: row.item.id }))
-                            .children(...rowContent(h, row)),
+                            .children(...rowContent(h, model, row)),
                           actionsOf(h, row),
                         ),
                     ),
@@ -529,7 +545,7 @@ export const InboxBellNoDeps = Def.make({
                           .item({ element: h.div, value: row.item.id })
                           .attr('data-inbox-row', row.item.id)
                           .class(styles.open)
-                          .children(...rowContent(h, row)),
+                          .children(...rowContent(h, model, row)),
                         actionsOf(h, row),
                       ),
                   ),

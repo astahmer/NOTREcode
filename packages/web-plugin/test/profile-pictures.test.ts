@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { Effect, Fiber, Option, Stream } from 'effect'
+import { Effect, Fiber, Option, Queue, Stream } from 'effect'
 import { KernelClient } from '../src/client.ts'
 import { ProfilePictures } from '../src/profile-pictures.ts'
 
@@ -30,6 +30,9 @@ const profile = (participant: string, installation: string | null, hash: string 
 const client = (options: {
   readonly profiles: ReadonlyArray<ReturnType<typeof profile>> | 'refused' | (() => ReadonlyArray<ReturnType<typeof profile>>)
   readonly asked?: Array<unknown>
+  /** What `participants.watch` streams; without it the page cannot reach it (an older server), as before M41. */
+  readonly changes?: Stream.Stream<unknown, unknown>
+  readonly watched?: Array<unknown>
 }) =>
   KernelClient.of({
     participant: { id: 'sam', kind: 'human' },
@@ -45,7 +48,12 @@ const client = (options: {
         ? Effect.fail(new OperationDenied({ operationId: operation, by: 'guard', reason: 'no such picture' }))
         : Effect.succeed({ mediaType: 'image/png', base64: hash })
     },
-    stream: () => Stream.die('no watch'),
+    stream: (operation, input) => {
+      if (operation.id !== 'participants.watch' || options.changes === undefined) return Stream.die('no watch')
+      options.watched?.push(input)
+      // The fake answers what each case streams, whatever the operation's own output type.
+      return options.changes as Stream.Stream<never>
+    },
     generations: Stream.empty,
     status: Stream.empty,
     nextAttempt: Stream.empty,
@@ -146,6 +154,55 @@ describe('ProfilePictures.faces', () => {
       hash = null
       yield* ProfilePictures.changed
       assert.deepStrictEqual(yield* Fiber.join(answers), [{ 'sam@': 'data:image/png;base64,live-1' }, { 'sam@': 'data:image/png;base64,live-2' }, {}])
+    }),
+  )
+
+  // M41 (D108): another person's new picture shows at once on every open surface. The server tells the page each time
+  // a person it shows changes their profile; the subscription's own first event is the read the watch already made.
+  it.live('watch reads again each time participants.watch says a person it shows changed, and asks only for those people', () =>
+    Effect.gen(function* () {
+      let hash: string | null = 'stream-1'
+      const asked: Array<unknown> = []
+      const watched: Array<unknown> = []
+      const changes = yield* Queue.unbounded<unknown>()
+      const connection = client({ asked, watched, changes: Stream.fromQueue(changes), profiles: () => [profile('sam', null, hash)] })
+      const answers = yield* ProfilePictures.watch([{ id: 'sam', installation: null }], pictures => pictures).stream.pipe(
+        Stream.take(3),
+        Stream.runCollect,
+        Effect.provideService(KernelClient, connection),
+        Effect.forkChild,
+      )
+      const resolves = () => asked.filter(entry => (entry as { readonly operation: string }).operation === 'participants.resolve').length
+      const until = (count: number) => Effect.sleep('5 millis').pipe(Effect.repeat({ until: () => resolves() >= count }), Effect.timeout('2 seconds'))
+      yield* until(1)
+      yield* Queue.offer(changes, { changed: [] })
+      yield* Effect.sleep('50 millis')
+      assert.strictEqual(resolves(), 1, 'the subscription’s first event is not a change')
+      assert.deepStrictEqual(watched, [{ ids: ['sam'] }])
+      hash = 'stream-2'
+      yield* Queue.offer(changes, { changed: ['sam'] })
+      yield* until(2)
+      hash = null
+      yield* Queue.offer(changes, { changed: ['sam'] })
+      assert.deepStrictEqual(yield* Fiber.join(answers), [{ 'sam@': 'data:image/png;base64,stream-1' }, { 'sam@': 'data:image/png;base64,stream-2' }, {}])
+    }),
+  )
+
+  it.live('watch falls back to the focus re-read when participants.watch is not served, and still reads once', () =>
+    Effect.gen(function* () {
+      const connection = client({ changes: Stream.fail('OperationNotFound'), profiles: [profile('sam', null, 'fallback-sam')] })
+      const answers = yield* ProfilePictures.watch([{ id: 'sam', installation: null }], pictures => pictures).stream.pipe(
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.provideService(KernelClient, connection),
+        Effect.forkChild,
+      )
+      yield* Effect.sleep('30 millis')
+      yield* ProfilePictures.changed
+      assert.deepStrictEqual(yield* Fiber.join(answers).pipe(Effect.timeout('2 seconds')), [
+        { 'sam@': 'data:image/png;base64,fallback-sam' },
+        { 'sam@': 'data:image/png;base64,fallback-sam' },
+      ])
     }),
   )
 })

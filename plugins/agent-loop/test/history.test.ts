@@ -43,6 +43,13 @@ describe('history', () => {
     )
   })
 
+  it('reads a co-typed message as its words alone: who typed it with its author is for people, not the prompt (M41)', () => {
+    const coauthors: MessagePart = { _tag: 'Extension', kind: 'drafts.coauthors', data: { people: [{ id: 'lee', kind: 'human' }] } }
+    const messages = Conversation.toModelMessages(Conversation.of([message(1, 'user', [text('ship the fix today'), coauthors])], self))
+    assert.deepStrictEqual(messages, Conversation.toModelMessages(Conversation.of([message(1, 'user', [text('ship the fix today')])], self)))
+    assert.notInclude(JSON.stringify(messages), 'lee')
+  })
+
   it('closes a tool call that never got a result, so the prompt stays valid', () => {
     const messages = Conversation.toModelMessages(
       Conversation.of([message(1, 'user', [text('go')]), message(2, 'self', [step(1), call('c1')]), message(3, 'user', [text('again')])], self),

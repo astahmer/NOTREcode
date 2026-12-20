@@ -2,14 +2,15 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { Array, Effect, Schema } from 'effect'
-import { type AttentionKind, inboxArchive, inInboxTab, inboxMarkAllRead, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
+import { type AttentionKind, inboxArchive, type InboxItem, inInboxTab, inboxMarkAllRead, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
 
 /**
  * What the bell's popover and the Notifications panel share (owner 2026-12-20: the panel reuses the popover's rows, tabs
  * and grouping at full width): the three tabs and their counts, the kind marks, the day headings, the hover actions, the
- * writes they run and the fold that draws a repeated ask or failure once.
+ * writes they run, whose picture a row leads with and the fold that draws a repeated ask or failure once.
  */
 
 export const InboxFilter = Schema.Literals(['for-you', 'needs-action', 'agents'])
@@ -134,6 +135,21 @@ export class InboxRows {
       agents: less(input.counts.agents, 'agents'),
     }
   }
+
+  /**
+   * Whose picture a row shows (multiplayer M37, the bell's since M41): the person who wrote what a mention or a reply
+   * is about, by id and the installation they came from; an agent keeps the row's mark, and a row recorded before the
+   * writer was kept has none.
+   */
+  static readonly writerOf = (item: InboxItem): Person | undefined =>
+    (item.kind === 'mentioned' || item.kind === 'replied') && item.from !== undefined && item.from.kind !== 'agent'
+      ? { id: item.from.id, installation: item.from.installation }
+      : undefined
+
+  /** The people the rows name, once each, in the rows' order. */
+  static readonly writersOf = (items: ReadonlyArray<InboxItem>): ReadonlyArray<Person> => [
+    ...new Map(items.flatMap(item => InboxRows.writerOf(item) ?? []).map(person => [ProfilePictures.keyOf(person), person] as const)).values(),
+  ]
 
   static readonly kindMark = <M>(h: Html.H<M>, kind: AttentionKind) =>
     h.span

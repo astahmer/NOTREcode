@@ -37,6 +37,18 @@ export interface DraftCrdt {
   readonly state: (doc: Doc) => string
   readonly apply: (doc: Doc, update: string) => Result.Result<void, DraftInputInvalid>
   readonly text: (doc: Doc) => string
+  /**
+   * The Yjs client ids `update` brings into `doc` for the first time, read before it is applied: who wrote a client's
+   * first edit is who wrote it (multiplayer M41). A client the document already knew is left out, so a delta that
+   * re-sends others' edits (a server-made one carries the whole state) credits nobody else. None for bytes that are not
+   * an update; `apply` reports those.
+   */
+  readonly newClients: (doc: Doc, update: string) => ReadonlyArray<number>
+  /**
+   * The body's characters still standing, by the client id that typed them, as the runs they read in: each run is one
+   * stretch of the text one client typed. A writer whose words were all deleted has none.
+   */
+  readonly textRuns: (doc: Doc) => ReadonlyMap<number, ReadonlyArray<string>>
   readonly title: (doc: Doc, fallback: string) => string
   /**
    * The update that turns `current` into `after` in the document at `state`, or `Option.none()` when the text already is
@@ -86,6 +98,33 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
     return Result.succeed(undefined)
   },
   text: doc => doc.getText(draftTextName).toString(),
+  newClients: (doc, update) => {
+    const decoded = Base64.decode(update)
+    if (Result.isFailure(decoded)) return []
+    try {
+      const clients = new Set(Y.decodeUpdate(decoded.success).structs.map(struct => struct.id.client))
+      return [...clients].filter(client => Y.getState(doc.store, client) === 0)
+    } catch {
+      return []
+    }
+  },
+  textRuns: doc => {
+    const runs = new Map<number, Array<string>>()
+    let last: number | undefined
+    for (let item = doc.getText(draftTextName)._start; item !== null; item = item.right) {
+      if (item.deleted || !item.countable) continue
+      const client = item.id.client
+      const content: ReadonlyArray<unknown> = item.content.getContent()
+      const piece = content.every(character => typeof character === 'string') ? content.join('') : ''
+      const own = runs.get(client) ?? []
+      // A deleted stretch between two of one client's items leaves them side by side in the text: one run.
+      if (last === client && own.length > 0) own[own.length - 1] += piece
+      else own.push(piece)
+      runs.set(client, own)
+      last = client
+    }
+    return runs
+  },
   title: (doc, fallback) => {
     const value = doc.getMap(draftMetaName).get(draftTitleKey)
     return typeof value === 'string' && value.trim().length > 0 ? value : fallback

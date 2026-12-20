@@ -102,7 +102,7 @@
     {
       "id": "edit",
       "title": "Edit your own profile",
-      "summary": "Your own name, color and avatar, editable by you only; a nickname each viewer keeps for itself; an owner can edit a local identity but never a peer's.",
+      "summary": "Your own name, color and avatar, editable by you only; a nickname each viewer keeps for itself; an owner can edit a local identity but never a peer's. A page showing a face follows participants.watch, so a new picture or name shows without a reload (M41).",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["participants.set", "participants.setFor", "participants.nickname"],
       "proof": [
@@ -120,6 +120,11 @@
           "kind": "unit",
           "file": "plugins/participants/test/participants.test.ts",
           "test": "a peer cannot edit a profile here, a peer announce stores the signed caller, and setFor refuses a peer target"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/participants/test/participants.test.ts",
+          "test": "watch tells a viewer each time a named participant’s profile changes, and a nickname only its own viewer (D108)"
         },
         {
           "kind": "cli",
@@ -147,7 +152,7 @@
         {
           "kind": "unit",
           "file": "plugins/participants/test/participants.test.ts",
-          "test": "every operation ships one exposure entry: seven tools with a CLI and the peer-only announce internal"
+          "test": "every operation ships one exposure entry: seven tools with a CLI, the peer-only announce and the watch internal"
         },
         {
           "kind": "cli",

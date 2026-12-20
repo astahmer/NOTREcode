@@ -7,7 +7,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Clock, Config, Context, Duration, Effect, Exit, Layer, Option, Result, Schema } from 'effect'
+import { Clock, Config, Context, Duration, Effect, Exit, Layer, Option, PubSub, Result, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
@@ -24,6 +24,7 @@ import {
   participantsResolve,
   participantsSet,
   participantsSetFor,
+  participantsWatch,
   ParticipantsInputInvalid,
   ParticipantsNotFound,
   type Profile,
@@ -166,6 +167,15 @@ const peerEditRefused = () =>
     hint: 'Edit your profile at the installation you call home; it travels the next time you accept a capability here.',
   })
 
+/**
+ * One profile write as `participants.watch` hears it (D108): the participant whose answer changed, and the one viewer it
+ * changed for when it is a nickname (`null`: everyone's view changed).
+ */
+interface ProfileChange {
+  readonly participant: string
+  readonly viewer: string | null
+}
+
 const makeParticipants = (options: {
   readonly settings: ParticipantsSettings
   readonly store: ParticipantsStore
@@ -173,8 +183,10 @@ const makeParticipants = (options: {
   readonly localUser: string | undefined
   /** This installation's did, the namespace of its agents' identities (M33); `undefined` when its key cannot be read. */
   readonly installationDid: Effect.Effect<string | undefined>
+  /** Every profile write of this process, published once it is stored; the watchers filter it. */
+  readonly changes: PubSub.PubSub<ProfileChange>
 }) => {
-  const { settings, store, localUser } = options
+  const { settings, store, localUser, changes } = options
 
   /** The rows, nicknames and device names one profile answer needs, loaded once for a whole page of ids. */
   const load = (request: { readonly ids: ReadonlyArray<string>; readonly participant: Participant; readonly agentHandles: ReadonlyArray<string> }) =>
@@ -311,20 +323,47 @@ const makeParticipants = (options: {
         avatarHash,
         at: yield* Clock.currentTimeMillis,
       })
+      yield* PubSub.publish(changes, { participant: request.participant, viewer: null })
     })
 
   const get = (input: { readonly participant?: string }) =>
     Effect.flatMap(CurrentInvocation, invocation => profileFor(input.participant ?? invocation.participant.id))
 
+  const tooMany = (operation: string, count: number) =>
+    new ParticipantsInputInvalid({
+      message: `${operation} takes at most ${maxResolveIds} ids, got ${count}`,
+      hint: 'Split the page, or read one profile with participants.get.',
+    })
+
   const resolve = (input: { readonly ids: ReadonlyArray<string> }) =>
     input.ids.length > maxResolveIds
-      ? Effect.fail(
-          new ParticipantsInputInvalid({
-            message: `participants.resolve takes at most ${maxResolveIds} ids, got ${input.ids.length}`,
-            hint: 'Split the page, or read one profile with participants.get.',
+      ? Effect.fail(tooMany('participants.resolve', input.ids.length))
+      : Effect.map(profiles(input.ids), list => ({ profiles: list }))
+
+  /**
+   * The ids a viewer named, told again each time one's profile changes for that viewer (D108). A viewer learns only of
+   * ids it named, the same reach `participants.resolve` gives it, and a nickname only reaches the viewer who set it. The
+   * subscription is taken before the first event, so a write between a view's first read and its subscribing is heard.
+   */
+  const watch = (input: { readonly ids: ReadonlyArray<string> }) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        if (input.ids.length > maxResolveIds) return yield* tooMany('participants.watch', input.ids.length)
+        const viewer = (yield* CurrentInvocation).participant
+        const localDid = input.ids.some(id => AgentIdentity.parse(id) !== null) ? yield* options.installationDid : undefined
+        const asked = new Map<string, Array<string>>()
+        for (const lookup of input.ids.map(id => lookupOf(id, localDid))) asked.set(lookup.id, [...(asked.get(lookup.id) ?? []), lookup.asked])
+        const subscription = yield* PubSub.subscribe(changes)
+        const heard = Stream.fromSubscription(subscription).pipe(
+          Stream.filter(change => change.viewer === null || change.viewer === viewer.id),
+          Stream.filterMap(change => {
+            const ids = asked.get(change.participant)
+            return ids === undefined ? Result.failVoid : Result.succeed({ changed: ids })
           }),
         )
-      : Effect.map(profiles(input.ids), list => ({ profiles: list }))
+        return Stream.concat(Stream.make({ changed: [] as ReadonlyArray<string> }), heard)
+      }),
+    )
 
   const set = (input: { readonly name?: string | null; readonly color?: AvatarColor | null; readonly avatar?: AvatarInput | null }) =>
     Effect.gen(function* () {
@@ -359,6 +398,7 @@ const makeParticipants = (options: {
       const rows = yield* store.rows({ ids: [input.participant] })
       const target = targetOf({ id: input.participant, caller: viewer, rows })
       yield* store.nickname({ viewer: viewer.id, participant: target.id, installation: target.installation, name: input.name })
+      yield* PubSub.publish(changes, { participant: target.id, viewer: viewer.id })
       return yield* profileFor(target.id)
     })
 
@@ -406,7 +446,7 @@ const makeParticipants = (options: {
       return { participant: caller.id, stored: true }
     })
 
-  return { get, resolve, set, setFor, nickname, list, avatar, announce }
+  return { get, resolve, watch, set, setFor, nickname, list, avatar, announce }
 }
 
 /** The CLI, TUI and palette rendering for every profile operation; the peer-only announcement stays internal. */
@@ -466,6 +506,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: participantsAnnounce.id,
       reason: 'peer-only: another installation calls it about its own signed participant after accepting a capability here; no local command or tool calls it',
+    },
+    {
+      _tag: 'Internal',
+      operation: participantsWatch.id,
+      reason: 'subscription: a live view follows it to read participants.resolve again; participants.resolve is the exposed read',
     },
   ],
 })
@@ -556,11 +601,13 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
         exit => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
       )
 
+      const changes = yield* PubSub.unbounded<ProfileChange>()
       const participants = makeParticipants({
         settings,
         store,
         sha256Hex: bytes => digest.digestHex(Digest.sha256, bytes),
         localUser,
+        changes,
         installationDid: installationDid.pipe(
           Effect.catch(error =>
             Effect.as(Effect.logWarning(`participants: the installation key could not be read for agent identities: ${error.message}`), undefined),
@@ -570,6 +617,7 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
       return [
         contribute(participantsGet).impl({ name: 'sqlite', strength: 'default', run: participants.get }),
         contribute(participantsResolve).impl({ name: 'sqlite', strength: 'default', run: participants.resolve }),
+        contribute(participantsWatch).impl({ name: 'sqlite', strength: 'default', run: participants.watch }),
         contribute(participantsSet).impl({ name: 'sqlite', strength: 'default', run: participants.set }),
         contribute(participantsSetFor).impl({ name: 'sqlite', strength: 'default', run: participants.setFor }),
         contribute(participantsNickname).impl({ name: 'sqlite', strength: 'default', run: participants.nickname }),

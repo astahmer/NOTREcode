@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./cli/drafts": "./src/cli/drafts.ts",
+    "./coauthors": "./src/coauthors.ts",
     "./document": "./src/document.ts",
     "./settings": "./src/settings.ts",
     "./tui/drafts": "./src/tui/drafts.ts",
@@ -36,6 +37,7 @@
   "notrecode": {
     "id": "drafts",
     "extends": [
+      "./coauthors",
       "./document"
     ],
     "cli": [

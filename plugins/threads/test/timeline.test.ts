@@ -294,6 +294,55 @@ describe('timeline', () => {
     assert.strictEqual(item?._tag === 'Prose' ? item.author : undefined, 'Auditor for Alex')
   })
 
+  it('names the people a co-typed message records beside its author, "you" for me, and leaves the words alone (M41)', () => {
+    const sam = { id: 'sam', kind: 'human', installation: null } as const
+    const lee: AuthorName = { name: 'Lee', kind: 'human', initials: 'LE', color: 'green' }
+    const names = new Map<string, AuthorName>([
+      ['sam', { name: 'Sam', kind: 'human', initials: 'SA', color: 'ink' }],
+      ['lee', lee],
+    ])
+    const coauthored = (people: ReadonlyArray<{ readonly id: string; readonly kind: string }>): MessagePart => ({
+      _tag: 'Extension',
+      kind: 'drafts.coauthors',
+      data: { people: people.map(person => ({ ...person })) },
+    })
+    const [theirs, mine, alone] = rows(
+      input({
+        messages: [
+          message(1, sam, [
+            { _tag: 'Text', text: 'ship it' },
+            coauthored([
+              { id: 'lee', kind: 'human' },
+              { id: 'web-dev', kind: 'human' },
+              { id: 'sam', kind: 'human' },
+            ]),
+          ]),
+          message(2, me, [{ _tag: 'Text', text: 'and the docs' }, coauthored([{ id: 'lee', kind: 'human' }])]),
+          message(3, sam, [{ _tag: 'Text', text: 'thanks' }]),
+        ],
+        names,
+      }),
+    )
+    assert.deepStrictEqual(
+      theirs?._tag === 'User' ? { author: theirs.author, text: theirs.text, coauthors: theirs.coauthors } : undefined,
+      {
+        author: 'Sam',
+        text: 'ship it',
+        coauthors: [
+          { id: 'lee', name: 'Lee', authorName: lee },
+          { id: 'web-dev', name: 'you' },
+        ],
+      },
+      'Lee and I typed it with Sam; Sam is its author, not a co-author, and the part is no text',
+    )
+    assert.deepStrictEqual(
+      mine?._tag === 'User' ? { author: mine.author, coauthors: mine.coauthors } : undefined,
+      { author: undefined, coauthors: [{ id: 'lee', name: 'Lee', authorName: lee }] },
+      'my own message names no author, only who typed it with me',
+    )
+    assert.isTrue(alone?._tag === 'User' && !('coauthors' in alone), 'a message typed alone carries no co-author')
+  })
+
   it('marks the call a run waits on', () => {
     const items = rows(
       input({ messages: [message(1, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} }])], toolStatus: { c1: 'approval' }, busy: true }),

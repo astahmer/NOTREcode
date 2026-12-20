@@ -29,7 +29,10 @@
           "file": "plugins/drafts/test/drafts.test.ts",
           "test": "removes a draft, after which it is not found"
         },
-        { "kind": "cli", "recording": "plugins/drafts/artifacts/drafts-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/drafts/artifacts/drafts-session.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "plugins/drafts/artifacts/desktop-02-once.png",
@@ -75,7 +78,7 @@
     {
       "id": "thread-composer",
       "title": "The thread composer becomes the shared draft",
-      "summary": "drafts.open returns a thread's shared composer draft, creating it once however many editors ask at the same time, so a person and an agent prepare one prompt together. With `drafts.composer: auto` the composer binds to that draft once two people watch the thread; `off` keeps every composer local to each person. Two people pressing Send on the same revision send it once: drafts.claim lets the first claim win and tells the other page who sent it.",
+      "summary": "drafts.open returns a thread's shared composer draft, creating it once however many editors ask at the same time, so a person and an agent prepare one prompt together. With `drafts.composer: auto` the composer binds to that draft once two people watch the thread; `off` keeps every composer local to each person. Two people pressing Send on the same revision send it once: drafts.claim lets the first claim win and tells the other page who sent it. A message sent from a composer others typed in records them (M41): its author line reads \"Sam · with Lee\", their faces on hover, and the agent reads only the words.",
       "surfaces": ["web", "agent"],
       "operations": ["drafts.open", "drafts.claim"],
       "settings": ["drafts.composer"],
@@ -104,6 +107,26 @@
           "kind": "unit",
           "file": "plugins/drafts/test/claim.test.ts",
           "test": "decides across two processes on one database, and refuses a draft that is gone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/coauthors.test.ts",
+          "test": "a send from a composer another person typed in records them once, and nothing else does"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/coauthors.test.ts",
+          "test": "a claim reads the revision it names, so a composer the page cleared before claiming still names who typed it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/coauthors.test.ts",
+          "test": "a claim names only the people whose words the claimed text holds, so other words never send as co-typed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/coauthors.test.ts",
+          "test": "a writer whose words were all deleted, a draft typed alone, and a part a caller made up record no one"
         },
         {
           "kind": "screenshot",
