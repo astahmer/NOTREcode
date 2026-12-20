@@ -1,6 +1,9 @@
 const deviceKey = 'notrecode.device'
 
-/** This browser profile's device id: minted once, kept in `localStorage`; layouts are saved per device. */
+/**
+ * This browser profile's device id: minted once, kept in `localStorage`. Layouts are saved per device, and a guest's
+ * sign-in sends it so a guest removed from a link is refused there from the same browser (multiplayer D87).
+ */
 const idOf = (storage: Storage): string => {
   const known = storage.getItem(deviceKey)
   if (known !== null && /^[A-Za-z0-9._-]{1,128}$/.test(known)) return known
@@ -11,7 +14,7 @@ const idOf = (storage: Storage): string => {
   return minted
 }
 
-/** The id `docklayout.*` saves this browser's layout under; `''` where the page has no storage. */
+/** This browser's id, as `docklayout.*` and the sign-in read it; `''` where the page has no storage. */
 const current = (): string => {
   try {
     return idOf(globalThis.localStorage)
@@ -20,7 +23,7 @@ const current = (): string => {
   }
 }
 
-export class LayoutDevice {
+export class BrowserDevice {
   static readonly idOf = idOf
   static readonly current = current
 }

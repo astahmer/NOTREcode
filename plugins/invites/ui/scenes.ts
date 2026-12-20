@@ -70,6 +70,25 @@ const shared = {
   ],
 }
 
+/** The link for anyone two browsers joined: each is its own row with Remove, which ends that guest alone (D86). */
+const linkGuests = {
+  profiles: [profile('local', 'Sam')],
+  access: access([{ participant: 'guest:inv_link:*', rights: ['read', 'comment'] }]),
+  invites: [
+    invite('inv_link', {
+      role: 'commenter',
+      target: 'anyone',
+      maxUses: 10,
+      uses: 2,
+      status: 'joined',
+      joined: [
+        { participant: 'guest:inv_link:1', name: 'Ana', at: at - 3_600_000, device: 'Chrome on Android' },
+        { participant: 'guest:inv_link:2', name: null, at: at - 600_000, device: 'Safari on iPhone' },
+      ],
+    }),
+  ],
+}
+
 /** One of the caller's organizations as `orgs.list` answers it, with its member count. */
 const team = (id: string, name: string, members: number) => ({ id, name, isDefault: id === 'acme', createdBy: 'local', createdAt: at - 86_400_000, members })
 
@@ -153,6 +172,14 @@ export default defineScenes({
       fixtures: [...reads(waiting), pending],
     },
     { id: 'invites-waiting-phone', label: 'The same waiting row on a phone', state: 'phone', viewport: 'phone', fixtures: [...reads(waiting), pending] },
+    {
+      id: 'invites-link-guests',
+      label: 'Two browsers joined through the link for anyone: each is a row with Remove, which ends that guest alone (D86)',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: reads(linkGuests),
+    },
+    { id: 'invites-link-guests-phone', label: 'The same guests of the link on a phone', state: 'phone', viewport: 'phone', fixtures: reads(linkGuests) },
     {
       id: 'invites-team',
       label: 'Shared with a whole team, which reads its name; Invite by name suggests the caller’s other teams (D73)',

@@ -23,6 +23,7 @@ export {
   webGuestCode,
   webGuestDecide,
   webGuestLogin,
+  webGuestRemove,
   webGuestRequests,
   webGuestRevoke,
   webGuestSessions,

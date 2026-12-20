@@ -32,6 +32,8 @@ export const WebGuestSession = Schema.Struct({
   createdAt: Millis,
   lastSeenAt: Schema.NullOr(Millis),
   revokedAt: Schema.NullOr(Millis),
+  /** When the sharer removed this one guest (its browser cannot rejoin the same link); `null` while it was not. */
+  removedAt: Schema.NullOr(Millis),
   /** "Safari on iPhone": a summary of the browser's user agent, never the raw string or an address. */
   device: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
@@ -326,6 +328,8 @@ export const webRedeem = defineOperation({
     code: Bounded(100),
     userAgent: Schema.optionalKey(Bounded(200)),
     address: Schema.optionalKey(Bounded(100)),
+    /** The page's own browser id (`notrecode.device`): a guest removed from a link is refused there from the same browser. */
+    browser: Schema.optionalKey(Bounded(128)),
   }),
   output: Schema.Struct({
     token: Schema.String,
@@ -399,6 +403,20 @@ export const webGuestRevoke = defineOperation({
     "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. The invites plugin calls it after unsharing the thread. Runs only when the user asked.",
   input: Schema.Struct({ prefix: GuestPrefix }),
   output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
+  error: WebFailure,
+})
+
+export const webGuestRemove = defineOperation({
+  id: 'web.guestRemove',
+  kind: 'mutation',
+  description:
+    "End one guest of an invitation and keep its link live for the others: that guest's next call is refused, and its browser cannot sign in with the same link again. The invites plugin calls it after checking the manage right. Runs only when the user asked.",
+  input: Schema.Struct({
+    prefix: GuestPrefix,
+    /** The guest to remove, `<prefix>:<n>` as `web.guestSessions` lists it. */
+    participant: Bounded(100),
+  }),
+  output: Schema.Struct({ sessions: Schema.Int }),
   error: WebFailure,
 })
 
@@ -502,6 +520,7 @@ export const operations = [
   webGuestLogin,
   webGuestSessions,
   webGuestRevoke,
+  webGuestRemove,
   webGuestRequests,
   webGuestDecide,
   webGuestCode,

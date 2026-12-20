@@ -1,5 +1,6 @@
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { connect, type ClientError, type TransportClient } from '@notrecode/transport/client'
 import { LoginStore, type StoredSession } from '../login-store.ts'
 import { Effect, Option, Schema } from 'effect'
@@ -218,13 +219,19 @@ const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
 
+/** The code, plus this browser's id when the page has storage: a guest removed from a link is refused there again (D87). */
+const loginBodyOf = (code: string): string => {
+  const browser = BrowserDevice.current()
+  return JSON.stringify(browser === '' ? { code: code.trim() } : { code: code.trim(), browser })
+}
+
 /**
  * The server's answer: the session token and who it acts as. A named guest link's first browser gets no session yet: the
  * request is kept in this tab and the sign-in fails with `LoginWaiting`, so the sign-in screen shows the wait.
  */
 const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<SignedIn, LoginFailed | LoginWaiting> {
   const response = yield* Effect.tryPromise({
-    try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.trim() }) }),
+    try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: loginBodyOf(code) }),
     catch: error =>
       new LoginFailed({
         message: `could not reach this server: ${reasonOf(error)}`,

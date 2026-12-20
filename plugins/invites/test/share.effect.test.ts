@@ -179,6 +179,44 @@ describe('Share', () => {
     }),
   )
 
+  // D86: one guest of the link for anyone leaves alone; the link and everyone else who joined through it stay.
+  it.effect('each guest of the link for anyone is a row with Remove, which asks, then removes that guest alone (D86)', () =>
+    Effect.gen(function* () {
+      const linkGuests = invite('inv_link', {
+        target: 'anyone',
+        role: 'viewer',
+        name: null,
+        rights: ['read'],
+        maxUses: 10,
+        uses: 3,
+        status: 'joined',
+        joined: [
+          { participant: 'guest:inv_link:3', name: 'Ana', at: now - 7_200_000, device: 'Firefox on Linux' },
+          { participant: 'guest:inv_link:1', name: null, at: now - 7_200_000 },
+        ],
+      })
+      const withGuests = ShareMessage.Loaded({ ...shared, invites: [invite('inv_lee'), linkGuests] })
+      const s = yield* openSheetWith(withGuests)
+      const ana = Locator.attr('data-share-guest', 'guest:inv_link:3')
+      s.expect(ana).toHaveText(/Ana\s*Guest · Firefox on Linux · joined 2h ago/)
+      s.expect(ana).toHaveAttribute('data-role', 'viewer')
+      s.expect(Locator.attr('data-share-guest', 'guest:inv_link:1')).toHaveText(/Guest 1/)
+      s.expect(Locator.inside(ana, Locator.attr('data-share', 'remove-guest'))).toHaveAttribute('aria-label', 'Remove Ana')
+      // The link stays General access: its role is changed there, never per guest.
+      s.expect(Locator.attr('data-share', 'general')).toHaveText(/3 of 10 joined/)
+
+      const removing = { _tag: 'RemoveGuest' as const, thread: 't1', invite: 'inv_link', guest: 'guest:inv_link:3', label: 'Ana' }
+      s.click(Locator.inside(ana, Locator.attr('data-share', 'remove-guest')))
+      s.expectHas(AskShareChange.make({ change: removing }))
+      s.resolve(AskShareChange, ShareMessage.Confirmed({ change: removing }))
+      s.expectHas(RunShareChange.make({ change: removing }))
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Removed Ana. The link still works for everyone else.' }))
+      s.resolve(LoadShare, ShareMessage.Loaded({ ...withGuests, invites: [invite('inv_lee'), { ...linkGuests, joined: linkGuests.joined.slice(1) }] }))
+      s.expect(ana).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'notice')).toHaveText(/Removed Ana/)
+    }),
+  )
+
   // Council round 40: General access sets who may open the link; Copy link only copies (Docs).
   it.effect('General access: Anyone mints the link with its role, Copy link copies it and only copies; Restricted turns it off after asking', () =>
     Effect.gen(function* () {

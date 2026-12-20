@@ -502,11 +502,16 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
               yield* call('invites.revoke', { id: row.id, confirm: true }, 'invites')
               break
             case 'guest': {
-              // A guest is one browser of an invitation (`guest:<invite>:<n>`): ending it ends the invitation.
+              // A guest is one browser of an invitation (`guest:<invite>:<n>`). A link for anyone keeps its other guests:
+              // this one alone leaves (D86). A named person's invitation is that one guest, so it ends with it.
               const invite = /^guest:([^:]+):/u.exec(row.id)?.[1]
               if (invite === undefined)
                 return yield* failure('invalid', `${row.id} is not a guest of an invitation`, 'Use an id from `notre multiplayer exposure`.')
-              yield* call('invites.revoke', { id: invite, confirm: true }, 'invites')
+              const listed = yield* read('invites.list', thread === null ? {} : { thread }, decodeInvites)
+              const forAnyone = listed._tag === 'Read' && listed.value.invites.some(each => each.id === invite && each.target === 'anyone')
+              yield* forAnyone
+                ? call('invites.removeGuest', { id: invite, guest: row.id, confirm: true }, 'invites')
+                : call('invites.revoke', { id: invite, confirm: true }, 'invites')
               break
             }
             case 'grant':

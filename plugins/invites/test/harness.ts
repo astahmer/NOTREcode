@@ -10,7 +10,7 @@ import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/thread
 import { webAuthPlugin, webRedeem, webRequestStatus } from '@notrecode/web-auth'
 import { Effect, Exit, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { type InvitesPluginOptions, invitesApprove, invitesCreate, invitesList, invitesRevoke, makeInvitesPlugin } from '../src/index.ts'
+import { type InvitesPluginOptions, invitesApprove, invitesCreate, invitesList, invitesRemoveGuest, invitesRevoke, makeInvitesPlugin } from '../src/index.ts'
 
 /**
  * A real database, real threads, members, participants and web-auth: the plugins an invitation actually composes. The
@@ -90,6 +90,9 @@ export const listInvites = (kernel: KernelShape, who: Invocation, thread: string
 
 export const revokeInvite = (kernel: KernelShape, who: Invocation, id: string) => kernel.invoke(invitesRevoke, { id, confirm: true }).pipe(withInvocation(who))
 
+export const removeGuest = (kernel: KernelShape, who: Invocation, id: string, guest: string) =>
+  kernel.invoke(invitesRemoveGuest, { id, guest, confirm: true }).pipe(withInvocation(who))
+
 /** The code a browser sends back: it lives in the fragment, next to the thread the invitation names. */
 const codeOf = (link: string): string => {
   const marker = '#login='
@@ -100,6 +103,10 @@ const codeOf = (link: string): string => {
 /** The browser's first answer: signed in (a link for anyone), or waiting for the sharer (a named person's link, D65). */
 export const open = (kernel: KernelShape, link: string, userAgent = 'test-browser') =>
   kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent })
+
+/** One named browser opening the link: the page sends its own browser id, as the served sign-in does (D87). */
+export const openFrom = (kernel: KernelShape, link: string, browser: string) =>
+  kernel.invoke(webRedeem, { code: codeOf(link), address: '203.0.113.9', userAgent: 'test-browser', browser })
 
 /**
  * A browser that opens the link and is let in: a named person's browser waits, so the sharer (`root`, who made every
@@ -126,7 +133,12 @@ export const guestSessions = (kernel: KernelShape, id: string) =>
       Schema.decodeUnknownEffect(
         Schema.Struct({
           sessions: Schema.Array(
-            Schema.Struct({ participant: Schema.Struct({ id: Schema.String }), createdAt: Schema.Number, revokedAt: Schema.NullOr(Schema.Number) }),
+            Schema.Struct({
+              participant: Schema.Struct({ id: Schema.String }),
+              createdAt: Schema.Number,
+              revokedAt: Schema.NullOr(Schema.Number),
+              removedAt: Schema.NullOr(Schema.Number),
+            }),
           ),
         }),
       ),

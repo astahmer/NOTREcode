@@ -33,14 +33,14 @@ them.
 `multiplayer.exposure` lists, one row each, with the thread's title, who shared it, who it reaches, the role, and when
 it was created, expires and was last opened:
 
-| Kind          | Read from                                                     | Revoked through                   |
-| ------------- | ------------------------------------------------------------- | --------------------------------- |
-| `public-page` | `shareLinks.list`                                             | `shareLinks.revoke`               |
-| `invitation`  | `invites.list` (every live invitation, no thread needed, D77) | `invites.revoke`                  |
-| `guest`       | the invitation's joined browsers                              | `invites.revoke` (the invitation) |
-| `grant`       | `threads.access` of each thread                               | `threads.unshare`                 |
-| `rule`        | `orgs.rules.list` (`{org, project, role}`)                    | `orgs.rules.remove`               |
-| `tunnel`      | `web.publicOrigin` and the tunnel                             | `tunnel.stop`                     |
+| Kind          | Read from                                                     | Revoked through                                                                                                      |
+| ------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `public-page` | `shareLinks.list`                                             | `shareLinks.revoke`                                                                                                  |
+| `invitation`  | `invites.list` (every live invitation, no thread needed, D77) | `invites.revoke`                                                                                                     |
+| `guest`       | the invitation's joined browsers                              | `invites.removeGuest` on a link for anyone (that guest alone, D86); `invites.revoke` on a named one (the invitation) |
+| `grant`       | `threads.access` of each thread                               | `threads.unshare`                                                                                                    |
+| `rule`        | `orgs.rules.list` (`{org, project, role}`)                    | `orgs.rules.remove`                                                                                                  |
+| `tunnel`      | `web.publicOrigin` and the tunnel                             | `tunnel.stop`                                                                                                        |
 
 The installation owner (`members.me.installationOwner`, D76) sees everyone's rows; anyone else sees only the rows they
 shared; a guest is refused. A source that is off is listed under `unavailable` with the reason, never as "nothing

@@ -94,6 +94,46 @@
       ]
     },
     {
+      "id": "remove-guest",
+      "title": "Remove one guest of a link for anyone, keeping the link",
+      "summary": "invites.removeGuest ends one guest's session the way a revoke ends live views, while the link and its other guests stay (D86). That browser cannot join again with the same link; another link, or the in-person code, lets it back (D87). Share lists each guest of the link for anyone with Remove, and Settings › Multiplayer removes a guest row through it.",
+      "surfaces": ["web", "cli"],
+      "operations": ["invites.removeGuest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "ends that guest alone: the others keep the thread, the link stays live, that browser cannot rejoin"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/invites.test.ts",
+          "test": "only a manager removes, only a guest of that invitation, and a second remove is a quiet no-op"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "each guest of the link for anyone is a row with Remove, which asks, then removes that guest alone (D86)"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/scene-invites-link-guests-1280-dark.webp",
+          "phone": "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/generated/invites.removeGuest.txt"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-link-guests", "invites-link-guests-phone"],
+          "screenshots": ["apps/web/artifacts/scene-invites-link-guests-1280-dark.webp", "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
       "id": "kept-links",
       "title": "Copy a link again after a reload, and reset it",
       "summary": "The server keeps each invitation's link (owner decision D43): Share lists the live links with their role and a Copy that reads it back through invites.link; Reset link (invites.reset) revokes the invitation, ending every session opened through the old code, and makes a new one with the same role and cap. With General access Restricted, Copy link copies the thread's own address.",

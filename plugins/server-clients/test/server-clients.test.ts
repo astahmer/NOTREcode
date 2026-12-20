@@ -696,6 +696,35 @@ describe('clients.disconnect and clients.revoke', () => {
       assert.deepStrictEqual(ended, ['c1', 'c2'], 'only that invitation’s guests close')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
+
+  it.effect('one guest removed from a link closes that guest’s open sockets at once, and no other guest’s (D86)', () =>
+    Effect.gen(function* () {
+      const webGuestRemove = defineOperation({
+        id: 'web.guestRemove',
+        kind: 'mutation',
+        input: Schema.Struct({ prefix: Schema.String, participant: Schema.String }),
+        output: Schema.Struct({ sessions: Schema.Int }),
+      })
+      const guestFixture = definePlugin({
+        id: 'web-guest-fixture',
+        version: '1.0.0',
+        operations: [webGuestRemove],
+        setup: Effect.succeed([contribute(webGuestRemove).impl({ name: 'record', strength: 'default', run: () => Effect.succeed({ sessions: 1 }) })]),
+      })
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), guestFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      const socket = (id: string, participant: string) =>
+        registry.open({ id, transport: 'websocket', participant: person(participant), login: `web-${id}`, disconnect: () => void ended.push(id) })
+      socket('c1', 'guest:inv_link:1')
+      socket('c2', 'guest:inv_link:1')
+      socket('c3', 'guest:inv_link:12')
+      socket('c4', 'guest:inv_link:2')
+
+      yield* kernel.invoke(webGuestRemove, { prefix: 'guest:inv_link', participant: 'guest:inv_link:1' }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(ended, ['c1', 'c2'], 'only that guest’s sockets close; the link’s other guests keep theirs')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
 })
 
 describe('clients.rename', () => {

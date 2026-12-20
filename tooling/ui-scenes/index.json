@@ -13994,6 +13994,196 @@
         ]
       },
       {
+        "id": "invites-link-guests",
+        "label": "Two browsers joined through the link for anyone: each is a row with Remove, which ends that guest alone (D86)",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "guest:inv_link:*",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": [
+                  {
+                    "id": "inv_link",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "anyone",
+                    "name": null,
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 10,
+                    "uses": 2,
+                    "revokedAt": null,
+                    "status": "joined",
+                    "joined": [
+                      {
+                        "participant": "guest:inv_link:1",
+                        "name": "Ana",
+                        "at": 1796486400000,
+                        "device": "Chrome on Android"
+                      },
+                      {
+                        "participant": "guest:inv_link:2",
+                        "name": null,
+                        "at": 1796489400000,
+                        "device": "Safari on iPhone"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "invites-link-guests-phone",
+        "label": "The same guests of the link on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "guest:inv_link:*",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": [
+                  {
+                    "id": "inv_link",
+                    "thread": "t1",
+                    "role": "commenter",
+                    "target": "anyone",
+                    "name": null,
+                    "rights": ["read", "comment"],
+                    "createdBy": "local",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "maxUses": 10,
+                    "uses": 2,
+                    "revokedAt": null,
+                    "status": "joined",
+                    "joined": [
+                      {
+                        "participant": "guest:inv_link:1",
+                        "name": "Ana",
+                        "at": 1796486400000,
+                        "device": "Chrome on Android"
+                      },
+                      {
+                        "participant": "guest:inv_link:2",
+                        "name": null,
+                        "at": 1796489400000,
+                        "device": "Safari on iPhone"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "invites-team",
         "label": "Shared with a whole team, which reads its name; Invite by name suggests the caller’s other teams (D73)",
         "state": "populated",

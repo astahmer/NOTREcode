@@ -1494,6 +1494,16 @@
         ]
       }
     },
+    "invites/remove-guest": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/invites.removeGuest.txt"
+        ],
+        "from": [
+          "op:invites.removeGuest"
+        ]
+      }
+    },
     "invites/revoke": {
       "cli": {
         "files": [

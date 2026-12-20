@@ -7,6 +7,7 @@ export {
   invitesLink,
   invitesList,
   invitesPending,
+  invitesRemoveGuest,
   invitesReset,
   invitesRevoke,
 } from './contracts.ts'

@@ -170,7 +170,7 @@ export const multiplayerRevoke = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Revoke one row of multiplayer.exposure through the plugin that owns it: a public page (shareLinks.revoke), an invitation or one of its guests (invites.revoke: the whole invitation), a person share (threads.unshare), a project rule (orgs.rules.remove) or the public URL (tunnel.stop, its starter or the installation owner only). Each checks its own rights. Runs only when the user asked.',
+    'Revoke one row of multiplayer.exposure through the plugin that owns it: a public page (shareLinks.revoke), an invitation (invites.revoke), one guest of a link for anyone (invites.removeGuest: that guest alone, the link stays live), one guest of a named invitation (invites.revoke: the whole invitation), a person share (threads.unshare), a project rule (orgs.rules.remove) or the public URL (tunnel.stop, its starter or the installation owner only). Each checks its own rights. Runs only when the user asked.',
   input: Schema.Struct({
     kind: ExposureKind,
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)).annotate({ description: 'The row id, as multiplayer.exposure lists it.' }),

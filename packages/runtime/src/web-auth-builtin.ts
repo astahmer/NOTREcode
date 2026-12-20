@@ -37,6 +37,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
           'web.guestLogin',
           'web.guestSessions',
           'web.guestRevoke',
+          'web.guestRemove',
           'web.requestAccess',
           'web.requestStatus',
           'web.accessRequests',

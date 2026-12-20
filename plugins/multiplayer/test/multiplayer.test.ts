@@ -34,6 +34,7 @@ const FixtureInput = Schema.Struct({
   org: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
   key: Schema.optionalKey(Schema.String),
+  guest: Schema.optionalKey(Schema.String),
   confirm: Schema.optionalKey(Schema.Boolean),
 })
 type FixtureInput = typeof FixtureInput.Type
@@ -105,11 +106,12 @@ const invite = (fields: {
   createdBy: string
   joined: ReadonlyArray<{ participant: string; name: string | null; at: number }>
   expiresAt?: number
+  target?: 'person' | 'anyone'
 }) => ({
   id: fields.id,
   thread: fields.thread,
   role: 'commenter',
-  target: 'person',
+  target: fields.target ?? 'person',
   name: fields.id === 'inv_1' ? 'Bea' : null,
   rights: ['read', 'comment'],
   createdBy: fields.createdBy,
@@ -197,6 +199,7 @@ const fixtures = (world: World) => {
       invites: [...invites, ...(world.more?.invites ?? [])].filter(row => owner(input) === undefined || row.thread === owner(input)),
     })),
     call('invites.revoke', 'mutation'),
+    call('invites.removeGuest', 'mutation'),
     call('web.publicOrigin', 'query', () => ({ origin: world.origin })),
     call('tunnel.status', 'query', () => ({
       url: world.origin,
@@ -252,6 +255,7 @@ const samGrant = new Set([
   'shareLinks.revoke',
   'invites.list',
   'invites.revoke',
+  'invites.removeGuest',
   'threads.access',
   'threads.unshare',
 ])
@@ -440,6 +444,32 @@ describe('multiplayer.revoke', () => {
           'invites.revoke {"id":"inv_1","confirm":true}',
           'threads.unshare {"thread":"t1","with":"lee"}',
           'tunnel.stop {}',
+        ])
+      }),
+    ),
+  )
+
+  // D86: a guest of a link for anyone leaves alone, the link stays for the others; a named person's guest is the invitation.
+  it.effect('a guest of a link for anyone is removed alone; the guest of a named invitation ends its invitation', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const link = invite({
+          id: 'inv_4',
+          thread: 't1',
+          createdBy: 'root',
+          target: 'anyone',
+          joined: [
+            { participant: 'guest:inv_4:1', name: null, at: 70 },
+            { participant: 'guest:inv_4:2', name: 'Cy', at: 80 },
+          ],
+        })
+        const { kernel, world } = yield* scene(undefined, null, { invites: [link] })
+        const removed = yield* kernel.invoke(multiplayerRevoke, { kind: 'guest', id: 'guest:inv_4:2', thread: 't1', confirm: true }).pipe(asRoot)
+        assert.deepStrictEqual(removed, { kind: 'guest', id: 'guest:inv_4:2', thread: 't1' })
+        yield* kernel.invoke(multiplayerRevoke, { kind: 'guest', id: 'guest:inv_1:1', confirm: true }).pipe(asRoot)
+        assert.deepStrictEqual(world.calls, [
+          'invites.removeGuest {"id":"inv_4","guest":"guest:inv_4:2","confirm":true}',
+          'invites.revoke {"id":"inv_1","confirm":true}',
         ])
       }),
     ),
