@@ -37,8 +37,8 @@ const recording = (answers: Record<string, Schema.Json | string>) => {
   return { client, calls }
 }
 
-const solo = { on: false, reason: 'solo', summary: 'Solo: only you use this installation', adds: [] }
-const shared = { on: true, reason: 'plugin', summary: 'Shared: the Members plugin is on', adds: [] }
+const solo = { on: false, reason: 'solo', summary: 'Solo: only you use this installation', adds: [], mode: 'solo', profile: null, holds: [] }
+const shared = { on: true, reason: 'plugin', summary: 'Shared: the Members plugin is on', adds: [], mode: 'shared', profile: null, holds: [] }
 const generation = { generation: 2, added: [], removed: [], changed: [] }
 const started = { files: [], generation, status: { ...shared, reason: 'setting' } }
 const joined = { roster: { team: 'notre://did:key:z6MkOwner/team/t1', name: 'Alpha', version: 2 }, signature: 'sig' }

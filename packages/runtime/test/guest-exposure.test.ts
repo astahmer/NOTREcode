@@ -34,6 +34,7 @@ const guest = [
   'participants.get',
   'participants.resolve',
   'participants.set',
+  'participants.watch',
   'participants.avatar',
   'artifacts.get',
   'runs.get',
