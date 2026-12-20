@@ -3,7 +3,7 @@ import type { Thread } from '../src/contracts.ts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { HtmlCommand } from '@effect/ui/html'
 import { Locator, Story } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Component, Subscription } from '@effect/ui'
 import { Effect, Option } from 'effect'
@@ -148,6 +148,9 @@ const pick = (s: LoadedScene, threadId: string, value: string) => {
 const listOption = (s: LoadedScene, value: string) => {
   s.childEmit(Menu, 'list-filters', MenuEvents.Picked({ value }))
 }
+
+// The list keeps its filter, sort and grouping in the page URL, which outlives a scene.
+beforeEach(() => globalThis.history.replaceState(null, '', '/'))
 
 // Multiplayer M8: an invitation's guest acts only on its thread; its list offers no New thread, no project `+`, no Add project.
 describe('a guest’s thread list', () => {
