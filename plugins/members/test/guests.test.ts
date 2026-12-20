@@ -6,7 +6,7 @@ import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, messagesWatch, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, messagesWatch, threadsCreate, threadsGet, threadsList, threadsTitles } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { type Right, threadsShare, threadsUnshare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
@@ -62,6 +62,25 @@ describe('guests', () => {
       yield* share(kernel, invited.id, ['read', 'queue'])
       assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(anotherInvite))).threads, 0)
       assert.include(refused(yield* Effect.exit(kernel.invoke(threadsGet, { thread: invited.id }).pipe(withInvocation(anotherInvite)))), 'OperationDenied')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect("a guest's batched title read names its one thread, never another, by id or by prefix", () =>
+    Effect.gen(function* () {
+      const kernel = yield* guestKernel()
+      const invited = yield* createThread(kernel, root, 'Invited')
+      const other = yield* createThread(kernel, root, 'Elsewhere')
+      yield* send(kernel, other.id, root, 'a secret')
+      yield* share(kernel, invited.id, ['read', 'queue'])
+
+      // `threads.titles` is in the guest audience (upstream 3633d39e1c): the page names its thread chips with it, so it
+      // must drop every thread the invitation does not grant, as `threads.list` does.
+      const titles = (yield* kernel.invoke(threadsTitles, { threads: [invited.id, other.id, other.id.slice(0, 8)] }).pipe(withInvocation(guest))).threads
+      assert.deepStrictEqual(
+        titles.map(row => row.id),
+        [invited.id],
+      )
+      assert.lengthOf((yield* kernel.invoke(threadsTitles, { threads: [invited.id] }).pipe(withInvocation(anotherInvite))).threads, 0)
     }).pipe(Effect.provide(database)),
   )
 
