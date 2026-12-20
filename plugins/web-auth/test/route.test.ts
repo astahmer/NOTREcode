@@ -188,4 +188,31 @@ describe('web sign-in route', () => {
       assert.include((yield* status(created.requestId)).body, '"Used"', 'one request yields one session')
     }),
   )
+
+  scenario('a request from a thread page carries its thread and role; view without a thread is a 400', ({ client, url, kernel }) =>
+    Effect.gen(function* () {
+      const ask = (body: Record<string, string>) =>
+        answer(client, HttpClientRequest.post(`${url}/web/request`).pipe(HttpClientRequest.bodyJsonUnsafe(body), HttpClientRequest.setHeader('origin', url)))
+      const made = yield* ask({ name: 'Bea', thread: 'thr_review', role: 'commenter' })
+      assert.strictEqual(made.status, 200, made.body)
+      const viewing = yield* ask({ thread: 'thr_review' })
+      assert.strictEqual(viewing.status, 200, viewing.body)
+
+      const pending = yield* kernel.invoke(webAccessRequests, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        pending.requests.map(request => ({ role: request.role, thread: request.thread })),
+        [
+          { role: 'commenter', thread: 'thr_review' },
+          { role: 'viewer', thread: 'thr_review' },
+        ],
+        'what the page asked, and view when it named no role',
+      )
+
+      const nowhere = yield* ask({ role: 'viewer' })
+      assert.strictEqual(nowhere.status, 400, 'view needs a thread to view')
+      assert.include((yield* decodeRefusal(nowhere.body)).hint, 'thread’s link')
+      const unknownRole = yield* ask({ thread: 'thr_review', role: 'admin' })
+      assert.strictEqual(unknownRole.status, 400, 'a role outside viewer, commenter and owner is refused')
+    }),
+  )
 })

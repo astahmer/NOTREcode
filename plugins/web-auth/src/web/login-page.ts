@@ -1,13 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, RadioGroup } from '@effect/ui-kit'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { choiceMark } from '@notrecode/web-plugin/choice-mark'
 import { LoginLink } from './link-fragment.ts'
-import { type AccessStatus, AccessStatus as AccessStatusSchema, LoginSession } from './session.ts'
+import { type AccessStatus, AccessStatus as AccessStatusSchema, AskedRole, LoginSession } from './session.ts'
 
 /**
  * The sign-in screen of a served page, an Effect UI island of its own (`effect-ui/island.ts` shows the same mount): the
@@ -23,6 +24,9 @@ import { type AccessStatus, AccessStatus as AccessStatusSchema, LoginSession } f
  * Two outsider ways in share it: `<origin>/join` (`join`) takes the six-character code a sharer shows in person, and a
  * named person's link that bound this browser waits here for the sharer ("Waiting for Sam to let you in") with the two
  * words the sharer compares, then opens the one thread the guest session reaches.
+ *
+ * A visitor on a thread's own address (`/?thread=<id>`) asks the owner for that thread (multiplayer D91): View (the
+ * default, least privilege), Comment, or Full access for the owner's own devices. The owner grants that or less.
  */
 const LoginMode = Schema.Literals(['signin', 'expired', 'exposure', 'plugin-off', 'join'])
 
@@ -59,12 +63,17 @@ const Model = Schema.Struct({
   sharer: Schema.String,
   /** A guest join: the one thread the session opens on. */
   thread: Schema.String,
+  /** The thread this page's address names (`/?thread=<id>`), read once: what an access request asks for; empty: none. */
+  pageThread: Schema.String,
+  /** What the access request asks to become; View until the visitor picks more. */
+  role: AskedRole,
 })
 type Model = typeof Model.Type
 
 export const LoginMessage = UiSchema.TaggedEnum({
   TypedCode: { value: Schema.String },
   TypedName: { value: Schema.String },
+  PickedRole: { role: AskedRole },
   Submitted: {},
   /** A login link opened in this tab while it shows this screen: only its fragment changed, so the page did not reload. */
   LinkOpened: { code: Schema.String },
@@ -144,22 +153,40 @@ export class SubmitCode extends Command.Service<SubmitCode>()('login/SubmitCode'
   static readonly layer = this.toLayer(Effect.succeed(({ code }: { readonly code: string }) => submit(code)))
 }
 
+/** The thread the address names, as the page was opened; bounded like the server's field so a long query never asks. */
+const threadOfPage = (): string => {
+  const thread = new URLSearchParams(globalThis.location?.search ?? '').get('thread')?.trim() ?? ''
+  return thread.length > 100 ? '' : thread
+}
+
+/** The picker's three answers, least first, in the words the waiting owner's screen uses too. */
+const roleChoices: ReadonlyArray<{ readonly role: AskedRole; readonly label: string; readonly note: string }> = [
+  { role: 'viewer', label: 'View', note: 'Read the thread and follow it live.' },
+  { role: 'commenter', label: 'Comment', note: 'Read it and leave comments.' },
+  { role: 'owner', label: 'Full access', note: 'Sign in as the owner. Only for the owner’s own devices.' },
+]
+
+/** "view this thread": what the waiting page says this browser asked for. */
+const askedWords = (role: AskedRole): string =>
+  role === 'viewer' ? 'You asked to view this thread.' : role === 'commenter' ? 'You asked to comment on this thread.' : 'You asked for full access.'
+
 /** One request, then the subscription polls it: the id stays in this tab and never appears on any owner screen. */
-const requestAccess = (name: string) =>
-  LoginSession.request(name).pipe(
-    Effect.tap(created => Effect.sync(() => LoginSession.rememberRequest(created))),
+const requestAccess = (input: { readonly name: string; readonly thread: string; readonly role: AskedRole }) =>
+  // No thread on the page: an installation sign-in, sent with no role so the server reads it exactly as before.
+  LoginSession.request(input.thread === '' ? { name: input.name } : input).pipe(
+    Effect.tap(created => Effect.sync(() => LoginSession.rememberRequest(input.thread === '' ? created : { ...created, asked: input.role }))),
     Effect.match({
       onSuccess: (created): Message => LoginMessage.Requested(created),
       onFailure: failure => LoginMessage.RequestFailed({ message: failure.message, hint: failure.hint }),
     }),
   )
 
-class RequestAccessCommand extends Command.Service<RequestAccessCommand>()('login/RequestAccess', {
-  args: { name: Schema.String },
+export class RequestAccessCommand extends Command.Service<RequestAccessCommand>()('login/RequestAccess', {
+  args: { name: Schema.String, thread: Schema.String, role: AskedRole },
   success: LoginMessage,
   mode: 'switch',
 }) {
-  static readonly layer = this.toLayer(Effect.succeed(({ name }: { readonly name: string }) => requestAccess(name)))
+  static readonly layer = this.toLayer(Effect.succeed(requestAccess))
 }
 
 /** The approved session is saved, then the page reloads (a guest's opens its thread) and probes it like a redeemed link. */
@@ -288,6 +315,33 @@ const styles = {
     backgroundColor: 'bg-hover',
   }),
   or: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: 'xs' }),
+  /** One role row: the kit's radio mark beside its label and what it lets the person do; 44 px tall on a phone. */
+  choice: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1.5,
+    width: '100%',
+    minHeight: '32px',
+    paddingInline: 1,
+    paddingBlock: 0.75,
+    textAlign: 'left',
+    font: 'inherit',
+    color: 'inherit',
+    cursor: 'pointer',
+    borderRadius: 'md',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    '&[data-checked]': { borderColor: 'border' },
+    phone: { minHeight: '44px' },
+  }),
+  mark: css.class({ marginTop: 0.25 }),
+  choiceBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  choiceLabel: css.class({ fontSize: 'sm', color: 'fg' }),
+  choiceNote: css.class({ fontSize: 'xs', color: 'fg-muted' }),
   rule: css.class({ flex: '1', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
 }
 
@@ -312,6 +366,34 @@ const pluginOffHint = (h: Html.H<Message>, plugin: string) =>
       h.p.class(styles.lead).children('Then reload this page.'),
     )
 
+/**
+ * View, Comment or Full access, as one kit radio group: View is picked until the visitor picks more, so a request that
+ * never touches it asks for the least (D91). Each row is a 44 px target on a phone.
+ */
+const rolePicker = (h: Html.H<Message>, picked: AskedRole) =>
+  RadioGroup(h, {
+    key: 'login-role',
+    props: { value: picked, items: roleChoices.map(choice => ({ value: choice.role })) },
+    onEmit: { Picked: ({ value }) => LoginMessage.PickedRole({ role: value === 'commenter' || value === 'owner' ? value : 'viewer' }) },
+    view: group =>
+      group.root(h.div.attr('id', 'login-role').attr('aria-labelledby', 'login-role-label').class(styles.field)).children(
+        h.span.attr('id', 'login-role-label').class(styles.label).children('What do you need?'),
+        ...roleChoices.map(choice =>
+          group
+            .radio({
+              element: h.button.key(choice.role).attr('type', 'button').attr('data-login-role', choice.role).class(styles.choice),
+              value: choice.role,
+            })
+            .children(
+              group.indicator({ element: h.span.class(`${choiceMark.radio} ${styles.mark}`), value: choice.role, keepMounted: true }),
+              h.span
+                .class(styles.choiceBody)
+                .children(h.span.class(styles.choiceLabel).children(choice.label), h.span.class(styles.choiceNote).children(choice.note)),
+            ),
+        ),
+      ),
+  })
+
 const LoginDef = Html.component({ name: 'Login', props: LoginProps, model: Model, message: LoginMessage })
 
 /** The sign-in island. It is mounted in place of the app, so it owns `#app` until a session exists. */
@@ -333,6 +415,8 @@ export const LoginNoDeps = LoginDef.make({
         outcome: 'idle' as const,
         sharer: '',
         thread: '',
+        pageThread: threadOfPage(),
+        role: threadOfPage() === '' ? ('owner' as const) : ('viewer' as const),
       }),
       onSome: kept => ({
         code: '',
@@ -349,15 +433,18 @@ export const LoginNoDeps = LoginDef.make({
         outcome: 'waiting' as const,
         sharer: kept.sharer ?? '',
         thread: kept.thread ?? '',
+        pageThread: threadOfPage(),
+        role: kept.asked ?? (threadOfPage() === '' ? ('owner' as const) : ('viewer' as const)),
       }),
     }),
   update: ($, message) =>
     LoginMessage.match(message, {
       TypedCode: ({ value }) => $.evolve({ code: value, error: '', hint: '' }),
       TypedName: ({ value }) => $.evolve({ name: value }),
+      PickedRole: ({ role }) => $.evolve({ role }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
       LinkOpened: ({ code }) => $.evolve({ code: '', error: '', hint: '' }).run(SubmitCode.make({ code })),
-      PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name })),
+      PressedRequest: () => $.run(RequestAccessCommand.make({ name: $.model.name, thread: $.model.pageThread, role: $.model.role })),
       Requested: ({ requestId, matchCode, host, expiresAt, approveCommand, otherHome }) =>
         $.evolve({
           requestId,
@@ -487,11 +574,15 @@ export const LoginNoDeps = LoginDef.make({
     const joining = h.props.mode === 'join'
     const guest = model.sharer !== ''
     const owner = !joining && !guest
+    // A thread's own address: the visitor asks for that thread, with the role they pick.
+    const asking = owner && model.pageThread !== ''
     return h.div
       .attr('id', 'login')
       .class(`${phoneTargets} ${styles.page}`)
       .children(
-        h.h1.class(styles.title).children(joining ? 'Join with a code' : guest ? 'Join a shared thread' : 'Sign in to NOTREcode'),
+        h.h1
+          .class(styles.title)
+          .children(joining ? 'Join with a code' : guest ? 'Join a shared thread' : asking ? 'Ask to join this thread' : 'Sign in to NOTREcode'),
         h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),
@@ -518,6 +609,7 @@ export const LoginNoDeps = LoginDef.make({
             .class(styles.waiting)
             .children(
               h.p.class(styles.lead).children(`Waiting for the owner to approve on ${model.host}.`),
+              asking && h.p.attr('id', 'login-asked').class(styles.lead).children(askedWords(model.role)),
               h.p.class(styles.match).attr('data-access-match', model.matchCode).children(model.matchCode),
               h.p.class(styles.lead).children('Compare this code where the owner sees it, then approve it on the server:'),
               model.approveCommand !== '' &&
@@ -567,6 +659,7 @@ export const LoginNoDeps = LoginDef.make({
                 .value(model.name)
                 .on('input', ({ value }) => LoginMessage.TypedName({ value })),
             ),
+            asking && rolePicker(h, model.role),
             Button(h, { props: { type: 'button' }, onPress: LoginMessage.PressedRequest() })
               .attr('id', 'login-request')
               .class(buttonClasses.primary)

@@ -36,8 +36,15 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   browser a session on its next poll, acting as the approving owner; denial and expiry say so and the page falls back to
   a login link. The browser's request id is stored only as a hash and never appears in a list, a notification or a span;
   pending requests are capped at 5 per address and 20 per installation (HTTP 429), and nothing is granted without the
-  owner's explicit action. A viewer role needs a read-only exposure group this installation does not have yet, so v1
-  signs the owner in only and `web.approveAccess { as: "viewer" }` refuses with that reason.
+  owner's explicit action.
+- **Ask for one thread** (multiplayer D91–D92): the sign-in page on a thread's own address (`/?thread=<id>`) asks to
+  join that thread and offers View (picked), Comment and Full access; a request naming a thread but no role is View. The
+  owner's notification, `notre web requests` and the Access requests panel say what was asked ("asks to view
+  “Review”"); Approve grants exactly that, and the owner may grant less (`as: "viewer"`, the panel's View only) but
+  never more. A View or Comment approval admits the browser through the `invites` plugin (`invites.admit`) as a
+  one-use invitation's numbered guest (`guest:<inviteId>:1`, the `@guest` ceiling, that thread's read or read+comment
+  grant), listed in the thread's Share, so Remove there ends the live view. A View or Comment request with no thread is
+  refused before it waits; a request with no thread is the installation sign-in it always was.
 - `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` / `web.guestRemove` are the `invites` plugin's plumbing, Internal (no group, no
   tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
@@ -116,7 +123,7 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.requestAccess`  | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |
 | `web.requestStatus`  | query    | none (Internal) | The browser's poll for one request; approved answers its one session token.         |
 | `web.accessRequests` | query    | `@admin`        | Pending requests with their match codes; never the browser's request id.            |
-| `web.approveAccess`  | mutation | `@admin`        | Approve one pending request; the browser signs in as the approving owner.           |
+| `web.approveAccess`  | mutation | `@admin`        | Approve one pending request as asked or less: the owner, or a guest of its thread.  |
 | `web.denyAccess`     | mutation | `@admin`        | Refuse one pending request, finally.                                                |
 | `web.guestLogin`     | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
 | `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |

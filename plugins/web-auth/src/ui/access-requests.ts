@@ -8,7 +8,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { AccessRequest, webAccessRequests, webApproveAccess, webDenyAccess } from '../contracts.ts'
+import { AccessRequest, AccessRequestRole, webAccessRequests, webApproveAccess, webDenyAccess } from '../contracts.ts'
 
 /**
  * Sign-in requests waiting for the owner (`web.accessRequests`): who asks, from which client and address, the two-word
@@ -16,11 +16,14 @@ import { AccessRequest, webAccessRequests, webApproveAccess, webDenyAccess } fro
  * match code with the browser before approving; nothing is granted without pressing one of the two.
  *
  * Opened from the palette for request details. The notification bell is the quicker path to the same decision.
+ *
+ * A request from a thread's page says what it asks (multiplayer D91): "asks to view “Review”". Approve grants exactly
+ * that; a request for more than View also offers View only, since the owner may grant less but never more.
  */
 
 export const AccessMessage = UiSchema.TaggedEnum({
   Loaded: { requests: Schema.Array(AccessRequest) },
-  ClickedApprove: { id: Schema.String },
+  ClickedApprove: { id: Schema.String, as: Schema.optionalKey(AccessRequestRole) },
   ClickedDeny: { id: Schema.String },
   Decided: { notice: Schema.String },
   ListFailed: { message: Schema.String },
@@ -58,15 +61,33 @@ export class Load extends Command.Service<Load>()('access-island/Load', { args: 
   )
 }
 
-export class Approve extends Command.Service<Approve>()('access-island/Approve', { args: { id: Schema.String }, success: AccessMessage }) {
+/** "view “Review”", "comment on “Review”", "sign in": what one request asks, by its thread's title when it has one. */
+const askedOf = (request: AccessRequest, role: AccessRequestRole = request.role): string => {
+  const where = `“${request.threadTitle ?? request.thread ?? 'a thread'}”`
+  if (role === 'viewer') return `view ${where}`
+  if (role === 'commenter') return `comment on ${where}`
+  return request.thread === null ? 'sign in' : `sign in from ${where}`
+}
+
+export class Approve extends Command.Service<Approve>()('access-island/Approve', {
+  args: { id: Schema.String, as: Schema.optionalKey(AccessRequestRole) },
+  success: AccessMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id }: { readonly id: string }) =>
-        client.invoke(webApproveAccess, { id, as: 'owner' }).pipe(
+      // No `as` grants what was asked (D91); `viewer` is the owner's "View only".
+      return (input: { readonly id: string; readonly as?: AccessRequestRole | undefined }) =>
+        client.invoke(webApproveAccess, input.as === undefined ? { id: input.id } : { id: input.id, as: input.as }).pipe(
           Effect.match({
-            onSuccess: result => AccessMessage.Decided({ notice: `Approved ${result.participant.id} for ${result.request.matchCode}.` }),
+            onSuccess: result =>
+              AccessMessage.Decided({
+                notice:
+                  result.request.role === 'owner' && input.as === undefined
+                    ? `Approved ${result.participant.id} for ${result.request.matchCode}.`
+                    : `Approved ${result.request.name ?? 'the visitor'} to ${askedOf(result.request, input.as ?? result.request.role)}. Remove them in that thread’s Share.`,
+              }),
             onFailure: error => AccessMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -92,6 +113,7 @@ class Deny extends Command.Service<Deny>()('access-island/Deny', { args: { id: S
 
 const styles = {
   match: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'sm', letterSpacing: 'open', color: 'fg' }),
+  asks: css.class({ margin: 0, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
 }
 
 const AccessDef = Html.component({ name: 'AccessRequests', model: Model, message: AccessMessage, events: IslandEvents })
@@ -105,19 +127,33 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
     .attr('data-access-request', request.id)
     .class(panelClasses.row)
     .children(
-      h.div
-        .class(panelClasses.rowMain)
-        .children(
-          h.span.class(panelClasses.rowTitle).children(request.name ?? 'Unnamed visitor'),
-          h.span.class(panelClasses.rowMeta).children(`${request.address ?? 'unknown address'} · expires ${expires(request.expiresAt)}`),
-          request.userAgent === null ? [] : h.p.class(panelClasses.rowMeta).children(request.userAgent),
-          h.p.class(styles.match).attr('data-access-match', request.matchCode).children(request.matchCode),
-        ),
+      h.div.class(panelClasses.rowMain).children(
+        h.span.class(panelClasses.rowTitle).children(request.name ?? 'Unnamed visitor'),
+        request.role === 'owner' && request.thread === null
+          ? []
+          : h.p
+              .attr('data-access-asks', request.role)
+              .class(styles.asks)
+              .children(`Asks to ${askedOf(request)}`),
+        h.span.class(panelClasses.rowMeta).children(`${request.address ?? 'unknown address'} · expires ${expires(request.expiresAt)}`),
+        request.userAgent === null ? [] : h.p.class(panelClasses.rowMeta).children(request.userAgent),
+        h.p.class(styles.match).attr('data-access-match', request.matchCode).children(request.matchCode),
+      ),
       h.div.class(panelClasses.rowActions).children(
         Button(h, { props: { type: 'button', disabled: model.busy === request.id }, onPress: AccessMessage.ClickedApprove({ id: request.id }) })
           .attr('data-access-action', 'approve')
           .class(buttonClasses.primarySm)
           .children('Approve'),
+        // Less than asked, never more: a Comment or Full access request from a thread can be let in to view only.
+        request.role !== 'viewer' && request.thread !== null
+          ? Button(h, {
+              props: { type: 'button', disabled: model.busy === request.id },
+              onPress: AccessMessage.ClickedApprove({ id: request.id, as: 'viewer' }),
+            })
+              .attr('data-access-action', 'approve-viewer')
+              .class(buttonClasses.secondarySm)
+              .children('View only')
+          : [],
         Button(h, { props: { type: 'button', disabled: model.busy === request.id }, onPress: AccessMessage.ClickedDeny({ id: request.id }) })
           .attr('data-access-action', 'deny')
           .class(buttonClasses.danger)
@@ -144,7 +180,7 @@ export const AccessRequestsNoDeps = AccessDef.make({
   init: $ => $.set({ requests: [], read: 'reading', busy: '', notice: '', error: '' }).run(Load.make()),
   update: {
     Loaded: ($, { requests }) => $.evolve({ requests, read: 'read', error: '' }),
-    ClickedApprove: ($, { id }) => $.evolve({ busy: id, notice: '', error: '' }).run(Approve.make({ id })),
+    ClickedApprove: ($, { id, as }) => $.evolve({ busy: id, notice: '', error: '' }).run(Approve.make(as === undefined ? { id } : { id, as })),
     ClickedDeny: ($, { id }) => $.evolve({ busy: id, notice: '', error: '' }).run(Deny.make({ id })),
     Decided: ($, { notice }) => $.evolve({ busy: '', notice }).run(Load.make()),
     // A read that lands on a list already read keeps its rows: only a list never read is unknown.

@@ -73,6 +73,19 @@ export class WebRateLimited extends Schema.TaggedError<WebRateLimited>()('WebRat
 /** The name a person gives the owner, so the owner knows who is asking. Never a credential. */
 export const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
 
+/**
+ * What a sign-in request asks to become, least first (multiplayer D91): `viewer` reads one thread, `commenter` also
+ * comments on it, `owner` signs the browser in as the approving owner. View and Comment always name a thread.
+ */
+export const AccessRequestRole = Schema.Literals(['viewer', 'commenter', 'owner'])
+export type AccessRequestRole = typeof AccessRequestRole.Type
+
+/** The order an approval may not climb: the owner grants the role asked or one below it, never one above. */
+export const accessRoleRank: Readonly<Record<AccessRequestRole, number>> = { viewer: 0, commenter: 1, owner: 2 }
+
+/** A thread id as a pre-auth page may send it: bounded, never checked before the owner decides (no existence oracle). */
+export const AccessRequestThread = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))
+
 /** One pending request as the owner sees it. Never the browser's request id, which only that browser holds. */
 export const AccessRequest = Schema.Struct({
   /** The owner-facing handle: what `web.approveAccess` and `web.denyAccess` take, and `notre web requests` prints. */
@@ -86,6 +99,12 @@ export const AccessRequest = Schema.Struct({
   matchCode: Schema.String,
   createdAt: Millis,
   expiresAt: Millis,
+  /** What the person asked for; a request made before roles existed reads `owner`, which is what it asked. */
+  role: AccessRequestRole,
+  /** The one thread a View or Comment request is for (an owner request may name the page it came from); null: none. */
+  thread: Schema.NullOr(Schema.String),
+  /** That thread's title as the listing owner reads it; absent when the thread is gone or the owner cannot read it. */
+  threadTitle: Schema.optionalKey(Schema.String),
 })
 export type AccessRequest = typeof AccessRequest.Type
 
@@ -97,7 +116,7 @@ export const webRequestAccess = defineOperation({
   id: 'web.requestAccess',
   kind: 'mutation',
   description:
-    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool. Runs only when a visitor asked to sign in.',
+    'Ask the installation owner to sign this browser in, or to view or comment on one thread: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. A request naming a thread with no role asks to view; view and comment need a thread. The /web/request route calls it as a service, so it is not offered as a tool. Runs only when a visitor asked to sign in.',
   input: Schema.Struct({
     /** What the visitor calls themselves; shown to the owner. */
     name: Schema.optionalKey(AccessRequesterName),
@@ -105,6 +124,10 @@ export const webRequestAccess = defineOperation({
     address: Schema.optionalKey(Bounded(100)),
     /** The host the browser reached, for "Waiting for the owner to approve on <host>". */
     host: Schema.optionalKey(Bounded(200)),
+    /** The thread the page was opened on (`/?thread=<id>`): what a View or Comment request is for. */
+    thread: Schema.optionalKey(AccessRequestThread),
+    /** What the person asks to become. Default: `viewer` with a thread (least privilege), `owner` without one. */
+    role: Schema.optionalKey(AccessRequestRole),
   }),
   output: Schema.Struct({
     /** The browser's own secret: it polls `web.requestStatus` with it and nothing else ever sees it. */
@@ -172,23 +195,20 @@ export const webAccessRequests = defineOperation({
   error: WebFailure,
 })
 
-/** `owner` signs the browser in as the approving owner; `viewer` needs a read-only exposure group this installation lacks (v1). */
-export const AccessRequestRole = Schema.Literals(['owner', 'viewer'])
-export type AccessRequestRole = typeof AccessRequestRole.Type
-
 export const webApproveAccess = defineOperation({
   id: 'web.approveAccess',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
+    'Approve one pending sign-in request: the browser’s next status poll receives a session token. An owner request acts as the approving owner; a view or comment request becomes a guest of its one thread, listed in that thread’s Share so removing it there ends the session. Grants the role asked unless a lesser one is given; never a greater one. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request. Runs only when the user asked.',
   input: Schema.Struct({
     id: Bounded(100).annotate({
       description: 'The request id `notre web requests` prints, or the two-word match code the waiting page shows.',
     }),
     as: Schema.optionalKey(
       AccessRequestRole.annotate({
-        description: 'owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner).',
+        description:
+          'viewer reads the request’s thread, commenter also comments on it, owner signs the browser in as you; at most the role asked (default: the role asked).',
       }),
     ),
   }),

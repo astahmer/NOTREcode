@@ -81,6 +81,10 @@ const AccessCreated = Schema.Struct({
   otherHome: Schema.Boolean,
 })
 
+/** What a sign-in page asks to become (D91): view or comment on the thread it shows, or sign in as the owner. */
+export const AskedRole = Schema.Literals(['viewer', 'commenter', 'owner'])
+export type AskedRole = typeof AskedRole.Type
+
 /** Optional command: a tab that asked before this field existed still reads its request, and the next poll fills it in. */
 const KeptRequest = Schema.Struct({
   requestId: Schema.String,
@@ -92,6 +96,8 @@ const KeptRequest = Schema.Struct({
   /** A guest join: who shared the link and lets this browser in, and the thread it opens on. */
   sharer: Schema.optionalKey(Schema.String),
   thread: Schema.optionalKey(Schema.String),
+  /** A request from a thread's page: what this browser asked to do there, so a reload still says it (D91). */
+  asked: Schema.optionalKey(AskedRole),
 })
 type KeptRequest = typeof KeptRequest.Type
 
@@ -129,14 +135,27 @@ const failureOf = (options: { readonly response: Response; readonly body: string
   })
 }
 
-/** `POST /web/request`: one pending request; the id it returns is the only way to poll it, and it stays in this tab. */
-const requestAccess = Effect.fn('access request')(function* (name: string): Effect.fn.Return<typeof AccessCreated.Type, LoginFailed> {
+/**
+ * `POST /web/request`: one pending request; the id it returns is the only way to poll it, and it stays in this tab. A
+ * page on a thread sends that thread and the role picked; any other page asks to sign in, as it always did.
+ */
+const requestAccess = Effect.fn('access request')(function* (input: {
+  readonly name: string
+  readonly thread?: string | undefined
+  readonly role?: AskedRole | undefined
+}): Effect.fn.Return<typeof AccessCreated.Type, LoginFailed> {
+  const name = input.name.trim()
+  const asked = {
+    ...(name === '' ? {} : { name: name.slice(0, 40) }),
+    ...(input.thread === undefined || input.thread === '' ? {} : { thread: input.thread }),
+    ...(input.role === undefined ? {} : { role: input.role }),
+  }
   const response = yield* Effect.tryPromise({
     try: () =>
       fetch('/web/request', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(name.trim() === '' ? {} : { name: name.trim().slice(0, 40) }),
+        body: JSON.stringify(asked),
       }),
     catch: error =>
       new LoginFailed({

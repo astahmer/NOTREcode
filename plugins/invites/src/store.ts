@@ -128,8 +128,8 @@ export interface NewInvite {
   readonly createdAt: number
   readonly expiresAt: number
   readonly maxUses: number
-  /** The browser link the invitation was created with (D43). */
-  readonly link: string
+  /** The browser link the invitation was created with (D43); null when it admitted a browser that already waited (D92). */
+  readonly link: string | null
 }
 
 export interface NewEvent {
