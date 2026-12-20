@@ -144,7 +144,9 @@ export const joinTeamComponent = Html.component({ name: 'JoinTeam', model: Model
         busy: false,
         link: '',
         joined: team,
-        notice: [`Joined ${name}.`, started ? 'Sharing is on.' : '', enabled ? 'The Team plugin is on.' : ''].filter(part => part !== '').join(' '),
+        notice: [`Joined ${name}.`, started ? 'Sharing is on.' : '', enabled ? 'Federation and the Team plugin are on.' : '']
+          .filter(part => part !== '')
+          .join(' '),
       }),
     ClickedOpen: $ => $.emit(IslandEvents.OpenPanel({ kind: 'team', params: {} })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
@@ -178,7 +180,9 @@ export const joinTeamComponent = Html.component({ name: 'JoinTeam', model: Model
               h.p
                 .class(settingsNote)
                 .attr('data-join-team', 'note')
-                .children('On an installation only you use, Join turns sharing on and loads the Team plugin first. Nothing changes before you press it.'),
+                .children(
+                  'On an installation only you use, Join turns sharing on and loads federation and the Team plugin first. Nothing changes before you press it.',
+                ),
             )
           : h.div
               .class(styles.done)

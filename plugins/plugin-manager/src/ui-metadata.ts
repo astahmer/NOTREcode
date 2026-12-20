@@ -204,7 +204,8 @@ export const joinTeamPanel = {
   title: 'Join a team',
   category: 'people',
   icon: 'users',
-  description: 'Join a team with the invite link a teammate sent. On an installation only you use, sharing and the Team plugin are turned on first.',
+  description:
+    'Join a team with the invite link a teammate sent. On an installation only you use, sharing, federation and the Team plugin are turned on first.',
   keywords: 'join team code invite link teammate',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/join-team' },
 } satisfies UiContribution
@@ -219,7 +220,7 @@ export const joinTeamCommand = {
   id: 'page.pluginmanager.join',
   title: 'Join with a code',
   description:
-    'Open the Join a team form, where the user pastes the invite link a teammate sent. On an installation only the user uses, Join turns sharing on and loads the Team plugin first; nothing changes until the user presses Join. Run only when the user asked.',
+    'Open the Join a team form, where the user pastes the invite link a teammate sent. On an installation only the user uses, Join turns sharing on and loads federation and the Team plugin first; nothing changes until the user presses Join. Run only when the user asked.',
   input: PageCommands.input(Schema.Struct({})),
   authority: 'human',
   run: { _tag: 'OpenPanel', kind: 'join-team' },

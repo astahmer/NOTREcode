@@ -123,7 +123,7 @@ describe('the Join a team form', () => {
         .toHaveText('Joining…')
         .resolve(JoinTeam, JoinTeamMessage.Joined({ team: joined.roster.team, name: 'Alpha', started: true, enabled: true }))
         .expect(Locator.attr('role', 'status'))
-        .toHaveText('Joined Alpha. Sharing is on. The Team plugin is on.')
+        .toHaveText('Joined Alpha. Sharing is on. Federation and the Team plugin are on.')
         .click(Locator.attr('data-join-team', 'open'))
         .emitted(IslandEvents.OpenPanel({ kind: 'team', params: {} }))
     }),
