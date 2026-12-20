@@ -451,7 +451,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           return { rebound, address: fresh.address }
         }).pipe(Effect.provideContext(services), Effect.provideService(Scope.Scope, runtimeScope), Effect.withSpan('runtime server update')),
       ),
-    release: lock.withPermit(Effect.flatMap(Ref.get(current), each => Scope.close(each.scope, Exit.void))).pipe(Effect.withSpan('runtime server release')),
+    // The close stops the listener at once, then waits on every request still answering, and a handler runs
+    // uninterruptibly to its end: a call left on an hours-long operation held a handed-off server here, attached to every
+    // warm session, while its successor waited for it to exit (2026-12-20). The rest of the close drains in the background.
+    release: lock
+      .withPermit(Effect.flatMap(Ref.get(current), each => Effect.forkIn(Scope.close(each.scope, Exit.void), runtimeScope)))
+      .pipe(Effect.asVoid, Effect.withSpan('runtime server release')),
     rebind: lock.withPermit(
       Effect.gen(function* () {
         const released = yield* Ref.get(current)

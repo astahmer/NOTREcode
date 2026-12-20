@@ -33,6 +33,7 @@ const owner: Authenticated = { participant: { id: 'alice', kind: 'human' }, scop
 
 const start = Effect.gen(function* () {
   const listed = yield* Ref.make(0)
+  const watchedLimits = yield* Ref.make<ReadonlyArray<number | undefined>>([])
   const plugin = definePlugin({
     id: 'thread-titles-fixture',
     version: '1.0.0',
@@ -44,14 +45,14 @@ const start = Effect.gen(function* () {
       }),
       contribute(threadsWatch).impl({
         name: 'impl',
-        run: () =>
+        run: input =>
           Stream.make(
             { _tag: 'Snapshot' as const, threads: [thread('a', 'Alpha', 20), thread('b', 'Beta', 10)] },
             // A turn's activity: the same title and order, nothing to tell the shell.
             { _tag: 'Upserted' as const, thread: thread('a', 'Alpha', 21) },
             { _tag: 'Upserted' as const, thread: thread('b', 'Beta renamed', 30) },
             { _tag: 'Removed' as const, thread: 'a' },
-          ),
+          ).pipe(Stream.onStart(Ref.update(watchedLimits, limits => [...limits, input.limit]))),
       }),
     ]),
   })
@@ -62,7 +63,7 @@ const start = Effect.gen(function* () {
   )
   const client = yield* connect(server.wsUrl, { token: 'alice-token' })
 
-  return { client, listed }
+  return { client, listed, watchedLimits }
 })
 
 describe('the shell thread titles', () => {
@@ -82,6 +83,17 @@ describe('the shell thread titles', () => {
           [['Alpha', 'Beta'], ['Beta renamed', 'Alpha'], ['Beta renamed'], 'left a'],
         )
         assert.strictEqual(yield* Ref.get(listed), 0)
+      }),
+    )
+
+    // Owner 2026-12-19: every page load sent `threads.watch {limit: 200}` and got a 65 kB snapshot back. The shell only
+    // names open tabs and the phone landing; an older thread's title still arrives with its next upsert.
+    it.effect('asks the watch for the newest page of threads, not two hundred', () =>
+      Effect.gen(function* () {
+        const { client, watchedLimits } = yield* start
+        yield* threadListChanges.pipe(Stream.take(1), Stream.runDrain, Effect.provideService(KernelClient, KernelClient.of(client)))
+        const limits = yield* Ref.get(watchedLimits)
+        assert.isTrue(limits.length === 1 && limits[0] !== undefined && limits[0] <= 30, `watched with ${JSON.stringify(limits)}`)
       }),
     )
   })

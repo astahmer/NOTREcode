@@ -164,7 +164,7 @@ describe('the question card', () => {
       s.expect(Locator.attr('data-question-use-reply', 'm-42'))
         .toHaveText('Use this reply')
         .click(Locator.attr('data-question-use-reply', 'm-42'))
-        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: [], custom: '' }, fromMessageId: 'm-42' }))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['No'], custom: 'after the review' }, fromMessageId: 'm-42' }))
         .resolve(
           AnswerQuestion,
           QuestionCardMessage.Loaded({

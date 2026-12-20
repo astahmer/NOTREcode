@@ -101,21 +101,23 @@ tree.
    conversations: mail chains are not trigger fires, so it lives here rather than in `triggers.*`.
 2. **Repeats.** A sender whose message has the same words (case and spacing aside) as one it already sent in the same
    chain is refused `loop` at any depth: two agents bouncing the same answer add nothing new.
-3. **Rate.** At most `rateLimit.max` messages from one sender to one address per `rateLimit.perSeconds` (default 20 per
-   hour; refusals do not count). The shape is triggers' `RateLimit`.
+3. **Burst.** At most `rateLimit.max` messages from one sending thread to one address per `rateLimit.perSeconds`
+   (default 30 per 60 seconds; refusals do not count). It breaks a runaway sender, not a busy one: a child reporting
+   all along never meets it. The first refusal in a window is posted to the recipient thread with its body. The shape
+   is triggers' `RateLimit`.
 4. **Answers.** One mail takes at most `maxAnswers` answers (default 3; refusals and failed pushes do not count), so a
    peer cannot flood the mailbox thread it answers into. A further answer is refused `notAllowed` and recorded as a
    `refused` row, with the fix in the hint.
 
 ## Configuration (`plugins.builtin.agent-mail.config`)
 
-| Key            | Default                         | Meaning                                                                |
-| -------------- | ------------------------------- | ---------------------------------------------------------------------- |
-| `maxDepth`     | 6                               | Hops across three or more parties before a send is refused as a loop.  |
-| `maxPairDepth` | 24                              | Hops between two parties, each saying something new, before a refusal. |
-| `rateLimit`    | `{ max: 20, perSeconds: 3600 }` | Messages per sender → address per window.                              |
-| `followMillis` | 600000                          | How long a woken recipient is followed for the read state.             |
-| `maxAnswers`   | 3                               | Answers one mail takes before a further one is refused.                |
+| Key            | Default                       | Meaning                                                                |
+| -------------- | ----------------------------- | ---------------------------------------------------------------------- |
+| `maxDepth`     | 6                             | Hops across three or more parties before a send is refused as a loop.  |
+| `maxPairDepth` | 24                            | Hops between two parties, each saying something new, before a refusal. |
+| `rateLimit`    | `{ max: 30, perSeconds: 60 }` | Messages per sending thread → address per window (a burst breaker).    |
+| `followMillis` | 600000                        | How long a woken recipient is followed for the read state.             |
+| `maxAnswers`   | 3                             | Answers one mail takes before a further one is refused.                |
 
 On by default (like delegation): it costs a migration and nothing else until someone sends; a message spends tokens only
 by waking a turn, which an agent or person asked for.

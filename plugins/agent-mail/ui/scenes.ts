@@ -36,7 +36,7 @@ const conversation: ReadonlyArray<Mail> = [
     to: 'agent:reviewer',
     body: 'Please review the files panel change.',
     state: 'refused',
-    reason: 'Too many messages to agent:reviewer this hour. Wait for the hour to pass or raise agent-mail.rateLimit.',
+    reason: 'Too many messages to agent:reviewer this minute. Wait for an answer or raise agent-mail.rateLimit.',
     createdAt: at + 20 * minute,
     deliveredAt: null,
   }),

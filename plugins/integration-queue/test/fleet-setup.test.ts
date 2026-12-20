@@ -30,7 +30,7 @@ describe('fleet landing queue setup detection', () => {
     withRoot(({ root, fs, path, detect }) =>
       Effect.gen(function* () {
         const fleet = path.join(root, 'fleet')
-        const queue = path.join(root, 'lead-tools', 'land-queue.txt')
+        const queue = path.join(root, 'landq', 'land-queue.txt')
         const conf = path.join(root, 'landq.conf')
         yield* fs.writeFileString(conf, [`fleet=${fleet}`, `queue=${queue}`, 'host m1'].join('\n'))
         assert.deepStrictEqual(yield* detect({ cwd: root }), { queue, ledger: path.join(fleet, 'landq', 'ledger.tsv') })
@@ -42,7 +42,7 @@ describe('fleet landing queue setup detection', () => {
     withRoot(({ root, fs, path, detect }) =>
       Effect.gen(function* () {
         const fleet = path.join(root, 'fleet')
-        const queue = path.join(fleet, 'lead-tools', 'land-queue.txt')
+        const queue = path.join(fleet, 'landq', 'land-queue.txt')
         yield* fs.makeDirectory(path.dirname(queue), { recursive: true })
         yield* fs.writeFileString(queue, '')
         yield* fs.writeFileString(path.join(root, 'landq.conf'), [`fleet=${fleet}`, 'host m1'].join('\n'))
@@ -54,7 +54,7 @@ describe('fleet landing queue setup detection', () => {
   it.effect('prefills known defaults in the fleet folder and cwd when no landq.conf exists there', () =>
     withRoot(({ root, fs, path, detect }) =>
       Effect.gen(function* () {
-        const queue = path.join(root, 'lead-tools', 'land-queue.txt')
+        const queue = path.join(root, 'landq', 'land-queue.txt')
         const ledger = path.join(root, 'landq', 'ledger.tsv')
         yield* fs.makeDirectory(path.dirname(queue), { recursive: true })
         yield* fs.makeDirectory(path.dirname(ledger), { recursive: true })

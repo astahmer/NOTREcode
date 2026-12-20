@@ -7,6 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -79,6 +80,7 @@ export const HostMessage = UiSchema.TaggedEnum({
   PickedSort: { value: ProcessSort },
   Typed: { value: Schema.String },
   ClickedOwner: { label: Schema.String },
+  OpenedThread: { thread: Schema.String },
   ClickedPause: {},
   Drawn: { drawn: Schema.Boolean },
   ClickedEnd: { pid: Schema.Int },
@@ -443,6 +445,19 @@ const styles = {
   ownerCount: css.class({ phone: { display: 'none' } }),
   /** A thread row is named by its title alone: no owner chip column. */
   threadRow: css.class({ gridTemplateColumns: 'minmax(0, 1fr) 64px 80px 40px', phone: { gridTemplateColumns: 'minmax(0, 1fr) 56px 72px' } }),
+  /** A By thread line: the row that filters the processes, and beside it the button that opens the thread in a tab. */
+  threadLine: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    paddingRight: 0.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    '&:first-child': { borderTopWidth: 0 },
+  }),
+  threadLineRow: css.class({ flex: 1, minWidth: 0, borderTopWidth: 0 }),
+  /** A line naming no thread keeps the button's room, so its numbers stay under the other lines'. */
+  openSlot: css.class({ visibility: 'hidden' }),
   summary: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
   surplus: css.class({
     display: 'flex',
@@ -597,16 +612,22 @@ const totalRow = (
   const cpu = options.rows.reduce((sum, usage) => sum + usage.cpuPercent, 0)
   const memory = options.rows.reduce((sum, usage) => sum + usage.memoryBytes, 0)
   const processes = options.rows.reduce((sum, usage) => sum + usage.processes, 0)
-  return h.div
-    .attr('data-host-total', options.id)
-    .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow))
-    .children(
-      h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
-      h.span.class(styles.totalNumber).children(HostFormat.percent(machineShare(cpu, options.cores))),
-      h.span.class(styles.totalNumber).children(HostFormat.bytes(memory)),
-      h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
-    )
+  return h.div.class(classes(styles.threadLine, styles.totalRow)).children(
+    h.div
+      .attr('data-host-total', options.id)
+      .class(classes(styles.usageRow, styles.totalRow, options.thread && styles.threadRow, styles.threadLineRow))
+      .children(
+        h.span.class(options.thread ? false : styles.totalLabel).children('Total'),
+        h.span.class(styles.totalNumber).children(HostFormat.percent(machineShare(cpu, options.cores))),
+        h.span.class(styles.totalNumber).children(HostFormat.bytes(memory)),
+        h.span.class(classes(styles.totalNumber, styles.ownerCount)).children(String(processes)),
+      ),
+    openSlot(h),
+  )
 }
+
+/** The open button's room on a line that names no thread. */
+const openSlot = (h: Html.H<HostMessage>) => h.span.attr('aria-hidden', 'true').class(classes(buttonClasses.iconSm, styles.openSlot))
 
 /** What notrecode causes: its share of the machine over time, then one row per owner; a row filters the table to it. */
 const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
@@ -644,23 +665,30 @@ const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
         ? h.p.class(panelClasses.note).children('NOTREcode runs nothing besides this page’s server here.')
         : h.div.class(styles.table).children(
             ...metrics.notrecode.slice(0, ownerRows).map(usage =>
-              h.button
+              h.div
                 .key(`${usage.owner.kind}:${usage.owner.label}:${usage.owner.thread ?? ''}`)
-                .attr('type', 'button')
-                .attr('data-owner-row', usage.owner.label)
-                .attr('aria-label', `Show the processes of ${usage.owner.label}`)
-                .class(classes(styles.usageRow, styles.ownerRow))
-                .on('click', () => HostMessage.ClickedOwner({ label: usage.owner.label }))
+                .class(styles.threadLine)
                 .children(
-                  h.span.children(ownerChip(h, usage.owner)),
-                  h.span
-                    .class(truncate)
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-owner-row', usage.owner.label)
+                    .attr('aria-label', `Show the processes of ${usage.owner.label}`)
+                    .class(classes(styles.usageRow, styles.ownerRow, styles.threadLineRow))
+                    .on('click', () => HostMessage.ClickedOwner({ label: usage.owner.label }))
                     .children(
-                      usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
+                      h.span.children(ownerChip(h, usage.owner)),
+                      h.span
+                        .class(truncate)
+                        .children(
+                          usage.owner.thread === null ? usage.owner.label : `${usage.owner.label} · ${titles.get(usage.owner.thread) ?? usage.owner.thread}`,
+                        ),
+                      h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                      h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
+                      h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                     ),
-                  h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                  h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
-                  h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                  usage.owner.thread === null
+                    ? openSlot(h)
+                    : openThread(h, { thread: usage.owner.thread, title: titles.get(usage.owner.thread) ?? usage.owner.thread }),
                 ),
             ),
             totalRow(h, { id: 'owners', cores: metrics.host.cores, rows: metrics.notrecode, thread: false }),
@@ -682,21 +710,26 @@ const threadsView = HostDef.fragment(
         h.div.class(panelClasses.sectionHead).children(h.h2.class(panelClasses.sectionTitle).children('By thread')),
         h.div.class(styles.table).children(
           ...metrics.threads.slice(0, ownerRows).map(usage =>
-            h.button
+            h.div
               .key(usage.thread)
-              .attr('type', 'button')
-              .attr('data-thread-row', usage.thread)
-              .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
-              .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow))
-              .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
+              .class(styles.threadLine)
               .children(
-                h.span
-                  .class(truncate)
-                  .attr('data-tip', usage.thread)
-                  .children(usage.title ?? usage.thread),
-                h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
-                h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
-                h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-thread-row', usage.thread)
+                  .attr('aria-label', `Show the processes of ${usage.title ?? usage.thread}`)
+                  .class(classes(styles.usageRow, styles.ownerRow, styles.threadRow, styles.threadLineRow))
+                  .on('click', () => HostMessage.ClickedOwner({ label: usage.thread }))
+                  .children(
+                    h.span
+                      .class(truncate)
+                      .attr('data-tip', usage.thread)
+                      .children(usage.title ?? usage.thread),
+                    h.span.class(styles.number).children(HostFormat.percent(machineShare(usage.cpuPercent, metrics.host.cores))),
+                    h.span.class(styles.number).children(HostFormat.bytes(usage.memoryBytes)),
+                    h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
+                  ),
+                openThread(h, { thread: usage.thread, title: usage.title ?? usage.thread }),
               ),
           ),
           totalRow(h, { id: 'threads', cores: metrics.host.cores, rows: metrics.threads, thread: true }),
@@ -717,6 +750,18 @@ const columns: ReadonlyArray<{
   { sort: 'time', label: 'CPU time', numeric: true, wide: true },
   { sort: 'pid', label: 'PID', numeric: true, wide: true },
 ]
+
+/** Opens a thread the table names in a tab beside the Host page. */
+const openThread = HostDef.fragment((h, input: { readonly thread: string; readonly title: string }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('data-open-thread', input.thread)
+    .attr('aria-label', `Open ${input.title} in a tab`)
+    .attr('data-tip', 'Open in a tab')
+    .class(buttonClasses.iconSm)
+    .on('click', () => HostMessage.OpenedThread({ thread: input.thread }))
+    .children(h.span.class(iconMasks.expand)),
+)
 
 const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
   // host.kill refuses a paired host's process: End is offered on the machine it runs on, never through the peer.
@@ -749,7 +794,15 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
             ),
           h.span
             .class(classes(styles.wide, panelClasses.chips))
-            .children(row.owner === null ? [] : [ownerChip(h, row.owner), h.span.class(classes(styles.command, truncate)).children(row.owner.thread ?? '')]),
+            .children(
+              row.owner === null
+                ? []
+                : [
+                    ownerChip(h, row.owner),
+                    h.span.class(classes(styles.command, truncate)).children(row.owner.thread ?? ''),
+                    ...(row.owner.thread === null ? [] : [openThread(h, { thread: row.owner.thread, title: row.owner.thread })]),
+                  ],
+            ),
           h.span.class(styles.number).children(HostFormat.percent(row.cpuPercent)),
           h.span.class(styles.number).children(HostFormat.bytes(row.memoryBytes)),
           h.span.class(classes(styles.number, styles.wide)).children(cpuTime(row.cpuTimeMs)),
@@ -988,6 +1041,7 @@ export const HostNoDeps = HostDef.make({
     },
     PickedSort: ($, { value }) => $.evolve({ sort: value }).run(ask($.model, { sort: value })),
     Typed: ($, { value }) => $.evolve({ query: value }).run(ask($.model, { query: value })),
+    OpenedThread: ($, { thread }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: thread, newTab: true } })),
     ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'notrecode' }).run(ask($.model, { scope: 'notrecode', query: label })),
     ClickedPause: $ => $.evolve({ paused: !$.model.paused }),
     Drawn: ($, { drawn }) => (drawn === $.model.drawn ? $ : drawn ? $.evolve({ drawn }).run(ask($.model)) : $.evolve({ drawn })),

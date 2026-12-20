@@ -213,7 +213,8 @@ change), reinstalls when `pnpm-lock.yaml` changed, and ends. It records `consume
 and a fresh consumer on the new code takes the lease. The old consumer then watches for `LANDQ_HANDOVER_WATCH` seconds
 (60) and records on that line and in `land-queue.log` which pid took the lease and whether it still runs at the end,
 or a `WARNING consumer handover: …` when none took it or it is gone; then the old consumer takes a fresh lease and keeps
-landing, so a failed launch never leaves the queue without a consumer. A dirty checkout, a commit that is not on main, or a failed
+landing, so a failed launch never leaves the queue without a consumer. Both records are `note` rows: every ledger reader
+skips them, so the line keeps its state and a refusal still counts once. A dirty checkout, a commit that is not on main, or a failed
 install leaves the checkout as it was, with a `WARNING self-update … skipped` line in `land-queue.log`. It only moves
 the checkout landq.conf names, and only when that is the code running. `LANDQ_SELF_UPDATE=0` turns it off.
 

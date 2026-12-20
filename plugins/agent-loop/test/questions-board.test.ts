@@ -88,7 +88,13 @@ describe("the panel's answer command", () => {
         const thread = yield* createThread(kernel)
         const ship = yield* asked(kernel, thread.id, 'Ship on Friday?', 'run-ship')
         // The panel's answer command calls exactly this over the page's connection (AnswerQuestion.layer).
-        const message = yield* answerRow(connectionAs(kernel, alice), { id: `q:${ship.question.id}`, selected: ['yes'], custom: '' })
+        const message = yield* answerRow(connectionAs(kernel, alice), {
+          id: `q:${ship.question.id}`,
+          selected: ['yes'],
+          custom: '',
+          threadId: thread.id,
+          callId: ship.callId,
+        })
         assert.deepStrictEqual(message, QuestionsMessage.Answered({ id: `q:${ship.question.id}` }), 'the panel row reads as answered')
         yield* Fiber.join(ship.asking)
         const board = yield* kernel.invoke(questionsBoard, { threadId: thread.id }).pipe(withInvocation(alice))

@@ -22,7 +22,7 @@ export const localHost = 'local'
 const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/))
 
 const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)).annotate({ format: secretReferenceFormat })
-const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
+export const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
 
 export const Account = Schema.Struct({
   id: AccountId,
@@ -38,6 +38,7 @@ export const Account = Schema.Struct({
   enabled: Schema.Boolean,
   /** Lower runs first under the `priority` strategy and breaks ties under the others. */
   priority: Schema.Int,
+  /** `council` keeps the account for councils: routing skips it unless a request asks for that label. */
   labels: Schema.Array(Label),
   /** API-key accounts: the only `<provider>/<model>` ids routing may send to this account; absent = every model. */
   models: Schema.optionalKey(Schema.Array(Schema.String)),

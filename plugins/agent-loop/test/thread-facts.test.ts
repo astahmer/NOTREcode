@@ -61,6 +61,7 @@ describe('threads.facts', () => {
             attention: 0,
             settleAfter: 21_600_000,
             sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
+            activeSubagents: [],
           })
           yield* kernel.invoke(threadsMark, { thread: quick.id, done: true })
           yield* kernel.invoke(threadsMark, { thread: held.id, pinned: true })
@@ -226,6 +227,12 @@ describe('threads.facts', () => {
           const counts = yield* kernel.invoke(threadsCounts, {})
           assert.deepInclude(counts.sections, { active: 2, idle: 1 })
           assert.strictEqual(counts.working, 2)
+          // Owner 2026-12-20: a subagent two levels down ran under a folded parent and drew nowhere.
+          const lead = yield* posted('lead')
+          const mid = yield* posted('mid')
+          yield* kernel.invoke(threadsLink, { threadId: mid.id, parentId: lead.id, kind: 'delegation' })
+          yield* kernel.invoke(threadsLink, { threadId: parked.id, parentId: mid.id, kind: 'delegation' })
+          assert.deepStrictEqual((yield* kernel.invoke(threadsCounts, {})).activeSubagents, [{ thread: parked.id, ancestors: [lead.id, mid.id] }])
           yield* kernel.invoke(runsSignal, { event: 'done', runId: 'fixture-parked' })
           yield* Deferred.succeed(gates.release, undefined)
           yield* settled('fixture-cli')

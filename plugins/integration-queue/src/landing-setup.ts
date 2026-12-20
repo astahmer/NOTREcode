@@ -50,20 +50,20 @@ const existing = (input: DetectionInput, file: string) => input.fs.exists(file).
 /** Whether each path exists, in the order asked. */
 const present = (input: DetectionInput, files: ReadonlyArray<string>) => Effect.forEach(files, file => existing(input, file), { concurrency: 'unbounded' })
 
-/** `queue=` in the conf, else the fleet's `lead-tools/land-queue.txt` when present, else `land-queue.txt` beside it. */
+/** `queue=` in the conf, else the fleet's `landq/land-queue.txt` (beside the ledger) when present, else `land-queue.txt` beside it. */
 const queueOf = Effect.fn('fleet setup queue')(function* (input: DetectionInput, fleet: Option.Option<string>, configured: Option.Option<string>) {
   if (Option.isSome(configured)) return configured.value
   const defaulted = yield* Option.match(fleet, {
     onNone: () => Effect.succeed(Option.none<string>()),
     onSome: root =>
       Effect.gen(function* () {
-        const leadTools = input.path.join(root, 'lead-tools', 'land-queue.txt')
+        const beside = input.path.join(root, 'landq', 'land-queue.txt')
         const flat = input.path.join(root, 'land-queue.txt')
-        const [hasLeadTools, hasFlat] = yield* present(input, [leadTools, flat])
+        const [hasBeside, hasFlat] = yield* present(input, [beside, flat])
 
-        if (hasLeadTools === true) return Option.some(leadTools)
+        if (hasBeside === true) return Option.some(beside)
         if (hasFlat === true) return Option.some(flat)
-        return Option.some(leadTools)
+        return Option.some(beside)
       }),
   })
 
@@ -86,7 +86,7 @@ const fromConf = Effect.fn('fleet setup conf')(function* (input: DetectionInput,
 const knownDefaults = Effect.fn('fleet setup defaults')(function* (input: DetectionInput) {
   const fleet = input.env('NOTRECODE_FLEET_DIR')?.trim() ?? ''
   const roots = [...new Set([fleet, input.cwd].filter(root => root !== ''))]
-  const queues = roots.flatMap(root => [input.path.join(root, 'lead-tools', 'land-queue.txt'), input.path.join(root, 'land-queue.txt')])
+  const queues = roots.flatMap(root => [input.path.join(root, 'landq', 'land-queue.txt'), input.path.join(root, 'land-queue.txt')])
   const ledgers = roots.flatMap(root => [input.path.join(root, 'landq', 'ledger.tsv')])
   const [queueFound, ledgerFound] = yield* Effect.all([present(input, queues), present(input, ledgers)], { concurrency: 'unbounded' })
   const queue = queues.find((_, index) => queueFound[index] === true) ?? ''

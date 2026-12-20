@@ -84,7 +84,9 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
         const homedSetup = withProtocols.setup.pipe(Effect.provideService(CliLedger, { home }), Effect.provideService(PlainChatRoot, `${home}/chats`))
         // Started the way this server starts `notre` itself: a service manager's `PATH` often holds no `notre`.
         return gateway && config.mcpGateway
-          ? Effect.flatMap(McpGatewayServers.of(home, { shellHook: config.shellHook }), mcp => Effect.provideService(homedSetup, McpGateway, mcp))
+          ? Effect.flatMap(McpGatewayServers.of(home, { shellHook: config.shellHook, overHttp: config.mcpGatewayTransport === 'http' }), mcp =>
+              Effect.provideService(homedSetup, McpGateway, mcp),
+            )
           : homedSetup
       }),
     })

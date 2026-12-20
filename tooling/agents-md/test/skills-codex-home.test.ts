@@ -6,12 +6,12 @@ const codeBlocks = (text: string) => text.split(/^```.*$/mu).filter((_, index) =
 
 const unguardedRuns = (block: string) => {
   const lines = block.split('\n')
-  const guard = lines.findIndex(line => line.startsWith('export CODEX_HOME="${CODEX_HOME:?'))
+  const guard = lines.findIndex(line => line.startsWith('export CODEX_HOME="${CODEX_HOME:?') || line.includes('[ -n "$CODEX_HOME" ]'))
   return lines.flatMap((line, index) => (/\bcodex exec\b/u.test(line) && (guard === -1 || guard > index) ? [line.trim()] : []))
 }
 
 describe('skills that run Codex', () => {
-  it.effect('every `codex exec` a skill runs comes after a CODEX_HOME that refuses to be empty, so no seat spends ~/.codex', () =>
+  it.effect('every `codex exec` a skill runs comes after a check that CODEX_HOME is not empty, so no seat spends ~/.codex', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path

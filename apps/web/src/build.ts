@@ -4,6 +4,7 @@ import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { BuildInputs, inputsFile } from './build-inputs.ts'
+import { TransformMemo } from './transform-memo.ts'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -94,7 +95,8 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
 })
 
 /**
- * `--watch` (`notre serve --hot`): the same production build, rebuilt on every source save into `outDir`. Old chunks stay
+ * `--watch` (`notre serve --hot`): the production build unminified (a local page; minifying every chunk cost a few tenths
+ * of a second per save), rebuilt on every source save into `outDir`. Old chunks stay
  * (`emptyOutDir: false`), so a page still drawing the previous build loads its lazy chunks until it swaps; the server
  * serves the new build once a line says it is complete. One line per build on stdout: `web build ready <ms>`, or
  * `web build failed: <reason>` (the previous build stays served). Runs while its stdin stays open (a terminal, or the
@@ -136,9 +138,13 @@ const watchWeb = (options: { readonly outDir: string }) =>
     const watcher = yield* Effect.promise(() =>
       build({
         ...config,
+        // yumcss's transform was ~8 s of a ~9 s rebuild: unchanged modules keep its last answer (`transform-memo.ts`).
+        plugins: (config.plugins ?? []).map(plugin =>
+          plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
+        ),
         // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
         define: { ...config.define, [hotBuildDefine]: 'true' },
-        build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: true, watch: {} },
+        build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
       }),
     )
     if (!('on' in watcher))

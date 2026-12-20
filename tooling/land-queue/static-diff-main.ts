@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Runtime, Schema } from 'effect'
-import { type BaseSet, type Scan, type StaticStep, StaticDiff } from './static-diff.ts'
+import { type Scan, type StaticStep, StaticDiff } from './static-diff.ts'
 
 /**
  * `node tooling/land-queue/static-diff-main.ts --step <step> --output <file> (--base <sha> --state <dir> | --base-output
@@ -26,7 +26,7 @@ const usage = `node tooling/land-queue/static-diff-main.ts --step <step> --outpu
 
   --step <step>            one of: ${StaticDiff.steps.join(', ')}
   --output <file>          the step's captured output (a raw run, or the gate's result-cache wrapper)
-  --base <sha>             the base sha whose record decides (needs --state)
+  --base <sha>[,<sha>…]    the base sha, then its first-parent ancestors: the nearest record decides (needs --state)
   --state <dir>            the queue state folder holding base-status/ (from landq.conf, never guessed)
   --base-output <file>     the base's captured output instead of a record
   --findings               print the step's own findings (one step<TAB>path<TAB>rule<TAB>message line each) and exit 0
@@ -144,21 +144,40 @@ const readText = Effect.fn('static-diff read step output')(function* (file: stri
   return yield* fs.readFileString(file).pipe(Effect.option)
 })
 
+/** The nearest record on main's first-parent chain (tip first) and how many commits below the tip it sits. */
+const nearestRecord = Effect.fn('static-diff nearest base record')(function* (state: string, chain: ReadonlyArray<string>) {
+  for (const [depth, sha] of chain.entries()) {
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the nearest record wins, so the walk stops at the first
+    const diagnostics = yield* readRecord(state, sha)
+    if (Option.isSome(diagnostics)) return Option.some({ sha, depth, diagnostics: diagnostics.value })
+  }
+
+  return Option.none()
+})
+
 const baseOf = Effect.fn('static-diff base set')(function* (args: Args) {
   if (args.base !== undefined) {
-    const diagnostics = yield* readRecord(args.state ?? '', args.base)
-    if (Option.isNone(diagnostics))
-      return StaticDiff.noBase(
-        args.base,
-        `no base-status record for ${args.base} under ${args.state ?? ''}/base-status: the base's ${args.step} set is unknown`,
-      )
+    const chain = args.base.split(',').filter(sha => sha !== '')
+    const tip = chain[0] ?? ''
+    const found = yield* nearestRecord(args.state ?? '', chain)
+    if (Option.isNone(found))
+      return {
+        base: StaticDiff.noBase(tip, `no base-status record for ${tip} under ${args.state ?? ''}/base-status: the base's ${args.step} set is unknown`),
+        below: '',
+      }
 
-    return StaticDiff.baseFromRecord({ step: args.step, sha: args.base, diagnostics: diagnostics.value })
+    return {
+      base: StaticDiff.baseFromRecord({ step: args.step, sha: found.value.sha, diagnostics: found.value.diagnostics }),
+      below:
+        found.value.depth === 0
+          ? ''
+          : ` (record of ${found.value.sha.slice(0, 12)}, ${String(found.value.depth)} commit${found.value.depth === 1 ? '' : 's'} below the base)`,
+    }
   }
   const text = yield* readText(args.baseOutput ?? '')
-  if (Option.isNone(text)) return StaticDiff.noBase('', `the base's captured output ${args.baseOutput ?? ''} does not exist`)
+  if (Option.isNone(text)) return { base: StaticDiff.noBase('', `the base's captured output ${args.baseOutput ?? ''} does not exist`), below: '' }
 
-  return StaticDiff.baseFromScan({ scan: StaticDiff.scanOf(args.step, text.value, { root: args.root }) })
+  return { base: StaticDiff.baseFromScan({ scan: StaticDiff.scanOf(args.step, text.value, { root: args.root }) }), below: '' }
 })
 
 const program = Effect.gen(function* () {
@@ -180,8 +199,9 @@ const program = Effect.gen(function* () {
     if (rows !== '') yield* Console.log(rows)
     return
   }
-  const base: BaseSet = yield* baseOf(args)
-  const decision = StaticDiff.decide({ step: args.step, candidate, base, verdict: args.verdict })
+  const resolved = yield* baseOf(args)
+  const decided = StaticDiff.decide({ step: args.step, candidate, base: resolved.base, verdict: args.verdict })
+  const decision = { ...decided, why: `${decided.why}${resolved.below}` }
 
   yield* Console.log(args.emit === 'json' ? JSON.stringify(StaticDiff.renderJson(decision), null, 2) : StaticDiff.renderText(decision).trimEnd())
 

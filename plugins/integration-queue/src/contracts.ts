@@ -588,7 +588,7 @@ export const landingReorder = defineOperation({
   id: 'landing.reorder',
   kind: 'mutation',
   description:
-    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. Only a line the file holds can move. Runs only when the user asked.',
+    'Moves one queued line of the fleet landing queue in front of another (or to the top, when `before` is absent), under the same lock the scripts pop with, and answers the queue in its new order. A line the ledger alone holds (what `landing.enqueue` queues) moves by a `moved order=` ledger event the consumer takes it by; a running line cannot move. Runs only when the user asked.',
   input: Schema.Struct({
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to move, by its bookmark.' }),
     before: Schema.optionalKey(

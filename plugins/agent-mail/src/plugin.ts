@@ -47,7 +47,7 @@ export interface AgentMailOptions {
   readonly maxDepth?: number
   /** Hops a conversation between two parties may take while each mail says something new. Default 24, never below `maxDepth`. */
   readonly maxPairDepth?: number
-  /** Mails one sender may send to one address per window, refusals excluded. Default 20 per hour. */
+  /** Mails one sender may send to one address per window, refusals excluded: a burst breaker, not a quota. Default 30 per minute. */
   readonly rateLimit?: { readonly max: number; readonly perSeconds: number }
   /** How long delivery is followed for the `read` state after a wake (the recipient's turn may queue). Default 10 minutes. */
   readonly followMillis?: number
@@ -146,7 +146,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const maxDepth = options.maxDepth ?? 6
       const maxPairDepth = Math.max(options.maxPairDepth ?? 24, maxDepth)
       const maxAnswers = options.maxAnswers ?? 3
-      const rateLimit = options.rateLimit ?? { max: 20, perSeconds: 3_600 }
+      const rateLimit = options.rateLimit ?? { max: 30, perSeconds: 60 }
       const followFor = Duration.millis(options.followMillis ?? 600_000)
 
       const asMailer = (from: Participant, invocation: Invocation) =>
@@ -440,6 +440,34 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           return delivered
         })
 
+      /**
+       * Tells a thread that a mail to it was refused, with the mail's body, and wakes its agent like a delivery would.
+       * False when the notice could not be posted: the sender's hint then does not claim the recipient knows.
+       */
+      const tellRefused = (input: {
+        readonly mail: Mail
+        readonly threadId: string
+        readonly why: string
+        readonly wake: boolean
+        readonly from: Participant
+        readonly invocation: Invocation
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const as = asMailer(input.from, input.invocation)
+          const text = [
+            `Message ${input.mail.id} to this thread was refused by the rate limit: ${input.why}.`,
+            'Later messages from that sender are refused until the window passes; this is the only notice.',
+            '',
+            input.mail.body,
+          ].join('\n')
+          const previous = input.wake ? yield* lastTurn(input.threadId) : Option.none()
+          if (Option.isSome(previous)) yield* kernel.invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' }).pipe(as)
+          else yield* kernel.invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text }] }).pipe(as)
+
+          return true
+        }).pipe(Effect.orElseSucceed(() => false))
+
       /** A peer's shared agent: the mail lands in this installation's mailbox thread and the agent's loop runs on the peer. */
       const deliverRemote = (input: { readonly mail: Mail; readonly wake: boolean; readonly from: Participant; readonly invocation: Invocation }) =>
         Effect.gen(function* () {
@@ -657,12 +685,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             const row = yield* recordRefusal(loop.value.reason)
             return yield* refused('loop', loop.value.message, loop.value.hint, row.id)
           }
-          const sent = yield* store.sentSince({ from: input.from.id, to, since: at - rateLimit.perSeconds * 1_000 })
+          const sender = { id: input.from.id, thread: input.invocation.scope.thread ?? input.thread }
+          const sent = yield* store.sentSince({ sender, to, since: at - rateLimit.perSeconds * 1_000 })
           if (sent >= rateLimit.max) {
             const row = yield* recordRefusal(`rate limit: ${sent} messages to ${to} in ${rateLimit.perSeconds}s`)
             return yield* refused(
               'rateLimited',
-              `${input.from.id} sent ${sent} messages to ${to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
+              `thread ${sender.thread} (${input.from.id}) sent ${sent} messages to ${to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
               'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
               row.id,
             )
@@ -778,13 +807,24 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             const row = yield* recordRefusal(loop.value.reason)
             return yield* refused('loop', loop.value.message, loop.value.hint, row.id)
           }
-          const sent = yield* store.sentSince({ from: from.id, to: target.to, since: at - rateLimit.perSeconds * 1_000 })
+          const sender = { id: from.id, thread: invocation.scope.thread ?? null }
+          const since = at - rateLimit.perSeconds * 1_000
+          const sent = yield* store.sentSince({ sender, to: target.to, since })
           if (sent >= rateLimit.max) {
+            const announced = yield* store.rateRefusedSince({ sender, to: target.to, since })
+            const why = `${sender.thread === null ? from.id : `thread ${sender.thread} (${from.id})`} sent ${sent} messages to ${target.to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`
             const row = yield* recordRefusal(`rate limit: ${sent} messages to ${target.to} in ${rateLimit.perSeconds}s`)
+            // A refused report must not vanish: the recipient thread hears of the first refusal in the window, with its body.
+            const told =
+              target.kind === 'thread' && announced === 0
+                ? yield* tellRefused({ mail: row, threadId: target.ref, why, wake: input.wake ?? true, from, invocation })
+                : false
             return yield* refused(
               'rateLimited',
-              `${from.id} sent ${sent} messages to ${target.to} in the last ${rateLimit.perSeconds} seconds (limit ${rateLimit.max})`,
-              'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
+              why,
+              told
+                ? `Thread ${target.ref} was told this message was refused and given its body; wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.`
+                : 'Wait for an answer before sending more, or raise plugins.builtin.agent-mail.config.rateLimit.',
               row.id,
             )
           }

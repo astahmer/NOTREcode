@@ -72,6 +72,9 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
       '-o',
       'ConnectTimeout=10',
       '-o',
+      // One connect that timed out on a busy host dropped it for the whole run while the others queued (emi, 2026-12-20).
+      'ConnectionAttempts=3',
+      '-o',
       'ExitOnForwardFailure=yes',
       '-o',
       'ControlPath=none',

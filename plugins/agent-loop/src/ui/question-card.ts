@@ -9,6 +9,7 @@ import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Duration, Effect, Option, Result, Schema, Stream } from 'effect'
 import { Question, questionsAnswer, questionsBatch, questionsPending, questionsWatch } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
+import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
 
 /**
  * The ask-the-user card under a `questions.ask` tool row (`timeline.card:questions.ask`): the questions the call asked
@@ -65,6 +66,10 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
     dock: Schema.optionalKey(Schema.Boolean),
     error: Schema.NullOr(Schema.String),
   },
+  /** The call's questions as every view draws them now: the last read with each pressed answer on top. */
+  WatchedBatch: { questions: Schema.Array(Question) },
+  /** What waits on the person in the card's thread, as every view draws it now. */
+  WatchedPending: { pending: Schema.Array(Question) },
   Failed: { error: Schema.String },
   /** A question of this card's thread changed: read the form again. */
   Changed: {},
@@ -99,17 +104,28 @@ const readForm = Effect.fn('question form read')(function* (client: KernelClient
   if (params['callId'] === undefined) {
     // A new thread's draft has no thread yet; a read that fails leaves the dock empty rather than an error above the composer.
     const waiting =
-      thread === '' ? [] : yield* client.invoke(questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
+      thread === ''
+        ? []
+        : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
     const docked = waiting.filter(question => dockHolds({ question, thread }))
     return { questions: docked, pending: docked, thread, dock: true }
   }
-  const questions = yield* client.invoke(questionsBatch, { threadId: thread, callId: params['callId'] ?? '' })
+  const questions = yield* AnswerOverlay.drawnRead(client, questionsBatch, { threadId: thread, callId: params['callId'] ?? '' })
   const pending =
     thread === '' || !questions.some(waitsOnPerson)
       ? []
-      : yield* client.invoke(questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
+      : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
 
   return { questions, pending, thread }
+})
+
+/** A card's pressed answer: the card's own thread and call are where every view of it reads the question. */
+const pressedOf = (options: { readonly params: Readonly<Record<string, string>>; readonly id: string; readonly draft: Draft }): PressedAnswer => ({
+  id: options.id,
+  threadId: (options.params['threadId'] ?? '') === '' ? null : (options.params['threadId'] ?? null),
+  callId: options.params['callId'] ?? null,
+  selected: options.draft.selected,
+  custom: options.draft.custom.trim(),
 })
 
 /** The questions the slot's `questions.ask` call asked, with its thread's waiting form, read at mount and on each change. */
@@ -141,21 +157,24 @@ export class AnswerQuestion extends Command.Service<AnswerQuestion>()('question-
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const params = yield* IslandParams
 
       return input =>
-        client
-          .invoke(
+        AnswerOverlay.answerOptimistically({
+          client,
+          answers: [pressedOf({ params, id: input.id, draft: input.draft })],
+          write: client.invoke(
             questionsAnswer,
             input.fromMessageId === undefined
               ? QuestionAnswer.inputOf({ id: input.id, draft: input.draft })
               : { id: input.id, fromMessageId: input.fromMessageId },
-          )
-          .pipe(
-            Effect.match({
-              onSuccess: question => QuestionCardMessage.Loaded({ questions: [question] }),
-              onFailure: error => QuestionCardMessage.Failed({ error: describeError(error) }),
-            }),
-          )
+          ),
+        }).pipe(
+          Effect.match({
+            onSuccess: question => QuestionCardMessage.Loaded({ questions: [question] }),
+            onFailure: error => QuestionCardMessage.Failed({ error: describeError(error) }),
+          }),
+        )
     }),
   )
 }
@@ -177,14 +196,16 @@ export class AnswerQuestions extends Command.Service<AnswerQuestions>()('questio
 
       return input =>
         Effect.gen(function* () {
-          const outcomes = yield* Effect.forEach(input.entries, entry =>
-            client
-              .invoke(
-                questionsAnswer,
-                entry.skip || !QuestionAnswer.ready(entry.draft) ? { id: entry.id } : QuestionAnswer.inputOf({ id: entry.id, draft: entry.draft }),
-              )
-              .pipe(Effect.result),
-          )
+          const skipping = (entry: (typeof input.entries)[number]) => entry.skip || !QuestionAnswer.ready(entry.draft)
+          const outcomes = yield* AnswerOverlay.answerOptimistically({
+            client,
+            answers: input.entries.map(entry => pressedOf({ params, id: entry.id, draft: skipping(entry) ? EMPTY_DRAFT : entry.draft })),
+            write: Effect.forEach(input.entries, entry =>
+              client
+                .invoke(questionsAnswer, skipping(entry) ? { id: entry.id } : QuestionAnswer.inputOf({ id: entry.id, draft: entry.draft }))
+                .pipe(Effect.result),
+            ),
+          })
           const answered = outcomes.flatMap(outcome => (Result.isSuccess(outcome) ? [outcome.success] : []))
           const failure = outcomes.find(outcome => Result.isFailure(outcome))
           // A partial submit (one entry already answered elsewhere) still reloads the whole form, so it settles on what the
@@ -385,6 +406,8 @@ const settledForm = (
     readonly pending?: ReadonlyArray<Question>
     readonly thread?: string
     readonly dock?: boolean
+    /** A guess (`watched`) settled them, not a read: a refused answer takes it back, so the drafts stay for a retry. */
+    readonly guessed?: boolean
   },
 ) => {
   const dock = loaded.dock ?? model.dock
@@ -395,7 +418,8 @@ const settledForm = (
   const skipped: Record<string, boolean> = {}
   for (const question of [...questions, ...pending]) {
     if (question.status !== 'open') {
-      forgetDraft(question.id)
+      if (loaded.guessed !== true) forgetDraft(question.id)
+      if (loaded.guessed === true && model.drafts[question.id] !== undefined) drafts[question.id] = model.drafts[question.id] ?? EMPTY_DRAFT
       continue
     }
     drafts[question.id] = savedDraft(question.id) ?? model.drafts[question.id] ?? EMPTY_DRAFT
@@ -406,6 +430,25 @@ const settledForm = (
   const index = Math.min(model.index, Math.max(0, openCount - 1))
   return { questions, pending, thread, dock, drafts, skipped, index }
 }
+
+/** The call's questions and the thread's waiting form as every view of them draws them: a pressed answer shows here at once. */
+const watchForm = ([thread, dock]: readonly [string, boolean]) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const callId = params['callId']
+      const pending = AnswerOverlay.watched(client, questionsPending, { threadId: thread }).pipe(
+        Stream.map(each => QuestionCardMessage.WatchedPending({ pending: each })),
+      )
+      if (dock || callId === undefined) return pending
+      const batch = AnswerOverlay.watched(client, questionsBatch, { threadId: thread, callId }).pipe(
+        Stream.map(questions => QuestionCardMessage.WatchedBatch({ questions })),
+      )
+
+      return Stream.merge(batch, pending)
+    }),
+  )
 
 /** Each write to a question shown in `thread` (asked, answered, passed up), settled into one read per burst. */
 const watchThread = ([thread]: readonly [string]) =>
@@ -426,10 +469,17 @@ export const QuestionCardNoDeps = Def.make({
     $.model.thread !== '' &&
       ($.model.dock || $.model.questions.some(question => question.status === 'open')) &&
       Subscription.make('questions', [$.model.thread] as const, watchThread),
+    $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.dock] as const, watchForm),
   ],
   update: {
     Loaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: null }),
     Reloaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: loaded.error }),
+    WatchedBatch: ($, { questions }) => ($.model.dock ? $ : $.evolve(settledForm($.model, { questions, pending: $.model.pending, guessed: true }))),
+    WatchedPending: ($, { pending }) => {
+      if (!$.model.dock) return $.evolve(settledForm($.model, { questions: $.model.questions, pending, guessed: true }))
+      const docked = pending.filter(question => dockHolds({ question, thread: $.model.thread }))
+      return $.evolve(settledForm($.model, { questions: docked, pending: docked, guessed: true }))
+    },
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
     // A submit in flight settles the form itself: a change it caused must not redraw the form under the person's press.
     Changed: $ => ($.model.busy ? $ : $.run(ReadQuestion.make())),
@@ -504,7 +554,9 @@ export const QuestionCardNoDeps = Def.make({
       const question = findQuestion($.model, id)
       if (question === undefined) return $
       forgetDraft(id)
-      return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id, draft: EMPTY_DRAFT, fromMessageId: messageId }))
+      // The draft is what the confirmed reply answers: the guess every view shows until the answer comes back.
+      const draft = { selected: question.proposal?.selected ?? [], custom: question.proposal?.custom ?? '' }
+      return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id, draft, fromMessageId: messageId }))
     },
     Folded: $ => $.evolve({ folded: !$.model.folded }),
   },

@@ -16,7 +16,7 @@
       // `node tooling/plugin-islands/main.ts` regenerates the island import table the web app ships.
       "entry": [
         "verification/bench/*/*.ts",
-        // `node verification/bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
+        // `node verification/bench/boot/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
         "verification/bench/*/*/*.ts",
         // `node verification/bench/unit-speed/queue/imbalance.mjs <gates.jsonl> <results.json>` replays every recorded unit run's
         // static shard plan (verification/bench/unit-speed/README.md): a measurement someone runs by path, so no module imports it.

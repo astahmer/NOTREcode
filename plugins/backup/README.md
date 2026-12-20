@@ -39,8 +39,10 @@ without the boot swap); a changed entry fails the checksum check before anything
 1. **Backups are built in memory.** The whole archive (database included) is held once compressed and once uncompressed,
    which [`test/backup-large.system.test.ts`](test/backup-large.system.test.ts) bounds from below: a home holding a 256 MB
    file is backed up and its restore previewed, each in a child capped at 96 MB. A streaming tar writer would lift that
-   ceiling. A restore into a home another process (`notre serve`) has open is not detected; stop it first. No scheduled
+   ceiling. No scheduled
    backups yet: a trigger calling `installation.backup` would do it.
 2. **The staged swap is the runtime's.** `installation.restore` writes `<sqlite>.restore`; the boot swaps it in before
    SQLite opens (`packages/runtime/src/backup-staged.ts`), because that step must run with this plugin off or absent. The
-   file name is the contract both sides read (`@notrecode/runtime-contracts/backup`).
+   file name is the contract both sides read (`@notrecode/runtime-contracts/backup`). A boot while another process holds
+   the database (`notre serve`, the supervisor) leaves the restore staged for the next start, and the swap keeps the
+   replaced file as `<sqlite>.pre-restore`.

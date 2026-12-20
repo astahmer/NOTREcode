@@ -9,13 +9,13 @@ const AgentMailConfig = Schema.Struct({
   maxPairDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
     description: 'Hops a mail exchange between two agents may take while each message says something new. Default 24.',
   }),
-  /** Messages one sender may send to one address per window. Default 20 per 3600 seconds. */
+  /** Messages one sender may send to one address per window: a burst breaker, not a quota. Default 30 per 60 seconds. */
   rateLimit: Schema.optionalKey(
     Schema.Struct({
       max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })),
       perSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 604_800 })),
     }),
-  ).annotate({ description: 'Messages one sender may send to one address per window. Default 20 per 3600 seconds.' }),
+  ).annotate({ description: 'Messages one sender may send to one address per window: a burst breaker, not a quota. Default 30 per 60 seconds.' }),
   /** How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes). */
   followMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))).annotate({
     description: 'How long a woken recipient is followed for the `read` state. Default 600000 (10 minutes).',

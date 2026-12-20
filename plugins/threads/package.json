@@ -122,6 +122,7 @@
       "./projects",
       "./seen",
       "./thread-sections",
+      "./web/queue-change",
       "./web/start-memory"
     ],
     "cli": [

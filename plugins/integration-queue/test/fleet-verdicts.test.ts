@@ -12,7 +12,7 @@ import { makeLandingVerdicts, TimeoutRules, VerdictRules } from '../src/landing-
  */
 const main = 'aaaaaaaaaaaa'
 
-const fixture = (guarded: boolean) =>
+const fixture = (guarded: boolean, spare = false) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse('2026-12-13T12:00:00'))
     const fs = yield* FileSystem.FileSystem
@@ -28,7 +28,7 @@ const fixture = (guarded: boolean) =>
           }),
         )
       : Option.none()
-    const verdicts = makeLandingVerdicts({ ledger, guard, main })
+    const verdicts = makeLandingVerdicts({ ledger, guard, main, spare })
     const events = (seq: number) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.seq === seq).map(row => `${row.state} ${row.detail}`))
 
     return { ledger, verdicts, events }
@@ -143,6 +143,34 @@ describe('fleet verdicts', () => {
           `host-failed ${over}`,
           'refused gate over its budget alone: split the line or speed up the step it timed out at, then requeue (600 s budget, timed out at step system 560s, after landing what it had)',
         ])
+      }),
+    ),
+  )
+
+  it.effect('on a spare lander a host failure and a lone timeout requeue every time, and never count toward the three strikes', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(false, true)
+        const failed = verdicts.record({
+          output: 'VERDICT agent-imp-l-a HOST_FAILED ssh 255\n',
+          lines: lines.slice(0, 1),
+          pushWhy: '',
+          over: '',
+          lander: 'emi',
+        })
+        yield* failed
+        yield* failed
+        yield* failed
+        assert.deepStrictEqual(
+          yield* events(1),
+          Array.flatten(Array.makeBy(3, () => ['host-failed spare lander: ssh 255', 'queued requeued after a spare lander failed'])),
+        )
+        const over = 'gate over its 600 s budget, timed out at step system 560s, after landing what it had'
+        yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'emi' })
+        assert.deepStrictEqual(yield* events(2), [`host-failed spare lander: ${over}`, 'queued requeued after a spare lander failed'])
+        const { verdicts: main, events: after } = yield* fixture(false)
+        yield* main.record({ output: 'VERDICT agent-imp-l-a HOST_FAILED ssh 255\n', lines: lines.slice(0, 1), pushWhy: '', over: '', lander: 'h' })
+        assert.deepStrictEqual((yield* after(1)).at(-1), 'queued requeued after a host failure')
       }),
     ),
   )

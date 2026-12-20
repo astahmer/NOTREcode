@@ -11,7 +11,7 @@ import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Array, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type AttentionKind, inboxArchive, inInboxTab, inboxCounts, InboxItem, inboxList, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
-import { unreadInbox } from './inbox-feed.ts'
+import { settledInbox } from './inbox-feed.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
@@ -173,8 +173,8 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
   )
 }
 
-/** Any change to the person's inbox: the pill and an open list read again. */
-const watchInbox = unreadInbox.pipe(
+/** Any burst of changes to the person's inbox: the pill and an open list read again, once. */
+const watchInbox = settledInbox.pipe(
   Stream.map(() => BellMessage.Changed()),
   Stream.catchCause(() => Stream.empty),
 )

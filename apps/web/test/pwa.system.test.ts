@@ -52,7 +52,20 @@ describe('installable app (PWA)', () => {
               page.evaluate(() => navigator.serviceWorker.ready.then(registration => registration.active?.scriptURL ?? '')),
             )
             assert.match(script, /\/sw\.js$/)
+            // The worker never competes with the first paint: the page registers it only once it has loaded.
+            yield* Effect.promise(() =>
+              page.addInitScript(() => {
+                const container = navigator.serviceWorker
+                const register = container.register.bind(container)
+                container.register = (...args) => {
+                  document.documentElement.dataset['swRegisteredAt'] = document.readyState
+                  return register(...args)
+                }
+              }),
+            )
             yield* Effect.promise(() => page.reload())
+            const registeredAt = yield* Effect.promise(() => page.locator('html[data-sw-registered-at]').getAttribute('data-sw-registered-at', { timeout: 0 }))
+            assert.strictEqual(registeredAt, 'complete', 'the service worker registers after the load event, not during boot')
             yield* Effect.promise(() => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 0 }))
 
             // The cached shell is the page without its secret: no token meta tag, no token value.

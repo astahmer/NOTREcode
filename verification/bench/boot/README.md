@@ -14,11 +14,11 @@ a machine that gets busier during the pass moves both medians by the same amount
 node apps/cli/build.ts --no-web --out-dir /tmp/notre-f1f5/before
 # apply the change, build again
 node apps/cli/build.ts --no-web --out-dir /tmp/notre-f1f5/after
-node verification/bench/forge/f1-f5/measure-boot.ts \
+node verification/bench/boot/f1-f5/measure-boot.ts \
   --dist /tmp/notre-f1f5/after --label after \
   --compare /tmp/notre-f1f5/before --compare-label before \
   --runs 15 --pin 0-3 \
-  --output verification/bench/forge/f1-f5/results/f1-f5-2026-11-28.json
+  --output verification/bench/boot/f1-f5/results/f1-f5-2026-11-28.json
 ```
 
 Measured 2026-11-28 on the Linux box (16 threads, Node v24.22.3), Node bundle only: Bun is not installed there, so the
@@ -70,10 +70,10 @@ source files restored from `bcaeb858` (F1 only). So the delta is F5 alone.
 ```sh
 node apps/cli/build.ts --no-web            # after, base cd2503aa
 # revert the F5 files, build again         # control, same base
-node verification/bench/forge/f1-f5/measure-boot.ts \
+node verification/bench/boot/f1-f5/measure-boot.ts \
   --dist .tmp/f1f5/after --label after \
   --compare .tmp/f1f5/control --compare-label control \
-  --runs 15 --pin '' --output verification/bench/forge/f1-f5/results/f1-f5-macos-pinned.json
+  --runs 15 --pin '' --output verification/bench/boot/f1-f5/results/f1-f5-macos-pinned.json
 ```
 
 15 runs per command per variant, three warm-ups each, medians, alternating variants. Two independent passes were

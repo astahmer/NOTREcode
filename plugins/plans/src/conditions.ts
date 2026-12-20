@@ -1,4 +1,5 @@
 import { decideAsk } from '@notrecode/decide/contracts'
+import { guardsEval } from '@notrecode/guards/contracts'
 import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
 import { checksDone, checksRun } from '@notrecode/project-checks/contracts'
 import { type RunControl, awaitEvent, RunScope } from '@notrecode/runs/authoring'
@@ -8,7 +9,7 @@ import { type Condition, PlanKeys, type PlanRunInput, type Step } from './contra
 
 /**
  * What makes a step done, evaluated for one round: `Checks` runs the project's declared checks and reads the receipt,
- * `Judge` asks the decision seam, `Approval` parks on a person, `Event` waits for a `runs.signal` delivery. Each outcome
+ * `Guard` evaluates a stored guard with no model, `Judge` asks the decision seam, `Approval` parks on a person, `Event` waits for a `runs.signal` delivery. Each outcome
  * says whether the step is done and what to show for it — a receipt id, an approver, a reason — never a bare boolean.
  *
  * Two outcomes are not "the work failed": `Unavailable` is a condition this installation cannot run (no declared
@@ -56,6 +57,35 @@ const checksOutcome = (input: { readonly plan: PlanRunInput; readonly condition:
       const hint = 'hint' in error && typeof error.hint === 'string' ? error.hint : 'Read what the checks need with notre checks list, then continue the plan.'
       return Effect.succeed<ConditionOutcome>({ _tag: 'Unavailable', reason: `the checks could not run: ${describe(error)}`, hint })
     }),
+  )
+
+/**
+ * `met` passes; `unmet` fails with its residual; `unknown` fails with what could not be read, so the round runs and the
+ * guard is asked again, never passed on a guess. A guard that is gone or a guards plugin that is not loaded parks the step.
+ */
+const guardOutcome = (condition: Extract<Condition, { _tag: 'Guard' }>) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (!(yield* available(kernel, guardsEval.id)))
+      return {
+        _tag: 'Unavailable',
+        reason: 'the guards plugin is not loaded, so a Guard step cannot be decided',
+        hint: 'Load the guards built-in (notre plugins enable guards), then continue the plan with plans.extend.',
+      } satisfies ConditionOutcome
+    const verdict = yield* kernel.invoke(guardsEval, { id: condition.guardId })
+    const named = `guard ${verdict.guardId} r${verdict.revision}`
+    if (verdict.status === 'met') return { _tag: 'Passed', reason: `${named} is met`, receiptId: null } satisfies ConditionOutcome
+    const lines = verdict.status === 'unmet' ? verdict.residual : verdict.unresolved
+
+    return failed(`${named} is ${verdict.status}: ${lines.slice(0, 5).join('; ')}`, null)
+  }).pipe(
+    Effect.catch(error =>
+      Effect.succeed<ConditionOutcome>({
+        _tag: 'Unavailable',
+        reason: `the guard could not be evaluated: ${describe(error)}`,
+        hint: 'Read the guard with notre guards get, fix or recreate it, then continue the plan with plans.extend.',
+      }),
+    ),
   )
 
 /** A judge that answers anything but `pass` is not a pass: it is a fail with its reason, never a silent skip. */
@@ -181,6 +211,7 @@ export const evaluateCondition = (input: {
 }): Effect.Effect<ConditionOutcome, RunControl, RunScope | Kernel> => {
   const condition = input.step.condition
   if (condition._tag === 'Checks') return checksOutcome({ plan: input.plan, condition })
+  if (condition._tag === 'Guard') return guardOutcome(condition)
   if (condition._tag === 'Judge') return judgeOutcome({ plan: input.plan, step: input.step, condition, evidence: input.evidence })
   if (condition._tag === 'Approval') return approvalOutcome({ plan: input.plan, step: input.step, condition, attempt: input.attempt })
   return eventOutcome({ step: input.step, condition, timeout: timeoutOf({ step: input.step, condition }) })

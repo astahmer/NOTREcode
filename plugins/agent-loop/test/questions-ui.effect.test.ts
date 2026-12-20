@@ -134,6 +134,12 @@ const board: QuestionBoard = {
   settled: '',
 }
 
+/** The board `questions.board` reads once Ship on Friday is answered: the row no longer needs anyone. */
+const answeredBoard: QuestionBoard = {
+  ...board,
+  rows: rows.map((each): QuestionRow => (each.id === 'q:bbbbbbbb' ? { ...each, status: 'answered', needsPerson: false, mark: 'done' } : each)),
+}
+
 const empty: QuestionBoard = {
   viewer: 'person:alice',
   rows: [],
@@ -599,10 +605,10 @@ describe('Questions panel', () => {
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveAttribute('disabled', false)
         .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
-        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '' }))
+        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '', threadId: 't-1', callId: null }))
         .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
         .expectHas(LoadBoard.make({ thread: '' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: answeredBoard }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
     }),
@@ -624,26 +630,6 @@ describe('Questions panel', () => {
         .toHaveAttribute('aria-checked', 'false')
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveAttribute('disabled', '')
-    }),
-  )
-
-  it.effect('scene: an answered row leaves Open at the press, before questions.answer replies', () =>
-    Effect.gen(function* () {
-      const s = yield* opened()
-      s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
-        .resolve(questionsUrl.writing, undefined)
-        .expectMount(PluginComposer.Completion({}))
-        .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
-        .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
-        .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '' }))
-        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toBeAbsent()
-        // A read from before the answer landed keeps the row answered: the press is not undone by a stale board.
-        .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
-        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toBeAbsent()
     }),
   )
 
@@ -679,8 +665,6 @@ describe('Questions panel', () => {
         .resolve(questionsUrl.writing, undefined)
         .expectMount(PluginComposer.Completion({}))
         .click(Locator.attr('data-question-skip', 'q:bbbbbbbb'))
-        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toBeAbsent()
         .resolve(AnswerQuestion, QuestionsMessage.AnswerFailed({ id: 'q:bbbbbbbb', message: 'the question was withdrawn' }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toHaveAttribute('data-question-group', 'open')
@@ -701,10 +685,10 @@ describe('Questions panel', () => {
         .expect(Locator.attr('data-question-use-reply', 'm-42'))
         .toHaveText('Use this reply')
         .click(Locator.attr('data-question-use-reply', 'm-42'))
-        .expectHas(UseReplyCommand.make({ id: 'q:bbbbbbbb', messageId: 'm-42' }))
+        .expectHas(UseReplyCommand.make({ id: 'q:bbbbbbbb', messageId: 'm-42', threadId: 't-1', callId: null, selected: ['yes'], custom: '' }))
         .resolve(UseReplyCommand, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
         .expectHas(LoadBoard.make({ thread: '' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: answeredBoard }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
     }),

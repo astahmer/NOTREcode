@@ -57,6 +57,16 @@ const contentOf = (request: ModelRequest) =>
  */
 const router = (request: ModelRequest) => {
   const text = contentOf(request)
+  // A coordinator that only watches its children end: woken, it acknowledges and delegates nothing more.
+  if (text.includes('Watch breakers.')) return { text: ['noted'] }
+  // BREAKER fails its turn the way its latest task asks: a provider error, or a provider quota.
+  if (request.system?.includes('BREAKER') === true) {
+    const last = request.messages.findLast(message => message.role === 'user')
+    const asked = last === undefined ? '' : JSON.stringify(last.content)
+    if (asked.includes('quota')) return { fail: 'quota' as const }
+    if (asked.includes('crash')) return { fail: 'invalid-request' as const }
+    return { text: ['done: ok'] }
+  }
   // NESTED delegates once to a worker, then answers when that child reports back.
   if (request.system?.includes('NESTED') === true) {
     if (text.includes('Subagent result')) return { text: ['Inner handled.'] }
@@ -155,6 +165,7 @@ const session = <A, E>(
             { id: 'lead', model: 'scripted/default', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
             { id: 'nested', model: 'scripted/default', systemPrompt: 'NESTED: delegate to a worker, then answer.', tools: ['agent.delegate'] },
             { id: 'backgrounder', model: 'scripted/default', systemPrompt: 'BACKGROUNDER: start the job, then end.', tools: ['fixture.background'] },
+            { id: 'breaker', model: 'scripted/default', systemPrompt: 'BREAKER: answer, or fail as the task says.', tools: [] },
           ],
         }),
       ],
@@ -576,6 +587,72 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'a repeated agent.delegate (a retry after the caller timed out) returns the first children instead of starting them again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'retried' })
+            const delegate = (task: string) => kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [{ task, agent: 'holder', title: 'held' }] })
+            const first = yield* delegate('Task: hold the line')
+            const retried = yield* delegate('Task: hold the line')
+            assert.deepStrictEqual(retried, first)
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 1, 'the retry started no second child')
+            const other = yield* delegate('Task: hold another line')
+            assert.notStrictEqual(other.children[0]?.threadId, first.children[0]?.threadId, 'another task is another child')
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and starts two held subagent turns.
+    15_000,
+  )
+
+  // 2026-12-20: a delegate that failed part-way left children behind (some running, some rows with no run), so the
+  // caller's retry after the error spawned the same work again.
+  it.live(
+    'a failed agent.delegate leaves no children behind: the ones it started are stopped and their threads archived',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'half started' })
+            const failed = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [
+                  { task: 'Task: hold the line', agent: 'holder', title: 'held' },
+                  { task: 'Task: nobody runs this', agent: 'missing', title: 'missing' },
+                ],
+              })
+              .pipe(Effect.flip)
+            assert.include(failed.message, 'agent.run')
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 0, 'no child stays recorded')
+            const live = yield* kernel.invoke(runsList, { states: ['running', 'queued'] })
+            assert.lengthOf(
+              live.filter(run => run.threadId !== thread.id),
+              0,
+              'the child it started is stopped',
+            )
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and starts one held subagent turn.
     15_000,
   )
 
@@ -1450,10 +1527,10 @@ describe('a child nothing will wake', () => {
 })
 
 describe('a child nobody waits on', () => {
-  // 2026-12-19: archived children, and children whose runtime never started a run, woke their coordinator as
-  // "Subagent stalled (no run, idle 31 min)".
+  // 2026-12-19: archived children woke their coordinator as "Subagent stalled (no run, idle 31 min)". 2026-12-20: a
+  // child no run ever started for is told once, as never started, not as stalled (owner: every terminal child state wakes).
   it.live(
-    'is not reported as stalled when archived or when its runtime never started a run',
+    'is not reported when archived, and is reported once as never started when its runtime never started a run',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -1502,13 +1579,184 @@ describe('a child nobody waits on', () => {
             assert.lengthOf(yield* stallsOn(archivedParent.id), 0, 'an archived child is not reported as stalled')
             assert.strictEqual(yield* turnsOn(archivedParent.id), archivedTurns, 'nor does it wake its coordinator')
             assert.lengthOf(yield* stallsOn(runlessParent.id), 0, 'a child that never had a run is not reported as stalled')
-            assert.strictEqual(yield* turnsOn(runlessParent.id), 0, 'nor does it wake its coordinator')
+            const neverStarted = (yield* kernel.invoke(messagesList, { thread: runlessParent.id, limit: 50 })).messages
+              .map(textOf)
+              .filter(text => text.includes('### review — never started (no run in'))
+            assert.lengthOf(neverStarted, 1, 'but once as never started')
+            assert.include(neverStarted.join(''), runless.children[0]?.threadId ?? 'missing', 'naming the child')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [backgroundFixture, claudeRuntime(asked)],
           { stalledMinutes: stalledMillis / 60_000 },
         ).pipe(Effect.provideService(Tracer.Tracer, recording))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
+})
+
+describe('a child that ends badly wakes the thread that delegated it', () => {
+  // 2026-12-20, owner: "do u properly get notified when a subagent/child thread fails (for w/e reason)?"
+  const watching = (title: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const thread = yield* kernel.invoke(threadsCreate, { title })
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Watch breakers.' }] })
+      yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+
+      return thread.id
+    })
+  const delegateFrom = (thread: string, tasks: (typeof agentDelegate.input.Type)['tasks']) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel
+        .invoke(agentDelegate, { threadId: thread, tasks, wake: 'each' })
+        .pipe(Effect.provideService(CurrentInvocation, agent('agent:coordinator', { scope: { thread }, correlationId: `delegate-${thread}` }))),
+    )
+  const said = (thread: string, text: string, count: number) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.stream(messagesWatch, { thread }).pipe(
+        Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+        Stream.map(textOf),
+        Stream.filter(said => said.includes(text)),
+        Stream.take(count),
+        Stream.runCollect,
+        Effect.timeout('10 seconds'),
+      ),
+    )
+  const reportOn = (thread: string, heading: string) => Effect.map(said(thread, heading, 1), texts => texts.join('\n'))
+  // The coordinator answers "noted" to every turn: a second one is the turn a report woke.
+  const woken = (thread: string) => said(thread, 'noted', 2)
+
+  it.live(
+    'a child that fails on an error or a provider quota, or is interrupted, wakes its coordinator with its state and error',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* watching('breakers')
+            const made = yield* delegateFrom(parent, [
+              { task: 'Task: crash', agent: 'breaker', title: 'crash' },
+              { task: 'Task: hit the quota', agent: 'breaker', title: 'quota' },
+              { task: 'Task: hold the line', agent: 'holder', title: 'held' },
+            ])
+            assert.include(yield* reportOn(parent, '### crash — failed'), 'scripted invalid request')
+            assert.include(yield* reportOn(parent, '### quota — failed'), 'quota is exhausted')
+            const held = made.children.find(child => child.title === 'held')
+            yield* kernel.invoke(runsCancel, { runId: held?.runId ?? '', reason: 'the owner stopped it' })
+            assert.include(yield* reportOn(parent, '### held — cancelled'), 'the owner stopped it')
+            yield* woken(parent)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
+
+  // 2026-12-20, owner: a coordinator that stopped its own subagent already knows; anyone else's stop still wakes it.
+  it.live(
+    'a child its coordinator stopped is reported without waking the coordinator; one stopped by anyone else wakes it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* watching('stoppers')
+            const made = yield* delegateFrom(parent, [
+              { task: 'Task: hold the line', agent: 'holder', title: 'mine' },
+              { task: 'Task: hold the line', agent: 'holder', title: 'theirs' },
+            ])
+            const runOf = (title: string) => made.children.find(child => child.title === title)?.runId ?? ''
+            const cancelled = (runId: string) =>
+              kernel.stream(runsWatch, { runId }).pipe(
+                Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'cancelled'),
+                Stream.runHead,
+                Effect.timeout('10 seconds'),
+              )
+            const coordinator = agent('agent:coordinator', { scope: { thread: parent }, correlationId: 'stop-mine' })
+            yield* kernel.invoke(runsCancel, { runId: runOf('mine'), reason: 'not needed' }).pipe(Effect.provideService(CurrentInvocation, coordinator))
+            yield* kernel.invoke(runsCancel, { runId: runOf('theirs'), reason: 'the owner stopped it' })
+            yield* cancelled(runOf('mine'))
+            yield* cancelled(runOf('theirs'))
+
+            const mine = yield* kernel.invoke(delegationReport, { parentThreadId: parent, runIds: [runOf('mine')] })
+            assert.lengthOf(mine.reported, 1, 'its end is still posted')
+            assert.strictEqual(mine.runId, null, 'but the coordinator that stopped it is not woken')
+            const theirs = yield* kernel.invoke(delegationReport, { parentThreadId: parent, runIds: [runOf('theirs')] })
+            assert.isNotNull(theirs.runId, 'a stop by someone else wakes the coordinator')
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  // 2026-12-20: S1b's child (919494fe) reported `completed` mid-work, kept working in later turns, and its last turn
+  // failed: its row was reported and its trigger spent, so nothing woke the coordinator.
+  it.live(
+    'a later turn of a child that already reported, failing, wakes its coordinator with the failure',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* watching('later failure')
+            const made = yield* delegateFrom(parent, [{ task: 'Task: count', agent: 'breaker', title: 'later' }])
+            yield* reportOn(parent, '### later — completed')
+            yield* woken(parent)
+            const child = made.children[0]?.threadId ?? ''
+            yield* kernel.invoke(messagesSend, { thread: child, parts: [{ _tag: 'Text', text: 'Now crash, please.' }] })
+            const failed = yield* kernel.invoke(agentRun, { threadId: child, agent: 'breaker', wait: true })
+            assert.strictEqual(failed.state, 'failed')
+            const told = yield* reportOn(parent, '### later — failed')
+            assert.include(told, 'scripted invalid request')
+            assert.include(told, child)
+            // The first noted is the watching turn, the second the completed report's wake, the third this failure's.
+            yield* said(parent, 'noted', 3)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'a grandchild that ends under an archived parent wakes the root coordinator, naming the grandchild',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const root = yield* watching('root')
+            const middle = (yield* delegateFrom(root, [{ task: 'Task: hold the line', agent: 'holder', title: 'middle' }])).children[0]?.threadId ?? ''
+            const grand = (yield* delegateFrom(middle, [{ task: 'Task: hold the line', agent: 'holder', title: 'grand' }])).children[0]
+            yield* kernel.invoke(threadsArchive, { thread: middle })
+            yield* kernel.invoke(runsCancel, { runId: grand?.runId ?? '', reason: 'the keeper went away' })
+            const told = yield* reportOn(root, '### grand — cancelled')
+            assert.include(told, grand?.threadId ?? 'missing')
+            assert.include(told, 'the keeper went away')
+            yield* woken(root)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )
 })

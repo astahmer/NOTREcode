@@ -22,8 +22,8 @@ import { Effect, Stream } from 'effect'
  */
 const loadCloneDialog = () => import('@notrecode/workspace/clone-dialog')
 const loadAddMachineDialog = () => import('@notrecode/web-app/add-machine')
-const loadQueue = () => import('../views/queue-component.ts')
-const loadThreadContext = () => import('../views/thread-context-component.ts')
+const loadQueue = () => import('@notrecode/agent-loop/web/message-queue')
+const loadThreadContext = () => import('@notrecode/agent-loop/web/thread-context')
 const loadContextColumn = () => import('../views/context-column-component.ts')
 const CloneDialog = Component.lazy('CloneDialog', () => loadCloneDialog().then(module => module.CloneDialog))
 const AddMachineDialog = Component.lazy('AddMachineDialog', () => loadAddMachineDialog().then(module => module.AddMachineDialog))

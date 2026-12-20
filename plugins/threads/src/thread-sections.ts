@@ -73,6 +73,33 @@ const count = (input: { readonly facts: ReadonlyArray<SectionFacts & PlaceFacts 
   }
 }
 
+/** The most active subagents `threads.counts` names: a list past this is a fleet, not a glance. */
+const maxActiveSubagents = 100
+
+/**
+ * The subagents a turn works or waits on, at any depth, each with its ancestors root first: the list nests a subagent
+ * under its parent, so one whose parent is folded or not loaded drew nowhere while it ran (owner 2026-12-20). A parent
+ * archived or outside the read ends the chain at its id.
+ */
+const activeSubagents = (facts: ReadonlyArray<Pick<ThreadFacts, 'thread' | 'parent' | 'state'>>) => {
+  const parents = new Map(facts.map(each => [each.thread, each.parent]))
+  const ancestorsOf = (thread: string): ReadonlyArray<string> => {
+    const chain: Array<string> = []
+    const seen = new Set([thread])
+    let parent = parents.get(thread) ?? null
+    while (parent !== null && !seen.has(parent)) {
+      chain.unshift(parent)
+      seen.add(parent)
+      parent = parents.get(parent) ?? null
+    }
+    return chain
+  }
+  return facts
+    .filter(each => each.parent !== null && (each.state === 'working' || each.state === 'waiting'))
+    .slice(0, maxActiveSubagents)
+    .map(each => ({ thread: each.thread, ancestors: ancestorsOf(each.thread) }))
+}
+
 /** The run states a run has ended in: its thread's row no longer works or waits for it. */
 const ended: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
 
@@ -119,6 +146,7 @@ export class ThreadSections {
   static readonly sectionOf = sectionOf
   static readonly placeOf = placeOf
   static readonly count = count
+  static readonly activeSubagents = activeSubagents
   static readonly rowStateOfRun = rowStateOfRun
   static readonly runRowState = runRowState
   static readonly settledNow = settledNow

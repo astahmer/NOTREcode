@@ -21,6 +21,7 @@ import { Effect, Record, Schema, Stream } from 'effect'
 import { QuestionNames, QuestionState } from '../question-board.ts'
 import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
+import { AnswerOverlay } from './answer-overlay.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -81,6 +82,8 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   /** The params the panel was opened with: what the thread card pressed. */
   Opened: { thread: Schema.String, item: Schema.String },
   Loaded: { board: QuestionBoardSchema, threads: Schema.optionalKey(Schema.Array(ThreadRef)), now: Schema.optionalKey(Schema.Number) },
+  /** The board as every view of it draws it now: its last read with each pressed answer on top (`watched`). */
+  Watched: { board: QuestionBoardSchema },
   Failed: { message: Schema.String },
   Searched: { value: Schema.String },
   Filtered: { status: Group },
@@ -140,6 +143,9 @@ export class ReadOpening extends Command.Service<ReadOpening>()('questions-islan
   )
 }
 
+/** The `questions.board` input of a panel's scope: one thread's, or the person's own list. */
+const boardInput = (thread: string) => (thread === '' ? {} : { threadId: thread })
+
 /** One `questions.board` read: the thread the panel is pinned to, or the person's own list, with the titles rows name. */
 export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/LoadBoard', {
   args: { thread: Schema.String },
@@ -151,15 +157,15 @@ export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/Lo
       const client = yield* KernelClient
 
       const read = ({ thread }: { readonly thread: string }) => {
-        const input = thread === '' ? {} : { threadId: thread }
+        const input = boardInput(thread)
         const threads = client.invoke(threadsList, { includeArchived: true, limit: 200 }).pipe(
           Effect.map(page => page.threads.map(each => ({ id: each.id, title: each.title }))),
           Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
         )
         return Effect.all([
-          client
-            .invoke(questionsBoard, input)
-            .pipe(Effect.match({ onSuccess: board => ({ board, message: '' }), onFailure: error => ({ board: null, message: describeError(error) }) })),
+          AnswerOverlay.drawnRead(client, questionsBoard, input).pipe(
+            Effect.match({ onSuccess: board => ({ board, message: '' }), onFailure: error => ({ board: null, message: describeError(error) }) }),
+          ),
           threads,
         ]).pipe(
           Effect.map(([answer, titles]) =>
@@ -184,22 +190,37 @@ export const RememberQuestionFolds = Command.make('RememberQuestionFolds', { arg
 /** The question a row stands for: a row id is `q:<question id>`, and `questions.answer` takes the bare id. */
 const questionIdOf = (rowId: string): string => (rowId.startsWith('q:') ? rowId.slice('q:'.length) : rowId)
 
-/** One row's answer over the page's connection: the message the panel reads back, answered or failed with why. */
-export const answerRow = (
-  client: (typeof KernelClient)['Service'],
-  row: { readonly id: string; readonly selected: ReadonlyArray<string>; readonly custom: string },
-) => {
-  return client.invoke(questionsAnswer, QuestionAnswer.inputOf({ id: questionIdOf(row.id), draft: row })).pipe(
+/** A row's pressed answer, with where it was asked: the thread and the call whose card shows it settle with the panel. */
+const PressedRow = {
+  id: Schema.String,
+  selected: Schema.Array(Schema.String),
+  custom: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  callId: Schema.NullOr(Schema.String),
+}
+
+/** Where a row was asked, as its pressed answer names it. */
+const askedWhere = (row: QuestionRow | undefined) => ({ threadId: row?.threadId ?? null, callId: row?.anchor?.callId ?? null })
+
+/**
+ * `write` for one row, shown settled at once in every view of the question (`answerOptimistically`): the message the
+ * panel reads back, answered or failed with why.
+ */
+const answeringRow = <E>(client: (typeof KernelClient)['Service'], row: Schema.Struct.Type<typeof PressedRow>, write: Effect.Effect<unknown, E>) =>
+  AnswerOverlay.answerOptimistically({ client, answers: [{ ...row, id: questionIdOf(row.id) }], write }).pipe(
     Effect.match({
       onSuccess: () => QuestionsMessage.Answered({ id: row.id }),
       onFailure: error => QuestionsMessage.AnswerFailed({ id: row.id, message: describeError(error) }),
     }),
   )
-}
+
+/** One row's answer over the page's connection. */
+export const answerRow = (client: (typeof KernelClient)['Service'], row: Schema.Struct.Type<typeof PressedRow>) =>
+  answeringRow(client, row, client.invoke(questionsAnswer, QuestionAnswer.inputOf({ id: questionIdOf(row.id), draft: row })))
 
 /** `questions.answer`: the person's choice, or a skip with nothing chosen. */
 export class AnswerQuestion extends Command.Service<AnswerQuestion>()('questions-island/Answer', {
-  args: { id: Schema.String, selected: Schema.Array(Schema.String), custom: Schema.String },
+  args: PressedRow,
   success: QuestionsMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -213,20 +234,14 @@ export class AnswerQuestion extends Command.Service<AnswerQuestion>()('questions
 
 /** `questions.answer` with the reply the agent proposed: the one press that confirms it, never an agent's own. */
 export class UseReplyCommand extends Command.Service<UseReplyCommand>()('questions-island/UseReply', {
-  args: { id: Schema.String, messageId: Schema.String },
+  args: { ...PressedRow, messageId: Schema.String },
   success: QuestionsMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id, messageId }) =>
-        client.invoke(questionsAnswer, { id: questionIdOf(id), fromMessageId: messageId }).pipe(
-          Effect.match({
-            onSuccess: () => QuestionsMessage.Answered({ id }),
-            onFailure: error => QuestionsMessage.AnswerFailed({ id, message: describeError(error) }),
-          }),
-        )
+      return row => answeringRow(client, row, client.invoke(questionsAnswer, { id: questionIdOf(row.id), fromMessageId: row.messageId }))
     }),
   )
 }
@@ -588,8 +603,6 @@ const QuestionsModel = Schema.Struct({
   board: Schema.NullOr(QuestionBoardSchema),
   threads: Schema.Array(ThreadRef),
   drafts: Schema.Record(Schema.String, Draft),
-  /** Answers pressed that no read shows yet, by row id: the row reads as settled until the board agrees or the answer fails. */
-  pending: Schema.Record(Schema.String, Draft),
   open: Schema.Array(Schema.String),
   folded: Schema.Array(Schema.String),
   loaded: Schema.Boolean,
@@ -608,34 +621,6 @@ type QuestionsModel = typeof QuestionsModel.Type
 const QuestionsDef = Html.component({ name: 'Questions', model: QuestionsModel, message: QuestionsMessage, events: IslandEvents })
 
 const draftOf = (model: QuestionsModel, id: string): Draft => model.drafts[id] ?? { selected: [], custom: '' }
-
-/** A row as the pressed answer leaves it: settled at once, as thread-list draws a pending mark over its read. */
-const withPending = (question: QuestionRow, pending: Draft | undefined, viewer: string, now: number): QuestionRow => {
-  if (pending === undefined) return question
-  const skipped = pending.selected.length === 0 && pending.custom === ''
-  const custom = pending.custom === '' ? null : pending.custom
-  const text = [...pending.selected, ...(custom === null ? [] : [`“${custom}”`])].join(', ')
-  return {
-    ...question,
-    needsPerson: false,
-    status: skipped ? 'skipped' : 'answered',
-    mark: 'done',
-    answeredAt: now,
-    answer: {
-      kind: skipped ? 'none' : pending.selected.length > 0 ? 'choice' : 'text',
-      text,
-      selected: pending.selected,
-      custom,
-      by: viewer,
-      at: now,
-      messageId: null,
-    },
-  }
-}
-
-/** The pressed answers a read has not caught up with yet: a row the board still shows waiting keeps its pending answer. */
-const unsettled = (pending: Record.ReadonlyRecord<string, Draft>, board: { readonly rows: ReadonlyArray<QuestionRow> }): Record.ReadonlyRecord<string, Draft> =>
-  Record.filter(pending, (_, id) => board.rows.some(row => row.id === id && (row.needsPerson || row.status === 'open')))
 
 const toggled = (row: QuestionRow, draft: Draft, label: string): Draft => ({
   ...draft,
@@ -740,6 +725,12 @@ const seenRead = (model: QuestionsModel, rows: ReadonlyArray<QuestionRow>) => {
   return threads.length === 0 ? [] : [ReadThreadsSeen.make({ threads: threads.slice(0, 200) })]
 }
 
+/** The board of the panel's scope as every view draws it: a pressed answer anywhere settles its row here at once. */
+const watchBoard = ([thread]: readonly [string]) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(AnswerOverlay.watched(client, questionsBoard, boardInput(thread))))).pipe(
+    Stream.map(board => QuestionsMessage.Watched({ board })),
+  )
+
 /** The rows a panel pinned to a thread shows: that thread's own, whatever an older read still holds. */
 const scoped = (rows: ReadonlyArray<QuestionRow>, thread: string): ReadonlyArray<QuestionRow> =>
   thread === '' ? rows : rows.filter(row => row.threadId === null || row.threadId === thread)
@@ -751,7 +742,6 @@ export const QuestionsNoDeps = QuestionsDef.make({
       board: null,
       threads: [],
       drafts: {},
-      pending: {},
       open: [],
       folded: foldsStore.read(),
       loaded: false,
@@ -789,7 +779,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const tabTitle = tabTitleOf({ url: $.model.url, threads: threads ?? [] })
       // Opened on a thread without a row (a waiting run's Answer): the question that waits on the person opens expanded.
       const first = $.model.loaded || $.model.url.thread === '' || $.model.open.length > 0 ? undefined : board.rows.find(row => row.needsPerson)
-      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, error: '', tabTitle, pending: unsettled($.model.pending, board) }
+      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, error: '', tabTitle }
       const next = $.evolve(first === undefined ? read : { ...read, open: [first.id] }).run(...seenRead($.model, board.rows))
       return tabTitle === $.model.tabTitle ? next : next.emit(IslandEvents.TitleChanged({ title: tabTitle }))
     },
@@ -798,6 +788,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const next = $.evolve({ url, opening: '', tabTitle: '' }).run(questionsUrl.save(url), LoadBoard.make({ thread: '' }))
       return $.model.tabTitle === '' ? next : next.emit(IslandEvents.TitleChanged({ title: '' }))
     },
+    Watched: ($, { board }) => $.evolve({ board }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
     Searched: ($, { value }) => $.evolve({ url: { ...$.model.url, q: value } }).run(questionsUrl.save({ ...$.model.url, q: value })),
     Filtered: ($, { status }) => $.evolve({ url: { ...$.model.url, status } }).run(questionsUrl.save({ ...$.model.url, status })),
@@ -820,16 +811,15 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const draft = draftOf($.model, id)
       // A disabled Answer says why and does nothing: nothing chosen, nothing typed.
       if (!QuestionAnswer.ready(draft)) return $
-      return $.evolve({ pending: { ...$.model.pending, [id]: draft }, error: '' }).run(
-        AnswerQuestion.make({ id, selected: draft.selected, custom: draft.custom }),
-      )
+      const where = askedWhere($.model.board?.rows.find(each => each.id === id))
+      return $.evolve({ error: '' }).run(AnswerQuestion.make({ id, selected: draft.selected, custom: draft.custom, ...where }))
     },
     Skip: ($, { id }) =>
-      $.evolve({ pending: { ...$.model.pending, [id]: { selected: [], custom: '' } }, error: '' }).run(AnswerQuestion.make({ id, selected: [], custom: '' })),
+      $.evolve({ error: '' }).run(AnswerQuestion.make({ id, selected: [], custom: '', ...askedWhere($.model.board?.rows.find(each => each.id === id)) })),
     UseReply: ($, { id, messageId }) => {
-      const proposal = $.model.board?.rows.find(each => each.id === id)?.proposal
-      const pressed = { selected: proposal?.selected ?? [], custom: proposal?.custom ?? '' }
-      return $.evolve({ pending: { ...$.model.pending, [id]: pressed }, error: '' }).run(UseReplyCommand.make({ id, messageId }))
+      const row = $.model.board?.rows.find(each => each.id === id)
+      const pressed = { selected: row?.proposal?.selected ?? [], custom: row?.proposal?.custom ?? '' }
+      return $.evolve({ error: '' }).run(UseReplyCommand.make({ id, messageId, ...pressed, ...askedWhere(row) }))
     },
     OpenedLink: ($, { threadId, revision }) =>
       $.emit(IslandEvents.OpenPanel({ kind: 'vcs-history', params: threadId === '' ? { revision } : { threadId, revision } })),
@@ -839,15 +829,15 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const folded = $.model.folded.includes(key) ? $.model.folded.filter(each => each !== key) : [...$.model.folded, key]
       return $.evolve({ folded }).run(RememberQuestionFolds.make({ folded }))
     },
-    AnswerFailed: ($, { id, message }) => {
-      const { [id]: _rolledBack, ...pending } = $.model.pending
-      return $.evolve({ pending, error: message })
-    },
+    AnswerFailed: ($, { message }) => $.evolve({ error: message }),
     SawThreads: ($, { seen }) => $.evolve({ seen: { ...$.model.seen, ...Object.fromEntries(seen.map(each => [each.thread, each.at])) } }),
   },
-  subscriptions: () => [Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values))))],
+  subscriptions: $ => [
+    Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values)))),
+    Subscription.make('board', [$.model.url.thread] as const, watchBoard),
+  ],
   view: (h, model) => {
-    const rows = scoped(model.board?.rows ?? [], model.url.thread).map(row => withPending(row, model.pending[row.id], model.board?.viewer ?? '', model.now))
+    const rows = scoped(model.board?.rows ?? [], model.url.thread)
     const scopeTitle = model.url.thread === '' ? '' : (model.threads.find(thread => thread.id === model.url.thread)?.title ?? 'This thread')
     const matches = matching(rows, model.url)
     const shown = matches.filter(row => groupOf(row) === model.url.status)

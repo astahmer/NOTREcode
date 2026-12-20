@@ -370,8 +370,8 @@ Inventory against `main@origin` `2f6c24d3`, 2026-12-19. Numbers: `.tmp/sync-engi
 | Slice | State | Proof, or what is missing |
 | --- | --- | --- |
 | S0 | partial | Landed: caller-kind split and hourly totals `d7aa4bbb`, `until` window `ee50b968` (`plugins/observability/test/analytics.test.ts`); recorder `fad2b6a9`, `acaec7d6`. Missing: split by channel and calling span; `verification/bench/web-traffic` budget judge over the Targets table |
-| S1 | landed | `bd8f53b4` keys + `invalidates`, `41f127d2` `maxAge`, `1ad141dc` overlays, `95165984` + `52379915` linger (`kept-streams.ts` deleted), `8171ea82` remembered answer, `a692f03f`, `1de5d04b`, `318c9130` (`packages/transport/test/client-coalesce.test.ts`). No operation declares `invalidates` yet |
-| S1b | partial | `87acf0bf` settles the Questions row at the press, inside the panel (`plugins/agent-loop/test/questions-ui.effect.test.ts`); no caller of the transport `optimistic` yet, so the card and inbox count do not follow |
+| S1 | landed | `bd8f53b4` keys + `invalidates`, `41f127d2` `maxAge`, `1ad141dc` overlays, `95165984` + `52379915` linger (`kept-streams.ts` deleted), `8171ea82` remembered answer, `a692f03f`, `1de5d04b`, `318c9130` (`packages/transport/test/client-coalesce.test.ts`). `questions.answer` is the first operation to declare `invalidates` (S1b) |
+| S1b | landed | `l-sync-s1b-optimistic-answers`: the Questions panel, the thread's question card and its waiting form answer through the transport `optimistic` overlay and settle at the press, back with the refusal on a failed answer (`plugins/agent-loop/test/answer-overlay.test.ts`, real kernel behind a real socket); `questions.answer` invalidates `questions.*` and `inbox.*` only. The inbox count is not guessed (the page cannot know whether the row was unread): it reads again |
 | S1c | partial | `a3f6498c` writes on every edit and renames a lost `@Image` (`apps/web/test/draft-saved-on-edit.test.ts`), `37d16336`, `9e916109`. Missing: the scratch serve restart + reload check; the server draft as source of truth stays `PREFERRED` |
 | S2 | partial, rest deferred | `1de5d04b`, `3b42b959` one catalog read per kernel generation, `ff51475e` onboarding reads the catalog on show (`packages/transport/test/client-coalesce.test.ts`, `plugins/plugin-manager/test/onboarding.effect.test.ts`). No `ifGeneration` / `NotModified` / Cache Storage |
 | S3 | partial, rest deferred | Pushes instead of polls: `edde95ad` watchtower, `24a9f7c4` + `c17762af` processes, `ac06c7ff` + `aa67d435` installation, `1f3b3058` fleet, `13e182da` budgets, `1ac73ce9` accounts, `f5affa9d` status lines, `24d6461d` 5 min fallback, `8e0ba2d4` counts (`plugins/watchtower/test/watch.test.ts`, `plugins/budgets/test/status-item-watch.test.ts`, `packages/web-plugin/test/query-answers.test.ts`). Left: `host.metrics` (owner P2), `keepAwake.status`, `inbox.counts`; no server-side conflation |
@@ -381,4 +381,4 @@ Inventory against `main@origin` `2f6c24d3`, 2026-12-19. Numbers: `.tmp/sync-engi
 | S7 | deferred | Nothing landed |
 | S8 | deferred | Nothing landed |
 
-Next, small and paying: S1b on the transport overlay, the S0 budget judge, the S1c restart check.
+Next, small and paying: the S0 budget judge, the S1c restart check, then the next writes onto the overlay (archive, rename, mark read).

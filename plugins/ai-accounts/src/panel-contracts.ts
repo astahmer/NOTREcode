@@ -12,6 +12,7 @@ import {
   AccountView,
   Count,
   InvalidAccount,
+  Label,
   Millis,
 } from './contracts.ts'
 
@@ -26,7 +27,7 @@ export const accountsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), or limits an API-key account to named models (`models`). Reverse by calling it again with the old value. Runs only when the user asked.",
+    "Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))).annotate({
@@ -37,6 +38,10 @@ export const accountsUpdate = defineOperation({
     }),
     models: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))).annotate({
       description: 'Only these `<provider>/<model>` ids; null allows every model again.',
+    }),
+    labels: Schema.optionalKey(Schema.Array(Label)).annotate({
+      description:
+        'The labels the account carries, replacing the current ones. `council` keeps it for councils: routing skips it unless a request asks for that label.',
     }),
   }),
   output: Account,

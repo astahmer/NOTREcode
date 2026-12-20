@@ -10,7 +10,7 @@ import {
   type AliasClash,
   type AliasClaim,
 } from '@notrecode/runtime-contracts/cli-aliases'
-import type { CliVerdict } from '@notrecode/runtime-contracts/cli-naming'
+import type { CliVerdict } from '@notrecode/runtime-contracts/exposure-presentation'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 

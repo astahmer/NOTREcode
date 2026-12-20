@@ -205,6 +205,59 @@ describe('warm Claude Code sessions', () => {
     }),
   )
 
+  // 2026-12-19 18:17: twelve retried turns resent a message their resumed session already held; claude completed each
+  // without a turn (resume-same-uuid.ndjson), and each run stayed running, its session answering, past every restart.
+  live('a turn resending a message its resumed session already holds settles, and its session can be reaped', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const path = yield* Path.Path
+      const spawns = path.join(path.dirname(dirs.home), 'spawns.log')
+      const inputs = path.join(path.dirname(dirs.home), 'inputs.log')
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: spawns, FAKE_WARM_INPUTS: inputs, FAKE_WARM_HELD: inputs })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true, claudeIdleMs: 200 } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'resent' })
+          const first = yield* turn(thread.id, 'answered once')
+          assert.strictEqual(first.state, 'completed', first.reason ?? '')
+          yield* sessionsOf(dirs.home).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* Effect.forkChild(
+            kernel.invoke(runsStart, {
+              kind: 'agent.external.claude-code',
+              runId: 'resent-run',
+              input: Schema.decodeUnknownSync(ExternalTurnInput)({
+                ...Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(first.input),
+                sessionId: 'warm-1',
+              }),
+              threadId: thread.id,
+            }),
+          )
+          const resent = yield* kernel
+            .invoke(runsGet, { runId: 'resent-run' })
+            .pipe(
+              Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 100 }),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: run => run.state !== 'queued' && run.state !== 'running' }),
+              Effect.timeout('15 seconds'),
+            )
+          assert.strictEqual(resent.state, 'failed')
+          assert.include(resent.reason ?? '', 'already holds')
+          yield* sessionsOf(dirs.home).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }),
+            Effect.timeout('15 seconds'),
+          )
+        }),
+      )
+      const started = yield* spawnsOf(spawns)
+      assert.lengthOf(started, 2)
+      assert.include(started[1] ?? '', '--resume warm-1', 'the resent turn ran on a claude that resumed the session')
+    }),
+  )
+
   live('over the warm-idle cap the least recently used idle session stops before a new one starts', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

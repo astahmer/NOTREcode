@@ -103,6 +103,11 @@ export const ThreadCounts = Schema.Struct({
     idle: Schema.Number,
     done: Schema.Number,
   }),
+  /**
+   * The subagents a turn works or waits on, at any depth, with their ancestors root first (at most 100): the list draws
+   * them under Active, where a folded or unloaded parent hid them.
+   */
+  activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
 })
 
 export const threadsCounts = defineOperation({
@@ -110,7 +115,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none). `project` counts that project's threads only. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only. Read-only.",
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }),
     open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({

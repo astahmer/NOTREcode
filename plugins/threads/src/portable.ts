@@ -96,7 +96,7 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: { re
   const read = yield* kernel.invoke(threadsPlacementFacts, input.project === undefined ? {} : { project: input.project })
   yield* Effect.annotateCurrentSpan({ threads: read.facts.length })
 
-  return ThreadSections.count({ facts: read.facts, open: input.open })
+  return { sections: ThreadSections.count({ facts: read.facts, open: input.open }), activeSubagents: ThreadSections.activeSubagents(read.facts) }
 })
 
 /**
@@ -500,7 +500,7 @@ export const makePortableThreadsPlugin = (
                 working: 0,
                 attention: 0,
                 settleAfter: settleMillis,
-                sections: yield* sectionCounts({ project: input.project, open: input.open ?? [] }),
+                ...(yield* sectionCounts({ project: input.project, open: input.open ?? [] })),
               }
             }),
         }),

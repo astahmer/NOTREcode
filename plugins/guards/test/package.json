@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",

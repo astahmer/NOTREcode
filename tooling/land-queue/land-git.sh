@@ -494,15 +494,17 @@ RERUN_ALONE=${LAND_RERUN_ALONE:-}
 # A known flake costs no rerun (2026-12-13, owner cut 9): the flake log already recorded this exact test id failing in a
 # gate and passing alone, so a line that did not touch that test file meets the same test again without paying the 30-120 s
 # rerun inside its gate (82 rerun events in three days; 14 refusals carried flaky>0). It is still written to flakes.txt
-# again, naming today's line, so it keeps being fixed or quarantined; only an id whose file the LINE changed, or a row
-# older than LAND_FLAKE_DAYS (7), still reruns. LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
+# again, naming today's line, so it keeps being fixed or quarantined; only an id whose file the LINE changed, a tree guard
+# (the floor's guards read every file a line can change: agents-md's link check met lines dropping a linked README six times
+# in three days and was waved through as "known" each time), or a row older than LAND_FLAKE_DAYS (7), still reruns.
+# LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
 FLAKE_DAYS=${LAND_FLAKE_DAYS:-7}
 known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (inside the window, file untouched) to flaky
   local cut
   [ "${LAND_KNOWN_FLAKES:-1}" = off ] && return 0
   [ -f "$FLAKES" ] || return 0
   cut=$(date -v-"${FLAKE_DAYS}"d '+%F' 2>/dev/null || date -d "${FLAKE_DAYS} days ago" '+%F' 2>/dev/null) || return 0
-  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS
+  lander known-flaky "$FLAKES" "$G" "$1" "$cut" $TESTS $(cat "$G/floor.files" 2>/dev/null)
 }
 
 # F1's decision, shadow only (2026-12-14): the gate's own vitest run and its rerun each leave vitest's JSON report beside
@@ -717,8 +719,8 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
   lander host-verdict "$n" "$why" "$G"
 }
 # M3's shadow (refusal-drop, `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
-# comparison would decide beside the gate's own verdict. It never changes a refusal — rc 3 (unknown) keeps today's
-# behaviour, exactly as the module documents — and the note says pass, refuse or unknown with its counts, so the day's
+# comparison decides beside the gate's own verdict. A pass excuses the step in gates(); rc 3 (unknown) keeps today's
+# behaviour, exactly as the module documents, and the note says pass, refuse or unknown with its counts, so the day's
 # refusals can be measured for flips. The base is origin/main's sha, whose diagnostics main-check wrote; the candidate is
 # the step's own log (raw, or the result cache's wrapper, which the module unwraps).
 static_shadow() { # static_shadow <step>...
@@ -735,15 +737,20 @@ static_shadow() { # static_shadow <step>...
     echo "no m3 shadow: $BASE and origin/main cannot be resolved in $R" >>"$G/static-shadow.log"
     return 0
   fi
+  # main-check records only the shas it finished, a push or more behind the tip: the nearest record on main's
+  # first-parent chain decides (LAND_STATIC_CHAIN commits deep), and the answer names the sha it read.
+  local chain
+  chain=$(git -C "$R" rev-list --first-parent --max-count="${LAND_STATIC_CHAIN:-30}" "$base" 2>/dev/null | paste -sd, -)
+  [ -n "$chain" ] || chain=$base
   for n in "$@"; do
     [ -f "$G/$n.log" ] || continue
-    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$base" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
+    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$chain" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
     lander static-shadow-record "$n" "$?" "$G" "$(date '+%F %T')"
   done
   return 0
 }
 # red_line <step> → the one line a refusal names that red step by: a test gate's failing id or triage counts (with F1's
-# flake shadow), another step's first FAIL or error line (with M3's static shadow). The shadows never change the red.
+# flake shadow), another step's first FAIL or error line (with M3's static answer). The flake shadow never changes the red.
 red_line() { lander red-line "$1" "$G"; }
 gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set otherwise
   rm -rf "$G"; mkdir -p "$G"; GATESTART=$(date +%s); load_cap
@@ -1003,18 +1010,22 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # A red only a generator can explain is repaired, not refused (see derived_fix above).
   DERIVEDNOTE=""
   derived_owned && derived_fix
-  # M3's shadow (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the
-  # gate's own, after the derived repair so it reads the logs the verdict reads. It changes no verdict (shadow rollout).
-  local m3_steps
+  # M3 (refusal-drop): every static step this gate ran red gets the comparison's answer logged beside the gate's own,
+  # after the derived repair so it reads the logs the verdict reads. A pass means every finding was already on main's
+  # record, so the step is excused below; unknown and refuse keep the refusal. LAND_STATIC_DIFF=shadow only logs.
+  local m3_steps excused=""
   m3_steps=$(lander static-shadow-steps "$G")
   [ -n "$m3_steps" ] && static_shadow $m3_steps
+  if [ "${LAND_STATIC_DIFF:-enforce}" != shadow ]; then
+    for n in $m3_steps; do [ "$(cat "$G/$n.m3.rc" 2>/dev/null)" = 0 ] && grep -q "^static-diff $n: pass" "$G/$n.m3" 2>/dev/null && excused="${excused:+$excused,}$n"; done
+  fi
   verdict_notes
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
   # Per-file test hits are a count in the vitest report, not a `hit` line: a gate that serves unchanged files says so.
   THITS=$(lander cache-hits "$G/tests.cache.json" 2>/dev/null || echo 0)
   [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(lander cache-hits "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null))"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
@@ -1026,6 +1037,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   for n in typecheck lint fmt regen map features tests system; do
     [ -f "$G/$n.killed" ] && continue  # ended by fail_fast: its red is the cheap step's, named below
     [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] || continue
+    case ",$excused," in *",$n,"*) continue ;; esac
     red=$(red_line "$n")
     REDS="${REDS:+$REDS,}$n"
     FAILLINE="${FAILLINE:+$FAILLINE | also red $n: }$red"

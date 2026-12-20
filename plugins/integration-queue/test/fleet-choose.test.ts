@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option } from 'effect'
-import { choosePass, ChooseRules, DownRules } from '../src/landing-choose.ts'
+import { choosePass, ChooseRules, DownRules, SpareRules } from '../src/landing-choose.ts'
 
 /**
  * Dispatch, lander choice (integration-queue-step2 S8b): `choose_pass` without the `local` last resort, on fake checks.
@@ -17,6 +17,7 @@ const input = {
 
 const checks = (overrides: {
   down?: ReadonlyArray<string>
+  disabled?: ReadonlyArray<string>
   drift?: Record<string, string>
   busy?: ReadonlyArray<string>
   canary?: ReadonlyArray<string>
@@ -29,6 +30,7 @@ const checks = (overrides: {
     events,
     checks: {
       down: (host: string) => Effect.succeed((overrides.down ?? []).includes(host)),
+      disabled: (host: string) => Effect.succeed((overrides.disabled ?? []).includes(host)),
       drift: (host: string) => Option.fromNullishOr(overrides.drift?.[host]),
       busy: (host: string) => Effect.succeed((overrides.busy ?? []).includes(host)),
       canary: (host: string) => Effect.succeed(!(overrides.canary ?? []).includes(host)),
@@ -79,5 +81,20 @@ describe('fleet choose', () => {
     assert.isFalse(DownRules.holds(mark, 1797491057 + 300, 300))
     assert.isFalse(DownRules.holds(mark, 1797514695, 300), 'the m1-perso mark of 2026-12-17, six hours on')
     assert.isFalse(DownRules.holds('garbage', 1797491057, 300))
+  })
+
+  it.effect('skips a spare lander that disabled itself', () =>
+    Effect.gen(function* () {
+      const chosen = yield* choosePass({ ...input, quiet: true }, checks({ disabled: ['host-a'] }).checks)
+      assert.deepStrictEqual(chosen, { lander: Option.some('host-b'), skips: ['host-a (disabled: spare lander failed 2 times in 24 h)'] })
+    }),
+  )
+
+  it('counts a spare lander failures inside 24 h only, so a second crash a day later does not disable it', () => {
+    const now = 1797800000
+    assert.strictEqual(SpareRules.recent(`${String(now - 3600)} lander emi answered nothing (ssh 255)\n`, now), 1)
+    assert.strictEqual(SpareRules.recent(`${String(now - 90_000)} old\n${String(now - 60)} new\n`, now), 1)
+    assert.strictEqual(SpareRules.recent(`${String(now - 600)} a\n${String(now - 60)} b\n`, now), SpareRules.limit)
+    assert.strictEqual(SpareRules.recent('garbage\n\n', now), 0)
   })
 })

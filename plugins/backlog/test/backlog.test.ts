@@ -95,6 +95,19 @@ describe('items', () => {
             item.id,
           )
 
+          // Owner 2026-12-19: a thread's header chip read `backlog.list {limit: 1000}` (824 kB) to find the item linking it.
+          const attempted = yield* kernel.invoke(backlogGet, { id: blocker.id })
+          yield* kernel.invoke(backlogUpdate, {
+            id: blocker.id,
+            addLinks: [{ type: 'thread', target: 't1', relation: 'attempt' }],
+            expectedRevision: attempted.item.revision,
+          })
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(backlogList, { thread: 't1' })).items.map(each => each.id),
+            [blocker.id],
+            'a thread names only the items that link it',
+          )
+
           const badColumn = yield* Effect.flip(kernel.invoke(backlogMove, { id: item.id, status: 'nowhere' }))
           assert.strictEqual(badColumn._tag, 'ItemInvalid')
           const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(backlogRemove.id, { id: item.id, confirm: false }))

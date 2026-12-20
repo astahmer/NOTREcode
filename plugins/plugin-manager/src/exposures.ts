@@ -1,6 +1,6 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
-import type { RenderSpec } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 
 /**
  * The lines every channel prints for `installation.updates` and `installation.fetchUpdates`: the checkout this

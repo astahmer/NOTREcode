@@ -99,7 +99,7 @@ export const piRuntime = (options: ExternalRuntimeOptions = {}) =>
 export const antigravityRuntime = (options: ExternalRuntimeOptions = {}) =>
   externalAgentPlugin({
     id: antigravityAgentId,
-    description: 'Google Antigravity through `agy -p --output-format stream-json`, resuming its conversation per thread and running in the thread workspace.',
+    description: 'Google Antigravity through `agy -p --output-format stream-json`, resuming its session per thread and running in the thread workspace.',
     protocol: antigravityProtocolId,
     ...options,
   })

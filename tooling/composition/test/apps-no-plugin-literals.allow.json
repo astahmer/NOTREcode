@@ -28,7 +28,6 @@
     "apps/web/src/web/shell/shell-subscriptions.ts": 1,
     "apps/web/src/web/views/id-picker-component.ts": 3,
     "apps/web/src/web/views/palette-component.ts": 1,
-    "apps/web/src/web/views/palette-tool-catalog.ts": 2,
-    "apps/web/src/web/views/thread-context-component.ts": 1
+    "apps/web/src/web/views/palette-tool-catalog.ts": 2
   }
 }

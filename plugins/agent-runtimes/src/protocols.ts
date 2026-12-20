@@ -592,7 +592,14 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
     ? []
     : [
         '--mcp-config',
-        JSON.stringify({ mcpServers: { [gateway.name]: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } } }),
+        JSON.stringify({
+          mcpServers: {
+            [gateway.name]:
+              gateway.http === undefined
+                ? { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env }
+                : { type: 'http', url: gateway.http.url, headersHelper: gateway.http.headersHelper },
+          },
+        }),
         '--allowedTools',
         `mcp__${gateway.name}`,
         ...(gateway.shellHook === undefined ? [] : ['--settings', JSON.stringify(claudeShellHookSettings(gateway.shellHook))]),

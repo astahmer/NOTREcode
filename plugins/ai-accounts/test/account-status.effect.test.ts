@@ -149,6 +149,26 @@ describe('the status bar account chips', () => {
     }),
   )
 
+  // Owner 2026-12-19, :7340: accounts.list took 15 to 40 s while a quota reading moved every few seconds, and each change
+  // restarted the read, so 24 of 27 reads were cancelled before they answered.
+  it.effect('story: a change while the chips are being read waits for that answer, then reads once more', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.resolve(RefreshAccounts, loaded([chip()]))
+      s.resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+      s.send(AccountStatusMessage.Refreshed())
+        .expectHas(LoadAccounts.make({ edits: 0 }))
+        .keepPending(LoadAccounts)
+      s.send(AccountStatusMessage.Refreshed())
+      s.send(AccountStatusMessage.Refreshed())
+      s.resolve(LoadAccounts, loaded([chip()]))
+      s.expectHas(LoadAccounts.make({ edits: 0 }))
+      s.resolve(LoadAccounts, loaded([chip({ working: 1 })]))
+      assert.strictEqual(s.model.chips[0]?.working, 1)
+    }),
+  )
+
   // Idle 5 min on 0f3a73ee: 7 accounts.refresh, 4 of them re-reading nothing yet sending the whole list back.
   it.effect('scene: a minute tick asks accounts.refresh only once the server says a reading is due', () =>
     Effect.gen(function* () {
@@ -363,6 +383,7 @@ describe('the status bar account chips', () => {
       pick('pin').expectHas(SavePrefs.make({ prefs: { order: [], pinned: ['codex-default'], hidden: [], shortNames: false } }))
       s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
       s.resolve(SavePrefs, AccountStatusMessage.Refreshed())
+      s.resolve(LoadAccounts, loaded([chip()]))
       s.resolve(LoadAccounts, loaded([chip()]))
       assert.deepStrictEqual(s.model.prefs, { order: [], pinned: ['codex-default'], hidden: [], shortNames: false })
     }),

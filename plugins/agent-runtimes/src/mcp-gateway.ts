@@ -1,6 +1,6 @@
 import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { Host, type HostShape } from '@notrecode/host'
-import { Context, Effect } from 'effect'
+import { Context, Effect, type FileSystem, Option, Schema } from 'effect'
 
 /**
  * The MCP server each local CLI turn is handed (t3code's MCP gateway): absent by default, so a runtime nobody configured
@@ -64,6 +64,14 @@ const gatewayCore = [
   'usage.thread',
 ]
 
+const gatewayExposed = ['mcp.*']
+const gatewayExcluded = ['mcp.servers.*', 'mcp.approvals.*']
+
+/** The header the serve's `/mcp` reads a forwarded caller's claim from (`forwardedCallerHeader` in `@notrecode/mcp`). */
+const forwardedCallerHeader = 'x-notrecode-forwarded-caller'
+
+const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String })))
+
 /** One word for `sh`: bare when it is plainly safe, single-quoted otherwise. */
 const shellQuote = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
@@ -116,21 +124,25 @@ export class McpGatewayServers {
     readonly host: Pick<HostShape, 'execPath' | 'script'>
     /** Also hand the CLI's own shell tool the `shell.guard` hook (`McpGatewayServer.shellHook`). */
     readonly shellHook?: boolean
+    /** Hand a CLI that speaks Streamable HTTP the serve's own `/mcp` (`McpGatewayServer.overHttp`). */
+    readonly overHttp?: boolean
   }): McpGatewayServer {
     const serve = [
       'mcp',
       'serve',
-      '--expose',
-      'mcp.*',
-      '--exclude',
-      'mcp.servers.*',
-      '--exclude',
-      'mcp.approvals.*',
+      ...gatewayExposed.flatMap(id => ['--expose', id]),
+      ...gatewayExcluded.flatMap(id => ['--exclude', id]),
       ...gatewayCore.flatMap(id => ['--core', id]),
     ]
     const entry = options.host.script
     const notre = entry === undefined || !/\.(?:[cm]?[jt]s)$/u.test(entry) ? [options.host.execPath] : [options.host.execPath, entry]
-    const server = { name: 'notrecode', command: options.host.execPath, args: [...notre.slice(1), ...serve], env: { NOTRECODE_HOME: options.home } }
+    const server = {
+      name: 'notrecode',
+      command: options.host.execPath,
+      args: [...notre.slice(1), ...serve],
+      env: { NOTRECODE_HOME: options.home },
+      ...(options.overHttp === true ? { overHttp: true } : {}),
+    }
     if (options.shellHook !== true) return server
     // The same line for every turn of this installation: Codex trusts a hook by the hash of its command, so a thread or run
     // id in it would ask for trust again on each turn. The guard is installation-wide and needs neither.
@@ -139,7 +151,7 @@ export class McpGatewayServers {
   }
 
   /** `for` the CLI this process runs as. */
-  static of(home: string, options: { readonly shellHook?: boolean } = {}): Effect.Effect<McpGatewayServer> {
+  static of(home: string, options: { readonly shellHook?: boolean; readonly overHttp?: boolean } = {}): Effect.Effect<McpGatewayServer> {
     return Effect.map(Host, host => McpGatewayServers.for({ home, host, ...options }))
   }
 
@@ -151,5 +163,45 @@ export class McpGatewayServers {
   static forTurn(gateway: McpGatewayServer, turn: { readonly threadId: string; readonly runId?: string }): McpGatewayServer {
     const env = { ...gateway.env, NOTRE_THREAD_ID: turn.threadId }
     return { ...gateway, env: turn.runId === undefined ? env : { ...env, NOTRE_RUN_ID: turn.runId } }
+  }
+
+  /**
+   * An `overHttp` gateway pointed at the serve `served` (`<home>/servers/served.json`) records, on loopback: the CLI
+   * then posts to it itself, with the headers the stdio forwarder would send (`plugins/mcp/src/forward.ts`), instead of
+   * spawning `notre mcp serve` per session. The token is read when the CLI connects, so it never reaches the CLI's argv.
+   * Unchanged (stdio) when the gateway is not `overHttp` or no address can be read.
+   */
+  static reach(
+    gateway: McpGatewayServer,
+    turn: { readonly served: string | undefined; readonly project: string; readonly threadId: string },
+  ): McpGatewayServer {
+    if (gateway.overHttp !== true || turn.served === undefined) return gateway
+    const served = decodeServed(turn.served)
+    if (Option.isNone(served)) return gateway
+    const url = new URL(served.value.url)
+    if (url.hostname === '0.0.0.0' || url.hostname === '[::]') url.hostname = '127.0.0.1'
+    const claim = encodeURIComponent(
+      JSON.stringify({ scope: { project: turn.project, thread: turn.threadId }, include: gatewayExposed, exclude: gatewayExcluded, core: gatewayCore }),
+    )
+    const headersHelper = [
+      `read -r t < ${shellQuote(`${gateway.env.NOTRECODE_HOME}/secrets/SERVER_OWNER`)} || exit 1`,
+      `printf '{"authorization":"Bearer %s","${forwardedCallerHeader}":"%s"}\\n' "$t" ${shellQuote(claim)}`,
+    ].join('\n')
+    return { ...gateway, http: { url: `${url.origin}/mcp`, headersHelper: `/bin/sh -c ${shellQuote(headersHelper)}` } }
+  }
+
+  /** `reach` with the serve record this gateway's home holds, read now. */
+  static reachFrom(
+    fileSystem: FileSystem.FileSystem,
+    gateway: McpGatewayServer,
+    turn: { readonly project: string; readonly threadId: string },
+  ): Effect.Effect<McpGatewayServer> {
+    if (gateway.overHttp !== true) return Effect.succeed(gateway)
+    return Effect.all({
+      served: fileSystem.readFileString(`${gateway.env.NOTRECODE_HOME}/servers/served.json`).pipe(Effect.option),
+      project: fileSystem.realPath(turn.project).pipe(Effect.orElseSucceed(() => turn.project)),
+    }).pipe(
+      Effect.map(read => McpGatewayServers.reach(gateway, { served: Option.getOrUndefined(read.served), project: read.project, threadId: turn.threadId })),
+    )
   }
 }

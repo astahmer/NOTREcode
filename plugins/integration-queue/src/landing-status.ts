@@ -133,7 +133,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     const lander = Option.getOrElse(yield* read('lander'), () => 'none\n').trim() || 'none'
     const skipped = Option.getOrElse(yield* read('lander.skipped'), () => '').trim()
     const lanes: Array<string> = []
-    for (let n = 1; n <= Math.min(2, input.lanes); n++) {
+    for (let n = 1; n <= input.lanes; n++) {
       const text = yield* read(`lane${String(n)}`)
       if (Option.isSome(text)) lanes.push(LandingStatusView.lane(n, text.value, now))
     }

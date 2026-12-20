@@ -54,6 +54,7 @@
 // is up the shell is sized to what the person can see (`--app-height`, `data-keyboard`) and the page scroll is undone.
 ;(() => {
   try {
+    // oxlint-disable-next-line antislop/no-passthrough-variable -- narrowing: the listeners below close over the non-null viewport
     const view = visualViewport
     if (!/iPhone|iPod/.test(navigator.userAgent) || !view) return
     const root = document.documentElement

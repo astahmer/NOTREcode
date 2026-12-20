@@ -1,16 +1,16 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button, Popover } from '@effect/ui-kit'
-import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
-import { agentContext } from '@notrecode/agent-loop/context'
-import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
-import { configGet, configSet } from '@notrecode/config/contracts'
+import { agentEvents, isAgentProgress } from '../contracts.ts'
+import { agentContext } from '../context-contracts.ts'
+import { agentMode, agentPlanApprove } from '../mode-contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { describeError } from '../errors.ts'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { KernelClient } from '../kernel-client.ts'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { composerRequest, composerRequests } from '@notrecode/web-plugin/composer-requests'
@@ -100,12 +100,12 @@ const load = (client: KernelClient['Service'], threadId: string) =>
   Effect.all(
     {
       context: client.invoke(agentContext, { threadId, summary: true }),
-      quotaResume: client.invoke(configGet, { key: quotaResumeKey, thread: threadId }),
+      quotaResume: pageSettings.of().thread({ key: quotaResumeKey, thread: threadId }).pipe(Effect.provideService(KernelClient, client)),
     },
     { concurrency: 'unbounded' },
   ).pipe(
     Effect.map(({ context, quotaResume }): Report => ({
-      quotaResume: quotaResume.settings[0]?.value === true,
+      quotaResume: quotaResume === true,
       through: context.through,
       mode: context.mode,
       used: context.window.used,
@@ -192,9 +192,10 @@ class SetQuotaResume extends Command.Service<SetQuotaResume>()('thread-context/S
       const client = yield* KernelClient
 
       return ({ threadId, enabled }) =>
-        client
-          .invoke(configSet, { key: quotaResumeKey, scope: 'thread', thread: threadId, value: enabled })
-          .pipe(Effect.andThen(load(client, threadId)), Effect.catch(failed))
+        pageSettings
+          .of()
+          .setThread({ key: quotaResumeKey, thread: threadId, value: enabled })
+          .pipe(Effect.provideService(KernelClient, client), Effect.andThen(load(client, threadId)), Effect.catch(failed))
     }),
   )
 }

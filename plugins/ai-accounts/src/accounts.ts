@@ -805,6 +805,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     readonly displayName?: string
     readonly allowExtraUsage?: boolean
     readonly models?: ReadonlyArray<string> | null
+    readonly labels?: ReadonlyArray<string>
   }) {
     const stored = yield* require(input.account)
     let models = stored.account.models ?? null
@@ -836,9 +837,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ...rest,
       displayName: input.displayName?.trim() || stored.account.displayName,
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
+      labels: input.labels === undefined ? stored.account.labels : [...new Set(input.labels)],
       ...(models === null ? {} : { models }),
     }
-    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models })
+    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models, labels: next.labels })
 
     return next
   })
@@ -1381,6 +1383,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return `quota exhausted${reset}${detail ? ` (${detail})` : ''}`
   }
 
+  const councilLabel = 'council'
+
   /** `awaitReads: false` (a turn's admission): the recorded readings decide, and the caller re-reads stale ones in the background. */
   const select = Effect.fn('accounts select')(function* (input: SelectInput & { readonly awaitReads?: boolean }) {
     const kernel = yield* Kernel
@@ -1395,6 +1399,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const account = stored.account
       if (input.provider !== undefined && account.provider !== input.provider) continue
       if ((input.labels ?? []).some(label => !account.labels.includes(label))) continue
+      if (account.labels.includes(councilLabel) && !(input.labels ?? []).includes(councilLabel)) {
+        skipped.push({ account: account.id, reason: `kept for councils (label ${councilLabel})` })
+        continue
+      }
       if (input.model !== undefined && account.models !== undefined && !account.models.includes(input.model)) {
         skipped.push({ account: account.id, reason: `allows only ${account.models.join(', ')}` })
         continue

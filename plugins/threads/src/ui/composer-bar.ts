@@ -6,7 +6,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /**
- * The composer card's own control: the send seat at the row's end (the `+` menu is `views/thread-context-component.ts`). Each is a binding to
+ * The composer card's own control: the send seat at the row's end (the `+` menu is `@notrecode/agent-loop/web/thread-context`). Each is a binding to
  * a thread view message the page's commands send too (`page.composer.pickfiles`, `page.composer.send`,
  * `page.composer.sendnow`, `page.run.interrupt`), drawn from the thread view's Model, so the row holds no state.
  */

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
-import { leftoversInspect, leftoversLand, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { leftoversAbandonWork, leftoversInspect, leftoversLand, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { threadsMark } from '@notrecode/threads/facts'
@@ -11,7 +11,7 @@ import { toolsCorePlugin } from '@notrecode/tools-core'
 import { type Duration, Effect, FileSystem, Path } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
-import { asThread, initRepo, services } from './harness.ts'
+import { asThread, initRepo, publishOrigin, services } from './harness.ts'
 
 /** The absolute path of an installed binary, found on `PATH` without spawning a shell (`test/harness.ts` does the same). */
 const executable = (name: string) =>
@@ -50,6 +50,15 @@ const archivedWorkspace = (kernel: KernelShape, project: string, title: string) 
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
 
     return { thread, workspace }
+  })
+
+/** Describes the copy's work, pushes it to `origin` under `bookmark`, then deletes the local bookmark: only the remote one keeps it. */
+const pushOnly = (jj: Effect.Success<typeof initRepo>['jj'], cwd: string, bookmark: string) =>
+  Effect.gen(function* () {
+    yield* jj.text(['describe', '-m', 'pushed work'], { cwd })
+    yield* jj.text(['bookmark', 'create', bookmark, '-r', '@'], { cwd })
+    yield* jj.text(['git', 'push', '--bookmark', bookmark], { cwd })
+    yield* jj.text(['bookmark', 'forget', bookmark], { cwd })
   })
 
 describe.concurrent('leftovers kind workspace', () => {
@@ -120,6 +129,53 @@ describe.concurrent('leftovers kind workspace', () => {
         )
         const preview = yield* kernel.invoke(leftoversPreview, { action: 'remove', ids: [id], olderThanDays: 0 })
         assert.deepStrictEqual(preview.counts, { will: 0, blocked: 1, skipped: 0 })
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'abandoning a copy whose only commit a pushed bookmark keeps answers that nothing was abandoned, and the commit stays',
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* initRepo
+        yield* publishOrigin(repo)
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const archived = yield* archivedWorkspace(kernel, repo.root, 'pushed work')
+        yield* fs.writeFileString(`${archived.workspace.path}/work.txt`, 'work\n')
+        yield* pushOnly(repo.jj, archived.workspace.path, 'pushed-work')
+
+        const id = `workspace:${archived.thread.id}`
+        const results = yield* kernel.invoke(leftoversAbandonWork, { ids: [id], olderThanDays: 0 })
+        assert.deepStrictEqual(results, [{ id, done: false, message: 'It holds no change to abandon.' }])
+        assert.strictEqual(yield* repo.jj.text(['log', '--no-graph', '-r', 'pushed-work@origin', '-T', 'description'], { cwd: repo.root }), 'pushed work')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a copy whose only commit a pushed bookmark keeps holds nothing unlanded, so its removal goes through and the commit stays',
+    () =>
+      Effect.gen(function* () {
+        const repo = yield* initRepo
+        yield* publishOrigin(repo)
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const archived = yield* archivedWorkspace(kernel, repo.root, 'pushed work')
+        yield* fs.writeFileString(`${archived.workspace.path}/work.txt`, 'work\n')
+        yield* pushOnly(repo.jj, archived.workspace.path, 'pushed-work')
+
+        const id = `workspace:${archived.thread.id}`
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.commits]),
+          [[id, 0]],
+        )
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 })
+        assert.deepStrictEqual(removed.outcomes, [{ id, removed: true, message: 'Workspace forgotten and its folder deleted.' }])
+        assert.strictEqual(yield* repo.jj.text(['log', '--no-graph', '-r', 'pushed-work@origin', '-T', 'description'], { cwd: repo.root }), 'pushed work')
       }).pipe(Effect.provide(services)),
     30_000,
   )

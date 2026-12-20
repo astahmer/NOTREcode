@@ -261,6 +261,7 @@ const reasonWords = {
 const conditionWords = (condition: Condition): string =>
   Match.valueTags(condition, {
     Checks: checks => (checks.checks === undefined ? 'All project checks' : `Checks: ${checks.checks.join(', ')}`),
+    Guard: guard => `Guard: ${guard.guardId}`,
     Judge: () => 'Judge model',
     Approval: approval => (approval.reason === undefined ? 'Your approval' : `Your approval · ${reasonWords[approval.reason]}`),
     Event: event => `Event: ${event.name}`,

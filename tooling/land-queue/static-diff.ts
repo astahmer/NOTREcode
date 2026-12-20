@@ -384,11 +384,12 @@ interface RecordEntry {
   readonly symbol: string
 }
 
-/** One stored diagnostic: this CLI's `<step>\t<file>\t<rule>\t<message>` or the flat `file rule message` a writer holds. */
+/** One stored diagnostic: this CLI's `<step>\t<file>\t<rule>\t<message>[\t<symbol>]` or the flat `file rule message` a writer holds. */
 const recordEntry = (entry: string): RecordEntry | undefined => {
   const tabbed = entry.split('\t')
   const first = tabbed[0] ?? ''
-  if (tabbed.length >= 4 && isStep(first)) return { step: first, file: tabbed[1] ?? '', rule: tabbed[2] ?? '', message: tabbed.slice(3).join(' '), symbol: '' }
+  if (tabbed.length >= 4 && isStep(first))
+    return { step: first, file: tabbed[1] ?? '', rule: tabbed[2] ?? '', message: tabbed[3] ?? '', symbol: tabbed[4] ?? '' }
   if (tabbed.length === 3) return { step: undefined, file: first, rule: tabbed[1] ?? '', message: tabbed[2] ?? '', symbol: '' }
   const spaced = /^(\S+)\s+(\S+)\s+(.*)$/u.exec(entry.trim())
   if (spaced?.[1] === undefined) return undefined
@@ -565,13 +566,16 @@ export class StaticDiff {
   }
 
   /**
-   * The findings of one step as the rows a base-status record stores: `step<TAB>path<TAB>rule<TAB>message`, one per
-   * line, sorted by code point. The path is already `<ws>/…` when the scan was given the checkout root, so a later gate
+   * The findings of one step as the rows a base-status record stores: `step<TAB>path<TAB>rule<TAB>message`, plus
+   * `<TAB>symbol` when the finding names one (a knip row without it never matched its own capture), one per line, sorted
+   * by code point. The path is already `<ws>/…` when the scan was given the checkout root, so a later gate
    * comparing the same tree normalizes both sides to one form.
    */
   static renderFindings(step: StaticStep, fingerprints: ReadonlyArray<Fingerprint>) {
     return sorted(fingerprints)
-      .map(fingerprint => `${step}\t${fingerprint.file}\t${fingerprint.rule}\t${fingerprint.message}`)
+      .map(
+        fingerprint => `${step}\t${fingerprint.file}\t${fingerprint.rule}\t${fingerprint.message}${fingerprint.symbol === '' ? '' : `\t${fingerprint.symbol}`}`,
+      )
       .join('\n')
   }
 

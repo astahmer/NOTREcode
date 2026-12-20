@@ -71,7 +71,7 @@ and in every summary line. Read the _ratios_ in one row, never a single number a
 
 Limits, all of which argue for the ratio and against the absolutes:
 
-- Nothing flushes the page cache, so "cold" is a cold _process_, the definition [verification/bench/forge](../forge/README.md) uses.
+- Nothing flushes the page cache, so "cold" is a cold _process_, the definition [verification/bench/boot](../boot/README.md) uses.
   The fixture's 200 MB was just written by the bench, so it is in page cache when the copies read it.
 - One filesystem per box. A network mount, an overlay (Docker's default upper layer) or a filesystem without cloning is
   where `cp -c` and `--reflink=auto` fall back to a real copy; the fallback cost is the `plain` row.

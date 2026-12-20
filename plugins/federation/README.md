@@ -377,11 +377,11 @@ installations with separate temp sqlite files and loopback ports (no mocks).
    Traversing NAT between two networks without a relay is FD2/AS2/IR1 (plans/17), not this plugin.
 2. Only the owner key can sign a redirect, so moving a thread hosted by a non-owner installation needs the owner online
    (no delegated `hosting.authorize` step). Export requires owner **and** current host.
-3. Handoff failure window: A fences before pushing the bundle. If the import response is lost after the new host
-   committed, lifting the fence (the current failure path) can leave a copy on both installations; there is no
-   two-phase commit or import retry. [`test/import-fence.test.ts`](test/import-fence.test.ts) pins what that leaves: the
-   old host lifts its fence, the thread lives on both installations, and a retry is refused. The success path is
-   single-writer.
+3. Handoff failure window: A fences before it reads the thread, so no peer write lands after the snapshot. A definite
+   refusal from the new host lifts the fence; a lost answer (`HostUnreachable`) keeps it, since the new host may have
+   committed, and `hosting.export` to the same target resends the fenced record, which the new host takes as a replay.
+   [`test/import-fence.test.ts`](test/import-fence.test.ts) pins the three paths. There is still no two-phase commit,
+   and local writers (this installation's own `messages.send`) do not check the fence.
 4. The old host keeps its copy after a successful move; there is no pruning or deletion, and a `messages.list` with the
    old local thread id still reads it (owner-keyed calls route to the new host).
 5. Revocation push is one-shot: if the host is unreachable, the local revocation is recorded but the caller must retry

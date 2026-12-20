@@ -71,6 +71,10 @@ export const AgentRuntimesConfig = Schema.Struct({
       "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  mcpGatewayTransport: Schema.optionalKey(Schema.Literals(['stdio', 'http'])).annotate({
+    description:
+      "With mcpGateway: how a Claude Code turn reaches it. `stdio` spawns `notre mcp serve` beside each session; `http` hands the session the running serve's own `/mcp`, so no process per session, and falls back to stdio when no serve recorded an address. Codex and OpenCode stay on stdio. Default stdio.",
+  }),
   shellHook: Schema.Boolean.annotate({
     description:
       "With mcpGateway: run each command a Claude Code or Codex turn on this machine starts with its own shell tool past the guards notrecode's own shell tool has (the local main bookmark stays the landing queue's, the processes plugin's command limits), through a hook handed to that turn only. A command the guards refuse is refused in the CLI with the reason. Codex asks to trust a hook once: notrecode records that trust in the account's Codex config. Default true.",

@@ -137,6 +137,30 @@ export class MirroredWorks {
     return null
   }
 
+  /**
+   * The work of the CLI subagent the thread mirrors, read when it opens and again whenever it or its parent changes (a
+   * subagent's step posts here; its end posts in the parent). A thread with no parent reads once and follows nothing.
+   */
+  static readonly follow = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+    Stream.unwrap(
+      KernelClient.use(client =>
+        Effect.gen(function* () {
+          const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(Effect.map(answer => answer.facts[0]))
+          const first = yield* read
+          const received = (facts: ThreadFacts | undefined) => ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) })
+          const parent = first?.parent ?? null
+          if (parent === null) return Stream.make(received(first))
+          const changes = client.stream(threadsWatch, { limit: 0 }).pipe(
+            Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
+            Stream.mapEffect(() => read),
+            Stream.map(received),
+          )
+
+          return Stream.concat(Stream.make(received(first)), changes)
+        }),
+      ).pipe(Effect.orElseSucceed(() => Stream.empty)),
+    ).pipe(Stream.catch(() => Stream.empty))
+
   /** Since when the subagent works, while the thread runs no turn of its own; undefined otherwise. */
   static readonly workingSince = (model: { readonly runId: string; readonly busy: boolean; readonly mirrored: MirroredWork | null }): number | undefined =>
     model.runId !== '' || model.busy || model.mirrored?.state !== 'working' ? undefined : model.mirrored.since
@@ -3043,30 +3067,6 @@ const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, K
     ),
   )
 
-/**
- * The work of the CLI subagent the thread mirrors, read when it opens and again whenever it or its parent changes (a
- * subagent's step posts here; its end posts in the parent). A thread with no parent reads once and follows nothing.
- */
-const followMirroredWork = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
-  Stream.unwrap(
-    KernelClient.use(client =>
-      Effect.gen(function* () {
-        const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(Effect.map(answer => answer.facts[0]))
-        const first = yield* read
-        const received = (facts: ThreadFacts | undefined) => ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) })
-        const parent = first?.parent ?? null
-        if (parent === null) return Stream.make(received(first))
-        const changes = client.stream(threadsWatch, {}).pipe(
-          Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
-          Stream.mapEffect(() => read),
-          Stream.map(received),
-        )
-
-        return Stream.concat(Stream.make(received(first)), changes)
-      }),
-    ).pipe(Effect.orElseSucceed(() => Stream.empty)),
-  ).pipe(Stream.catch(() => Stream.empty))
-
 /** Who the thread's turns run when the page names no agent; a server without the operation leaves the seat's wording. */
 const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
@@ -3241,7 +3241,7 @@ const subscriptions = <M>(
                     .pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
-                Subscription.make(`${prefix}mirrored`, model.threadId, threadId => followMirroredWork(threadId).pipe(Stream.map(wrap))),
+                Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
               ]),
         ]),

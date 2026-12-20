@@ -6,6 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Subscription } from '@effect/ui'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect } from 'effect'
 import type { Fire, ListedTrigger } from '../src/contracts.ts'
 import { threadAutomationsCardBody } from '../src/ui-metadata.ts'
@@ -209,6 +210,35 @@ describe('the automation hover card lines', () => {
     )
     assert.match(lines[3]?.value ?? '', /^\d{1,2}:\d\d(?: [AP]M)? · thread busy$/u)
   })
+
+  it.effect('says when a row fires next or last fired in the shared time words, the full date in its tip, never a raw instant', () =>
+    Effect.gen(function* () {
+      const soon = trigger({ id: 'soon', title: 'Check the deploy', nextAt: now + 42 * minute, nextText: 'in 3h' })
+      const far = trigger({ id: 'far', title: 'Quarterly review', nextAt: now + 30 * 24 * 60 * minute, nextText: null })
+      const fired = trigger({
+        id: 'fired',
+        title: 'Midnight check',
+        source: { type: 'timer', config: { at: '2026-12-18T11:00:00.000Z' } },
+        summary: 'at 2026-12-18T11:00:00.000Z',
+        once: true,
+        fires: 1,
+        lastFiredAt: now - 60 * minute,
+        nextAt: null,
+        nextText: null,
+      })
+      const s = yield* HtmlScene.make(AutomationsCardNoDeps, {})
+      s.expectHas(StartAutomations.make()).resolve(StartAutomations, AutomationsCardMessage.Started({ threadId: 'when' }))
+      s.expectHas(LoadAutomations.make({ threadId: 'when' })).resolve(
+        LoadAutomations,
+        AutomationsCardMessage.Loaded({ triggers: [soon, far, fired], fires: [], now }),
+      )
+      s.expect(Locator.attr('data-automation-when', 'soon')).toHaveText('in 42m')
+      s.expect(Locator.attr('data-automation-when', 'far')).toHaveText('Jan 17, 2027')
+      s.expect(Locator.attr('data-automation-when', 'fired')).toHaveText('fired 1h ago')
+      s.expect(Locator.attr('data-automation-when', 'fired')).toHaveAttribute('data-tip', TextKit.fullDate({ at: now - 60 * minute }))
+      s.expect(Locator.attr('data-automation-when', 'far')).toHaveAttribute('data-tip', TextKit.fullDate({ at: now + 30 * 24 * 60 * minute }))
+    }),
+  )
 
   it('names a far fire by its date, a file trigger by its file, a disabled one as Disabled, and a watcher by what it waits for', () => {
     assert.match(AutomationLines.of({ trigger: digest, fires: [], now })[0]?.value ?? '', /^Next in 1d · /u)

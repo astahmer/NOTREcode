@@ -1,6 +1,6 @@
 import type { Migration } from '@notrecode/storage'
-import { Effect, Option, Schema } from 'effect'
-import { SqlClient } from 'effect/sql'
+import { Effect, Option, Schedule, Schema } from 'effect'
+import { SqlClient, SqlError } from 'effect/sql'
 import { type Workspace, WorkspaceExists, WorkspaceNotFound, type WorkspaceRepo, WorkspaceStorageFailure } from './contracts.ts'
 import type { RecipeDefinition } from './recipe.ts'
 
@@ -150,6 +150,15 @@ const storageFailure = (cause: { readonly message: string }) =>
 
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
+/**
+ * A server that boots beside the one serving migrates in one transaction, and an index build there held the write lock
+ * for 20 s, past each attempt's 5 s busy timeout: a create retries until a minute has passed rather than failing the
+ * delegation that asked for the workspace.
+ */
+const busyRetry = Schedule.min([Schedule.exponential('100 millis'), Schedule.spaced('2 seconds')]).pipe(Schedule.upTo({ duration: '1 minute' }))
+
+const isBusy = (error: { readonly _tag: string }) => error instanceof SqlError.SqlError && error.reason._tag === 'LockTimeoutError'
+
 const notFound = (thread: string) =>
   new WorkspaceNotFound({ thread, hint: 'Create one with `workspaces.create`, or check the thread id with `workspaces.list`.' })
 
@@ -178,11 +187,12 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const inserted = yield* workspaces(
-              sql`INSERT INTO jj_workspaces (thread_id, project, name, path, base, vcs, created_at)
+            const inserted = yield* sql`INSERT INTO jj_workspaces (thread_id, project, name, path, base, vcs, created_at)
               VALUES (${workspace.thread}, ${workspace.project}, ${workspace.name}, ${workspace.path}, ${workspace.base}, ${workspace.vcs}, ${workspace.createdAt})
               ON CONFLICT DO NOTHING
-              RETURNING ${fields}`,
+              RETURNING ${fields}`.pipe(
+              Effect.flatMap(rows => Effect.mapError(decodeWorkspaces(rows), storageFailure)),
+              Effect.map(rows => rows.map(toWorkspace)),
             )
             const [stored] = inserted
             if (stored === undefined)
@@ -202,7 +212,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             return { ...stored, repos: workspace.repos }
           }),
         )
-        .pipe(Effect.catchTag('SqlError', failStorage)),
+        .pipe(Effect.retry({ while: isBusy, schedule: busyRetry }), Effect.catchTag('SqlError', failStorage)),
 
     find,
 

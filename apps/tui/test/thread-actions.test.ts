@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
-import type { RenderSpec } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { localConnection } from '@notrecode/sdk'
 import { type Thread, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'

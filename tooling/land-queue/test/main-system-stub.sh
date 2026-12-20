@@ -43,6 +43,7 @@ case \$(cat "$T/scenario") in
   resume) grep -q '^total 6$' "\$state" && grep -q '^missing 3 5$' "\$state" && grep -qxF 'red $R1' "\$state" || { echo "resume saw wrong state" >&2; exit 9; }
     git rev-parse HEAD >"$T/seen-sha"; write_state 6 "" "$R1" "$R3"; exit 1 ;;
   complete-one) git rev-parse HEAD >"$T/seen-sha"; write_state 1 "" "$R4"; exit 1 ;;
+  killed) echo '[remote] system: 2 shards on w1, w2'; kill -9 \$\$ ;;
   slots) write_state 4 "" "$R1" "$R2" "$R1" "$R2" "$R1" "$R2" "$R1" "$R2"; exit 1 ;;
 esac
 NODE
@@ -62,7 +63,10 @@ node "$SETUPDIR/setup-lander.ts" --queue --config "$T/landq.conf" --fleet "$T/fl
   --checkout "$T/src" \
   --main-check-leads lead-session --main-check-notify "$T/notify.log" \
   --host "l1,ssh=a1,config=$T/l1.conf" --host "l2,config=$T/l2.conf" --host "l3,config=$T/l3.conf,when=unreachable" >/dev/null
+printf '{ "workers": [{ "name": "w1", "ssh": "w1" }] }\n' >"$T/workers.json"
+printf 'main_system_workers=%s\n' "$T/workers.json" >>"$T/landq.conf"
 echo red >"$T/scenario"; run
+check "test:remote runs on the main_system_workers list" 'cmp -s "$T/workers.json" "$T/fleet/main-system/wt/.notrecode/test-workers.json"'
 check "a complete run records main's system reds, ids clean" '[ "$(cat "$T/rc")" = 0 ] && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$(printf "%s\n%s" "$R1" "$R2")" ]'
 check "it ran test:remote system in its own worktree of the queue repo at main's tip" 'grep -q "^node --run test:remote -- system --shards auto --state" "$T/calls" && [ "$(git -C "$T/fleet/main-system/wt" rev-parse HEAD)" = "$MAIN" ]'
 check "every lander's known reds gain them and keep their rows" 'grep -qxF "red $R2" "$T/kr-l1" && grep -qxF "red plugins/x/test/old.test.ts > old" "$T/kr-l1" && grep -qxF "red $R1" "$T/kr-l2" && head -1 "$T/kr-l2" | grep -q "^main 0000"'
@@ -94,6 +98,8 @@ MAIN6=$(git -C "$T/src" rev-parse HEAD); git -C "$T/src" push -q "$T/origin.git"
 : >"$T/calls"; echo complete-one >"$T/scenario"; run
 check "after more than 20 commits the partial result is dropped and main's tip runs fresh" '[ "$(cat "$T/rc")" = 0 ] && [ "$(cat "$T/seen-sha")" = "$MAIN6" ] && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$R4" ]'
 check "the old outer timeout is gone, shards own their walls" '! grep -q "MAIN_SYSTEM_TIMEOUT" "$MS"'
+echo killed >"$T/scenario"; MAIN_SYSTEM_FORCE=1 run
+check "a test:remote killed by a signal keeps its output and names the signal" 'grep -q "^\[remote\] system: 2 shards on w1, w2" "$T/fleet/main-system/raw.log" && grep -q "SIGKILL" "$T/fleet/main-system/raw.log" && [ "$(cat "$T/fleet/main-system/reds.txt")" = "$R4" ]'
 check "the lock is released" '[ ! -d "$T/fleet/main-system/.lock" ]'
 [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out"; cat "$T/out"; echo "--- calls"; cat "$T/calls"; }
 echo "pass=$pass fail=$fail"

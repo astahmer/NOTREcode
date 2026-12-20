@@ -26,7 +26,7 @@ import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Match, Option, Path, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   agentExternalAccount,
@@ -57,6 +57,7 @@ import {
   launchStep,
   warmStep,
 } from './external-receipt.ts'
+import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
@@ -1087,6 +1088,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* onEvents(report.read(decoded.value))
       })
 
+    /**
+     * The spend a failed or killed `codex exec` turn never put on its stream, read from the session's rollout: recorded
+     * through the same session ledger, so a turn whose `turn.completed` already counted it records nothing more.
+     */
+    const unreportedCodexSpend = (environment: Readonly<Record<string, string | null>>, exit: Exit.Exit<ExternalProcessResult, unknown>) =>
+      Effect.gen(function* () {
+        const codexHome = environment['CODEX_HOME']
+        const session = yield* Ref.get(sessionId)
+        const failed = Exit.isFailure(exit) || exit.value.exitCode !== 0 || exit.value.signal !== null || (yield* Ref.get(failure)) !== null
+        if (codexHome === undefined || codexHome === null || session === null || !failed) return
+        const spent = yield* CodexRollout.sessionSpent({ codexHome, sessionId: session }).pipe(withPlatform)
+        if (Option.isSome(spent)) yield* onEvents([spent.value])
+      })
+
     const report = deps.protocol.report
 
     /**
@@ -1519,7 +1534,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               mcpGateway:
                 deps.mcpGateway === undefined
                   ? undefined
-                  : McpGatewayServers.forTurn(deps.mcpGateway, deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId }),
+                  : yield* McpGatewayServers.reachFrom(
+                      deps.fileSystem,
+                      McpGatewayServers.forTurn(
+                        deps.mcpGateway,
+                        deps.warmSessions === null ? { threadId: input.threadId, runId } : { threadId: input.threadId },
+                      ),
+                      { project: root.root, threadId: input.threadId },
+                    ),
               model: runModel,
               effort: input.reasoningEffort ?? null,
               instructions: input.instructions ?? null,
@@ -1573,7 +1595,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     },
                   }
             const outcome = yield* local
-              ? Effect.map(run(deps.spawner, request).pipe(withPlatform), ran => ({ ...ran, ranOn: 'local' }))
+              ? run(deps.spawner, request).pipe(
+                  withPlatform,
+                  Effect.onExit(exit =>
+                    run === runExternalProcess && deps.protocol.id === codexProtocolId ? unreportedCodexSpend(request.environment, exit) : Effect.void,
+                  ),
+                  Effect.map(ran => ({ ...ran, ranOn: 'local' })),
+                )
               : runRemoteExternalProcess({
                   ...request,
                   workerId: host,

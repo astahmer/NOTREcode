@@ -22,6 +22,13 @@ export const McpGatewayServer = Schema.Struct({
    * installation), so a command the CLI runs itself meets the guards `shell.run` applies. Absent when the setting is off.
    */
   shellHook: Schema.optionalKey(Schema.String),
+  /** Reach the running serve's `/mcp` directly from a CLI that speaks Streamable HTTP, instead of one stdio child per session. */
+  overHttp: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The serve's `/mcp` address and the command that prints its headers (the owner token and this turn's forwarded
+   * claim) when the CLI connects. A CLI that only speaks stdio keeps `command`.
+   */
+  http: Schema.optionalKey(Schema.Struct({ url: Schema.String, headersHelper: Schema.String })),
 })
 export type McpGatewayServer = typeof McpGatewayServer.Type
 

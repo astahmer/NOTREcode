@@ -220,6 +220,34 @@ describe('installation backup and restore', () => {
   )
 
   it.live(
+    'a start while another process holds the database leaves the staged restore for later and keeps the replaced file',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* seeded
+        const archive = path.join(dirs.home, '..', 'held.tar.gz')
+        const { plan, whileHeld } = yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(threadsCreate, { title: 'before the backup' })
+            yield* kernel.invoke(installationBackup, { out: archive })
+            yield* kernel.invoke(threadsCreate, { title: 'after the backup' })
+            const plan = yield* kernel.invoke(installationRestore, { archive, confirm: true })
+
+            return { plan, whileHeld: yield* session({ home: dirs.home, use: titles }) }
+          }),
+        })
+        assert.deepStrictEqual(whileHeld, ['after the backup', 'before the backup'], 'a second start does not swap the file under the first')
+        assert.isTrue(yield* fs.exists(`${plan.database.target}.restore`))
+        assert.deepStrictEqual(yield* session({ home: dirs.home, use: titles }), ['before the backup'])
+        assert.isTrue(yield* fs.exists(`${plan.database.target}.pre-restore`), 'the replaced database is kept')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    15_000,
+  )
+
+  it.live(
     'a changed archive is refused before anything is written',
     () =>
       Effect.gen(function* () {

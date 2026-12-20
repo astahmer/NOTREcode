@@ -125,6 +125,8 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
    */
   const running = new Set<string>()
   const ended: Array<string> = []
+  /** Messages the CLI completed without starting a turn: its resumed session already held them, so no result answers them. */
+  const held: Array<string> = []
   /**
    * Tasks a subagent started for itself (its own commands, `owned_by_subagent`): the subagent reads their end, so they
    * neither keep the session's turn waiting nor wake it (owner 2026-12-14: a subagent's Bash woke the parent, whose wake
@@ -221,7 +223,13 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       if (line.value.type === 'command_lifecycle') {
         const entry = tracked.get(line.value.command_uuid)
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
-        return false
+        // A resumed claude completes a message its session already holds without a turn (resume-same-uuid.ndjson, claude
+        // 2.1.332): twelve retried turns waited on it for hours (2026-12-19 18:17), their sessions held answering.
+        if (entry === undefined || line.value.state !== 'completed' || Deferred.isDoneUnsafe(entry.delivered)) return false
+        held.push(line.value.command_uuid)
+        yield* Deferred.succeed(entry.delivered, undefined)
+        yield* Deferred.succeed(entry.applied, undefined)
+        return yield* settles
       }
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
       if (wake && line.value.user_message_uuids === undefined) woken = true
@@ -241,6 +249,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
     seed,
     running: () => [...running],
     ended: () => [...ended],
+    held: () => [...held],
     /** Whether a line reports the end of a task a subagent started for itself: never the session's own turn trigger. */
     endsSubagentTask: (text: string) => {
       const line = SessionLines.decode(text)
@@ -674,6 +683,15 @@ export const runExternalProcess = <E>(
           const tracker =
             session === undefined ? undefined : yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined)
           if (tracker !== undefined) subagentTaskEnd = tracker.endsSubagentTask
+          /** A settled turn whose messages the session already held was not answered: it fails with the way to ask again. */
+          const answeredOr = (exit: { readonly exitCode: number | null; readonly signal: string | null }) => {
+            const held = tracker?.held() ?? []
+            if (held.length === 0 || exit.exitCode !== 0) return exit
+            return {
+              exitCode: null,
+              signal: `the resumed session already holds message ${held.join(', ')} from an earlier turn, so ${request.binary} completed it without answering it again: send it again as a new message to ask anew`,
+            }
+          }
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
@@ -731,7 +749,7 @@ export const runExternalProcess = <E>(
             if (!answeredAll) return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
             // The session is gone: its spool served the one turn it was answering.
             yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
-            return { exitCode: 0, signal: null }
+            return answeredOr({ exitCode: 0, signal: null })
           }
           // Claude drops a user line whose uuid it already read (claude 2.1.314, incident 2026-12-12-stuck-warm): a turn
           // started again on a live session after another drive read its answer waited for a result that never came. The
@@ -771,7 +789,7 @@ export const runExternalProcess = <E>(
           /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
           const readThrough = spoolRead.readThrough
           if (readThrough !== null) lastSeq = readThrough
-          if (spoolRead.answered) return { exitCode: 0, signal: null }
+          if (spoolRead.answered) return answeredOr({ exitCode: 0, signal: null })
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
@@ -924,7 +942,7 @@ export const runExternalProcess = <E>(
           if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)
             yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running() })
 
-          return { exitCode: result.exitCode, signal: result.signal }
+          return answeredOr({ exitCode: result.exitCode, signal: result.signal })
         })
       if (request.protocol.prepareLaunch !== undefined && request.keeper?.spooled === undefined)
         yield* request.protocol.prepareLaunch({

@@ -54,15 +54,22 @@ const withConfig = (config: Schema.Json) =>
     return dirs
   })
 
+// Each command boots the CLI runtime in-process: about 1.5 s on an idle host, 6 s at the load-30 a shard runs at (six
+// boots in one 10 s test timed out there three times in a day), so each test runs two of them with room for that load.
+const configured = Effect.gen(function* () {
+  const base = yield* fixture
+  const dirs = yield* withConfig({ fetch: { allowHosts: ['127.0.0.1'] }, search: { providers: [{ id: 'searxng', url: `${base}/searx` }] } })
+  const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+  return { base, run }
+})
+
 describe.concurrent('notre web', () => {
   live(
-    'fetch prints readable markdown with the untrusted marker; search and providers render; refusals and missing providers give a hint',
+    'fetch prints readable markdown with the untrusted marker, and its text as JSON',
     () =>
       Effect.gen(function* () {
-        const base = yield* fixture
-        const dirs = yield* withConfig({ fetch: { allowHosts: ['127.0.0.1'] }, search: { providers: [{ id: 'searxng', url: `${base}/searx` }] } })
-        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-
+        const { base, run } = yield* configured
         const fetched = yield* run(['web', 'fetch', `${base}/notes`])
         assert.isTrue(fetched.success, fetched.output)
         assert.strictEqual(fetched.stdout.trim(), `# notrecode 0.1\n\nAdds **web.fetch** and [web.search](${base}/search).\n\n- SSRF guard\n- ETag cache`)
@@ -80,7 +87,15 @@ describe.concurrent('notre web', () => {
         const parsed: { readonly untrusted: boolean; readonly cache: string; readonly content: string } = JSON.parse(json.stdout)
         assert.strictEqual(parsed.untrusted, true)
         assert.include(parsed.content, 'Adds web.fetch and web.search.')
+      }),
+    30_000,
+  )
 
+  live(
+    'search and providers render',
+    () =>
+      Effect.gen(function* () {
+        const { base, run } = yield* configured
         const searched = yield* run(['web', 'search', 'rust ownership', '--limit', '2'])
         assert.isTrue(searched.success, searched.output)
         assert.include(
@@ -100,7 +115,15 @@ describe.concurrent('notre web', () => {
         assert.match(providers.stdout, /^searxng\s+SearXNG\s+yes/mu)
         assert.match(providers.stdout, /^brave\s+Brave Search\s+no\s+apiKey secret:BRAVE/mu)
         yield* recordOutput({ name: 'web-providers', command: 'notre web providers', text: providers.output, replace: [[base, 'http://127.0.0.1:<port>']] })
+      }),
+    30_000,
+  )
 
+  live(
+    'refusals and missing providers give a hint',
+    () =>
+      Effect.gen(function* () {
+        const base = yield* fixture
         const guarded = yield* withConfig({})
         const blocked = yield* runMainIn({ home: guarded.home, project: guarded.project, args: ['web', 'fetch', `${base}/notes`] })
         assert.strictEqual(blocked.exitCode, 1)
@@ -119,7 +142,6 @@ describe.concurrent('notre web', () => {
         assert.include(unconfigured.stderr, 'secret:BRAVE')
         yield* recordOutput({ name: 'web-search-unconfigured', command: 'notre web search rust', text: unconfigured.output, replace: [] })
       }),
-    // Six commands, each booting the CLI runtime in-process (and the first one building the generated command table).
-    10_000,
+    30_000,
   )
 })

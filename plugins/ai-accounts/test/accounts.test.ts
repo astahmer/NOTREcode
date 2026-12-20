@@ -23,7 +23,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
-import { accountsClearRefusal, accountsRecovery } from '../src/panel-contracts.ts'
+import { accountsClearRefusal, accountsRecovery, accountsUpdate } from '../src/panel-contracts.ts'
 import { accountsKernel, fakeCli, recordingTracer, scratch, sentinel, withEnv } from './harness.ts'
 
 const minute = 60_000
@@ -402,6 +402,28 @@ describe('accounts.select', () => {
       const unknown = yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'codex', strategy: 'cheapest' }))
       assert(unknown._tag === 'InvalidAccount')
       assert.match(unknown.hint, /most-remaining/)
+    }),
+  )
+
+  it.effect('an account labelled council is kept for councils: routing skips it unless the request asks for that label', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'council-seat', kind: 'codex', labels: ['adopted'], priority: -1 })
+      yield* kernel.invoke(accountsAdd, { id: 'everyday', kind: 'codex' })
+      const marked = yield* kernel.invoke(accountsUpdate, { account: 'council-seat', labels: ['adopted', 'council', 'council'] })
+      assert.deepStrictEqual(marked.labels, ['adopted', 'council'])
+      const [listed] = yield* kernel.invoke(accountsList, { kind: 'codex', enabled: true })
+      assert.deepStrictEqual(listed?.account.labels, ['adopted', 'council'], 'the labels are stored, not only answered')
+      const routed = yield* kernel.invoke(accountsSelect, { kind: 'codex' })
+      assert.strictEqual(routed.account.id, 'everyday')
+      assert.deepStrictEqual(routed.alternatives, [])
+      assert.deepStrictEqual(
+        routed.skipped.find(skip => skip.account === 'council-seat'),
+        { account: 'council-seat', reason: 'kept for councils (label council)' },
+      )
+      assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'codex', labels: ['council'] })).account.id, 'council-seat')
+      yield* kernel.invoke(accountsRemove, { account: 'everyday', confirm: true })
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'codex' })))._tag, 'NoAccountAvailable')
     }),
   )
 })

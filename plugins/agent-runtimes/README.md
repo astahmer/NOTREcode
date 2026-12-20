@@ -477,6 +477,12 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     `notre accounts guard-hook trust <account>` or Shell guard in the account's Settings, which call this plugin's
     `agent.codex.guardHook` seam; revoke removes only notrecode's own entries. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
     runs, and Codex runs a command when the hook process itself dies.
+12. **A Claude Code session can reach the gateway without a process of its own** (`mcpGatewayTransport: http`, off
+    by default). Each session otherwise keeps a `notre mcp serve` forwarder alive (about 60 MB; 40 sessions held 2.4 GB
+    on 2026-12-20). With `http`, `--mcp-config` names the serve's `/mcp` from `servers/served.json`, and a `/bin/sh`
+    `headersHelper` sends the owner token and the forwarder's claim (scope, include, exclude, core) when Claude Code
+    connects. A session kept its tools across a full serve stop and start (throwaway home, 2026-12-20). With no serve
+    record the turn stays on stdio. Codex and OpenCode stay on stdio.
 
 ## Tests
 

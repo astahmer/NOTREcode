@@ -54,8 +54,20 @@ rsync -a --delete \
   "$repo/" "$snap/"
 find "$snap" \( -name AGENTS.md -o -name CLAUDE.md \) -type f -delete
 rm -rf "${snap:?}/.agents" "${snap:?}/plans"
-CODEX_HOME=$(notre accounts list --json | jq -r --arg home "$HOME/.codex" '[.[] | select(.account.kind == "codex" and .account.enabled and .account.host == "local" and .auth.state == "authenticated" and .account.profileDir != $home and (.quota.exhausted | not))] | max_by(.quota.remainingPercent // -1) | .account.profileDir // empty')
-export CODEX_HOME="${CODEX_HOME:?no enabled, signed-in Codex account with quota left: notre accounts list}"
+council_home() { # council_home <model>: the CODEX_HOME of a signed-in account with quota whose catalog lists <model>, label council first
+  notre accounts list --json | jq -r --arg home "$HOME/.codex" '[.[] | select(.account.kind == "codex" and .account.enabled and .account.host == "local" and .auth.state == "authenticated" and .account.profileDir != $home and (.quota.exhausted | not))] | sort_by((.account.labels | index("council") | not), -(.quota.remainingPercent // -1)) | .[] | "\(.account.id)\t\(.account.profileDir)"' |
+    while IFS=$'\t' read -r id dir; do
+      if notre accounts models --account "$id" --json | jq -e --arg model "$1" 'any(.[]; .id == $model)' > /dev/null; then echo "$dir"; break; fi
+    done
+}
+CODEX_HOME=$(council_home gpt-6.2-sol)
+seats="opus flash"
+if [ -n "$CODEX_HOME" ]; then
+  export CODEX_HOME
+  seats="sol opus flash"
+else
+  echo "sol seat not run: no signed-in account with quota lists gpt-6.2-sol (notre accounts list)" >&2
+fi
 
 seat() { # seat <name> <prompt> <answer>
   case $1 in
@@ -68,9 +80,9 @@ seat() { # seat <name> <prompt> <answer>
 cd "$snap"
 for prompt in "$prompts"/p*.txt; do
   q=$(basename "$prompt" .txt); q=q${q#p}
-  for name in sol opus flash; do seat "$name" "$prompt" "$out/$q-$name.out" & done
+  for name in $seats; do seat "$name" "$prompt" "$out/$q-$name.out" & done
   wait
-  for name in sol opus flash; do
+  for name in $seats; do
     answer="$out/$q-$name.out"
     if [ "$(wc -c < "$answer")" -lt 1500 ]; then seat "$name" "$prompt" "$answer"; fi
   done
@@ -78,9 +90,10 @@ done
 ```
 
 1. Opus reads its prompt from stdin, never as an argument; `--allowedTools "Read,Grep,Glob"` keeps it read-only.
-2. Sol runs under the CODEX_HOME of the enabled NOTREcode Codex account with the most quota left, never `~/.codex`:
-   a bare `codex exec` spends whoever is signed in there and NOTREcode records none of it; with no such account the
-   script stops.
+2. Sol runs under the CODEX_HOME of an enabled, signed-in NOTREcode account with quota left whose catalog lists its
+   model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare `codex exec`
+   spends whoever is signed in there and NOTREcode records none of it. With no such account, Opus and Flash still run
+   and the missing seat is recorded as failed.
 3. Sol runs with `-s read-only`; the Flash command above passes no sandbox flag, so its prompt's "read-only" is the
    only guard: run it on the snapshot, never on a workspace.
 4. Model ids change: check `codex`/`claude`/`opencode` for the newest Sol, Opus and Flash before a run and edit the

@@ -5,7 +5,7 @@ const guardLine = '{id}\tr{revision}\t{reads|count} read(s)\t{clauses|count} cla
 const guardDetail = [
   'guard {id} · revision {revision} · created {createdAt|time}',
   '{objective}',
-  { each: 'reads', lines: ['read {as}: {op}'] },
+  { each: 'reads', lines: ['read {as}: [[{op}]][[the check receipt of thread {threadId}]][[{program} {args|join: } in {cwd}]]'] },
   '{clauses|count} clause(s)[[, satisfies {satisfies}]]',
 ]
 
@@ -35,5 +35,11 @@ export const guardExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'guards.create', render: { _tag: 'Text', lines: guardDetail } },
+  {
+    _tag: 'Tool',
+    operation: 'guards.approve',
+    cli: { positional: ['id'] },
+    render: { _tag: 'Text', lines: ['approved guard {id} r{revision} · {hash}', { each: 'commands', lines: ['run {.}'] }] },
+  },
   { _tag: 'Tool', operation: 'guards.revise', cli: { positional: ['id'] }, render: { _tag: 'Text', lines: guardDetail } },
 ]

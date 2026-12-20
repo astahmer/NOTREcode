@@ -2,10 +2,10 @@ import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream }
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { FleetVersionRules } from './fleet-versions.ts'
-import { choosePass, DownRules } from './landing-choose.ts'
+import { choosePass, DownRules, SpareRules } from './landing-choose.ts'
 import type { QueueConfig, QueueHost } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
-import { backgroundHook, readWithin } from './landing-detach.ts'
+import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { type LanderHost, makeLandingHosts } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
@@ -203,6 +203,23 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
 
     return false
   })
+  const disabled = (host: string) => exists(queueFile(`disabled/${host}`))
+  /** A spare lander's failed gate: one crash mark; at `SpareRules.limit` inside the window, its disable mark and one alert. */
+  const spareFailed = Effect.fnUntraced(function* (host: string, why: string) {
+    const now = yield* seconds
+    const marks = queueFile(`crashes/${host}`)
+    yield* fs.makeDirectory(queueFile('crashes'), { recursive: true }).pipe(Effect.ignore)
+    yield* fs.writeFileString(marks, `${String(now)} ${why}\n`, { flag: 'a' }).pipe(Effect.ignore)
+    if (SpareRules.recent(yield* read(marks), now) < SpareRules.limit || (yield* disabled(host))) return
+    const mark = queueFile(`disabled/${host}`)
+    const message = `landq: spare lander ${host} failed ${String(SpareRules.limit)} times in 24 h (last: ${why}); it lands nothing until \`rm ${mark}\``
+    yield* fs.makeDirectory(queueFile('disabled'), { recursive: true }).pipe(Effect.ignore)
+    yield* fs.writeFileString(mark, `${String(now)} ${why}\n`).pipe(Effect.ignore)
+    yield* log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} ${message}`)
+    if (Option.isNone(config.spareAlert)) return
+    const sent = yield* local(capture('bash', ['-c', `${config.spareAlert.value} "$1"`, 'landq-spare-alert', message]))
+    if (!sent.ok) yield* log(`=== spare_alert failed for ${host}: ${sent.output.slice(0, 300)}`)
+  })
 
   const hosts = yield* makeLandingHosts({
     directory: queueFile('probe'),
@@ -306,7 +323,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
 
   const queued = Effect.gen(function* () {
     const main = config.guard.on ? yield* mainSha : ''
-    const lines = Array.flatMap(LedgerFormat.latest(yield* ledger.rows), row =>
+    const lines = Array.flatMap(LedgerFormat.inQueueOrder(yield* ledger.rows), row =>
       row.state === 'queued' && !(config.guard.on && GuardRules.held(row, main)) ? [`${String(row.seq)}:${row.branch}`] : [],
     )
 
@@ -374,6 +391,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       },
       {
         down,
+        disabled,
         drift: host => Option.filter(Option.fromNullishOr(options.reasons.get(host)), reason => reason !== ''),
         busy: host =>
           Effect.map(
@@ -431,7 +449,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }),
     )
 
-  /** `choose_lane_lander`: the second lane's lander, idle, on main's land-git.sh, never the first lane's. */
+  /** `choose_lane_lander`: a lander for a lane past the first, idle, on main's land-git.sh, never one a running lane holds. */
   const chooseSecond: ConsumerPorts['chooseSecond'] = (seq, branch, exclude) =>
     local(
       Effect.gen(function* () {
@@ -439,7 +457,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         const chosen = yield* pass({
           seq,
           branch,
-          exclude: [exclude],
+          exclude,
           requireIdle: true,
           affinity: Option.none(),
           reasons: withBehind(seen.reasons, yield* behind),
@@ -531,7 +549,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   const afterRecord = (lander: string, gateOutput: string) =>
     Effect.gen(function* () {
       const pushed = gateOutput.includes(' PUSHED ')
-      if (pushed && Option.isSome(config.mainCheck)) yield* background(`bash ${quoted(config.mainCheck.value)}`, 'main-check.log')
+      if (pushed && Option.isSome(config.mainCheck)) yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
       if (pushed && Option.isSome(config.retakeMain)) yield* background(config.retakeMain.value, 'retake-main.log')
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_KNOWN_REDS')), path.join(config.fleet, 'known-reds.txt'))
       yield* scp(rpath(lander, yield* henv(lander, 'LANDER_FLAKES')), path.join(config.fleet, 'flakes.txt'))
@@ -571,7 +589,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           directory: config.directory,
           ledger,
           pusher,
-          verdicts: makeLandingVerdicts({ ledger, guard: config.guard.on ? Option.some(guard) : Option.none(), main }),
+          verdicts: makeLandingVerdicts({ ledger, guard: config.guard.on ? Option.some(guard) : Option.none(), main, spare: config.spare.includes(lander) }),
           lane: number,
           host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: false },
           limits: {
@@ -594,6 +612,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
               ]),
             ).pipe(Effect.asVoid),
           logFile,
+          spareFailed: config.spare.includes(lander) ? Option.some((why: string) => spareFailed(lander, why)) : Option.none(),
           deleteLanded: Option.map(config.deleteLanded, script => ({
             script,
             repo: config.repo,
@@ -745,7 +764,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       const now = yield* seconds
       if (MainCheckRules.due(yield* Ref.get(lastMainCheck), now, config.limits.mainCheckEvery)) {
         yield* Ref.set(lastMainCheck, now)
-        yield* background(`bash ${quoted(config.mainCheck.value)}`, 'main-check.log')
+        yield* background(HookRules.command(config.mainCheck.value), 'main-check.log')
       }
     }
     yield* systemBaseline

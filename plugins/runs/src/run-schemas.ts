@@ -116,6 +116,8 @@ export const StoppedBy = Schema.Struct({
   id: Schema.String,
   as: Schema.Literals(['person', 'agent', 'timeout', 'parent', 'service']),
   via: Schema.optionalKey(Schema.Literals(channels)),
+  /** The thread the caller acted in, when it had one: a coordinator that stopped its own subagent is not told it stopped. */
+  thread: Schema.optionalKey(Schema.String),
 })
 export type StoppedBy = typeof StoppedBy.Type
 

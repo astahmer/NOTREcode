@@ -61,6 +61,9 @@ export interface QueueConfig {
   /** Ordered candidates, the hosts that never land (test shards) and each candidate's line. */
   readonly landers: ReadonlyArray<string>
   readonly never: ReadonlyArray<string>
+  /** Landers whose failures requeue and disable them (`SpareRules`), and the command told when one disables itself (the message is its last argument). */
+  readonly spare: ReadonlyArray<string>
+  readonly spareAlert: Option.Option<string>
   readonly hosts: ReadonlyMap<string, QueueHost>
   readonly limits: {
     readonly heartbeat: number
@@ -194,6 +197,8 @@ export const configEnvironmentNames = [
   'LANDQ_RETAKE_MAIN',
   'LANDQ_SELF_UPDATE',
   'LANDQ_SELF_UPDATE_EVERY',
+  'LANDQ_SPARE',
+  'LANDQ_SPARE_ALERT',
   'LANDQ_STATE',
   'LANDQ_STATS_CMD',
   'NOTRECODE_FLEET_DIR',
@@ -212,6 +217,9 @@ const confKeys = new Set([
   'retake_main',
   'stats_cmd',
   'never',
+  'spare',
+  'spare_alert',
+  'lanes',
   'origin',
   'hold_on_red',
   'queue',
@@ -406,6 +414,8 @@ export class QueueConfigRules {
       deployRepo: Option.getOrElse(value('LANDQ_DEPLOY_REPO'), () => repo),
       landers,
       never: words(Option.getOrElse(value('LANDQ_LANDERS_NEVER', 'never'), () => '')),
+      spare: words(Option.getOrElse(value('LANDQ_SPARE', 'spare'), () => '')),
+      spareAlert: value('LANDQ_SPARE_ALERT', 'spare_alert'),
       hosts,
       limits: {
         heartbeat: positive('LANDQ_HEARTBEAT', 60),
@@ -418,7 +428,10 @@ export class QueueConfigRules {
         poll: positive('LANDQ_POLL', 30),
         batch: positive('LANDQ_BATCH', 8),
         batchSeconds: positive('LANDQ_BATCH_SECONDS', 900),
-        lanes: positive('LANDQ_LANES', 2),
+        lanes: Option.getOrElse(
+          Option.filter(Option.map(value('LANDQ_LANES', 'lanes'), Number), n => Number.isInteger(n) && n > 0),
+          () => 2,
+        ),
         laneMinPending: count('LANDQ_LANE_MIN_PENDING', 1),
         laneScan: positive('LANDQ_LANE_SCAN', 16),
         laneTry: count('LANDQ_LANE_TRY', 30),

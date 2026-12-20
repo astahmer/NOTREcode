@@ -327,8 +327,16 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       announce(id, 'updated'),
     )
 
-  const update = (id: string, change: { readonly displayName: string; readonly allowExtraUsage: boolean; readonly models: ReadonlyArray<string> | null }) =>
-    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)} WHERE id = ${id}`.pipe(
+  const update = (
+    id: string,
+    change: {
+      readonly displayName: string
+      readonly allowExtraUsage: boolean
+      readonly models: ReadonlyArray<string> | null
+      readonly labels: ReadonlyArray<string>
+    },
+  ) =>
+    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),

@@ -4,7 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/web/views/queue-component.ts'
+import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/ui/message-queue.ts'
 
 /**
  * DSH's stack above the composer card (owner round 5): the queue (the Working row is

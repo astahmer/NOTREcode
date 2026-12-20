@@ -6,7 +6,8 @@ import { fakeProtocol } from '@notrecode/agent-runtime-contracts/testing'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Option, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
 import { ClaudeCliPolicy, cliModel } from '../src/protocols.ts'
 import { scratch, session, spawns } from './harness.ts'
@@ -758,6 +759,66 @@ describe('the MCP gateway a CLI turn is handed', () => {
   it('adds nothing when the gateway is off or the turn runs on a worker', () => {
     assert.notInclude(claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: null }), '--mcp-config')
     assert.notInclude(codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false }), '-c')
+  })
+
+  describe('over HTTP (`mcpGatewayTransport: http`)', () => {
+    const overHttp = McpGatewayServers.for({ home: '/h', host: { execPath: '/opt/notre/bin/notre', script: undefined }, overHttp: true })
+    const served = '{"schema":1,"pid":7,"url":"http://0.0.0.0:7340","safe":false}'
+    const reached = McpGatewayServers.reach(overHttp, { served, project: '/repo', threadId: 't1' })
+
+    it('is chosen at setup and kept off by default', () => {
+      assert.strictEqual(overHttp.overHttp, true)
+      assert.notProperty(gateway, 'overHttp')
+    })
+
+    it('reaches the recorded serve on loopback', () => {
+      assert.strictEqual(reached.http?.url, 'http://127.0.0.1:7340/mcp')
+    })
+
+    it('stays on stdio when no serve recorded an address it can read', () => {
+      assert.notProperty(McpGatewayServers.reach(overHttp, { served: undefined, project: '/repo', threadId: 't1' }), 'http')
+      assert.notProperty(McpGatewayServers.reach(overHttp, { served: 'not json', project: '/repo', threadId: 't1' }), 'http')
+      assert.notProperty(McpGatewayServers.reach(gateway, { served, project: '/repo', threadId: 't1' }), 'http')
+    })
+
+    it.effect('sends the owner token and the claim the stdio forwarder sends, read when Claude Code connects', () =>
+      Effect.gen(function* () {
+        const home = (yield* scratch).home
+        const fs = yield* FileSystem.FileSystem
+        yield* fs.makeDirectory(`${home}/secrets`, { recursive: true })
+        yield* fs.writeFileString(`${home}/secrets/SERVER_OWNER`, 'owner-token_1\n')
+        const atHome = McpGatewayServers.reach(McpGatewayServers.for({ home, host: { execPath: '/opt/notre/bin/notre', script: undefined }, overHttp: true }), {
+          served,
+          project: '/repo',
+          threadId: 't1',
+        })
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const out = yield* spawner.string(ChildProcess.make('/bin/sh', ['-c', atHome.http?.headersHelper ?? 'exit 1']))
+        const headers = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)))(out)
+        assert.strictEqual(headers.authorization, 'Bearer owner-token_1')
+        const core = gateway.args.flatMap((arg, index) => (gateway.args[index - 1] === '--core' ? [arg] : []))
+        assert.deepStrictEqual(JSON.parse(decodeURIComponent(headers['x-notrecode-forwarded-caller'] ?? '')), {
+          scope: { project: '/repo', thread: 't1' },
+          include: ['mcp.*'],
+          exclude: ['mcp.servers.*', 'mcp.approvals.*'],
+          core,
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it('goes in Claude Code’s --mcp-config as an http server, no process spawned', () => {
+      const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: reached })
+      assert.deepStrictEqual(JSON.parse(args[args.indexOf('--mcp-config') + 1] ?? 'null'), {
+        mcpServers: { notrecode: { type: 'http', url: 'http://127.0.0.1:7340/mcp', headersHelper: reached.http?.headersHelper } },
+      })
+    })
+
+    it('leaves Codex on stdio', () => {
+      assert.deepStrictEqual(
+        codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: reached }),
+        codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, mcpGateway: overHttp }),
+      )
+    })
   })
 })
 

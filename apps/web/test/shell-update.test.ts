@@ -527,3 +527,21 @@ describe('a composer popover hands the caret back once', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+describe('a tab whose thread is older than the newest page of titles', () => {
+  // Owner 2026-12-19: the shell's title feed holds only the newest threads, so an old tab's thread may not be in it.
+  it.effect('keeps the title its thread was opened with, and the phone landing still has threads to draw', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.withThreadA
+      const newest = Array.from({ length: 25 }, (_, index) => ({ threadId: `t${index}`, title: `Newer ${index}` }))
+      const listed = yield* page.step(opened, ShellMessage.ReceivedThreadTitles({ threads: newest }))
+      const panel = shownPanel(listed)
+      assert.isDefined(panel)
+      if (panel === undefined) return
+      assert.strictEqual(ShellRead.panelTitle(listed, panel), 'A')
+      assert.isTrue(listed.threadTitles.length > 0, 'the phone landing draws from the newest titles')
+    }).pipe(Effect.scoped),
+  )
+})

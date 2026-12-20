@@ -358,6 +358,7 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         .filter(item => input.attention !== true || item.attention !== 'none')
         .filter(item => input.ready !== true || board.isReady(item, at, now))
         .filter(item => search === undefined || `b:${item.id}\n${item.title}\n${item.body}`.toLowerCase().includes(search))
+        .filter(item => input.thread === undefined || item.links.some(link => link.type === 'thread' && link.target === input.thread))
         .toSorted(byPriority)
         .slice(0, input.limit ?? 1000)
       return { columns: board.columns, items }

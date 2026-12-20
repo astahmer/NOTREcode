@@ -777,6 +777,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          // An archived thread refuses every turn, so reading it only failed again at each pass (2026-12-20).
+          if ((yield* kernel.invoke(threadsGet, { thread: latest.threadId })).archivedAt !== null) return false
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
           if (Option.isNone(turn)) return false
           if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id }))) return false

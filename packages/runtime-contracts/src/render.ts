@@ -1,88 +1,7 @@
 import { Clock, Option, Schema } from 'effect'
 import type { RenderFormatterOutput } from './render-formatter-output.ts'
+import type { RenderLine, RenderSpec } from './exposure-presentation.ts'
 import { TextKit } from './text.ts'
-
-/**
- * How a channel shows an exposed operation's result as text: the CLI's generated commands, the TUI and the web palette
- * all read the `render` an exposure entry declares, so a plugin writes its human rendering once, as data.
- *
- * A template is plain text with placeholders:
- *
- * - `{path}` reads a dotted path (`{note.id}`) from the current row, falling back to the enclosing rows and the output;
- *   `{@count}` is the length of the list being rendered, `{@index}` the row's position from 1.
- * - `{path|format|format:arg}` pipes the value through formats: `time` (ISO from epoch milliseconds), `ago` (how long
- *   ago, `5m ago`, `Nov 27` past a week), `day` (a timeline's day heading: `Today`, `Yesterday`, `Dec 12`), `fixed:N`,
- *   `dollars` (micro-dollars), `bytes` (binary units: `1.5 KiB`, `17.5 GiB`), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
- *   `default:text` (when empty), `yes:text` / `no:text` (when truthy / falsy), `present:text` / `missing:text`,
- *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value),
- *   `pad:N` / `padStart:N` (to a width), `head:N` (the first N characters), `brief:N` (the first N characters at a word
- *   boundary, `…` when it cut), `firstLine`, `chomp` (one trailing newline off),
- *   `map:a=x,b=y,*=z` (a value to a word, `*` for the rest), `guard` (prints nothing, but counts for `[[…]]`).
- * - `[[…]]` is optional: it prints only when every placeholder inside it has a value (not null, missing, `''` or `[]`).
- *
- * A line whose template has placeholders and renders to nothing is left out; a literal `''` prints a blank line.
- * Blocks nest up to four levels: `{each}` repeats its lines per element of a list (an object's entries are
- * `{key, value}` rows), optionally filtered (`where`), sorted (`sort`, a dotted path), cut (`take`) and grouped
- * (`group`: a template whose rendered text, changing from one row to the next, prints once as that group's heading—
- * `group: '{at|day}'` over rows already newest first); `{when}` prints its lines only when its template renders to
- * something.
- */
-
-/** One output line, or a status line (stderr in the CLI). */
-const LeafLine = Schema.Union([Schema.String, Schema.Struct({ status: Schema.String })])
-
-const Blocks = <Inner extends Schema.Top>(inner: Inner) =>
-  Schema.Union([
-    LeafLine,
-    Schema.Struct({
-      /** Dotted path to the list; `''` is the output itself. */
-      each: Schema.String,
-      lines: Schema.Array(inner),
-      /** Printed instead when the list is empty. */
-      empty: Schema.optionalKey(Schema.String),
-      /** Keeps the rows whose `field` equals the template, rendered in the enclosing row (items of one column). */
-      where: Schema.optionalKey(Schema.Struct({ field: Schema.String, equals: Schema.String })),
-      /** Dotted path each row is ordered by (text order). */
-      sort: Schema.optionalKey(Schema.String),
-      /** Only the first rows. */
-      take: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-      /**
-       * A group's heading template: printed once before each run of rows whose rendered text is the same, which is how a
-       * timeline reads by day (`'{at|day}'` over rows already ordered newest first). Rows that render to nothing group
-       * with nothing.
-       */
-      group: Schema.optionalKey(Schema.String),
-    }),
-    /** Lines printed only when the `when` template renders to something (`{commands|count}` …). */
-    Schema.Struct({ when: Schema.String, lines: Schema.Array(inner) }),
-  ])
-
-/** Blocks nest four levels: a list of rows that list their children, which list theirs (a diff: files, hunks, lines). */
-export const RenderLine = Blocks(Blocks(Blocks(Blocks(LeafLine))))
-export type RenderLine = typeof RenderLine.Type
-
-const RenderColumn = Schema.Struct({ label: Schema.String, value: Schema.String })
-
-const TextRender = Schema.TaggedStruct('Text', { lines: Schema.Array(RenderLine) })
-
-/** Rows under aligned column labels: a table in the web palette, padded columns in a terminal. */
-const TableRender = Schema.TaggedStruct('Table', {
-  /** Dotted path to the rows; omitted is the output itself. */
-  rows: Schema.optionalKey(Schema.String),
-  columns: Schema.NonEmptyArray(RenderColumn),
-  empty: Schema.optionalKey(Schema.String),
-  /**
-   * Hint lines after the table, rendered against the output (`{@count}` is the row count); an `each` block over the rows
-   * adds what a row offers beyond its cells (the commands that answer it).
-   */
-  after: Schema.optionalKey(Schema.Array(RenderLine)),
-})
-
-/** Rendering is another operation's job: it gets `RenderFormatterInput` and answers `RenderFormatterOutput`. */
-const FormatterRender = Schema.TaggedStruct('Formatter', { operation: Schema.NonEmptyString })
-
-export const RenderSpec = Schema.Union([TextRender, TableRender, FormatterRender])
-export type RenderSpec = typeof RenderSpec.Type
 
 /** One rendered line; `status` lines go to stderr in the CLI and are dimmed elsewhere. */
 export interface RenderedLine {
@@ -455,7 +374,7 @@ export class TableLayout {
   }
 }
 
-const tableOf = (spec: typeof TableRender.Type, output: Json | undefined, input: Json | undefined, now: number): Rendered => {
+const tableOf = (spec: Extract<RenderSpec, { readonly _tag: 'Table' }>, output: Json | undefined, input: Json | undefined, now: number): Rendered => {
   const rows = asArray(read(output, spec.rows ?? '')) ?? []
   const root: Scope = { frames: [output], input, count: rows.length, index: 0, now }
   const after = linesOf(spec.after ?? [], root)

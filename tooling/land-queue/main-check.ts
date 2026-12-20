@@ -17,7 +17,8 @@ import { QueueConfRules } from './conf.ts'
  *   the first `host` line      the lander (ssh=<alias> or its name) and its lander.conf (config=)
  *   main_check_wt              the lander-side worktree main-check owns (never the lander's _lander or _lander-main)
  *   main_check_out             the lander-side folder shard-unit writes the run to
- *   main_check_reserve         optional shard-hosts regex used only as a reserve (the lander keeps its cores for landings)
+ *   main_check_reserve         optional shard-hosts regex used only as a reserve: it takes shards only when no other host
+ *                              answers (the lander keeps its cores for landings)
  *   main_check_leads           optional DSH sessions told about a new red; main_check_notify: optional log that gets one line per new red
  * The lander's clone, test map, known reds and PATH come from its lander.conf.
  */
@@ -196,7 +197,7 @@ const program = Effect.gen(function* () {
         `mkdir -p "$O"`,
         `rm -f "$O/tests.log" "$O/shards.note" "$O/dependencies.json" "$O/results.json" "$O/reads.json"`,
         `pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo 'rc=1 reason=pnpm install failed in the main-check worktree' >"$O/remote.rc"; exit 0; }`,
-        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record >"$O.out" 2>&1`,
+        `LANDER_CONFIG=${QueueConfRules.quote(landerConf)} SHARD_RESERVE=${QueueConfRules.quote(reserve)} SHARD_MIN_CAPACITY=1 node tooling/land-shard/shard-unit.ts "$W" "$O" --tag main-check --record >"$O.out" 2>&1`,
         `urc=$?`,
         `echo rc=$urc >"$O/remote.rc"`,
         `case $urc in`,

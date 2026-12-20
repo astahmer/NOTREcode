@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { renderOutput, type RenderSpec } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { catalogEntries } from '../src/exposures.ts'
 
 const agentLine = (spec: RenderSpec, maxSteps: number | null) =>

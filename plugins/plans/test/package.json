@@ -7,6 +7,7 @@
   "devDependencies": {
     "@notrecode/agent-plan": "workspace:*",
     "@notrecode/config": "workspace:*",
+    "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/plans": "workspace:*",
     "@notrecode/project-checks": "workspace:*",

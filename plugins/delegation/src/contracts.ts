@@ -1,5 +1,6 @@
+import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { Hash, Schema } from 'effect'
 
 const WorkspaceMode = Schema.Literals(['shared', 'isolated'])
 const WakeMode = Schema.Literals(['all', 'each'])
@@ -40,6 +41,27 @@ export class DelegationFailure extends Schema.TaggedError<DelegationFailure>()('
 
 const DelegationError = Schema.Union([DelegationRefused, DelegationFailure])
 
+/**
+ * A delegate with no key of its own is keyed by what it asks for: an agent that called again after its call timed out
+ * (the server stalled, the call ran) repeats the same tasks, and got a second set of children for them. The same tasks
+ * for the same coordinator within the kernel's idempotency window are that retry.
+ */
+const delegationFingerprint = (input: {
+  readonly threadId?: string
+  readonly tasks: ReadonlyArray<DelegateTask>
+  readonly workspace?: string
+  readonly wake?: string
+}) => {
+  const material = JSON.stringify([
+    input.threadId ?? '',
+    input.workspace ?? '',
+    input.wake ?? '',
+    input.tasks.map(task => [task.task, task.title ?? '', task.agent ?? '', task.model ?? '']),
+  ])
+
+  return `tasks-${(Hash.string(material) >>> 0).toString(16)}${(Hash.string(`delegate:${material}`) >>> 0).toString(16)}-${material.length.toString(16)}`
+}
+
 export const agentDelegate = defineOperation({
   id: 'agent.delegate',
   kind: 'mutation',
@@ -54,9 +76,11 @@ export const agentDelegate = defineOperation({
       description: 'shared (default): children work in the same workspace; isolated: a JJ workspace per child (workspaces.create).',
     }),
     wake: Schema.optionalKey(WakeMode),
+    idempotencyKey: idempotencyKeyField,
   }),
   output: Schema.Struct({ children: Schema.Array(Child), triggerId: Schema.String, note: Schema.String }),
   error: DelegationError,
+  idempotencyKey: input => input.idempotencyKey ?? delegationFingerprint(input),
 })
 
 export const agentChildren = defineOperation({

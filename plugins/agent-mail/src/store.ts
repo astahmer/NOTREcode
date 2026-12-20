@@ -57,6 +57,13 @@ const migrations: ReadonlyArray<Migration> = [
     id: '004-agent-mail-parent',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE agent_mail ADD COLUMN parent TEXT`)),
   },
+  {
+    // The rate limit counts a sending thread's mail: every Claude Code child shares one MCP identity.
+    id: '005-agent-mail-thread-pair',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX agent_mail_thread_pair ON agent_mail (from_thread, to_address, created_at)`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -91,6 +98,12 @@ const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Counted))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 const MailboxRow = Schema.Struct({ thread: Schema.String })
 const decodeMailbox = Schema.decodeUnknownEffect(Schema.Array(MailboxRow))
+
+/** Who the rate limit counts: the thread a mail was sent from, or the participant when it was sent from none. */
+export interface Sender {
+  readonly id: string
+  readonly thread: string | null
+}
 
 /** A delivered mail whose read state a later turn may settle: where it was posted and at which seq. */
 export interface Unread {
@@ -240,14 +253,26 @@ export const makeStore = Effect.gen(function* () {
       Effect.andThen(publish(input.id)),
     )
 
+  const fromSender = (sender: Sender) => (sender.thread === null ? sql`from_id = ${sender.id} AND from_thread IS NULL` : sql`from_thread = ${sender.thread}`)
+
   /** Mails one sender sent to one address since `since`, refusals excluded: the rate limit's count. */
-  const sentSince = (input: { readonly from: string; readonly to: string; readonly since: number }) =>
+  const sentSince = (input: { readonly sender: Sender; readonly to: string; readonly since: number }) =>
     Effect.flatMap(
-      sql`SELECT COUNT(*) AS count FROM agent_mail WHERE from_id = ${input.from} AND to_address = ${input.to} AND created_at > ${input.since} AND state != 'refused'`,
+      sql`SELECT COUNT(*) AS count FROM agent_mail WHERE ${fromSender(input.sender)} AND to_address = ${input.to} AND created_at > ${input.since} AND state != 'refused'`,
       decodeCount,
     ).pipe(
       Effect.map(rows => rows[0]?.count ?? 0),
       Effect.mapError(storage('count mail')),
+    )
+
+  /** Mails the rate limit already refused from one sender to one address since `since`: only the first is announced. */
+  const rateRefusedSince = (input: { readonly sender: Sender; readonly to: string; readonly since: number }) =>
+    Effect.flatMap(
+      sql`SELECT COUNT(*) AS count FROM agent_mail WHERE ${fromSender(input.sender)} AND to_address = ${input.to} AND created_at > ${input.since} AND state = 'refused' AND reason LIKE 'rate limit:%'`,
+      decodeCount,
+    ).pipe(
+      Effect.map(rows => rows[0]?.count ?? 0),
+      Effect.mapError(storage('count refused mail')),
     )
 
   /** How many live answers a mail already has (refused ones do not count): a mailbox thread takes a bounded number. */
@@ -315,6 +340,7 @@ export const makeStore = Effect.gen(function* () {
     unread,
     receipt,
     sentSince,
+    rateRefusedSince,
     answersTo,
     ofRun,
     chain,

@@ -72,7 +72,7 @@ import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
 import { gitVcsBackend } from './vcs-git.ts'
-import { jjVcsBackend } from './vcs-jj.ts'
+import { jjUnpushed, jjVcsBackend } from './vcs-jj.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -375,7 +375,7 @@ export const workspaceContributions = ({
   const exactChangedFiles = (repo: WorkspaceRepo, from: string): Effect.Effect<ReadonlyArray<WorkspacePathChange>, JjCommandFailed | GitCommandFailed> =>
     vcsOf(repo.vcs).exactChangedFiles({ cwd: repo.path }, from)
 
-  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their content already reached the base. */
+  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their content already reached the base; a jj revision a remote bookmark reaches is pushed, not pending. */
   const pendingRevisions = (
     workspace: Workspace,
   ): Effect.Effect<ReadonlyArray<{ readonly repo: WorkspaceRepo; readonly revisions: ReadonlyArray<Revision> }>, JjCommandFailed | GitCommandFailed> =>
@@ -385,7 +385,8 @@ export const workspaceContributions = ({
       workspaceRepos(workspace).filter(repo => repo.role !== 'submodule'),
       repo =>
         Effect.gen(function* () {
-          const revisions = (yield* revisionsOf(repo)).filter(revision => !revision.empty)
+          const unlanded = (yield* revisionsOf(repo)).filter(revision => !revision.empty)
+          const revisions = isGit(repo) ? unlanded : yield* jjUnpushed(jj, { cwd: repo.path, revisions: unlanded })
           if (revisions.length === 0) return { repo, revisions }
           // The land queue rewrites what it lands: content already in the base is landed work under new commit ids.
           const landed = yield* vcsOf(repo.vcs).reachedBase({ cwd: repo.path, base: repo.base }, { ignoreWorkingCopy: true })

@@ -173,6 +173,22 @@ const codex = () => {
   write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}${echoes()}` } })
   // A prompt asking for it exits cleanly before its `turn.completed` line, as a CLI whose answer never came does.
   if (prompt?.includes('stop-early') === true) return
+  // A turn that spent and then failed (recorded, codex-cli 0.179 at its usage limit): `turn.failed` carries no usage, the
+  // session's rollout in `$CODEX_HOME/sessions` holds its running total.
+  if (prompt?.includes('fails-after-spending') === true) {
+    const fs = process.getBuiltinModule('fs')
+    const day = `${process.env.CODEX_HOME}/sessions/2026/12/19`
+    fs.mkdirSync(day, { recursive: true })
+    const total = { input_tokens: 5000, cached_input_tokens: 4000, output_tokens: 60, reasoning_output_tokens: 7, total_tokens: 5060 }
+    const lines = [
+      { type: 'session_meta', payload: { id: resumed } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total, input_tokens: 1000 } } } },
+      { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: total, last_token_usage: total } } },
+    ]
+    fs.writeFileSync(`${day}/rollout-2026-12-19T17-23-00-${resumed}.jsonl`, lines.map(line => `${JSON.stringify(line)}\n`).join(''))
+    write({ type: 'turn.failed', error: { message: 'stream disconnected before completion' } })
+    return
+  }
   // `turn.completed.usage` is the whole session's so far (recorded, codex-cli 0.174 `exec resume`): a resumed turn reports
   // the first turn's spend again plus its own.
   const turns = flag('resume') === null ? 1 : 2

@@ -10,7 +10,8 @@ import { entries as mcpRows } from '../src/exposures.ts'
 import { catalogEntries as pluginManagerRows } from '../../plugin-manager/src/exposures.ts'
 import { entries as decisionsRows } from '../../observability/src/decisions-exposures.ts'
 import { entries as secretStoreRows } from '../../secret-stores/src/exposures.ts'
-import { type RenderSpec, renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
+import { renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 
 const text = (spec: RenderSpec, output: Schema.Json, input?: Schema.Json) =>
   (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)

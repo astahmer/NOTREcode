@@ -68,11 +68,22 @@ export const makeLandingVerdicts = (input: {
   readonly guard: Option.Option<Guard>
   /** The main the guard keys its requeues on (`guard_main_sha`). */
   readonly main: string
+  /** The lander of this batch is a spare (`SpareRules`): its host failures and timeouts requeue, never refuse or count. */
+  readonly spare: boolean
 }) => {
   const { ledger } = input
 
   /** `host_failed`: a host failure requeues twice, then refuses; a gate past its budget splits its batch (`TimeoutRules`) or refuses a lone line. */
   const hostFailed = Effect.fn('landing verdicts host failed')(function* (seq: number, branch: string, why: string, batchSize = 1) {
+    if (input.spare) {
+      yield* ledger.append(seq, branch, 'host-failed', `spare lander: ${why}`)
+      return yield* ledger.append(
+        seq,
+        branch,
+        'queued',
+        why.startsWith('gate over its') && batchSize > 1 ? TimeoutRules.requeue(batchSize) : 'requeued after a spare lander failed',
+      )
+    }
     const rows = yield* ledger.rows
     if (why.startsWith('gate over its')) {
       yield* ledger.append(seq, branch, 'host-failed', why)
@@ -86,7 +97,10 @@ export const makeLandingVerdicts = (input: {
       }
       return yield* ledger.append(seq, branch, 'queued', TimeoutRules.requeue(batchSize))
     }
-    const hostFailures = Array.filter(rows, row => row.seq === seq && row.state === 'host-failed' && !row.detail.startsWith('gate over its'))
+    const hostFailures = Array.filter(
+      rows,
+      row => row.seq === seq && row.state === 'host-failed' && !row.detail.startsWith('gate over its') && !row.detail.startsWith('spare lander: '),
+    )
     if (hostFailures.length < 2) {
       yield* ledger.append(seq, branch, 'host-failed', why)
       return yield* ledger.append(seq, branch, 'queued', 'requeued after a host failure')

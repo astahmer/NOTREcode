@@ -289,6 +289,9 @@ export const questionsAnswer = defineOperation({
   }),
   output: Question,
   error: QuestionError,
+  // The question's own reads and its inbox row (resolved). The run it wakes and the thread an expired answer is posted
+  // to reach their views through their watches, so their shared reads stay shared.
+  invalidates: ['questions.*', 'inbox.*'],
 })
 
 export const questionsProposeAnswer = defineOperation({

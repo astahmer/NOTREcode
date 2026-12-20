@@ -15,6 +15,7 @@ import { workstreamLink } from '@notrecode/workstream/contracts'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
+import { LedgerFormat } from '../src/landing-ledger.ts'
 import { scratchJjRepo } from './scratch-jj-repo.ts'
 
 /**
@@ -413,6 +414,50 @@ describe('landing writes', () => {
           assert.isTrue(ledgerAfter.startsWith(ledgerBefore))
           assert.match(ledgerAfter.slice(ledgerBefore.length), /^12\t[^\t]+\tl-r124-hmrb56\tcancelled\tby notrecode\n$/u)
           assert.isTrue(fleet.queue.startsWith(path.sep))
+        }),
+      ),
+    20_000,
+  )
+
+  // 2026-12-20: a fix for main could not jump the queue: reorder read land-queue.txt, and every line landing.enqueue
+  // queues lives in the ledger alone, so it answered "not in the fleet landing queue".
+  it.live(
+    'reorder moves a line the ledger alone holds, the consumer takes it in that order, and a running line is refused',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.writeFileString(
+            fleet.ledger,
+            [
+              ledger.trimEnd(),
+              '50\t2026-12-20 01:00:00\tl-ledger-a\tqueued\tby=thread-a',
+              '51\t2026-12-20 01:00:01\tl-ledger-b\tqueued\tby=thread-b',
+              '52\t2026-12-20 01:00:02\tl-ledger-c\tqueued\tby=thread-c',
+              '53\t2026-12-20 01:00:03\tl-ledger-run\trunning\tbatch of 1 on builder-1 (lane 1) mode=selected',
+              '',
+            ].join('\n'),
+          )
+          const tail = (entries: ReadonlyArray<{ readonly bookmark: string }>) =>
+            entries.map(entry => entry.bookmark).filter(name => name.startsWith('l-ledger-'))
+          const fileBefore = yield* fs.readFileString(fleet.queue)
+          const moved = yield* kernel.invoke(landingReorder, { bookmark: 'l-ledger-c', before: 'l-ledger-a' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(tail(moved), ['l-ledger-c', 'l-ledger-a', 'l-ledger-b', 'l-ledger-run'])
+          assert.strictEqual(moved.find(entry => entry.bookmark === 'l-ledger-c')?.by, 'thread-c')
+          const top = yield* kernel.invoke(landingReorder, { bookmark: 'l-ledger-b' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(tail(top), ['l-ledger-b', 'l-ledger-c', 'l-ledger-a', 'l-ledger-run'])
+          assert.strictEqual(yield* fs.readFileString(fleet.queue), fileBefore)
+          const rows = LedgerFormat.rows(yield* fs.readFileString(fleet.ledger))
+          assert.deepStrictEqual(
+            LedgerFormat.inQueueOrder(rows)
+              .filter(row => row.state === 'queued' && row.branch.startsWith('l-ledger-'))
+              .map(row => row.branch),
+            ['l-ledger-b', 'l-ledger-c', 'l-ledger-a'],
+          )
+          const running = yield* Effect.flip(kernel.invoke(landingReorder, { bookmark: 'l-ledger-run' }).pipe(withInvocation(alice)))
+          assert.strictEqual(running._tag, 'LandingNotFound')
+          assert.include(running.message, 'running')
         }),
       ),
     20_000,

@@ -1,6 +1,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import type { HostMetrics, HostProcess, HostTarget } from '../src/contracts.ts'
@@ -205,6 +206,24 @@ describe('Host panel', () => {
         .click(Locator.attr('data-thread-row', 'th_api'))
         .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: 'th_api' }))
         .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'notrecode', limits: [] }))
+    }),
+  )
+
+  // Owner 2026-12-20: a live thread the Host page names could not be opened from there.
+  it.effect('scene: a By thread row, an owner row and a process naming a thread open that thread in a tab', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.click(Locator.inside(Locator.attr('data-host-threads'), Locator.attr('data-open-thread', 'th_api'))).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'th_api', newTab: true } }),
+      )
+      s.click(Locator.inside(Locator.attr('data-host-notrecode'), Locator.attr('data-open-thread', 'th_api'))).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'th_api', newTab: true } }),
+      )
+      const dev = process({ pid: 777, name: 'vite', owner: { kind: 'supervised', label: 'dev', thread: 'th_web' } })
+      s.click(Locator.attr('data-host-scope', 'all'))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [dev], matched: 1, scope: 'all', limits: [] }))
+        .click(inProcess(777, Locator.attr('data-open-thread', 'th_web')))
+        .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'th_web', newTab: true } }))
     }),
   )
 

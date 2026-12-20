@@ -8,12 +8,14 @@ import { threadsFacts } from '@notrecode/threads/facts'
 import { Array, Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspacesRemove, workspacesStatus } from './contracts.ts'
+import type { Jj } from './jj.ts'
+import { jjUnpushed } from './vcs-jj.ts'
 
 const dayMillis = 86_400_000
 
 type Criteria = { readonly olderThanDays: number; readonly project: string | null }
 
-type Deps = { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }
+type Deps = { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }
 
 /**
  * Whether the workspace's checkout is still on disk: the folder with its `.jj` or `.git`. A folder deleted, or recreated
@@ -84,7 +86,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               ownerGone: true,
               project: workspace.project,
               path: workspace.path,
-              commits: yield* unlandedOf(workspace),
+              commits: yield* unlandedOf(deps, workspace),
             }
           const archivedAt = thread.value.archivedAt
           if (archivedAt === null || archivedAt > cutoff) return undefined
@@ -101,7 +103,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
             ownerGone: true,
             project: workspace.project,
             path: workspace.path,
-            commits: yield* unlandedOf(workspace),
+            commits: yield* unlandedOf(deps, workspace),
           }
         }),
       { concurrency: 4 },
@@ -147,10 +149,13 @@ const reap = (deps: Deps) => (input: { readonly ids: ReadonlyArray<string> } & C
   }).pipe(Effect.withSpan('leftovers reap workspaces'), Effect.mapError(leftoverFailure))
 
 /** The revisions above its base a workspace has not landed: what its `threads.archiveHolds` hold counts. */
-const unlandedOf = (workspace: Workspace) =>
+const unlandedOf = (deps: Deps, workspace: Workspace) =>
   Kernel.pipe(
     Effect.flatMap(kernel => kernel.invoke(workspacesStatus, { thread: workspace.thread })),
-    Effect.map(status => status.revisions.filter(revision => !revision.empty).length),
+    Effect.map(status => status.revisions.filter(revision => !revision.empty)),
+    // A pushed revision outlives the copy, as `workspaces.remove` counts it.
+    Effect.flatMap(revisions => (workspace.vcs === 'jj' ? jjUnpushed(deps.jj, { cwd: workspace.path, revisions }) : Effect.succeed(revisions))),
+    Effect.map(revisions => revisions.length),
     // A folder that is gone holds nothing to land; the `workspace` kind lists it once its thread is archived.
     Effect.catchTag('WorkspaceMissingDirectory', () => Effect.succeed(0)),
   )
@@ -168,7 +173,7 @@ const settledOf = (threads: ReadonlyArray<string>) =>
  * is its grace, so `olderThanDays` does not apply. Never removable: land or abandon the work (the same `leftovers.land` /
  * `leftovers.abandon` a thread copy takes), and the sweep archives the thread on its own.
  */
-const scanUnlanded = (criteria: Criteria) =>
+const scanUnlanded = (deps: Deps) => (criteria: Criteria) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
@@ -181,7 +186,7 @@ const scanUnlanded = (criteria: Criteria) =>
           if (!settled.has(workspace.thread)) return undefined
           const thread = yield* threadOf(workspace)
           if (Option.isNone(thread) || thread.value.archivedAt !== null) return undefined
-          const commits = yield* unlandedOf(workspace)
+          const commits = yield* unlandedOf(deps, workspace)
           if (commits === 0) return undefined
           const revisions = commits === 1 ? '1 unlanded revision' : `${String(commits)} unlanded revisions`
           const blocker = `It holds ${revisions}, so auto-archive keeps the thread: land or abandon them, and it archives on its own.`
@@ -221,6 +226,6 @@ const reapUnlanded = (input: { readonly ids: ReadonlyArray<string> }) =>
 export const workspaceLeftovers = (deps: Deps) => [
   whenLoaded(contribute(leftoversScan).impl({ name: 'workspace', match: { keys: ['workspace'] }, run: scan(deps) })),
   whenLoaded(contribute(leftoversReap).impl({ name: 'workspace', match: { keys: ['workspace'] }, run: reap(deps) })),
-  whenLoaded(contribute(leftoversScan).impl({ name: 'workspace-unlanded', match: { keys: ['unlanded-thread'] }, run: scanUnlanded })),
+  whenLoaded(contribute(leftoversScan).impl({ name: 'workspace-unlanded', match: { keys: ['unlanded-thread'] }, run: scanUnlanded(deps) })),
   whenLoaded(contribute(leftoversReap).impl({ name: 'workspace-unlanded', match: { keys: ['unlanded-thread'] }, run: reapUnlanded })),
 ]

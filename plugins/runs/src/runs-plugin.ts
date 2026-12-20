@@ -222,13 +222,15 @@ const timeoutReason = (millis: number | null) =>
   `timed out: the run exceeded its ${millis === null ? '?' : `${millis} ms`} timeout; start it again with a larger timeoutMillis (runs.start) or raise its kind's timeout`
 
 /** The participant a cancel or pause came from, and the surface it came in through: what a stop signal carries. */
-type StoppedByRecord = { readonly by: string; readonly as: StoppedBy['as']; readonly via?: NonNullable<StoppedBy['via']> }
+type StoppedByRecord = { readonly by: string; readonly as: StoppedBy['as']; readonly via?: NonNullable<StoppedBy['via']>; readonly thread?: string }
 
 /** Who a cancel or pause signal says stopped the run, and from where; a signal journaled before `as` or `via` existed reads as a service. */
-const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as']; readonly via?: StoppedBy['via'] }): StoppedBy => {
-  const stopper: StoppedBy = { id: payload.by, as: payload.as ?? 'service' }
-  return payload.via === undefined ? stopper : { ...stopper, via: payload.via }
-}
+const stopperOf = (payload: { readonly by: string; readonly as?: StoppedBy['as']; readonly via?: StoppedBy['via']; readonly thread?: string }): StoppedBy => ({
+  id: payload.by,
+  as: payload.as ?? 'service',
+  ...(payload.via === undefined ? {} : { via: payload.via }),
+  ...(payload.thread === undefined ? {} : { thread: payload.thread }),
+})
 
 /** Redrives one run gets after a restart unless the installation configures more. */
 const defaultMaxRedrives = 3
@@ -1407,7 +1409,10 @@ const makeEngine = (options: {
       by: invocation.participant.id,
       as: invocation.participant.kind === 'human' ? ('person' as const) : invocation.participant.kind === 'agent' ? ('agent' as const) : ('service' as const),
     }
-    return invocation.channel === undefined ? record : { ...record, via: invocation.channel }
+    const via = invocation.channel === undefined ? record : { by: record.by, as: record.as, via: invocation.channel }
+    return invocation.scope.thread === undefined
+      ? via
+      : { by: via.by, as: via.as, ...(via.via === undefined ? {} : { via: via.via }), thread: invocation.scope.thread }
   })
 
   /**

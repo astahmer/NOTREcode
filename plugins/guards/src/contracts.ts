@@ -19,19 +19,112 @@ const ReadName = Schema.String.check(Schema.isPattern(/^[a-z][\w]*$/u), Schema.i
   description: 'The name the clauses read this result under (`prs` → `prs.items.0.title`). `item` is the scope element.',
 })
 
-export const GuardRead = Schema.Struct({
+/**
+ * How a read knows it returned everything (plan 32 §6.10 R2). Required on a read a scope, `each` or `count` lists: a
+ * list that stops silently (a cap, a limit) would otherwise look whole. Paths read from the operation's output.
+ */
+const Completeness = Schema.Union([
+  Schema.TaggedStruct('Always', {}),
+  Schema.TaggedStruct('Cursor', { path: Path.annotate({ description: 'Where a further page is named (`next`); any value there means more.' }) }),
+  Schema.TaggedStruct('Flag', {
+    path: Path.annotate({ description: 'A field that says whether the result is whole (`truncated`).' }),
+    equals: Schema.Json.annotate({ description: 'Its value when the result is whole (`false`).' }),
+  }),
+  Schema.TaggedStruct('Total', {
+    items: Path.annotate({ description: 'The returned list.' }),
+    total: Path.annotate({ description: 'The count of every item, returned or not.' }),
+  }),
+  Schema.TaggedStruct('Limit', {
+    items: Path.annotate({ description: 'The returned list.' }),
+    limit: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The most the operation returns: that many items may be a cut list.' }),
+  }),
+]).annotate({ description: 'How the read proves it is whole: `Always`, a `Cursor`, a `Flag`, a `Total` or a `Limit`.' })
+
+/** How old a read's own time may be (plan 32 P6): older, missing or not a time is `unknown`. */
+const MaxAge = Schema.Struct({
+  at: Path.annotate({ description: 'Where the output says when it was true: epoch milliseconds or an ISO time (`checkedAt`).' }),
+  minutes: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 525_600 })).annotate({ description: 'The oldest that still counts.' }),
+}).annotate({ description: 'The read counts only while its own time is at most `minutes` old.' })
+
+const QueryRead = Schema.Struct({
   as: ReadName,
   op: Schema.NonEmptyString.annotate({ description: 'A query operation id (`github.prs`); a mutation or another guard is refused.' }),
   input: Schema.optionalKey(Schema.Json).annotate({ description: 'The operation input. Default `{}`.' }),
-  cursor: Schema.optionalKey(Path).annotate({
-    description: 'Where the result names a further page (`next`); a value there means the read is incomplete, so the guard cannot be met.',
-  }),
+  complete: Schema.optionalKey(Completeness),
+  maxAge: Schema.optionalKey(MaxAge),
+  forEach: Schema.optionalKey(
+    Path.annotate({
+      description:
+        'A dependent read: the list in an earlier read (`plugins.items`) to call the operation once per row of, at most 50; `"$row.<path>"` strings in `input` take the row\'s value. The result is the list of outputs, in row order.',
+    }),
+  ),
 })
-export type GuardRead = typeof GuardRead.Type
+/**
+ * The thread's newest check receipt (`checks.done`, plan 32 §6.10 R3). Met only on a receipt that passed every required
+ * check on the workspace's current revision, at most `maxAgeMinutes` old; a failure is a violation, and a stale receipt,
+ * one with no revision to compare or an old one is `unknown`. A guard reads the receipt and never runs the checks.
+ */
+const ChecksRead = Schema.TaggedStruct('Checks', {
+  as: ReadName,
+  threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose check receipts are read.' }),
+  maxAgeMinutes: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 })).annotate({ description: 'The oldest receipt that still counts. Default: any age.' }),
+  ),
+})
 
-const Satisfies = Schema.Literals(['all', 'none', 'any']).annotate({
-  description: 'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), or one does (`any`).',
+/**
+ * A pinned read-only command (plan 32 §6.10 R4): `gh`, `jj` or `git` with an argv that starts with a read-only verb, run
+ * with no shell, a timeout and a 1 MiB output cap. It runs only once a person approved the exact argv
+ * (`guards.approve`); an unapproved or changed command, a failure, a timeout, a cut output or output that does not decode
+ * is `unknown`.
+ */
+const CommandRead = Schema.TaggedStruct('Command', {
+  as: ReadName,
+  program: Schema.Literals(['gh', 'jj', 'git']).annotate({ description: 'The program: `gh`, `jj` or `git`.' }),
+  args: Schema.Array(Schema.String.check(Schema.isMaxLength(500)))
+    .check(Schema.isMaxLength(40))
+    .annotate({ description: 'The argv after the program, starting with a read-only verb (`pr view 12 --json state`, `log -1`).' }),
+  cwd: Schema.String.check(Schema.isPattern(/^\//u), Schema.isMaxLength(1000)).annotate({ description: 'The absolute directory it runs in.' }),
+  output: Schema.Literals(['json', 'lines']).annotate({ description: 'Decode stdout as JSON, or as a list of lines.' }),
+  complete: Schema.optionalKey(Completeness),
+  maxAge: Schema.optionalKey(MaxAge),
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })).annotate({
+      description: 'Seconds before the run is killed and the read is unknown. Default 30.',
+    }),
+  ),
 })
+
+export const GuardRead = Schema.Union([QueryRead, ChecksRead, CommandRead])
+export type GuardRead = typeof GuardRead.Type
+export type QueryRead = typeof QueryRead.Type
+export type CommandRead = typeof CommandRead.Type
+
+const Bound = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const Satisfies = Schema.Union([
+  Schema.Literals(['all', 'none', 'any']),
+  Schema.Struct({
+    atLeast: Schema.optionalKey(Bound.annotate({ description: 'The fewest items that must meet the clauses.' })),
+    atMost: Schema.optionalKey(Bound.annotate({ description: 'The most items that may meet the clauses.' })),
+  }),
+]).annotate({
+  description:
+    'With `scope`: every item meets the clauses (`all`, default), no item does (`none`), one does (`any`), or a count of them within `{ atLeast, atMost }`.',
+})
+
+const EnumValues = Schema.Array(Schema.Json).check(Schema.isMaxLength(100))
+
+/**
+ * Every value of an enum field a clause reads, sorted (plan 32 §6.10 R1): the values must be exactly the enum's, each in
+ * one list. A value the clauses accept but `violating` names is a contradiction, so the verdict is `unknown`.
+ */
+const EnumCoverage = Schema.Struct({
+  path: Path.annotate({ description: 'The field, as a clause reads it (`item.status`) or in full (`queue.entries[].status`).' }),
+  fine: EnumValues.annotate({ description: 'The values that leave the guard holding.' }),
+  violating: EnumValues.annotate({ description: 'The values that break it.' }),
+})
+export type EnumCoverage = typeof EnumCoverage.Type
 
 /** What a guard is: written by hand today (plan 32 C2); compiled from a sentence later (C3). */
 export const GuardSpec = Schema.Struct({
@@ -41,6 +134,9 @@ export const GuardSpec = Schema.Struct({
   label: Schema.optionalKey(Path).annotate({ description: 'The path in a scope element that names it in the residual (`title`).' }),
   satisfies: Schema.optionalKey(Satisfies),
   clauses: Schema.NonEmptyArray(Clauses.Clause),
+  enumCoverage: Schema.optionalKey(Schema.Array(EnumCoverage).check(Schema.isMaxLength(20))).annotate({
+    description: 'For every clause over an enum field of a read: each value of the enum, sorted as fine or violating. Required when such a clause exists.',
+  }),
 })
 export type GuardSpec = typeof GuardSpec.Type
 
@@ -91,7 +187,7 @@ export const guardsCreate = defineOperation({
   id: 'guards.create',
   kind: 'mutation',
   description:
-    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation or a pattern does not compile. Returns the guard at revision 1.',
+    'Store a guard: query operations to read and clauses their results must hold. Refused when a read is not a loaded query operation, a pattern does not compile, or a clause reads an enum field `enumCoverage` does not sort exactly. Returns the guard at revision 1.',
   input: GuardSpec,
   output: Guard,
   error: Schema.Union([GuardRefused, GuardStorageFailure]),
@@ -136,8 +232,27 @@ export const guardsEval = defineOperation({
   id: 'guards.eval',
   kind: 'query',
   description:
-    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, returned a further page or lacked a field.',
+    'Evaluate a guard now, with no model: run its reads and hold its clauses. `met`, `unmet` with the residual, or `unknown` when a read failed, a command read is not approved, returned a further page or lacked a field, an enum changed since the guard was written, or the clauses accept a value `enumCoverage` calls violating.',
   input: Schema.Struct({ id: guardId }),
   output: GuardVerdict,
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
+export const guardsApprove = defineOperation({
+  id: 'guards.approve',
+  kind: 'mutation',
+  ownerOnly: true,
+  description:
+    "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. A person's call only.",
+  input: Schema.Struct({
+    id: guardId,
+    revision: Schema.Int.annotate({ description: 'The revision whose commands are approved.' }),
+  }),
+  output: Schema.Struct({
+    id: Schema.String,
+    revision: Schema.Int,
+    commands: Schema.Array(Schema.String).annotate({ description: 'Each approved command: read name, argv and directory.' }),
+    hash: Schema.String.annotate({ description: 'What the approval covers; a revision with the same commands has the same hash.' }),
+  }),
+  error: Schema.Union([GuardNotFound, GuardRefused, GuardStorageFailure]),
 })

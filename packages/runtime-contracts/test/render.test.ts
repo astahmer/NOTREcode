@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { renderOutput, type RenderSpec } from '../src/render.ts'
+import type { RenderSpec } from '../src/exposure-presentation.ts'
+import { renderOutput } from '../src/render.ts'
 
 /**
  * A timeline reads by day: a row says how long ago it happened (`{at|ago}`) and a heading names each day once

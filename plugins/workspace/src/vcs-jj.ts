@@ -29,6 +29,29 @@ export const jjContentReachedBase = Effect.fn('jj content reached base')(functio
 })
 
 /**
+ * The revisions among `revisions` no remote bookmark reaches: a pushed commit survives the workspace that made it, so it is
+ * not work a removal would lose. A failed read keeps them all.
+ */
+export const jjUnpushed = Effect.fn('jj unpushed')(function* <R extends { readonly commitId: string }>(
+  jj: Jj,
+  options: { readonly cwd: string; readonly revisions: ReadonlyArray<R> },
+) {
+  if (options.revisions.length === 0) return options.revisions
+  const pushed = yield* jj
+    .text(
+      ['log', '--no-graph', '-r', `(${options.revisions.map(revision => revision.commitId).join(' | ')}) & ::remote_bookmarks()`, '-T', 'commit_id ++ "\\n"'],
+      {
+        cwd: options.cwd,
+        ignoreWorkingCopy: true,
+      },
+    )
+    .pipe(Effect.orElseSucceed(() => ''))
+  const ids = pushed.split('\n').filter(id => id.length > 0)
+
+  return options.revisions.filter(revision => !ids.some(id => id.startsWith(revision.commitId)))
+})
+
+/**
  * The jj implementation of the workspace VCS seam: each verb is one scripted `jj` command over the repository, with the
  * working-copy snapshot taken where a read has to see edits no command recorded yet.
  */

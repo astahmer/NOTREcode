@@ -21,7 +21,7 @@ import {
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
 import { unpushedBranches } from './landing-host-steps.ts'
-import { makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup } from './landing-setup.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
@@ -278,6 +278,44 @@ const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDep
   return yield* entriesNow(deps)
 })
 
+/**
+ * Moves a line in front of another (or first). A file line moves in the file; a line the ledger alone holds (everything
+ * `landing.enqueue` queues) gets a `moved order=<x>` event the consumer takes it by. Only a waiting line moves: a running
+ * one is gating, and one held on an excuse would lose it.
+ */
+const reorderLine = Effect.fn('fleet queue reorder')(function* (deps: LandingDeps, input: { readonly bookmark: string; readonly before?: string | undefined }) {
+  const fleet = yield* fleetOf(deps)
+  const filed = LandingQueueFiles.parseQueue(yield* readFile(deps, fleet.queue, 'queue'))
+  if (filed.some(line => line.bookmark === input.bookmark))
+    return yield* editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) })
+  const ledger = yield* ledgerOf(deps)
+  const rows = yield* ledger.rows.pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  const place = LandingQueueFiles.places(rows.map(row => ({ n: row.seq, detail: row.detail })))
+  const placeOf = (row: LedgerRow) => place.get(row.seq) ?? row.seq
+  const waiting = LedgerFormat.inQueueOrder(rows).filter(row => row.state === 'queued')
+  const moving = waiting.find(row => row.branch === input.bookmark)
+  if (moving === undefined || moving.detail.startsWith('excused:')) {
+    const now = LedgerFormat.latest(rows).findLast(row => row.branch === input.bookmark)
+    if (now === undefined || now.state !== 'running') return yield* Effect.fail(missing(input.bookmark))
+    return yield* Effect.fail(
+      new LandingNotFound({
+        bookmark: input.bookmark,
+        message: `${input.bookmark} is running its gate`,
+        hint: 'A running line lands or is refused on its own; move what is still queued.',
+      }),
+    )
+  }
+  const rest = waiting.filter(row => row.seq !== moving.seq)
+  const at = input.before === undefined ? 0 : rest.findIndex(row => row.branch === input.before)
+  if (at < 0) return yield* Effect.fail(missing(input.before ?? ''))
+  const after = rest[at]
+  const prior = rest[at - 1]
+  const next = after === undefined ? placeOf(moving) : prior === undefined ? placeOf(after) - 1 : (placeOf(prior) + placeOf(after)) / 2
+  yield* ledger.append(moving.seq, moving.branch, 'queued', LandingQueueFiles.movedDetail(next, 'notrecode')).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+
+  return yield* entriesNow(deps)
+})
+
 /** Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`). */
 const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, bookmark: string) {
   const fleet = yield* fleetOf(deps)
@@ -346,10 +384,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       }),
   }),
   contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
-  contribute(landingReorder).impl({
-    name: 'file',
-    run: input => editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) }),
-  }),
+  contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => reorderLine(deps, input) }),
   contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => dropLine(deps, input.bookmark) }),
   contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
   contribute(landingFleetSetup).impl({

@@ -109,14 +109,23 @@ export class LeftoverFailure extends Schema.TaggedError<LeftoverFailure>()('Left
   hint: Schema.optional(Schema.String),
 }) {}
 
-const FailureDetails = Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) })
+const FailureDetails = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  stderr: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+})
 const decodeFailureDetails = Schema.decodeUnknownOption(FailureDetails)
 
-/** The message and recovery hint of any failure, as a `LeftoverFailure` an owner's contribution may fail with. */
+/**
+ * The message and recovery hint of any failure, as a `LeftoverFailure` an owner's contribution may fail with. A tagged
+ * error without a `message` field (a failed git or jj command, a workspace in use) reads as an empty one, so its
+ * command output or its tag names it instead.
+ */
 export const leftoverFailure = (error: unknown): LeftoverFailure => {
-  const details = decodeFailureDetails(error)
-  if (Option.isSome(details)) return new LeftoverFailure(details.value)
-  return new LeftoverFailure({ message: error instanceof Error ? error.message : String(error) })
+  const details: typeof FailureDetails.Type = Option.getOrElse(decodeFailureDetails(error), () => ({}))
+  const message = [details.message, details.stderr?.trim(), details._tag].find(text => text !== undefined && text.length > 0) ?? String(error)
+  return new LeftoverFailure(details.hint === undefined ? { message } : { message, hint: details.hint })
 }
 
 /** The outcome of asking to remove one id; `removed: false` always says why, and what to do next. */

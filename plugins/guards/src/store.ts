@@ -21,6 +21,20 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-guards-approvals',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE guards_approvals (
+          id TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          approved_at INTEGER NOT NULL,
+          PRIMARY KEY (id, hash)
+        )`,
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({ id: Schema.String, revision: Schema.Number, spec: Schema.String, created_at: Schema.Number })
@@ -81,5 +95,18 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         ORDER BY r.created_at DESC, r.id`,
   ).pipe(Effect.mapError(storageFailure))
 
-  return { append, get, list }
+  /** An approval is keyed by what the commands are, not by revision, so a clause-only revision keeps it. */
+  const approve = (input: { readonly id: string; readonly hash: string; readonly revision: number; readonly at: number }) =>
+    sql`INSERT OR IGNORE INTO guards_approvals (id, hash, revision, approved_at) VALUES (${input.id}, ${input.hash}, ${input.revision}, ${input.at})`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    )
+
+  const approved = (input: { readonly id: string; readonly hash: string }) =>
+    sql`SELECT 1 AS found FROM guards_approvals WHERE id = ${input.id} AND hash = ${input.hash}`.pipe(
+      Effect.map(rows => rows.length > 0),
+      Effect.mapError(storageFailure),
+    )
+
+  return { append, get, list, approve, approved }
 }

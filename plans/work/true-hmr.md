@@ -137,6 +137,7 @@ failing-first (unit when the cause is in-process, system when it needs a real se
 | B5 | (round 3, hmr-break6) A built-in saved while a core edit's successor booted (after it imported that built-in, before its watchers were live) was lost: the successor replayed core saves only and served the stale code until the next save (~1 s window on the M4) | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a built-in saved while the successor still boots is served by that successor" (the successor is held at the watcher module's import by a gate) | `fix(serve): a built-in saved while a --hot successor boots is served` — once its watchers are live the successor reloads every built-in whose server code was saved since `NOTRECODE_HOT_SINCE` (a core save still hands over once more instead) |
 | B6 | (round 3, hmr-break6) A memory-bound handover whose successor died left the bound spent for good: `servingAgain` cleared the core mark but not the memory one, so 60 more saves (44 reloads) on the same pid never handed over again | `apps/web/test/served-hot-reload-takeover.system.test.ts` "a --hot server whose memory-bound successor died hands over again once it grows past the bound" (the successor is SIGKILLed as it boots) | `fix(runtime): a --hot server whose memory-bound successor died keeps its bound` — `servingAgain` clears both marks |
 | B7 | (round 4, z5-serve, 2026-12-11) After an editor-style atomic save (write a temp file, rename it over the source), the next saves of that file are never served: the first rename reloads, a second rename-save, a plain write and a delete-and-recreate of that path fire nothing until a takeover. Cause, reproduced without notrecode on cachyos (Node 24.11.1): Linux recursive `fs.watch` keeps watching the replaced inode and never re-watches the path (`lib/internal/fs/recursive_watch.js`; the same report in [rcf-lite#336](https://github.com/Stravica/rcf-lite/issues/336), worked around in [hyperframes#4346](https://github.com/heygen-com/hyperframes/pull/4346)) | `apps/web/test/served-hot-reload-plugins.system.test.ts` "a built-in on the default hot server saved by an atomic rename-save twice serves both edits", `packages/plugin-host/test/watch-tree.test.ts` "keeps reporting a file after repeated atomic rename-saves and watches a directory created later" | `quystmyx` (`packages/plugin-host/src/watch-tree.ts`: watch each directory non-recursively, pick up new directories, forget removed ones; shared by the built-in watchers and the plugin host's closure watcher) |
+| B8 | (round 5, 2026-12-20) A built-in whose lazily imported file throws as it evaluates (a syntax error or a throw in `ui-metadata.ts`) ended the package watch of every built-in, unreported; the broken load stayed installed and later saves never served | `apps/web/test/served-hot-reload-plugins.system.test.ts` "a built-in edit whose setup throws, or whose imported file throws as it evaluates…" | `fix(runtime): a built-in whose imported file throws as it loads no longer ends the hot watch` — `swap` treats a defect from `apply` as this save's failure and restores; the save loop reports an unforeseen failure and keeps watching |
 
 ## Breaker round 2
 
@@ -195,6 +196,47 @@ the launcher in `served-hot-reload-harness.ts`, then round 5.
 
 S7 waits: B7 is new, so `--hot` stays opt-in until it is fixed and a round finds nothing new.
 
+## Breaker round 5 (2026-12-20, l-hmr-speed `5f7a9660af99`, cachyos)
+
+Three breakers on worktrees `~/dev/breaker-r5-{a,c,d,e}` (the host ran out of memory during the round; a crash there is
+OOM-suspect until it repeats on an idle host).
+
+| # | Scenario | Result |
+| --- | --- | --- |
+| A, C–F, H–J | round 4 replay | pass; C holds (B7 fixed) |
+| B | a syntax error or a throw in a built-in's lazily imported file (launcher, diagrams; write or rename) | **break B8**: every built-in watch closes (inotify 349 → 35), no `hot:` line, no health entry, the fix never serves |
+| G | a kernel save under `/health` polled every 50 ms / 200 ms | ⚠ B9 candidate: 7 of 1,024 polls refused (curl exit 7) over 7 takeovers; another run saw 0 of 450; repro `~/dev/breaker-r5-a/.tmp/r5/sG3.sh` (with `lib.sh`, server from `sG2.sh`) on an idle host |
+| K | an open page across a view edit, a takeover and the view put back | **break F1**: the put-back landed in the successor's first web build and was never served |
+| F1 alone | save `thread-list.ts` 30 s into a fresh `--hot` server's first watch build | the build finished with the old chunk and nothing rebuilt in 60 s (`~/dev/breaker-r5-c/.tmp/r5/s1b.mjs 30000`); suspect: Rolldown watches only after its first bundle |
+| W-P1 | a hashed `assets/` file requested while the next build writes it (16 rounds, 3 MB chunk) | pass: every served copy had the final bytes; 0 of 2096 names ever changed bytes |
+| W-A | the web watch child dies (OOM killer twice, or `kill -9`) | **break**: `/health` 200, no `hot:` line, no health entry, every later web save builds nothing; `apps/cli/src/hot-web.ts` ends its stdout stream without checking the exit |
+| W-B | web watch child memory over 30 saves | **risk**: 747 MB after the first build, plateau 1.9–2.5 GB, so it is the OOM killer's first pick and feeds W-A |
+| W-S2b | `@import` of a missing CSS file | **break (silent)**: "web build ready", the import dropped, no warning: `hot-web.ts` drains the child's stderr |
+| W-S3 | a style constant through a barrel (`export {x} from`) | **break (silent)**: never extracted, even cold (yumcss 0.2.2 `exportedLiterals` skips re-exports); direct imports and the memo are fine |
+| W-B1 | a source directory deleted and recreated while the watch runs (`rm -rf plugins/agents/src/ui/r5`, then recreate it) | **break (silent)**: the new directory gets no inotify watch (534 stays 534), saves inside it never build, a later rebuild of other files keeps the stale value; suspect: Rolldown watches the directory inode (second r5-b, `~/dev/breaker-r5-b/.tmp/r5/s3f.mjs`) |
+| W-B2 | web watch child over 20 CSS saves (second r5-b) | **leak?** RSS+swap 1.49 → 3.26 GB, about 90 MB a save, no plateau by save 20 (the first r5-b saw a 1.9–2.5 GB plateau over 30) |
+| W-B3 | delete a view | minor: the failure hint names `plugin-islands.gen.ts`, not the deleted file |
+| W-S1, S2, S4, S5, S7 | CSS bursts, CSS syntax error, view/CSS rename-saves and deletes, a save during a build, ETags after a swap | pass, loads 0 |
+| W-T | save to screen under load 10–31 | CSS 3.6–10 s, view 6.5–14 s (build alone 3.8–5.6 s, first watch build 54–104 s); the M4 table below is the idle-host figure |
+
+B8 cause: the launcher's entry imports `./plugin.ts` inside `load`, so `ui-metadata.ts` evaluates only in `swap` →
+`resolveBuiltins` (`Effect.promise`), and its throw is a defect. `swap` caught only failures, so the defect ended the
+package-watch fiber and every watch with it, unreported, and the restore never ran.
+
+Follow-ups (not breaks yet): a same-bytes save still reloads; one unexplained mtime bump reloaded; heap ~1.8 MB per reload
+over ~38 reloads with a second hot server on the same saves (plan says 0.2 MB); deleting `ui-metadata.ts` gives no `hot:`
+line or health entry and its restore reloaded twice with the same stamp; `run/web/assets` only grows (733 → 2791 files, 163 MB) and the gzip
+cache grows with it; build-swap drops every modulepreload hint, even on a CSS-only swap.
+
+## Type errors under `--hot` (owner, 2026-12-20)
+
+Owner rule: block a swap on type errors only if the check is scoped, incremental, cheap, and under 2 s on the M4 under load.
+Measured (M4, load 19–24, the agents plugin's graph, one edit to `agents.ts`): `node --run typecheck -- agents` (tsrs,
+persisted incremental) 2.1–3.9 s; a warm `tsc -w` (TS 7.0.2) on the same scope 1.6–2.7 s, 10 s to start, ~1.0 GB held for
+one package. Neither meets the rule, so a type error is **reported, not blocking**: after a hot save a scoped tsrs check
+of the saved package runs in the background, its errors become a `hot:` line and a health entry, a clean save clears it.
+Revisit with a tsrs watch/server mode or a module-HMR graph that checks its own modules.
+
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 
 `verification/bench/hmr/serve-hot.ts` did not complete on m1-perso (it hung after the first `--hot` boot awaiting an address, then a landing gate started; the lander never gave a window longer than ~6 s, so the host was abandoned and its trees deleted). The numbers below come from a synchronous runner with the same steps (spawn `notre serve --port 0` from source on a scratch home, time to the printed address, RSS 3 s later, 50 saves of `plugins/launcher/src/ui-metadata.ts` with the `hot: reloaded` line timed), run on cachyos with the tip (`l-r102-hmrp3`, `--hot` work) and `main@origin` (`ff54186e`) **interleaved pair by pair**, 10 pairs per round, two rounds back to back (20 boots each side). Load range 16.0–48.4 on 12 cores — a noisy host, deliberately spread over both builds.
@@ -209,6 +251,37 @@ S7 waits: B7 is new, so `--hot` stays opt-in until it is fixed and a round finds
 Boot: the median difference is **0.27 s**, inside both IQRs (5.3 s and 11.2 s), so the two builds are **equal** by the stated rule; the paired difference's median is +1.0 s with an IQR of −0.98…+6.89 s (crossing 0, the tails are load). RSS: identical medians (417 MB, difference inside both IQRs). Tip adds no `--hot`-off work: the watchers only start under `--hot`.
 
 With `--hot` on (same host, load 30–48): boot to address 14.1 s median (IQR 5.2–17.2, the watchers and the web build child start before it prints), RSS 374.5 MB median at boot, and over 50 saves RSS went 290 MB (base) → 423 MB (10) → 479 MB (20) → 509 MB (30) → 507 MB (40) → 585 MB (50): +295 MB, so the +150 MB bound (§ Memory under `--hot`) would hand over around save 17 on this host — by design, and the page reconnects. Reload latency: median 1 330 ms, IQR 1 166–1 623 ms, min 12 ms, max 7 554 ms (the first two saves carry the watcher's initial build).
+
+## Web save to screen (2026-12-19, M4)
+
+Lead's target: a CSS-only save on the page in under 2 s, a view save under 5 s. Method from vite-vs-next-turbo-hmr: the file write to the computed change in the open page (raf polling), 3 base.css and 3 Agents view saves per run, the Agents panel open and scrolled, a scratch `notre serve --hot` (`.tmp/hot-land/2026-12-19/run-timing.sh`). M4 load 6–9 throughout.
+
+| step | CSS save | view save |
+| --- | --- | --- |
+| before | 15.3, 16.8, 19.7 s | 14.4, 17.4, 18.4 s |
+| + yumcss transform memo | 3.1, 3.1, 2.8 s | 3.3, 3.3, 4.3 s |
+| + gzip kept across generations | 1.7, 2.0, 1.6 s | 1.8, 1.8, 2.3 s |
+| + watch build unminified | 1.8, 1.4, 1.4 s | 1.8, 3.3 (a 2.9 s build), 1.8 s |
+
+Every run: one page load, scroll kept, panel open, no Reload offer.
+
+Where the time went:
+
+1. **The rebuild.** Vite's build watch runs every plugin's transform on all 3714 modules per save; yumcss `extract-css` took ~8 of ~9 s. Rolldown's `incrementalBuild` does not reach Vite's build watch; minify off alone did not help.
+   1. The fix: `apps/web/src/transform-memo.ts` keeps yumcss's answer while a module's code is unchanged. A save drops the saved file's answer and its importers' two levels up, because yumcss folds a constant read through one barrel.
+   2. Rebuild: 1.2–1.9 s, 3713 of 3714 answers kept. The output is identical to a fresh build's manifest.
+2. **The first request after the refresh.** Each `--hot` refresh is a new web-app generation, whose loader re-read and re-gzipped the whole dist (1737 files, 47 MB): `/views/manifest.json` answered 1.3–2.6 s after the server said ready.
+   1. The fix: `assets-source.ts` keeps each file's gzip by SHA-256, and never reopens a hashed `assets/` name it has read.
+   2. The manifest now answers in ~20 ms.
+3. **Minify.** Off for the watch build only (−0.2 to −0.5 s per save); one-shot builds and binaries stay minified.
+
+What remains is Rolldown bundling and writing ~1700 chunks: 1.2–1.5 s on a quiet M4, more under load.
+
+Guards:
+
+1. `apps/web/test/transform-memo.test.ts`
+2. `plugins/web-app/test/assets-once.test.ts`
+3. `apps/web/test/served-hot-reload-tokens.system.test.ts` (first step, on the token test's server and browser so G14's boot count holds): a base.css save repaints the open page without a reload; red with the stylesheet swap off.
 
 ## Memory under `--hot` (owner, 2026-12-08)
 

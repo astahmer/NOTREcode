@@ -1,8 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
-import { CliNaming } from './cli-naming.ts'
-import { RenderSpec } from './render.ts'
+import { CliNaming, RenderSpec } from './exposure-presentation.ts'
 
 /**
  * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
@@ -61,7 +60,7 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   /** Destroys or overwrites state: MCP clients show it with a warning. */
   destructive: Schema.optionalKey(Schema.Boolean),
   title: Schema.optionalKey(Schema.String),
-  /** How the CLI, the TUI and the web palette show the result as text (`@notrecode/runtime-contracts/render`); omitted is pretty JSON. */
+  /** How the CLI, the TUI and the web palette show the result as text (`RenderSpec`, interpreted by `@notrecode/runtime-contracts/render`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
   /** The command-line spelling of the generated `notre` command; without it the path is the id and flags are the fields. */
   cli: Schema.optionalKey(CliNaming),

@@ -1004,6 +1004,8 @@ const Model = Schema.Struct({
   provider: Schema.String,
   /** A refresh the person asked for runs: its icon spins until the readings land. */
   refreshing: Schema.Boolean,
+  /** A chips read in flight (`reading`), and whether a change since asks for one more once it answers (`again`). */
+  listing: Schema.Literals(['idle', 'reading', 'again']),
   /** The list of accounts hidden by the person is unfolded. */
   hiddenOpen: Schema.Boolean,
   /** The budget rules on accounts, as sentences (`LoadRules`). */
@@ -1144,6 +1146,9 @@ export class QuotaCard {
 /** One account's card data: what `QuotaCard.card` draws. */
 export type QuotaChip = Chip
 
+const listingAfter = (model: typeof Model.Type) => (model.listing === 'again' ? 'reading' : 'idle')
+const readAgain = (model: typeof Model.Type) => (model.listing === 'again' ? [LoadAccounts.make({ edits: model.prefsEdits })] : [])
+
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
 const ticked = Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })))
@@ -1173,6 +1178,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       adding: false,
       provider: 'all',
       refreshing: false,
+      listing: 'reading',
       hiddenOpen: false,
       rules: [],
       bar: defaultBar,
@@ -1193,7 +1199,8 @@ export const AccountStatusNoDeps = StatusDef.make({
         bar: bar ?? defaultBar,
         off: off ?? defaultOff,
         refreshing: false,
-      }),
+        listing: listingAfter($.model),
+      }).run(...readAgain($.model)),
     // The bar measured its own line: the chips past that count fold into "+N".
     Fitted: ($, { shown }) => $.evolve({ fit: shown }),
     ToggledOverflow: ($, { open }) => $.evolve({ overflowOpen: open }),
@@ -1227,8 +1234,12 @@ export const AccountStatusNoDeps = StatusDef.make({
       open || $.model.pending === null
         ? $.evolve({})
         : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs: $.model.pending })),
-    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false }),
-    Refreshed: $ => $.run(LoadAccounts.make({ edits: $.model.prefsEdits })),
+    Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false, listing: listingAfter($.model) }).run(...readAgain($.model)),
+    // A change while a read runs waits for its answer, then reads once: live, the list took 15 to 40 s to answer while a
+    // quota reading moved every few seconds, so each restart cancelled the read before it answered (owner 2026-12-19:
+    // 24 of 27 accounts.list cancelled in 5 min, each one still read in full by the server).
+    Refreshed: $ =>
+      $.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ listing: 'again' }),
     Ticked: ($, { now }) =>
       $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
     WorkingChanged: $ => $.run(LoadWorking.make()),

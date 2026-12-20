@@ -10,6 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { Fire, ListedTrigger, triggersDisable, triggersFire, triggersHistory, triggersList } from '../contracts.ts'
 import { AutomationLines } from './automation-lines.ts'
@@ -236,7 +237,14 @@ const bySoonest = (triggers: ReadonlyArray<ListedTrigger>) =>
     (left, right) => Number(!left.enabled) - Number(!right.enabled) || (left.nextAt ?? Number.MAX_SAFE_INTEGER) - (right.nextAt ?? Number.MAX_SAFE_INTEGER),
   )
 
-const whenOf = (trigger: ListedTrigger) => (trigger.enabled ? (trigger.nextText ?? trigger.summary) : 'Disabled')
+/** Read at the card's own `now`, never the stored summary's raw instant: a one-shot that fired says when it did. */
+const whenOf = ({ trigger, now }: { readonly trigger: ListedTrigger; readonly now: number }) => {
+  if (!trigger.enabled) return { text: 'Disabled', at: null }
+  if (trigger.nextAt !== null) return { text: TextKit.until({ now, at: trigger.nextAt }), at: trigger.nextAt }
+  if (trigger.once && trigger.lastFiredAt !== null)
+    return { text: `fired ${TextKit.age({ now, at: trigger.lastFiredAt, style: 'detail' })}`, at: trigger.lastFiredAt }
+  return { text: trigger.summary, at: null }
+}
 
 const Def = Html.component({ name: 'AutomationsCard', model: Model, message: AutomationsCardMessage, events: IslandEvents })
 
@@ -297,8 +305,9 @@ export const AutomationsCardNoDeps = Def.make({
         .on('click', options.message)
         .children(options.label)
 
-    const automationRow = (trigger: ListedTrigger) =>
-      h.div
+    const automationRow = (trigger: ListedTrigger) => {
+      const when = whenOf({ trigger, now: model.now })
+      return h.div
         .key(trigger.id)
         .attr('id', `automation-${trigger.id}`)
         .class(styles.row)
@@ -319,11 +328,16 @@ export const AutomationsCardNoDeps = Def.make({
             .children(
               h.span.class(classes(iconMasks.clock, styles.glyph)).attr('aria-hidden', 'true'),
               h.span.class(classes(styles.title, truncate)).children(trigger.title),
-              h.span.class(styles.when).attr('data-automation-when', trigger.id).children(whenOf(trigger)),
+              h.span
+                .class(styles.when)
+                .attr('data-automation-when', trigger.id)
+                .attr('data-tip', when.at === null ? undefined : TextKit.fullDate({ at: when.at }))
+                .children(when.text),
             ),
           trigger.enabled && action({ label: 'Run now', act: 'run', message: AutomationsCardMessage.RanNow({ id: trigger.id }), title: trigger.title }),
           trigger.enabled && action({ label: 'Cancel', act: 'cancel', message: AutomationsCardMessage.Cancelled({ id: trigger.id }), title: trigger.title }),
         )
+    }
 
     const titleOf = (fire: Fire) => model.triggers.find(trigger => trigger.id === fire.triggerId)?.title ?? fire.triggerName
 

@@ -6,8 +6,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import { triggersRun } from '@notrecode/triggers/contracts'
 import { Deferred, Duration, Effect, Layer, Option, Stream } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { operationsList, Runtime, server } from '../src/index.ts'
-import { environment, platform, scratch } from './harness.ts'
+import { environment, platform, scratch, shoutPlugin } from './harness.ts'
 
 /**
  * A `notre serve` that handed its port to a successor keeps its kernel to finish its runs, and keeps the trigger supervisor,
@@ -48,19 +49,25 @@ const served = <A, E>(
     readonly chat: Signals
     readonly triggers: Signals
     readonly control: Deferred.Deferred<PluginControlShape>
+    readonly holding: Deferred.Deferred<void>
+    readonly letGo: Deferred.Deferred<void>
   }) => Effect.Effect<A, E, Runtime | Kernel>,
 ) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     yield* dirs.writeJson(dirs.installationFile, {
-      server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }] },
+      server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }], expose: ['@default', 'fixture.step'] },
     })
     const chat = yield* signals
     const triggers = yield* signals
     const control = yield* Deferred.make<PluginControlShape>()
-    return yield* body({ chat, triggers, control }).pipe(
+    // `fixture.step` on the word `hold` answers only once the test lets it go: a call left on an operation that runs for hours.
+    const holding = yield* Deferred.make<void>()
+    const letGo = yield* Deferred.make<void>()
+    const held = shoutPlugin({ hold: Effect.andThen(Deferred.succeed(holding, undefined), Deferred.await(letGo)), executed: () => Effect.void })
+    return yield* body({ chat, triggers, control, holding, letGo }).pipe(
       Effect.provide(
-        server({ project: dirs.project, pluginLoad: 'off', plugins: [backgroundPlugin({ chat, triggers }), controlPlugin(control)] }).pipe(
+        server({ project: dirs.project, pluginLoad: 'off', plugins: [backgroundPlugin({ chat, triggers }), controlPlugin(control), held] }).pipe(
           Layer.provide(environment({ NOTRECODE_HOME: dirs.home, NOTRECODE_SECRET_OWNER: 'owner-token-7d2a' })),
         ),
       ),
@@ -104,6 +111,35 @@ describe('a served runtime handing its port over', () => {
           yield* runtime.startBackground
           assert.isFalse(yield* Deferred.isDone(triggers.stopped), 'starting the background again replaced the running supervisor')
         }),
+      ),
+    // It boots the server profile once.
+    30_000,
+  )
+
+  it.live(
+    'lets the port go without waiting for a call still running, so the handover after it is not held up',
+    () =>
+      served(({ holding, letGo }) =>
+        Effect.gen(function* () {
+          const runtime = yield* Runtime
+          const url = Option.getOrThrow(runtime.server).url
+          const client = yield* HttpClient.HttpClient
+          yield* client
+            .execute(
+              HttpClientRequest.post(`${url}/invoke/fixture.step`).pipe(
+                HttpClientRequest.bodyText(JSON.stringify({ text: 'hold' }), 'application/json'),
+                HttpClientRequest.setHeader('authorization', 'Bearer owner-token-7d2a'),
+              ),
+            )
+            .pipe(Effect.ignore, Effect.forkChild)
+          yield* Deferred.await(holding)
+          // 2026-12-20 00:28: a handed-off server hung here for 30 min, still attached to every warm session, while its
+          // successor waited for it to exit before adopting its runs.
+          const released = yield* runtime.release.pipe(Effect.timeoutOption(Duration.seconds(5)))
+          assert.isTrue(Option.isSome(released), 'the release waited on a call that never ends')
+          assert.isTrue(Option.isSome(yield* runtime.rebind), 'the released address binds again while the call still runs')
+          yield* Deferred.succeed(letGo, undefined)
+        }).pipe(Effect.provide(FetchHttpClient.layer)),
       ),
     // It boots the server profile once.
     30_000,

@@ -64,6 +64,8 @@ interface LaneInput {
   readonly appendRemote: (file: string, text: string) => Effect.Effect<void>
   /** `<fleet>/land-queue.log`. */
   readonly logFile: string
+  /** On a spare lander (`SpareRules`): records a gate that answered nothing or ran past its budget. None on the others. */
+  readonly spareFailed: Option.Option<(why: string) => Effect.Effect<void>>
   /**
    * `DELETE_LANDED`, `REPO` and `<fleet>/delete-landed.log`, when branches are deleted on merge, and the jj checkout whose
    * local bookmarks of the line go too (`delete_landed_jj`, empty for none).
@@ -269,6 +271,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', red.value))
           break
         }
+        if (Option.isSome(input.spareFailed)) yield* input.spareFailed.value(why)
         yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why, lines.length))
         break
       }

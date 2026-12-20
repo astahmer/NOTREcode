@@ -17,6 +17,7 @@
     "@notrecode/agent-plan": "workspace:*",
     "@notrecode/decide": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/project-checks": "workspace:*",
     "@notrecode/runs": "workspace:*",

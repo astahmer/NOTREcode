@@ -121,7 +121,7 @@ const main = Effect.gen(function* () {
   const options = argumentsOf(argv)
   if (options.dist === '') {
     yield* Console.error(
-      'usage: node verification/bench/forge/f1-f5/measure-boot.ts --dist <built-cli-dir> [--compare <dir>] [--runs 15] [--pin 0-3] [--home <dir> --project <dir>] [--output <file>] [--label <name>] [--compare-label <name>]',
+      'usage: node verification/bench/boot/f1-f5/measure-boot.ts --dist <built-cli-dir> [--compare <dir>] [--runs 15] [--pin 0-3] [--home <dir> --project <dir>] [--output <file>] [--label <name>] [--compare-label <name>]',
     )
     return 1
   }
