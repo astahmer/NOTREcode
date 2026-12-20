@@ -131,26 +131,27 @@ hosted public plugin directory.
 ## Together
 
 Alone, NOTREcode stays solo: a fresh installation loads no members, invitations or comments. The first Share turns
-them on live, and `notre sharing status` says which mode you are in and why.
+them on live, and `notre sharing status` says which mode you are in and why. `notre sharing start --team` turns the
+team profile on, and `notre sharing stop` goes back to solo while nothing is shared.
 
 1. **Shared threads.** Several people and agents work in the same thread live, with per-thread permissions for who may
    read, comment, queue, steer or approve. Presence shows who is watching, and one person can lead while the others
    follow across threads.
 2. **Invites, join links and access requests.** Invite a guest to one thread or share a join link for a team. Someone
    signed out on a thread link can ask to View, Comment or get Full access. The owner grants what was asked or less, and
-   Share lists who has access, each with Remove.
+   Share lists who has access, each with Remove. A viewer from outside the team reads that one thread and nothing else.
 3. **Comments for people, not the agent.** Discuss any message, diff line or tool call, with replies, Resolve,
    @mentions that reach the inbox, and a commenter role that never feeds the agent.
 4. **Faces and names.** People appear as round faces with their profile picture. Each agent has one identity
    (`agent:<handle>@<installation>`) and one square face with its glyph, the same in the timeline, thread rows,
-   presence and mentions.
+   presence, Share and mentions. You follow or `@mention` the agent itself, not one of its runs.
 5. **Teams.** A signed roster of installations on one repository, with a shared feed, and commits that name the thread
-   they came from.
+   they came from. One person can be in several teams and switch between them; "Join with a code" in the palette joins.
 6. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
    every call.
 
 Partial: co-editing a shared draft converges in browser tests, but has no real phone keyboard test yet. Not built:
-merging edits made offline, chat bridges beyond Discord, and several teams per person.
+merging edits made offline, chat bridges beyond Discord, and relay browser invitations.
 [plans/work/multiplayer-overview.md](plans/work/multiplayer-overview.md) says what is done and what is left.
 
 ## Not built yet
