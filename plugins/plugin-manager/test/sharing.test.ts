@@ -354,6 +354,60 @@ describe('sharing: the team profile and back to solo', () => {
   )
 
   it.live(
+    'the owner’s own comments leave the way back open and come back on the next Share; another person’s reply holds',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sharing: true, profile: { default: 'team' } }))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = (yield* kernel.invokeEncoded('threads.create', { title: 'noted' }).pipe(owner)) as { readonly id: string }
+            const message = (yield* kernel
+              .invokeEncoded('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Use a queue for the retries.' }] })
+              .pipe(owner)) as { readonly id: string }
+            const mine = (yield* kernel.invokeEncoded('comments.add', { thread: thread.id, message: message.id, text: 'cap them at three' }).pipe(owner)) as {
+              readonly id: string
+            }
+            assert.deepStrictEqual((yield* kernel.invoke(sharingStatus, {})).holds, [], 'only the owner commented: nobody is stranded')
+
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual([stopped.status.on, stopped.status.mode], [false, 'solo'])
+            assert.notInclude(yield* loaded, 'comments', 'solo hides comments')
+
+            yield* kernel.invoke(sharingStart, { team: true })
+            const listed = (yield* kernel.invokeEncoded('comments.list', { thread: thread.id }).pipe(owner)) as {
+              readonly comments: ReadonlyArray<{ readonly id: string }>
+            }
+            assert.deepStrictEqual(
+              listed.comments.map(each => each.id),
+              [mine.id],
+              'never deleted: the next Share shows it again',
+            )
+
+            yield* kernel.invokeEncoded('threads.share', { thread: thread.id, with: 'bob' }).pipe(owner)
+            yield* kernel
+              .invokeEncoded('comments.add', { thread: thread.id, message: message.id, text: 'why three?', replyTo: mine.id })
+              .pipe(withInvocation({ participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'sharing-bob' }))
+            const held = yield* kernel.invoke(sharingStatus, {})
+            assert.include(
+              held.holds.map(each => each.label),
+              '1 comment by someone else (1 open discussion)',
+            )
+            const refused = yield* Effect.flip(kernel.invoke(sharingStop, {}))
+            assert.strictEqual(refused._tag, 'SharingStopRefused')
+            if (refused._tag === 'SharingStopRefused') assert.include(refused.hint, 'Comments other people wrote are never deleted')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'an owner’s live setup (people plugins switched on by hand, with data) reads Shared and cannot be switched back',
     () =>
       Effect.gen(function* () {

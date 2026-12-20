@@ -235,6 +235,43 @@ describe('sharing: solo by default', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('sharingHolds counts only comments someone else wrote: the owner’s own comments and their agents’ leave the way back open', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const sqlite = `${dirs.project}/comments.db`
+      const author = (id: string, kind = 'human', installation: string | null = null) => JSON.stringify({ id, kind, installation, name: id })
+      const insert = (rows: ReadonlyArray<readonly [string, string | null, string, number | null]>) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          for (const [id, parent, who, resolved] of rows)
+            yield* sql`INSERT INTO comments (id, thread, parent, author, text, created_at, resolved_at) VALUES (${id}, 't', ${parent}, ${who}, 'words', 1, ${resolved})`
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`CREATE TABLE comments (id TEXT PRIMARY KEY, thread TEXT NOT NULL, parent TEXT, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL, resolved_at INTEGER)`
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: sqlite })))
+      // The owner's own discussion, a reply to it, a resolved one and a note their agent left: nobody else wrote any of it.
+      yield* insert([
+        ['mine', null, author('ada'), null],
+        ['mine-reply', 'mine', author('ada'), null],
+        ['mine-done', null, author('ada'), 5],
+        ['agent', null, author('assistant', 'agent'), null],
+      ])
+      const holdsNow = sharingHolds({
+        config: { sqlite, participant: { id: 'ada', kind: 'human' }, plugins: { builtin: {} } },
+        database: SqlitePlatform.node({ filename: sqlite, readonly: true }),
+      })
+      assert.deepStrictEqual(yield* holdsNow, [], 'the owner alone commented: the home may go back to solo')
+      // Bob answers in the owner's open discussion, and someone on another installation (the same id, elsewhere) wrote in
+      // a discussion since resolved: both are someone else's words, and only the first discussion is still open.
+      yield* insert([
+        ['bob-reply', 'mine', author('bob'), null],
+        ['peer', 'mine-done', author('ada', 'human', 'peer-1'), null],
+      ])
+      assert.deepStrictEqual(yield* holdsNow, [{ kind: 'data', id: 'comments', count: 2, open: 1 }])
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('`sharing: false` wins over every signal, and an explicit switch still wins over it', () =>
     Effect.gen(function* () {
       const off = yield* loadedOn({ config: { sharing: false, plugins: { builtin: { presence: { enabled: true } } } } })

@@ -1,4 +1,4 @@
-import type { Participant } from '@notrecode/kernel/invocation'
+import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Clock, Effect, FileSystem, type Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { BuiltinPlugin } from './builtins.ts'
@@ -113,22 +113,43 @@ export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
  * it would hide it from the people it was shared with, or lock a person out without saying so.
  */
 export type SharingHold =
-  | { readonly kind: 'data'; readonly id: (typeof peopleTables)[number]; readonly count: number }
+  | {
+      readonly kind: 'data'
+      readonly id: (typeof peopleTables)[number]
+      readonly count: number
+      /** Comments only: the discussions among them nobody resolved yet, which a refusal names apart. */
+      readonly open?: number
+    }
   | { readonly kind: 'token'; readonly id: string }
   | { readonly kind: 'unreadable'; readonly id: 'database' }
 
 /**
- * Which rows of a people table still share something, where not every row does. Revoking an invitation or a share link
- * and expiring one keep the row (for the audit trail), and Keep private writes a visibility row: counting those would
- * refuse the way back for good after the very steps the refusal asks for. A thread's visibility shares nothing alone:
- * the organization's memberships and the thread's grants do, and they are counted. `?` is the current time in ms.
+ * Which rows of a people table still share something, where not every row does, with the values their `?` stand for.
+ * Revoking an invitation or a share link and expiring one keep the row (for the audit trail), and Keep private writes a
+ * visibility row: counting those would refuse the way back for good after the very steps the refusal asks for. A thread's
+ * visibility shares nothing alone: the organization's memberships and the thread's grants do, and they are counted.
+ *
+ * A comment holds only when someone else wrote it (multiplayer D114): a human other than the owner, or anyone on another
+ * installation, resolved or not, since unloading comments would hide their words from them. The owner's own comments and
+ * their agents' notes are nobody else's: they stay stored, hidden while solo and back on the next Share, so a home whose
+ * only people data is its owner's comments may go back to solo (D111 said comments kept it shared forever).
  */
-const stillShares: Partial<Record<(typeof peopleTables)[number], string | null>> = {
-  members_invitations: 'accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?',
-  members_threads: null,
-  invites: 'revoked_at IS NULL AND expires_at > ?',
-  share_links: 'revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
-}
+const stillShares = (options: { readonly now: number; readonly owner: string }) =>
+  ({
+    members_invitations: ['accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?', [options.now]],
+    members_threads: null,
+    invites: ['revoked_at IS NULL AND expires_at > ?', [options.now]],
+    share_links: ['revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)', [options.now]],
+    comments: [othersWrote(''), [options.owner]],
+  }) satisfies Partial<Record<(typeof peopleTables)[number], readonly [string, ReadonlyArray<string | number>] | null>>
+
+/** The comments someone other than `?` (the owner) wrote; `alias` prefixes the column for a join. */
+const othersWrote = (alias: string) =>
+  `(json_extract(${alias}author, '$.installation') IS NOT NULL OR (json_extract(${alias}author, '$.kind') = 'human' AND json_extract(${alias}author, '$.id') != ?))`
+
+/** How many discussions someone else wrote in are still open: their root (the comment itself or its parent) is unresolved. */
+const openDiscussions = `SELECT COUNT(DISTINCT root.id) AS count FROM comments c JOIN comments root ON root.id = COALESCE(c.parent, c.id)
+  WHERE root.resolved_at IS NULL AND ${othersWrote('c.')}`
 
 /**
  * Every hold, in `peopleTables` order then token order: unlike `resolveSharing`, which stops at the first signal, this
@@ -141,6 +162,8 @@ export const sharingHolds = Effect.fn('sharing holds')(function* (options: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const now = yield* Clock.currentTimeMillis
+  // Local calls run as the configured participant, `local` unless the installation names one (config.ts).
+  const owner = (options.config.participant ?? localParticipant).id
   const tokens = otherPeople(options.config).map((id): SharingHold => ({ kind: 'token', id }))
   if (!(yield* fs.exists(options.config.sqlite).pipe(Effect.orElseSucceed(() => false)))) return tokens
   const data = yield* Effect.gen(function* () {
@@ -149,15 +172,21 @@ export const sharingHolds = Effect.fn('sharing holds')(function* (options: {
       (yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND ${sql.in('name', peopleTables)}`).map(row => row.name),
     )
     const holds: Array<SharingHold> = []
+    const live: Partial<Record<(typeof peopleTables)[number], readonly [string, ReadonlyArray<string | number>] | null>> = stillShares({ now, owner })
     for (const table of peopleTables) {
-      const live = stillShares[table]
-      if (!present.has(table) || live === null) continue
+      const where = live[table]
+      if (!present.has(table) || where === null) continue
       const [row] =
-        live === undefined
+        where === undefined
           ? yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}"`)
-          : yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE ${live}`, [now])
+          : yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE ${where[0]}`, where[1])
       const count = Number(row?.count ?? 0)
-      if (count > 0) holds.push({ kind: 'data', id: table, count })
+      if (count === 0) continue
+      if (table !== 'comments') holds.push({ kind: 'data', id: table, count })
+      else {
+        const [open] = yield* sql.unsafe<{ readonly count: number }>(openDiscussions, [owner])
+        holds.push({ kind: 'data', id: table, count, open: Number(open?.count ?? 0) })
+      }
     }
     return holds
   }).pipe(
