@@ -1,7 +1,6 @@
 import { OperationDenied, WireError } from '@notrecode/kernel/errors'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import type { ProtocolRange } from '@notrecode/transport'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { type FederatedParticipant, type SignedCapability, type SignedHostRecord, resourcesAnnounce } from './contracts.ts'
@@ -11,7 +10,7 @@ import { ParticipantWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
-import { Redirect, RequestWire, StreamLine, FederationProtocol } from './wire.ts'
+import { Redirect, RequestWire, StreamLine } from './wire.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const maxMoveHops = 3
@@ -116,14 +115,13 @@ const signEnvelope = Effect.fn('sign envelope')(function* (
   }
 
   const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
-  return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
+  return { payload, signature: yield* signer.key.sign(payload) }
 })
 
-/** A signed request as it goes out: the envelope, its signature, and the versions the sender speaks. */
+/** A signed request as it goes out: the envelope and its signature. */
 interface SignedBody {
   readonly payload: Json
   readonly signature: string
-  readonly protocol: ProtocolRange
 }
 
 /** What a peer request carries: the signed envelope, or the empty body of a discovery call. */

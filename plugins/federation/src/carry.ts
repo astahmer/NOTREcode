@@ -1,7 +1,7 @@
 import { type WireError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Message, MessagePart } from '@notrecode/threads/contracts'
-import { Effect, Match, Option, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import type { CarriedAttachment, CarriedSetting, RedactedRule } from './contracts.ts'
 import { InvalidRecord } from './errors.ts'
 import { type Json, type Redactor, walkStrings } from './redaction.ts'
@@ -38,20 +38,8 @@ const ThreadLayers = Schema.Struct({
   ),
 })
 
-const noneSkipped: ReadonlyArray<string> = []
-
 const failed = (reason: string, hint: string) => new InvalidRecord({ reason, hint })
 const wireMessage = (error: WireError) => ('message' in error && typeof error.message === 'string' && error.message !== '' ? error.message : error._tag)
-
-const UnknownKey = Schema.Struct({ _tag: Schema.Literal('ConfigKeyUnknown') })
-const decodeUnknownKey = Schema.decodeUnknownOption(UnknownKey)
-
-/** The target does not know this setting's key (its plugin is missing or older): the move leaves it behind. */
-const isUnknownKey = (error: WireError) => {
-  if (error._tag !== 'OperationFailed') return false
-  const encoded = Schema.decodeUnknownOption(Schema.Json)(error.error)
-  return Option.isSome(encoded) && Option.isSome(decodeUnknownKey(encoded.value))
-}
 
 const loaded = (operationId: string) =>
   Effect.flatMap(Kernel, kernel => Effect.map(Effect.option(kernel.operation(operationId)), operation => operation._tag === 'Some'))
@@ -143,8 +131,8 @@ const collect = Effect.fn('federation carry collect')(function* (options: { read
 
 /**
  * Re-stores what moved with `thread` on the target, refusing an attachment whose bytes do not hash to its id and keeping
- * its pinned state. A thread setting the target does not know (its plugin is missing or older) is skipped, not fatal: the
- * rows adopt and the skipped keys are reported so the caller can say what stayed on the source.
+ * its pinned state. The bundle carries only the settings the target named in `hosting.probe`, so a setting it cannot
+ * store now fails the import instead of being dropped.
  */
 const restore = Effect.fn('federation carry restore')(function* (options: {
   readonly thread: string
@@ -180,30 +168,29 @@ const restore = Effect.fn('federation carry restore')(function* (options: {
       }),
     { discard: true },
   )
-  if (options.settings.length === 0) return noneSkipped
-  // Without the config plugin the target knows no thread settings at all: every one of them stays on the source.
-  if (!(yield* loaded(configSet))) {
-    yield* Effect.annotateCurrentSpan({ skippedSettings: options.settings.length })
-    return options.settings.map(setting => setting.key)
-  }
-  const skipped = yield* Effect.forEach(options.settings, setting =>
-    Effect.flatMap(Kernel, kernel =>
-      kernel.invokeEncoded(configSet, { key: setting.key, value: setting.value, scope: 'thread', thread: options.thread }).pipe(
-        Effect.as(noneSkipped),
-        Effect.catchIf(isUnknownKey, () => Effect.succeed([setting.key])),
-        Effect.mapError(error =>
-          failed(
-            `config.set failed: ${wireMessage(error)}`,
-            `Check the setting ${setting.key} with \`notre config get ${setting.key}\` on this installation, then export the thread again.`,
+  if (options.settings.length === 0) return
+  if (!(yield* loaded(configSet)))
+    return yield* failed(
+      'the moved thread carries thread settings, but the config plugin is not loaded on this installation',
+      'Enable the config plugin here (notre plugins enable config), then export the thread again from its current host.',
+    )
+  yield* Effect.forEach(
+    options.settings,
+    setting =>
+      Effect.flatMap(Kernel, kernel =>
+        kernel
+          .invokeEncoded(configSet, { key: setting.key, value: setting.value, scope: 'thread', thread: options.thread })
+          .pipe(
+            Effect.mapError(error =>
+              failed(
+                `config.set failed: ${wireMessage(error)}`,
+                `Check the setting ${setting.key} with \`notre config get ${setting.key}\` on this installation, then export the thread again.`,
+              ),
+            ),
           ),
-        ),
       ),
-    ),
+    { discard: true },
   )
-  const settings = skipped.flat()
-  yield* Effect.annotateCurrentSpan({ skippedSettings: settings.length })
-
-  return settings
 })
 
 /**

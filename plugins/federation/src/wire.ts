@@ -1,5 +1,4 @@
 import { WireError } from '@notrecode/kernel/errors'
-import { negotiate, ProtocolRange } from '@notrecode/transport'
 import { Match, Option, Schema } from 'effect'
 import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRecord, SignedRevocation } from './contracts.ts'
 
@@ -8,18 +7,6 @@ import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRe
  * `input` is the operation's input in its JSON codec form, so the host decodes it with that operation's own codec.
  * The host serves only the operations `peers.operations` lists; any other id is denied before the kernel sees it.
  */
-/**
- * Federation envelope versions. 1: the envelope before negotiation (no `protocol` field). 2: the signed envelope names
- * the versions its sender speaks, and the host answers with the one it used (`x-notrecode-federation-protocol`).
- */
-export class FederationProtocol {
-  static readonly supported: ProtocolRange = { min: 1, max: 2 }
-  /** The response header naming the version the host answered in. */
-  static readonly header = 'x-notrecode-federation-protocol'
-  /** The version a host serves a request in, or `undefined` when they share none. A request without a range speaks 1. */
-  static readonly negotiate = (requested: ProtocolRange | undefined, supported: ProtocolRange) => negotiate(supported, requested ?? { min: 1, max: 1 })
-}
-
 export const RequestPayload = Schema.Struct({
   operation: Schema.String,
   input: Schema.Json,
@@ -33,12 +20,7 @@ export const RequestPayload = Schema.Struct({
 })
 export type RequestPayload = typeof RequestPayload.Type
 
-/**
- * `protocol` is the envelope versions the sender speaks (absent: version 1). It sits beside the signature, not inside the
- * signed payload: a version-1 host drops unknown payload keys before verifying, so a signed range would fail its check.
- * Changing it in flight can only pick another version both sides speak, never alter the signed call.
- */
-export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature: Schema.String, protocol: Schema.optionalKey(ProtocolRange) })
+export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature: Schema.String })
 export type SignedRequest = typeof SignedRequest.Type
 
 const encodeRequestJson = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(RequestPayload)))

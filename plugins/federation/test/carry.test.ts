@@ -2,11 +2,30 @@ import { assert, describe, it } from '@effect/vitest'
 import { artifactsGet, artifactsPut } from '@notrecode/artifacts/contracts'
 import { configGet, configSet } from '@notrecode/config/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect } from 'effect'
-import { hostingExport } from '../src/contracts.ts'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { builtin } from '@notrecode/runtime'
+import { Effect, Schema } from 'effect'
+import { hostingExport, hostingProbe, resourcesResolve } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { startAgentInstallation } from './agent-installation.ts'
+
+/** A target whose `hosting.probe` refuses every caller: it cannot say which thread settings it knows. */
+const probeRefused = builtin({
+  id: 'test-probe-refused',
+  description: 'Refuses hosting.probe, so the target cannot name the settings it knows.',
+  enabledByDefault: true,
+  config: Schema.Struct({}),
+  plugins: () => [
+    definePlugin({
+      id: 'test-probe-refused',
+      version: '0.0.0',
+      operations: [],
+      setup: Effect.succeed([contribute(hostingProbe).admit({ name: 'refuse', guard: () => Effect.succeed(Verdict.deny('probe refused by the test')) })]),
+    }),
+  ],
+})
 
 describe('a thread move carries what the thread references', () => {
   it.live(
@@ -98,6 +117,31 @@ describe('a thread move carries what the thread references', () => {
         assert.deepInclude(model.settings[0], { source: 'thread', value: 'scripted/other' })
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Boots two runtime installations and moves a thread between them.
+    20_000,
+  )
+
+  it.live(
+    'a target that cannot answer hosting.probe fails the move with a hint, and the thread stays here',
+    () =>
+      Effect.gen(function* () {
+        const a = yield* startAgentInstallation({ name: 'a', turns: [], withConfig: true })
+        const c = yield* startAgentInstallation({ name: 'c', turns: [], withConfig: true, builtins: [probeRefused] })
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'probe refused' })
+        const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+        yield* a.kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'scripted/other', scope: 'thread', thread: thread.id })
+        yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [{ _tag: 'Text', text: 'stay here' }] })
+        const to = { installation: c.did, url: c.url }
+
+        const preview = yield* Effect.flip(a.kernel.invoke(hostingExport, { resource, to }))
+        assert.strictEqual(preview._tag, 'HostUnreachable')
+        assert.include('hint' in preview ? preview.hint : '', 'hosting.probe')
+
+        const move = yield* Effect.flip(a.kernel.invoke(hostingExport, { resource, to, confirm: true }))
+        assert.strictEqual(move._tag, 'HostUnreachable')
+        assert.deepStrictEqual(yield* a.kernel.invoke(resourcesResolve, { resource }), { _tag: 'Local' }, 'the fence is lifted: A still hosts the thread')
+        assert.strictEqual((yield* a.kernel.invoke(messagesList, { thread: resource })).messages.length, 1)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Boots two runtime installations and tries to move a thread between them.
     20_000,
   )
 })

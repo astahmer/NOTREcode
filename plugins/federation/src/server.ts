@@ -4,7 +4,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
 import { Clock, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { makeNodeHttpServer, type ProtocolRange } from '@notrecode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import {
   type FederatedParticipant,
   type SignedHostRecord,
@@ -31,7 +31,6 @@ import {
   encodeSignedBundle,
   encodeSignedRevocation,
   encodeStreamLine,
-  FederationProtocol,
   movedLine,
   wireStatus,
 } from './wire.ts'
@@ -89,20 +88,7 @@ export interface FederationServeOptions {
   readonly events: FederationEvents['Service']
   /** How far a signed request's `issuedAt` may drift. Defaults to 60 seconds. */
   readonly requestWindowMs?: number | undefined
-  /** The envelope versions this host serves. Default `federationProtocol`; a test narrows it to play an older host. */
-  readonly protocol?: ProtocolRange | undefined
 }
-
-const incompatible = (supported: ProtocolRange, requested: ProtocolRange) =>
-  new InvalidInput({
-    operationId: 'federation',
-    by: 'federation',
-    message: `no federation envelope version in common: this installation serves ${supported.min}–${supported.max}, the request speaks ${requested.min}–${requested.max}`,
-    hint:
-      requested.min > supported.max
-        ? 'Upgrade the installation you are calling (notre upgrade there), then retry.'
-        : 'Upgrade the calling installation (notre upgrade), then retry.',
-  })
 
 /**
  * The peer-facing HTTP app: three signed routes (`call`, `watch`) plus two owner-signed artifact routes (`import`,
@@ -124,15 +110,10 @@ export const makeFederationApp = (
     correlationId: payload.correlationId,
   })
 
-  const authenticate = (
-    body: string,
-  ): Effect.Effect<{ readonly payload: RequestPayload; readonly resource: string | null; readonly version: number; readonly input: Json }, WireError> =>
+  const authenticate = (body: string): Effect.Effect<{ readonly payload: RequestPayload; readonly resource: string | null; readonly input: Json }, WireError> =>
     Effect.gen(function* () {
       const signed = yield* decodeSignedRequest(body).pipe(Effect.mapError(invalid))
       const payload = signed.payload
-      const supported = options.protocol ?? FederationProtocol.supported
-      const version = FederationProtocol.negotiate(signed.protocol, supported)
-      if (version === undefined) return yield* incompatible(supported, signed.protocol ?? { min: 1, max: 1 })
       if (!(yield* options.identities.verify({ did: payload.participant.id, payload: RequestWire.encode(payload), signature: signed.signature }))) {
         return yield* deny('the request signature does not match the participant key; sign with the participant key stored on your installation')
       }
@@ -164,7 +145,7 @@ export const makeFederationApp = (
         .pipe(Effect.mapError(error => deny(`the host could not authorize the request: ${error._tag}`)))
       if (verdict._tag === 'Denied') return yield* deny(verdict.reason, 'federation/capability')
 
-      return { payload, resource: verdict.resource, version, input: input.value }
+      return { payload, resource: verdict.resource, input: input.value }
     })
 
   const remoteHost = (resource: string | null): Effect.Effect<Option.Option<SignedHostRecord>> =>
@@ -191,21 +172,19 @@ export const makeFederationApp = (
 
   const call = (body: string) =>
     Effect.gen(function* () {
-      const { payload, resource, version } = yield* authenticate(body)
+      const { payload, resource } = yield* authenticate(body)
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
       const output = yield* options.kernel
         .invokeEncoded(payload.operation, payload.input)
         .pipe(Effect.provideService(CurrentInvocation, invocationOf(payload, resource)), Effect.provideService(FederatedRequest, peerContext(payload)))
 
-      return HttpServerResponse.jsonUnsafe(yield* redact(Option.getOrElse(decodeJson(output), () => null)), {
-        headers: { [FederationProtocol.header]: String(version) },
-      })
+      return HttpServerResponse.jsonUnsafe(yield* redact(Option.getOrElse(decodeJson(output), () => null)))
     }).pipe(Effect.catch(redactedError))
 
   const watch = (body: string) =>
     Effect.gen(function* () {
-      const { payload, resource, version, input } = yield* authenticate(body)
+      const { payload, resource, input } = yield* authenticate(body)
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
       const lock = yield* Semaphore.make(1)
@@ -254,10 +233,7 @@ export const makeFederationApp = (
           ),
         ),
       )
-      return HttpServerResponse.stream(stream, {
-        contentType: 'application/x-ndjson',
-        headers: { [FederationProtocol.header]: String(version) },
-      })
+      return HttpServerResponse.stream(stream, { contentType: 'application/x-ndjson' })
     }).pipe(Effect.catch(error => Effect.succeed(errorResponse(error))))
 
   const importBundle = (body: string) =>

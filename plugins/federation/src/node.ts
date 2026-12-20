@@ -9,7 +9,6 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, type FileSystem, Layer, type Path, PubSub, type Scope } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
-import type { ProtocolRange } from '@notrecode/transport'
 import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -27,8 +26,6 @@ export interface InstallationOptions {
   readonly host?: string | undefined
   /** How far a signed request's `issuedAt` may drift. Defaults to 60 seconds. */
   readonly requestWindowMs?: number | undefined
-  /** The federation envelope versions this installation serves (default all); a test narrows it to play an older one. */
-  readonly protocol?: ProtocolRange | undefined
   /** Federation's own options (redaction). */
   readonly federation?: FederationOptions | undefined
   /** More plugins in the installation kernel (runs, a fleet coordinator, a plugin sharing its own peer operations). */
@@ -90,7 +87,7 @@ export const startInstallation = Effect.fn('federation installation')(function* 
       // One bus per installation, as a runtime profile provides it: every plugin of this kernel shares its feeds.
       Effect.provideServiceEffect(EventBus, EventBuses.inProcess()),
     )
-    yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs, protocol: options.protocol })
+    yield* server.serve({ kernel, identities, installation, events, requestWindowMs: options.requestWindowMs })
 
     /** A participant whose key lives here. Its did is portable: it does not name this installation. */
     const participant = (name: string, kind: ParticipantKind = 'human') =>

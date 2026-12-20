@@ -256,46 +256,45 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
 
       /**
        * Which of `settings` the installation at `url` knows, from its own settings registry (`hosting.probe`), signed as
-       * this installation (not as the invoking participant, which may be app-local). None when it cannot answer (an older
-       * target, or one unreachable right now): the bundle then carries every setting and the target skips the keys it does
-       * not know at import, so a preview never needs the target to be up.
+       * this installation (not as the invoking participant, which may be app-local). A target that cannot answer fails the
+       * move: without its answer nobody can say which settings it would keep.
        */
       const knownOnTarget = (options: {
         readonly url: string
         readonly settings: ReadonlyArray<string>
         readonly correlationId: string
-      }): Effect.Effect<Option.Option<ReadonlySet<string>>, never, Kernel> =>
-        options.settings.length === 0
-          ? Effect.succeed(Option.some<ReadonlySet<string>>(new Set<string>()))
-          : Effect.map(
-              Effect.option(
-                PeerClient.ask(deps, {
-                  url: options.url,
-                  operation: hostingProbe.id,
-                  input: { settings: [...options.settings] },
-                  participant: { id: self.did, kind: 'human' },
-                  correlationId: options.correlationId,
-                  timeoutMs: peerTimeoutMs,
+      }): Effect.Effect<ReadonlySet<string>, HostUnreachable, Kernel> => {
+        const unanswered = (reason: string) =>
+          new HostUnreachable({
+            url: options.url,
+            reason: `the target did not answer hosting.probe: ${reason}`,
+            hint: 'reach the target (check it is running and its URL), and upgrade it if it lacks hosting.probe, then retry the move',
+          })
+        return options.settings.length === 0
+          ? Effect.succeed(new Set<string>())
+          : PeerClient.ask(deps, {
+              url: options.url,
+              operation: hostingProbe.id,
+              input: { settings: [...options.settings] },
+              participant: { id: self.did, kind: 'human' },
+              correlationId: options.correlationId,
+              timeoutMs: peerTimeoutMs,
+            }).pipe(
+              Effect.mapError(error => unanswered(error._tag)),
+              Effect.flatMap(value =>
+                Option.match(Schema.decodeUnknownOption(ProbeAnswer)(value.answer), {
+                  onNone: () => Effect.fail(unanswered('an unreadable answer')),
+                  onSome: (decoded): Effect.Effect<ReadonlySet<string>> => Effect.succeed(new Set(decoded.known)),
                 }),
               ),
-              answer =>
-                Option.flatMap(answer, value =>
-                  Option.map(Schema.decodeUnknownOption(ProbeAnswer)(value.answer), (decoded): ReadonlySet<string> => new Set<string>(decoded.known)),
-                ),
             )
+      }
 
       /** The settings that move, and the keys the target does not know (they stay here). */
-      const partitionSettings = (
-        settings: ReadonlyArray<CarriedSetting>,
-        known: Option.Option<ReadonlySet<string>>,
-      ): { readonly moving: ReadonlyArray<CarriedSetting>; readonly unknown: ReadonlyArray<string> } =>
-        Option.match(known, {
-          onNone: () => ({ moving: settings, unknown: [] }),
-          onSome: keys => ({
-            moving: settings.filter(setting => keys.has(setting.key)),
-            unknown: settings.filter(setting => !keys.has(setting.key)).map(setting => setting.key),
-          }),
-        })
+      const partitionSettings = (settings: ReadonlyArray<CarriedSetting>, known: ReadonlySet<string>) => ({
+        moving: settings.filter(setting => known.has(setting.key)),
+        unknown: settings.filter(setting => !known.has(setting.key)).map(setting => setting.key),
+      })
 
       const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
 
