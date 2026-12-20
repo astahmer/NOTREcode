@@ -56,6 +56,8 @@ export const ReadingMarksMessage = UiSchema.TaggedEnum({
   Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
   /** One picture was read (`''`: it could not be, the initial stays). */
   Pictured: { hash: Schema.String, url: Schema.String },
+  /** A picture of someone marked here may have changed (`ProfilePictures.changes`, M44): they are resolved again. */
+  FacesChanged: {},
   /** The page started or stopped following someone (`''`: nobody). */
   FollowingChanged: { participant: Schema.String },
   Hidden: {},
@@ -199,6 +201,9 @@ const callOf = (model: Pick<Model, 'calls'>, watcher: Watcher) => model.calls[ke
  * focus names this call, and an agent that runs this call now. A fresh lease outranks a stale one of the same participant
  * (two tabs). Never the reader, nor the one the page follows; a person still for five minutes is gone.
  */
+/** The people marked on this row, as `AvatarPictures.people` names them: the faces whose pictures it follows. */
+const markedPeople = (model: Model) => AvatarPictures.people(marksOf(model).map(mark => mark.watcher))
+
 const marksOf = (model: Model): ReadonlyArray<Mark> => {
   const here = model.watchers.filter(watcher => {
     if (Here.followOf(watcher) === model.following || keyOf(watcher) === model.following) return false
@@ -410,6 +415,10 @@ export const ReadingMarksNoDeps = Def.make({
           ...agentsOf(model).map(participant => Subscription.make('presence-mark-agent', participant, agentPlace)),
           // The clock runs only while a person is marked here: a row nobody reads costs no timer.
           ...(marksOf(model).some(mark => !Avatar.isAgent(mark.watcher)) ? [Subscription.make('presence-marks-clock', ticks)] : []),
+          // A mark drawn with a picture follows it (M44): only a row someone reads opens the stream, most rows have none.
+          ...(markedPeople(model) === ''
+            ? []
+            : [Subscription.make('presence-faces', markedPeople(model), ids => AvatarPictures.changes(ids, ReadingMarksMessage.FacesChanged()))]),
         ]),
   ],
   update: {
@@ -450,12 +459,16 @@ export const ReadingMarksNoDeps = Def.make({
     },
     Ticked: ($, { now }) => $.evolve({ now: Math.max($.model.now, now) }),
     Colored: ($, { colors, avatars }) => {
-      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      const next = AvatarPictures.unloaded($.model, avatars ?? {}, Object.keys(colors))
       return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
         ...next.hashes.map(hash => LoadPicture.make({ hash })),
       )
     },
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
+    FacesChanged: $ => {
+      const people = markedPeople($.model)
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+    },
     FollowingChanged: ($, { participant }) => $.evolve({ following: participant }),
     Hidden: $ => $.evolve({ hidden: true, open: false }),
     Shown: $ => $.evolve({ hidden: false }),

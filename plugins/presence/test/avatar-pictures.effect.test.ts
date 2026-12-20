@@ -338,6 +338,52 @@ describe('profile pictures in the presence faces', () => {
     s.expect(photo(Locator.attr('data-watcher', 'bea'))).toHaveAttribute('src', url('head-2'))
   })
 
+  it('a reading mark follows the people it marks: a changed picture loads, a removed one leaves the initial', () => {
+    const s = HtmlScene.start(ReadingMarksNoDeps, {})
+    s.resolve(MarksPlaced, ReadingMarksMessage.Configured({ threadId: 't1', place: 'message', anchor: 'm1', self: 'me', status: '', following: '' }))
+    const bea = watcher({ participant: 'bea', name: 'Bea', focus: { panel: 'thread', anchor: 'm1' } })
+    s.subscription(Subscription.keyOf('presence-marks', 't1'), ReadingMarksMessage.Changed({ view: view([bea]), at: 0, scrolling: false }))
+    s.resolve(MarksColors, ReadingMarksMessage.Colored({ colors: { bea: 'green' }, avatars: { bea: 'h-mark-1' } }))
+    s.resolve(MarksPicture, ReadingMarksMessage.Pictured({ hash: 'h-mark-1', url: url('mark-1') }))
+    const mark = Locator.attr('data-mark', 'bea')
+    s.expect(photo(mark)).toHaveAttribute('src', url('mark-1'))
+
+    s.subscription(Subscription.keyOf('presence-faces', 'bea'), ReadingMarksMessage.FacesChanged())
+    s.expectHas(MarksColors.make({ ids: ['bea'] })).resolve(
+      MarksColors,
+      ReadingMarksMessage.Colored({ colors: { bea: 'green' }, avatars: { bea: 'h-mark-2' } }),
+    )
+    s.expectHas(MarksPicture.make({ hash: 'h-mark-2' })).resolve(MarksPicture, ReadingMarksMessage.Pictured({ hash: 'h-mark-2', url: url('mark-2') }))
+    s.expect(photo(mark)).toHaveAttribute('src', url('mark-2'))
+
+    s.subscription(Subscription.keyOf('presence-faces', 'bea'), ReadingMarksMessage.FacesChanged())
+    s.resolve(MarksColors, ReadingMarksMessage.Colored({ colors: { bea: 'green' }, avatars: {} }))
+    s.expect(photo(mark)).toBeAbsent()
+    s.expect(mark).toHaveText('B')
+  })
+
+  it.effect('the typing line follows the people typing and redraws a changed picture', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TypingLineNoDeps, {})
+      s.expectHas(TypingPlaced.make()).resolve(TypingPlaced, TypingLineMessage.Configured({ threadId: 't1' }))
+      const lee: RowWatcher = { ...person('lee', 'Lee Park'), typing: true }
+      s.subscription(
+        Subscription.keyOf('presence-typing', 't1'),
+        TypingLineMessage.Received({ seat: { held: true, typing: { count: 1, typists: [lee, agentFace] } } }),
+      )
+      s.resolve(TypingColors, TypingLineMessage.Colored({ colors: {}, avatars: { lee: 'h-typing-1' } }))
+      s.resolve(TypingPicture, TypingLineMessage.Pictured({ hash: 'h-typing-1', url: url('typing-1') }))
+      const face = Locator.attr('data-typist', 'lee')
+      s.expect(photo(face)).toHaveAttribute('src', url('typing-1'))
+
+      // Only the people: an agent keeps its square and is never followed.
+      s.subscription(Subscription.keyOf('presence-faces', 'lee'), TypingLineMessage.FacesChanged())
+      s.expectHas(TypingColors.make({ ids: ['lee'] })).resolve(TypingColors, TypingLineMessage.Colored({ colors: {}, avatars: { lee: 'h-typing-2' } }))
+      s.expectHas(TypingPicture.make({ hash: 'h-typing-2' })).resolve(TypingPicture, TypingLineMessage.Pictured({ hash: 'h-typing-2', url: url('typing-2') }))
+      s.expect(photo(face)).toHaveAttribute('src', url('typing-2'))
+    }),
+  )
+
   it.effect('one participants.resolve names each face’s colour and picture hash; a refused one names none', () =>
     Effect.gen(function* () {
       const calls = yield* Ref.make<ReadonlyArray<string>>([])

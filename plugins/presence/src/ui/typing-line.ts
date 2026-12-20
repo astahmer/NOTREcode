@@ -40,6 +40,8 @@ export const TypingLineMessage = UiSchema.TaggedEnum({
   Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
   /** A picture was read (`''`: it could not be). */
   Pictured: { hash: Schema.String, url: Schema.String },
+  /** A picture of someone typing may have changed (`ProfilePictures.changes`, M44): they are resolved again. */
+  FacesChanged: {},
 })
 export type TypingLineMessage = typeof TypingLineMessage.Type
 
@@ -146,7 +148,15 @@ const Def = Html.component({ name: 'PresenceTypingLine', model: Model, message: 
 
 export const TypingLineNoDeps = Def.make({
   init: $ => $.set({ threadId: '', seat: { held: false, typing: null }, colors: {}, asked: [], avatars: {}, pictures: {} }).run(Configure.make()),
-  subscriptions: $ => ($.model.threadId === '' ? [] : [Subscription.make('presence-typing', $.model.threadId, watch)]),
+  subscriptions: $ => {
+    if ($.model.threadId === '') return []
+    const people = AvatarPictures.people($.model.seat.typing?.typists ?? [])
+    return [
+      Subscription.make('presence-typing', $.model.threadId, watch),
+      // The faces of the people typing follow their pictures (M44) only while someone types: a quiet line opens no stream.
+      ...(people === '' ? [] : [Subscription.make('presence-faces', people, ids => AvatarPictures.changes(ids, TypingLineMessage.FacesChanged()))]),
+    ]
+  },
   update: {
     Configured: ($, { threadId }) => $.evolve({ threadId }),
     Received: ($, { seat }) => {
@@ -154,12 +164,16 @@ export const TypingLineNoDeps = Def.make({
       return $.evolve({ seat, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
     Colored: ($, { colors, avatars }) => {
-      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      const next = AvatarPictures.unloaded($.model, avatars ?? {}, Object.keys(colors))
       return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
         ...next.hashes.map(hash => LoadPicture.make({ hash })),
       )
     },
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
+    FacesChanged: $ => {
+      const people = AvatarPictures.people($.model.seat.typing?.typists ?? [])
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+    },
   },
   view: (h, model) => {
     const { held, typing } = model.seat
