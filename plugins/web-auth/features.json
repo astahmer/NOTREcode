@@ -312,6 +312,11 @@
           "kind": "screenshot",
           "desktop": "plugins/web-auth/artifacts/desktop-05-pair-phone.png",
           "phone": "plugins/web-auth/artifacts/phone-05-pair-phone.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/migration-order.test.ts",
+          "test": "a database already at 006 and 007 without 005-web-devices gains device_days on the next boot"
         }
       ]
     },
