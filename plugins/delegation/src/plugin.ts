@@ -22,7 +22,7 @@ import {
   threadsLink,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
-import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
+import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Option, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
@@ -463,7 +463,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               message: `delegation depth ${depth} exceeds the limit ${maxDepth}`,
               hint: 'Do this task yourself, or raise plugins.builtin.delegation.config.maxDepth.',
             })
-          const open = (yield* byParent(parentId)).filter(row => row.reported_at === null).length
+          // A child no run ever started for, once the stalled sweep took it out of its batch, holds no slot (#63).
+          const open = (yield* byParent(parentId)).filter(row => row.reported_at === null && !(row.stalled_at !== null && row.trigger_id === null)).length
           if (open + input.tasks.length > maxChildren)
             return yield* new DelegationRefused({
               message: `${open} children are still running and ${input.tasks.length} more would exceed ${maxChildren}`,
@@ -1419,6 +1420,38 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         }).pipe(Effect.withSpan('subagent calls read', { attributes: { thread: input.threadId } }))
 
       /**
+       * Takes a child no run ever started for out of its batch's report trigger: the trigger watched a run that will never
+       * settle, so its started siblings never reported together (#63). Siblings that all settled report now, in one
+       * message; otherwise the trigger watches only theirs. Its row keeps `reported_at` null with no trigger, which
+       * `agent.delegate` does not count as open.
+       */
+      const leaveBatch = (row: Row) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const triggerId = row.trigger_id
+          yield* sql`UPDATE delegations SET trigger_id = NULL WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
+          if (triggerId === null) return
+          const siblings = (yield* byParent(row.parent_thread)).filter(each => each.trigger_id === triggerId && each.reported_at === null)
+          if (siblings.length === 0) return yield* Effect.ignore(kernel.invoke(triggersDisable, { id: triggerId }))
+          const states = yield* Effect.forEach(siblings, each => Effect.option(kernel.invoke(runsGet, { runId: each.run_id })))
+          if (states.every(state => Option.isSome(state) && RunStates.isTerminal(state.value.state)))
+            return yield* report({ parentThreadId: row.parent_thread, runIds: siblings.map(each => each.run_id) })
+          const trigger = yield* kernel.invoke(triggersGet, { id: triggerId })
+          const all =
+            typeof trigger.source.config === 'object' &&
+            trigger.source.config !== null &&
+            'all' in trigger.source.config &&
+            trigger.source.config['all'] === true
+          if (all)
+            yield* kernel
+              .invoke(triggersUpdate, {
+                id: triggerId,
+                ...reportTrigger({ parentId: row.parent_thread, watched: siblings.map(each => each.run_id), each: false }),
+              })
+              .pipe(Effect.mapError(failure('triggers.update')))
+        })
+
+      /**
        * A child no run works for and nothing is due to wake (a turn parked on an event nobody sends, a report trigger that
        * never fired) for `stalledMinutes`: a settled child is reported as usual, any other is reported once as stalled and
        * its coordinator woken, so a coordinator never sleeps on a child that will not report (2026-12-17).
@@ -1429,11 +1462,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         const open = yield* Effect.flatMap(sql`SELECT * FROM delegations WHERE reported_at IS NULL AND stalled_at IS NULL`, decodeRows).pipe(
           Effect.mapError(storage('read delegations')),
         )
+        // A child no run ever started for goes first: dropping it from its batch's trigger reports its settled siblings
+        // together, before this sweep would report each of them on its own (#63).
+        const listed = yield* Effect.forEach(open, row =>
+          kernel.invoke(runsList, { threadId: row.child_thread, limit: 20 }).pipe(
+            Effect.map(runs => ({ row, runs })),
+            Effect.catchCause(cause =>
+              Effect.as(Effect.logWarning('delegation: a stalled child was not reported', { child: row.child_thread, cause }), undefined),
+            ),
+          ),
+        )
         yield* Effect.forEach(
-          open,
-          row =>
+          listed.filter(entry => entry !== undefined).toSorted((a, b) => Number(a.runs.length > 0) - Number(b.runs.length > 0)),
+          ({ row, runs }) =>
             Effect.gen(function* () {
-              const runs = yield* kernel.invoke(runsList, { threadId: row.child_thread, limit: 20 })
               const due = runs.some(
                 run =>
                   run.state === 'queued' ||
@@ -1456,9 +1498,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }
               const latest = own ?? runs[0]
               const minutes = Math.round((now - idleSince) / 60_000)
-              // A child no run ever started for (a delegate that failed part-way, a runtime that accepted the task and
-              // never ran it) is told once as such: its coordinator waited on it with nothing to come (2026-12-20). The
-              // row stays open, so a run that starts later still reports.
+              // A child no run ever started for (a delegate that failed part-way, a process that exited mid-stagger, a
+              // runtime that accepted the task and never ran it) is told once as such: its coordinator waited on it with
+              // nothing to come (2026-12-20). It leaves its batch's trigger and no longer holds a `maxChildren` slot (#63).
               const state = latest === undefined ? 'never started' : 'stalled'
               const why = latest === undefined ? `no run in ${minutes} min` : (latest.pendingWait?.reason?.label ?? `${latest.kind} ${latest.state}`)
               const text = `Subagent ${state}:\n\n### ${row.title} — ${state} (${latest === undefined ? why : `${why}, idle ${minutes} min`})\nthread ${row.child_thread}\n\n${((yield* lastResult(row.child_thread)) ?? '(no answer)').slice(0, 2_000)}`
@@ -1469,6 +1511,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }
               const posted = yield* deliver({ thread: row.parent_thread, text, results })
               yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
+              if (latest === undefined) yield* leaveBatch(row)
               yield* wakeReader({ thread: posted.thread, text, results })
             }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: a stalled child was not reported', { child: row.child_thread, cause }))),
           { discard: true },

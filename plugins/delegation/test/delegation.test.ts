@@ -1599,6 +1599,65 @@ describe('a child nobody waits on', () => {
     // Boots the local runtime (SQLite, every built-in).
     20_000,
   )
+
+  // #63, 2026-12-19: a batch of 8 whose last 2 children never started (the process exited mid-stagger) held 8 of 8 slots
+  // and its batch report for good: the open count and the trigger both waited on runs nothing would start.
+  it.live(
+    'that never started frees its slot and lets its siblings report together',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const stalledMillis = 600
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'batch with a child that never started' })
+            const coordinator = agent('agent:coordinator', { scope: { thread: parent.id }, correlationId: 'none' })
+            const delegated = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: parent.id,
+                tasks: [
+                  { task: 'Task: count apples', agent: 'worker', title: 'apples' },
+                  { task: 'Task: count pears', agent: 'worker', title: 'pears' },
+                  { task: 'Task: review', model: 'claude-code/claude-opus-5-5', title: 'review' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator))
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: delegated.children[2]?.threadId ?? '' }), 0, 'the last child never started')
+
+            const together = yield* kernel.stream(messagesWatch, { thread: parent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.map(textOf),
+              Stream.filter(text => text.includes('apples: 3') && text.includes('pears: 5')),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+              Effect.timeout('10 seconds'),
+            )
+            assert.include(together, 'Subagent results (2 reported)', 'the started siblings report in one message')
+
+            const again = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: parent.id,
+                tasks: [
+                  { task: 'Task: nothing 1', agent: 'worker' },
+                  { task: 'Task: nothing 2', agent: 'worker' },
+                  { task: 'Task: nothing 3', agent: 'worker' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator))
+            assert.lengthOf(again.children, 3, 'the child that never started holds no slot of maxChildren 3')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [claudeRuntime(asked)],
+          { stalledMinutes: stalledMillis / 60_000, maxChildren: 3 },
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
 })
 
 describe('a child that ends badly wakes the thread that delegated it', () => {
