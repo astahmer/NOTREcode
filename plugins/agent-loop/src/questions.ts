@@ -44,6 +44,7 @@ import {
   questionsProposeAnswer,
   QuestionStored,
   AskedOnRunCard,
+  AskedForCall,
   questionsUnlink,
   questionsWithdraw,
   QuestionsOptions,
@@ -170,6 +171,8 @@ const fnv1a = (text: string) => ContentHash.of(text).toString(16)
  */
 const callKey = (input: { readonly runId: string; readonly threadId: string | null; readonly questions: ReadonlyArray<{ readonly question: string }> }) =>
   `${input.runId}:${input.threadId ?? '-'}:${fnv1a(JSON.stringify(input.questions.map(question => question.question.trim())))}`
+/** The key of the questions a CLI asked for its own tool call (`AskedForCall`): that call's row reads them by its id. */
+const cliCallKey = (threadId: string, callId: string) => `call:${threadId}:${callId}`
 /** The key older single-question rows were stored under, so a resumed call still finds its question after the change. */
 const legacyCallKey = (input: { readonly runId: string; readonly threadId: string | null; readonly question: string }) =>
   `${input.runId}:${input.threadId ?? '-'}:${fnv1a(input.question.trim())}`
@@ -1013,8 +1016,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
               : 'Leave threadId out to ask in your own thread, or pick an id from `notre threads list`.',
         })
       }
-      const key = callKey({ runId: invocation.correlationId, threadId, questions: input.questions })
-      const known = yield* questionsForKey({ runId: invocation.correlationId, threadId, questions: input.questions })
+      const forCall = yield* AskedForCall
+      const key =
+        forCall !== undefined && threadId !== null
+          ? cliCallKey(threadId, forCall)
+          : callKey({ runId: invocation.correlationId, threadId, questions: input.questions })
+      const known =
+        forCall !== undefined && threadId !== null
+          ? yield* byKey(key)
+          : yield* questionsForKey({ runId: invocation.correlationId, threadId, questions: input.questions })
       if (known.length > 0) {
         for (const question of known) yield* (yield* QuestionStored)(question)
         if (detached) return detachedOutcome(known)
@@ -1802,6 +1812,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
   /** The questions a `questions.ask` tool call asked: its run and question texts are in the thread's model message. */
   const byCall = (threadId: string, callId: string) =>
     Effect.gen(function* () {
+      // A CLI's own tool call (Claude Code's AskUserQuestion) names its questions by its id: no message, text or run to match.
+      const cliAsked = yield* byKey(cliCallKey(threadId, callId))
+      if (cliAsked.length > 0) return cliAsked
       const kernel = yield* Kernel
       const page = yield* kernel
         .invoke(messagesList, { thread: threadId, order: 'desc', limit: 200 })

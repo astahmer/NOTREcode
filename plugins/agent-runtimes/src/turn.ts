@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
-import { AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
+import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -498,7 +498,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
     const askQuestion = questionsLoaded
-      ? (questions: ReadonlyArray<CliQuestion>) =>
+      ? (questions: ReadonlyArray<CliQuestion>, callId?: string) =>
           Effect.gen(function* () {
             const single = questions.length === 1
             const specs = questions.map(question => ({
@@ -517,6 +517,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
               Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
               Effect.provideService(AskedOnRunCard, true),
+              Effect.provideService(AskedForCall, callId),
               withInvocation(as),
               Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
               Effect.catch(() => Effect.succeed(blank)),

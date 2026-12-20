@@ -279,6 +279,13 @@ export const QuestionStored = Context.Reference<(question: Question) => Effect.E
 /** True around a `questions.ask` a CLI turn makes while it parks its run on the question (`Question.onRunCard`). */
 export const AskedOnRunCard = Context.Reference<boolean>('notrecode/agent-loop/AskedOnRunCard', { defaultValue: () => false })
 
+/**
+ * The CLI's own tool call id around a `questions.ask` a CLI turn makes for it (Claude Code's AskUserQuestion `tool_use_id`):
+ * the questions are stored under that call, so the call's timeline row finds them whether it was posted before or after
+ * the ask, and whatever text the ask carries. Undefined for every other caller.
+ */
+export const AskedForCall = Context.Reference<string | undefined>('notrecode/agent-loop/AskedForCall', { defaultValue: () => undefined })
+
 export const questionsAnswer = defineOperation({
   id: 'questions.answer',
   kind: 'mutation',
