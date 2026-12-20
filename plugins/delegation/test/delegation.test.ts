@@ -1118,6 +1118,45 @@ describe('the subagents of each running turn', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )
+
+  // A swarm's `swarm.run` sits on the coordinator thread and journals each task as a child run on its own thread; no
+  // delegation row names them. The coordinator's row lists them from the run tree, as it lists agent.delegate's children.
+  it.live(
+    "lists a fan-out's child runs on other threads under the thread its parent run lives on",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const coordinator = yield* kernel.invoke(threadsCreate, { title: 'swarm coordinator' })
+            // The fan-out's parent run: parked on its children, as `swarm.run` waits on each task's settle.
+            yield* kernel.invoke(runsStart, { kind: 'fixture.background', runId: 'fan-out-parent', input: {}, threadId: coordinator.id })
+            const task = yield* kernel.invoke(threadsCreate, { title: 'swarm task lang' })
+            yield* kernel.invoke(messagesSend, { thread: task.id, parts: [{ _tag: 'Text', text: 'Hold until released.' }] })
+            const child = yield* kernel.invoke(agentRun, { threadId: task.id, agent: 'holder', parentRunId: 'fan-out-parent' })
+            yield* kernel.stream(messagesWatch, { thread: task.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
+              Stream.runHead,
+            )
+
+            const rows = yield* kernel.invoke(delegationRunning, { threads: [coordinator.id, task.id] })
+            assert.deepStrictEqual(
+              rows.map(row => [row.threadId, row.children.map(each => [each.id, each.name, each.state, each.threadId, each.model])]),
+              [[coordinator.id, [[child.runId, 'swarm task lang', 'running', task.id, 'scripted/default']]]],
+              "the task runs under the coordinator's row, named by its thread and opening it; the task's own row lists nothing",
+            )
+            yield* Deferred.succeed(released, undefined)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released), backgroundFixture],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
 })
 
 describe('the Subagents card of a thread', () => {

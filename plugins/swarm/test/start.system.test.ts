@@ -7,7 +7,7 @@ import type { ScriptedStep } from '@notrecode/models'
 import { type ModelRequest } from '@notrecode/models/contracts'
 import { runsChildren, runsGet, RunStates, runsWatch } from '@notrecode/runs/contracts'
 import { SwarmStart, SwarmStatusQuery } from '@notrecode/swarm/contracts'
-import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { workspacesPaths } from '@notrecode/workspace/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
 import { baseOf, initRepo, scratch, session } from './harness.ts'
@@ -100,6 +100,14 @@ describe('swarm.start', () => {
             )
             assert.isTrue(children.every(child => child.kind === 'agent.turn'))
             assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).kind, 'swarm.run')
+            // Each task's thread is a sub-thread of the coordinator, as a delegated child's is: the thread list nests it
+            // under the coordinator's row instead of drawing it as a root.
+            const nested = yield* kernel.invoke(threadsList, { parent: thread.id })
+            assert.deepStrictEqual(
+              nested.threads.map(each => each.id).sort(),
+              started.tasks.map(task => task.threadId).sort(),
+              'every task thread is listed under the coordinator thread',
+            )
 
             yield* Effect.forEach(children, child => whenTerminal(kernel, child.runId), { discard: true, concurrency: 3 })
             for (const task of started.tasks) {

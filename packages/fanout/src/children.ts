@@ -1,6 +1,6 @@
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsCancel, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { runsCancel, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Stagger } from './stagger.ts'
@@ -27,7 +27,10 @@ export interface ChildSpec {
   readonly agent?: string
   /** The model the child runs; omitted uses the agent's own. */
   readonly model?: string
-  /** The run this child is journaled under (another fan-out's parent run), when the caller has one. */
+  /**
+   * The run this child is journaled under (another fan-out's parent run), when the caller has one. The child's thread is
+   * then a sub-thread of that run's thread, as a delegated child's is, so the thread list nests it under its coordinator.
+   */
   readonly parentRunId?: string
   /** The id the child's turn run gets; omitted is a fresh UUID. A caller that journals its children names them itself. */
   readonly runId?: string
@@ -135,11 +138,33 @@ export const startChildren = ({
     const createdThreads: Array<string> = []
     const startedRunIds: Array<string> = []
 
+    // The thread each parent run lives on, read once per parent: a batch names one parent for all its children.
+    const parentThreads = new Map<string, string | null>()
+    const parentThreadOf = (runId: string) =>
+      Effect.gen(function* () {
+        const known = parentThreads.get(runId)
+        if (known !== undefined) return known
+        // A parent run nobody can read nests nothing: the child starts as a root thread, as before it had a parent.
+        const thread = yield* kernel.invoke(runsGet, { runId }).pipe(
+          Effect.map(run => run.threadId),
+          Effect.orElseSucceed(() => null),
+        )
+        parentThreads.set(runId, thread)
+
+        return thread
+      })
+
     const spawn = (index: number, spec: ChildSpec) =>
       Effect.gen(function* () {
         const title = `${spec.title} · ${suffixNoun} ${index + 1}`.slice(0, 120)
+        const parent = spec.parentRunId === undefined ? null : yield* parentThreadOf(spec.parentRunId)
         const thread = yield* kernel
-          .invoke(threadsCreate, project === undefined ? { title, notifyCreator: false } : { title, notifyCreator: false, project })
+          .invoke(threadsCreate, {
+            title,
+            notifyCreator: false,
+            ...(project === undefined ? {} : { project }),
+            ...(parent === null ? {} : { parent }),
+          })
           .pipe(Effect.mapError(error => describeFailure('threads.create', error, 'Check the threads plugin, then start the fan-out again.')))
         createdThreads.push(thread.id)
         const createdWorkspace = isolated

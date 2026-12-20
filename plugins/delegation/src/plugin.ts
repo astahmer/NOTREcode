@@ -11,7 +11,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { type RunSummary, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs'
+import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import {
   type Message,
@@ -1160,7 +1160,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         })
 
       const childRow = (input: {
-        readonly row: Row
+        /** A delegation row, or the same few fields a run-tree child reads from its run and thread. */
+        readonly row: Pick<Row, 'run_id' | 'child_thread' | 'title' | 'task' | 'created_at'>
         readonly parent: string | null
         readonly depth: number
         readonly views: Effect.Effect<ReadonlyMap<string, ToolView>, never, Kernel>
@@ -1365,6 +1366,50 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             )
             .filter(child => child.threadId !== null)
         })
+      /** The run states a parent is still at work in: a fan-out parks (`waiting`) on its children's settles. */
+      const unsettled = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
+      /**
+       * The run tree's children of a thread's unsettled runs that live on another thread, whoever started them (a swarm's
+       * tasks under its `swarm.run`, a fan-out's children under its turn): every one while its parent works, as the latest
+       * turn's own rows are. One `runs.list` per thread and one `runs.children` per unsettled run of it; `skip` names the
+       * runs the delegation table already drew, so their rows are not read twice.
+       */
+      const runTreeChildren = (threadId: string, skip: ReadonlySet<string>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parents = yield* kernel.invoke(runsList, { threadId, states: [...unsettled], limit: recentTurns })
+          const trees = yield* Effect.forEach(
+            parents,
+            parent =>
+              Effect.map(kernel.invoke(runsChildren, { runId: parent.runId }), children =>
+                children.flatMap(child =>
+                  child.depth !== 1 || child.threadId === null || child.threadId === threadId || skip.has(child.runId)
+                    ? []
+                    : [{ parent: parent.runId, child, childThread: child.threadId }],
+                ),
+              ),
+            { concurrency: 2 },
+          )
+          const views = yield* Effect.cached(toolViews)
+          const rows = yield* Effect.forEach(
+            trees.flat(),
+            ({ parent, child, childThread }) =>
+              Effect.gen(function* () {
+                // The child's own thread names it: a fan-out titles each child's thread with its task.
+                const title = yield* kernel.invoke(threadsGet, { thread: childThread }).pipe(
+                  Effect.map(thread => thread.title),
+                  Effect.orElseSucceed(() => child.runId),
+                )
+                const row = { run_id: child.runId, child_thread: childThread, title, task: title, created_at: child.createdAt }
+                const drawn = yield* childRow({ row, parent: null, depth: 0, views, run: Option.some(child) })
+
+                return { ...drawn, model: drawn.model ?? child.agent?.model ?? null, turnRunId: parent }
+              }),
+            { concurrency: 4 },
+          )
+
+          return { parent: parents[0]?.runId ?? null, rows }
+        })
       const running = (input: typeof delegationRunning.input.Type) =>
         Effect.gen(function* () {
           const rows = yield* Effect.forEach(
@@ -1373,7 +1418,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.gen(function* () {
                 const recent = yield* recentTurnsOf(threadId)
                 const turn = recent[0]
-                if (turn === undefined) return []
+                if (turn === undefined) {
+                  const tree = yield* runTreeChildren(threadId, new Set())
+                  return tree.parent === null || tree.rows.length === 0 ? [] : [{ threadId, runId: tree.parent, children: tree.rows }]
+                }
                 // A CLI's background subagent outlives the turn that started it (owner 2026-12-12: the row listed none while
                 // three ran, started by earlier turns): every recent turn's still-running children count, and the latest
                 // turn's settled ones too while it runs.
@@ -1386,11 +1434,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   { concurrency: 2 },
                 )
 
+                // Children the run tree holds that no delegation row names: a swarm's tasks, any fan-out's children.
+                const tree = yield* runTreeChildren(threadId, new Set(perTurn.flat().flatMap(child => (child.source === 'notrecode' ? [child.id] : []))))
                 // A warm CLI session replays an earlier Agent call stamped with a later run, so the same subagent call sits
                 // in several recent turns: each child is listed once, as the newest turn that read it.
                 const seen = new Set<string>()
-                const children = perTurn
-                  .flat()
+                const children = [...perTurn.flat(), ...tree.rows]
                   .filter(child => {
                     const key = `${child.source}:${child.id}`
                     if (seen.has(key)) return false
@@ -1398,6 +1447,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     return true
                   })
                   .toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.startedAt - b.startedAt)
+
                 return children.length === 0 ? [] : [{ threadId, runId: turn.runId, children }]
               }),
             { concurrency: 4 },
