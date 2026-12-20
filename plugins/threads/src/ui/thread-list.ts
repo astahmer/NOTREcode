@@ -1835,11 +1835,12 @@ const styles = {
   /** At least one logo wide, and as wide as a route's two logos (provider, maker) so the second never covers the age. */
   modelSlot: css.class({ ...modelSlotBase, minWidth: '16px' }),
   /**
-   * With names on, one width whatever the name: the names start at one edge down the list and the logo never moves. Its
-   * own class rather than an override of `modelSlot`'s width: two atomic widths on one element resolve by sheet order.
+   * With names on: the name, cut past 88px, then the logo at the column's edge beside the age, so logos line up down the
+   * list and a short name takes only its own room (owner 2026-12-20). Its own class rather than an override of
+   * `modelSlot`'s width: two atomic widths on one element resolve by sheet order.
    */
-  modelNamed: css.class({ ...modelSlotBase, width: '96px', minWidth: 0 }),
-  modelName: css.class({ color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
+  modelNamed: css.class({ ...modelSlotBase, maxWidth: '88px', minWidth: 0 }),
+  modelName: css.class({ minWidth: 0, color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   /** Regular density's second line, under the title: what the run does, or what it asks in the attention colour. */
   detail: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, paddingBottom: 0.75, $raw: { marginTop: '-4px' } }),
   detailText: css.class({ flex: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'sm', ...onActiveRow }),
@@ -3797,8 +3798,8 @@ const makeThreadList = (compact: boolean) =>
         // A mirrored CLI session has no turn of ours: its maker is the agent that made it (`agent:claude-code`), as is a
         // thread an outside agent opened over MCP (`mcp:claude-code`).
         const agent = thread.createdBy.kind === 'agent' || thread.createdBy.kind === 'mcp' ? thread.createdBy.id.replace(/^(agent|mcp):/u, '') : ''
-        // Every row with a mark is one column: an agent's logo keeps the named width while names are on, so it sits
-        // where the other rows' logos do. A row with nothing to show keeps one logo's width, not the title's room.
+        // The name comes first and the logo last, so every logo sits at the column's edge beside the age. A row with
+        // nothing to show keeps one logo's width, not the title's room.
         const slot = model.modelNames ? styles.modelNamed : styles.modelSlot
         if (model_ === '' && agent === '') return [h.span.class(styles.modelSlot).attr('aria-hidden', 'true')]
         if (model_ === '')
@@ -3808,8 +3809,8 @@ const makeThreadList = (compact: boolean) =>
               .attr('data-part', 'row-model')
               .attr('data-tip', agent)
               .children(
-                ...(model.modelLogos ? [providerIcon(h, { agent, provider: '', model: '' })] : []),
                 ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(agentShortName(agent))] : []),
+                ...(model.modelLogos ? [providerIcon(h, { agent, provider: '', model: '' })] : []),
               ),
           ]
         const account = model.facts[thread.id]?.account ?? ''
@@ -3819,8 +3820,8 @@ const makeThreadList = (compact: boolean) =>
             .attr('data-part', 'row-model')
             .attr('data-tip', [model_, account].filter(each => each !== '').join(' · '))
             .children(
-              ...(model.modelLogos ? routeIcons(h, { model: model_ }) : []),
               ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(modelShortName(model_))] : []),
+              ...(model.modelLogos ? routeIcons(h, { model: model_ }) : []),
             ),
         ]
       }

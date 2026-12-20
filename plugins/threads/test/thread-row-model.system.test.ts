@@ -46,15 +46,18 @@ describe('web: a thread list row names its model', () => {
             )
             yield* paths.shoot(page, `thread-row-model/${viewport.name}-01-rows.png`)
             if (viewport.name === 'desktop') {
-              // Model names on: the column keeps one width whatever the name, so names start at one edge down the list
-              // and the logo does not move from row to row (owner 2026-12-19: the switch "doesn't work well").
+              // Model names on: the name, cut when long, then the logo at the column's edge beside the age, so logos line
+              // up down the list and a short name takes only its own room (owner 2026-12-20: 96 px "take so much space").
               yield* Effect.promise(() => page.locator('#thread-display').click())
               yield* Effect.promise(() => page.locator('[data-list-option="display:modelNames"]').click())
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               const slot = page.locator('#threads li[data-thread]', { hasText: 'Name the model desktop' }).locator('[data-part="row-model"]')
-              yield* Effect.promise(() => slot.getByText('default').waitFor({ timeout: 10_000 }))
+              const name = slot.getByText('Default')
+              yield* Effect.promise(() => name.waitFor({ timeout: 10_000 }))
               const box = yield* Effect.promise(() => slot.boundingBox())
-              assert.strictEqual(Math.round(box?.width ?? 0), 96, 'the named model column is 96 px whatever the name')
+              const order = yield* Effect.promise(() => slot.evaluate(el => [...el.children].map(child => (child.textContent === 'Default' ? 'name' : 'logo'))))
+              assert.isBelow(box?.width ?? 999, 72, 'a short name takes only its own room')
+              assert.deepStrictEqual(order, ['name', 'logo'], 'the logo comes after the name')
               yield* paths.shoot(page, `thread-row-model/${viewport.name}-02-names.png`)
             }
             yield* Effect.promise(() => page.close())
