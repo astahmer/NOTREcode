@@ -804,6 +804,10 @@ export const runExternalProcess = <E>(
               yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.liveEnd(keeperId, keeper.runId)))
             }
           }
+          // Held before the keeper starts: a hand-over marked while it starts must reach this turn, or leaving it stops the
+          // CLI the next server re-attaches to (#58).
+          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
+          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           const record =
             keeper.existing ??
             Option.getOrUndefined(warm) ??
@@ -833,9 +837,7 @@ export const runExternalProcess = <E>(
             lastSeq = seq
             if (session !== undefined) ClaudeSessions.read({ keeperId, token: record.token, seq })
           }
-          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
-          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           // `onAttached` registers the CLI's kill, which closes over these options and, through `authorize`, over the
           // turn's whole history: kept past the turn, every turn's history stayed alive.
           yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
