@@ -76,7 +76,7 @@ export const browsersSettingsSection = {
   title: 'Signed-in browsers',
   group: 'harness',
   category: 'people',
-  icon: 'users',
+  icon: 'globe',
   keywords: 'sessions browsers devices sign out revoke',
   description: 'The browsers signed in to this installation.',
   rank: 4,

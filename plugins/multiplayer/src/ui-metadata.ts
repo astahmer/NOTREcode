@@ -11,7 +11,7 @@ export const settingsSection = {
   title: 'Multiplayer',
   group: 'harness',
   category: 'people',
-  icon: 'users',
+  icon: 'link',
   keywords: 'share sharing public page link invitation invite guest expose exposure revoke tunnel public url organization rule',
   description: 'Who can reach what: sharing options, and everything shared right now with a Revoke each.',
   rank: 2,

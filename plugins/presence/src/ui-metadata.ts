@@ -169,7 +169,7 @@ export const presenceSettings = {
   group: 'plugins',
   category: 'people',
   rank: 3,
-  icon: 'users',
+  icon: 'eye',
   keywords: 'presence agents here now grouped all hidden watching avatars approval',
   description: 'How agents show in Here now, the avatars and the reading marks.',
   source: { _tag: 'Island', module: '@notrecode/presence/ui/settings' },

@@ -78,6 +78,13 @@ describe('Settings’ left list order', () => {
     ])
   })
 
+  it('gives each People & sharing row a glyph of its own, so the rows read apart at a glance', () => {
+    const people = SettingsGroups.group(listed()).find(group => group.category === 'people')
+    assert.isDefined(people)
+    const glyphs = people.sections.map(section => section.icon)
+    assert.strictEqual(new Set(glyphs).size, glyphs.length, `one glyph per row (${people.sections.map(section => section.label).join(', ')})`)
+  })
+
   it('loses no section: each is still found by its title', () => {
     const all = listed()
     assert.strictEqual(all.length, declared.length + 1, 'every declared section and the shell’s General')

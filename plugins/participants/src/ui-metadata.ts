@@ -14,7 +14,7 @@ export const profileSection = {
   title: 'You',
   group: 'plugins',
   category: 'people',
-  icon: 'users',
+  icon: 'at',
   rank: 0,
   keywords: 'participant user profile identity me name display name avatar picture photo color colour nickname people',
   description: 'Your picture, name and color, and the nicknames you keep for others.',
