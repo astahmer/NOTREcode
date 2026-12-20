@@ -1,5 +1,5 @@
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
@@ -749,8 +749,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     frame: string | Uint8Array,
   ): Effect.Effect<WorkerSession | undefined, never, Digest.Digest | FileSystem.FileSystem | Path.Path> =>
     Effect.flatMap(decodeInbound(frame), decoded => {
-      if (Exit.isFailure(decoded)) return Effect.andThen(connection.close(1003, 'invalid message'), stop)
-      const message = decoded.value
+      // A frame that does not decode is a fault in one side's build, never something to skip: whatever waits for it would
+      // wait forever. The log and the close name its tag and size, never its content, which may be a file or a secret.
+      if (Result.isFailure(decoded))
+        return Effect.logWarning(
+          `fleet: closing ${session === undefined ? 'an unenrolled connection' : `worker ${session.id}`}: ${decoded.failure.message}`,
+        ).pipe(Effect.andThen(connection.close(1003, `unreadable ${decoded.failure.frame}`)), Effect.andThen(stop))
+      const message = decoded.success
       if (session === undefined) {
         if (message._tag !== 'Hello') return Effect.andThen(connection.close(1008, 'send Hello with an enrollment token first'), stop)
         return enroll(connection, message)

@@ -8,7 +8,6 @@ import { makeMasker } from '@notrecode/secret-sharing/mask'
 import {
   Duration,
   Effect,
-  Exit,
   FileSystem,
   Fiber,
   Latch,
@@ -19,6 +18,7 @@ import {
   Record,
   Redacted,
   Ref,
+  Result,
   Schedule,
   Schema,
   Scope,
@@ -38,6 +38,7 @@ import {
   legacyFleetWireVersion,
   noCommonWireVersionPrefix,
   speaksFleetWireVersion,
+  unreadableFrameCloseCode,
   WorkerMessage,
   workerDrainedCloseCode,
 } from './protocol.ts'
@@ -45,7 +46,7 @@ import { HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
-import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
+import { makeFrameDecoder, makeFrameEncoder, type UnreadableFrame } from './wire.ts'
 import { WorkerClaudeProfile } from './worker-claude-profile.ts'
 import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
@@ -271,23 +272,43 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const writer = yield* socket.writer
   // audit-justified unbounded-queue: the coordinator waits for each reply (Ready, ShardDone, CommandDone), so few frames are in flight; the socket reader must not drop one
   const inbox = yield* Queue.unbounded<CoordinatorMessage>()
-  /** Reads coordinator frames into `inbox` until the socket ends; a close fails this with the `SocketError` that carries it. */
+  /**
+   * A frame this worker cannot decode ends the session: skipping it would leave whoever waits for it (a sync waiting on
+   * its `Blobs`) waiting forever. The connection closes with `unreadableFrameCloseCode` and the error names the frame's tag and size, never its
+   * content, which may be a file or a secret.
+   */
+  const unreadable = (unread: UnreadableFrame) =>
+    Effect.andThen(
+      writer.write(new Socket.CloseEvent(unreadableFrameCloseCode, `unreadable ${unread.frame}`)).pipe(Effect.ignore),
+      new WorkerError({
+        message: `${unread.message} from the coordinator at ${options.url}`,
+        hint: 'This worker and the coordinator disagree on a fleet frame: upgrade NOTREcode on both (notre upgrade) to the same build, then run notre worker join again.',
+      }),
+    )
+  /**
+   * Reads coordinator frames into `inbox` until the socket ends; a close fails this with the `SocketError` that carries it,
+   * a frame that does not decode with a `WorkerError`.
+   */
   const pump = pull.pipe(
     // In order, one at a time: a content frame inflates off the event loop, and the frames after it must not overtake it.
     Effect.flatMap(frames =>
       Effect.forEach(
         frames,
         frame =>
-          Effect.map(decodeInbound(frame), decoded => {
-            if (Exit.isSuccess(decoded)) Queue.offerUnsafe(inbox, decoded.value)
-          }),
+          Effect.flatMap(decodeInbound(frame), decoded =>
+            Result.isSuccess(decoded) ? Effect.sync(() => Queue.offerUnsafe(inbox, decoded.success)) : unreadable(decoded.failure),
+          ),
         { discard: true },
       ),
     ),
     Effect.forever,
   )
-  /** Before `Welcome` every end is the same thing: nothing greeted this worker, so `joinWorker` may dial again. */
-  const receive = pump.pipe(Effect.ignore)
+  /**
+   * Before `Welcome` every socket end is the same thing: nothing greeted this worker, so `joinWorker` may dial again. A
+   * frame it cannot decode is not an end of that kind, and fails the join.
+   */
+  // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- the caller reports this end as CoordinatorUnreachable, as before
+  const receive = pump.pipe(Effect.catchTag('SocketError', () => Effect.void))
   // One frame at a time: a content frame deflates off the event loop, and a frame sent after it must not overtake it.
   const sending = yield* Semaphore.make(1)
   const send = (message: WorkerMessage) =>
@@ -1081,8 +1102,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
    * read that broke without one is an ordinary loss; the reserved code is this coordinator saying it drained this
    * machine, which a worker that read as a loss would undo by rejoining.
    */
-  const untilClosed: Effect.Effect<WorkerSessionEnd> = pump.pipe(
-    Effect.catch(error => Effect.succeed<WorkerSessionEnd>(closeCodeOf(error) === workerDrainedCloseCode ? 'drained' : 'disconnected')),
+  const untilClosed: Effect.Effect<WorkerSessionEnd, WorkerError> = pump.pipe(
+    Effect.catchTag('SocketError', error => Effect.succeed<WorkerSessionEnd>(closeCodeOf(error) === workerDrainedCloseCode ? 'drained' : 'disconnected')),
   )
   return yield* Effect.raceFirst(serve, untilClosed)
 })

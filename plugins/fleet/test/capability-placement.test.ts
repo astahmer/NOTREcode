@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Exit, Fiber, Option, PubSub, Ref, Schema, Scope } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Option, PubSub, Ref, Result, Schema, Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetRun, FleetRunInput, fleetWorkers, testsPlan, testsRun } from '../src/contracts.ts'
 import { CoordinatorMessage, fleetWireVersions, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
@@ -119,7 +119,7 @@ const connectWorker = (input: {
         Effect.flatMap(texts =>
           Effect.forEach(
             texts,
-            frame => Effect.flatMap(decodeCoordinatorFrame(frame), decoded => (Exit.isFailure(decoded) ? Effect.void : answer(decoded.value))),
+            frame => Effect.flatMap(decodeCoordinatorFrame(frame), decoded => (Result.isFailure(decoded) ? Effect.void : answer(decoded.success))),
             { discard: true },
           ),
         ),

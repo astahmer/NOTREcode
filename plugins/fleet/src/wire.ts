@@ -1,4 +1,4 @@
-import { Effect, Exit, Record, Schema } from 'effect'
+import { Data, Effect, Option, Record, Result, Schema } from 'effect'
 
 /**
  * How a fleet frame crosses the WebSocket. A frame with no bytes in it (`Hello`, `RunStream`, `Output`…) is JSON text, as
@@ -234,17 +234,52 @@ const readBinaryFrame = async (frame: Uint8Array): Promise<WireValue> => {
   return restoreParts(header.message, parts)
 }
 
+/** A frame tag as the protocol names them: anything else in `_tag` is content, and stays out of a log line. */
+const Tagged = Schema.Struct({ _tag: Schema.String.check(Schema.isPattern(/^[A-Z][A-Za-z]{0,39}$/u)) })
+const taggedJson = Schema.decodeUnknownOption(Schema.fromJsonString(Tagged))
+const taggedHeader = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ message: Tagged })))
+
+/** The `_tag` of a frame's message: off the header alone for a binary frame this module wrote, off its JSON otherwise. */
+const tagOf = (frame: string | Uint8Array): Option.Option<string> => {
+  if (typeof frame === 'string') return Option.map(taggedJson(frame), message => message._tag)
+  if (!isBinaryFrame(frame)) return Option.map(taggedJson(textDecoder.decode(frame)), message => message._tag)
+  const headerEnd = prefixBytes + new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(magic.byteLength)
+  if (headerEnd > frame.byteLength) return Option.none()
+  return Option.map(taggedHeader(textDecoder.decode(frame.subarray(prefixBytes, headerEnd))), header => header.message._tag)
+}
+
+/** `Blobs binary frame of 1234 bytes`: the tag when one reads, whether the frame came as text or binary, and its size. */
+const describeFrame = (frame: string | Uint8Array): string => {
+  const kind = typeof frame === 'string' ? 'text' : 'binary'
+  const bytes = typeof frame === 'string' ? textEncoder.encode(frame).byteLength : frame.byteLength
+  return `${Option.getOrElse(tagOf(frame), () => 'untagged')} ${kind} frame of ${bytes} bytes`
+}
+
 /**
- * Decodes one frame read from the socket into `schema`'s type, or the reason it is not one. A text frame is JSON; a
+ * A frame that did not decode, as a log line or a close reason may name it: `frame` is its tag, kind and size, never its
+ * content, which can be a file or a sealed secret. Why its schema refused it stays out for the same reason.
+ */
+export class UnreadableFrame extends Data.TaggedError('UnreadableFrame')<{ readonly frame: string }> {
+  override get message(): string {
+    return `cannot decode a ${this.frame}`
+  }
+}
+
+/**
+ * Decodes one frame read from the socket into `schema`'s type, or an `UnreadableFrame` naming it. A text frame is JSON; a
  * binary frame this module wrote is inflated off the event loop and its parts put back where the header points; any other
  * binary frame is read as UTF-8 JSON, which is what a text frame delivered as bytes is.
  */
 export const makeFrameDecoder = <A, I>(schema: Schema.Codec<A, I>) => {
-  const decodeJson = Schema.decodeUnknownExit(Schema.fromJsonString(schema))
-  const decodeValue = Schema.decodeUnknownExit(schema)
-  return (frame: string | Uint8Array): Effect.Effect<Exit.Exit<A, unknown>> => {
-    if (typeof frame === 'string') return Effect.sync(() => decodeJson(frame))
-    if (!isBinaryFrame(frame)) return Effect.sync(() => decodeJson(textDecoder.decode(frame)))
-    return Effect.exit(Effect.tryPromise(() => readBinaryFrame(frame)).pipe(Effect.flatMap(value => decodeValue(value))))
+  const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(schema))
+  const decodeValue = Schema.decodeUnknownEffect(schema)
+  return (frame: string | Uint8Array): Effect.Effect<Result.Result<A, UnreadableFrame>> => {
+    const decoded: Effect.Effect<A, unknown> =
+      typeof frame === 'string'
+        ? decodeJson(frame)
+        : isBinaryFrame(frame)
+          ? Effect.tryPromise(() => readBinaryFrame(frame)).pipe(Effect.flatMap(value => decodeValue(value)))
+          : Effect.suspend(() => decodeJson(textDecoder.decode(frame)))
+    return Effect.result(Effect.mapError(decoded, () => new UnreadableFrame({ frame: describeFrame(frame) })))
   }
 }

@@ -126,6 +126,13 @@ export const noCommonWireVersionPrefix = 'No common fleet protocol version'
  */
 export const workerDrainedCloseCode = 4001
 
+/**
+ * The close code a worker ends a session with when a coordinator frame does not decode: `4002`, private-use, because the
+ * WebSocket client a worker dials with refuses `1003` (it accepts only `1000` and `3000`–`4999`). The coordinator closes
+ * a worker frame it cannot decode with the standard `1003`.
+ */
+export const unreadableFrameCloseCode = 4002
+
 /** One snapshot directory a worker holds: its id, when it was last written, and whether a run uses it right now. */
 export const CachedRun = Schema.Struct({ snapshotId: Schema.String, mtimeMs: Schema.Number, active: Schema.Boolean })
 export type CachedRun = typeof CachedRun.Type

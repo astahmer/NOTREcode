@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Exit } from 'effect'
+import { Effect, Result } from 'effect'
 import { CoordinatorMessage, WorkerMessage } from '../src/protocol.ts'
-import { makeFrameDecoder, makeFrameEncoder } from '../src/wire.ts'
+import { makeFrameDecoder, makeFrameEncoder, type UnreadableFrame } from '../src/wire.ts'
 
 const encodeWorker = makeFrameEncoder(WorkerMessage)
 const decodeWorker = makeFrameDecoder(WorkerMessage)
@@ -44,10 +44,10 @@ describe('fleet frame encoding', () => {
       if (typeof frame === 'string') return
       assert.isBelow(frame.byteLength, gzipped.byteLength + source.byteLength / 4, 'the source was deflated and the gzip sent as it is')
       const decoded = yield* decodeWorker(frame)
-      assert.isTrue(Exit.isSuccess(decoded))
-      if (Exit.isFailure(decoded) || decoded.value._tag !== 'Changed') return
+      assert.isTrue(Result.isSuccess(decoded))
+      if (Result.isFailure(decoded) || decoded.success._tag !== 'Changed') return
       assert.deepStrictEqual(
-        decoded.value.files.map(file => [file.path, file.content === null ? null : [...file.content]]),
+        decoded.success.files.map(file => [file.path, file.content === null ? null : [...file.content]]),
         message.files.map(file => [file.path, file.content === null ? null : [...file.content]]),
       )
     }),
@@ -64,13 +64,13 @@ describe('fleet frame encoding', () => {
         files: [{ path: 'a.ts', hash: 'h', content: source }],
       }
       const decoded = yield* decodeCoordinator(yield* encodeCoordinator(chunk))
-      assert.isTrue(Exit.isSuccess(decoded))
-      if (Exit.isSuccess(decoded) && decoded.value._tag === 'StageChunk') assert.deepStrictEqual([...(decoded.value.files[0]?.content ?? [])], [...source])
+      assert.isTrue(Result.isSuccess(decoded))
+      if (Result.isSuccess(decoded) && decoded.success._tag === 'StageChunk') assert.deepStrictEqual([...(decoded.success.files[0]?.content ?? [])], [...source])
 
       const release = yield* encodeCoordinator({ _tag: 'Release', snapshotId: 's' })
       assert.strictEqual(typeof release, 'string', 'a frame with no bytes is the JSON text it always was')
       // The same text delivered as bytes is read too.
-      assert.isTrue(Exit.isSuccess(yield* decodeCoordinator(text(String(release)))))
+      assert.isTrue(Result.isSuccess(yield* decodeCoordinator(text(String(release)))))
     }),
   )
 
@@ -78,7 +78,7 @@ describe('fleet frame encoding', () => {
     Effect.gen(function* () {
       const frame = yield* encodeCoordinator({ _tag: 'Blobs', requestId: 'r3', snapshotId: 's', blobs: [{ hash: 'h', content: source }] })
       if (typeof frame === 'string') return assert.fail('expected a binary frame')
-      assert.isTrue(Exit.isFailure(yield* decodeCoordinator(frame.subarray(0, frame.byteLength - 10))), 'a truncated frame fails')
+      assert.isTrue(Result.isFailure(yield* decodeCoordinator(frame.subarray(0, frame.byteLength - 10))), 'a truncated frame fails')
       // A header that understates what its packed section inflates to: the inflate stops at the declared size.
       const headerLength = new DataView(frame.buffer, frame.byteOffset).getUint32(3)
       const header = new TextDecoder().decode(frame.subarray(7, 7 + headerLength))
@@ -88,7 +88,32 @@ describe('fleet frame encoding', () => {
       const forged = Uint8Array.from(frame)
       forged.set(lying, 7)
       const refused = yield* decodeCoordinator(forged)
-      assert.isTrue(Exit.isFailure(refused), 'a frame that inflates past its header fails')
+      assert.isTrue(Result.isFailure(refused), 'a frame that inflates past its header fails')
+    }),
+  )
+
+  it.effect('a frame that does not decode is named by its tag, kind and size, never by its content', () =>
+    Effect.gen(function* () {
+      const secret = 'do-not-log-this-content'
+      const named = (decoded: Result.Result<unknown, UnreadableFrame>) => (Result.isFailure(decoded) ? decoded.failure.frame : assert.fail('the frame decoded'))
+
+      const json = JSON.stringify({ _tag: 'Blobs', snapshotId: secret, blobs: secret })
+      assert.strictEqual(named(yield* decodeCoordinator(json)), `Blobs text frame of ${text(json).byteLength} bytes`)
+
+      // A binary frame its schema refuses (a worker frame read as a coordinator one) is named off its header alone.
+      const binary = yield* encodeWorker({ _tag: 'Changed', requestId: secret, truncated: false, files: [{ path: secret, content: source }] })
+      if (typeof binary === 'string') return assert.fail('a frame with content is binary')
+      const refused = yield* decodeCoordinator(binary)
+      assert.strictEqual(named(refused), `Changed binary frame of ${binary.byteLength} bytes`)
+      assert.notInclude(Result.isFailure(refused) ? refused.failure.message : '', secret)
+      // A binary frame cut short still names its size, and its tag as far as the header reads.
+      assert.strictEqual(named(yield* decodeWorker(binary.subarray(0, 5))), 'untagged binary frame of 5 bytes')
+
+      // A tag is a name, never a place to smuggle content into a log line.
+      const smuggled = JSON.stringify({ _tag: `Blobs ${secret}` })
+      assert.strictEqual(named(yield* decodeWorker(smuggled)), `untagged text frame of ${text(smuggled).byteLength} bytes`)
+      assert.strictEqual(named(yield* decodeWorker(text('not json'))), 'untagged binary frame of 8 bytes')
+      assert.strictEqual(named(yield* decodeWorker('é')), 'untagged text frame of 2 bytes')
     }),
   )
 })
