@@ -315,11 +315,11 @@ describe('presets', () => {
 
             const offline = yield* kernel.invoke(presetsPreview, { name: 'offline' })
             const offlineSwitches = offline.items.filter(item => item.kind === 'plugin')
-            assert.deepStrictEqual(offlineSwitches.map(item => item.id).sort(), ['carrier-iroh', 'carrier-lan', 'discovery', 'relay', 'web-tools'])
-            for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'discovery', 'relay'])
+            assert.deepStrictEqual(offlineSwitches.map(item => item.id).sort(), ['carrier-iroh', 'carrier-lan', 'federation-discovery', 'relay', 'web-tools'])
+            for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'federation-discovery', 'relay'])
               assert.include(offlineSwitches.find(item => item.id === id)?.detail ?? '', 'disabled', `${id} is one of the switches this recipe turns off`)
             yield* kernel.invoke(presetsApply, { name: 'offline', confirm: true })
-            for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'discovery', 'relay'])
+            for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'federation-discovery', 'relay'])
               assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled')
             assert.notDeepInclude(
               (yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).settings.installation.config ?? {},

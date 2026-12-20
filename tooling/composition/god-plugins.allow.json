@@ -238,7 +238,7 @@
       "plugin": "plugins/compute",
       "verdict": "keep",
       "concerns": ["machine", "compute adapters", "shell"],
-      "reason": "`adapter.ts` is the interface and the adapters are already separate plugins (`compute-local`, `compute-ssh`, `compute-docker`, `compute-hetzner`, `compute-microvm`); what stays here is the machine record and the shell."
+      "reason": "`adapter.ts` is the interface and the adapters are already separate plugins (`compute-local`, `compute-ssh`, `compute-hetzner`, `compute-microvm`); what stays here is the machine record and the shell."
     },
     {
       "plugin": "plugins/self-improve",

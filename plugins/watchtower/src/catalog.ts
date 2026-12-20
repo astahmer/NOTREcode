@@ -1656,7 +1656,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bdiscover(y|able)\b.*\b(agents?|skills?|packs?)\b/i, /\bsigned entr(y|ies)\b/i],
     operations: ['discovery.'],
     curated: {
-      notrecode: yes('plugins/discovery: signed publish/search/revoke over the signed peer channel, TTL, per-peer verification; off by default (VT16)'),
+      notrecode: yes(
+        'plugins/federation-discovery: signed publish/search/revoke over the signed peer channel, TTL, per-peer verification; off by default (VT16)',
+      ),
     },
   },
   {

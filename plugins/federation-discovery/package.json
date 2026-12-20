@@ -1,11 +1,11 @@
 {
-  "name": "@notrecode/discovery",
+  "name": "@notrecode/federation-discovery",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
     "./tui/discover": "./src/tui/discover.ts"
@@ -19,7 +19,7 @@
     "effect": "catalog:"
   },
   "notrecode": {
-    "id": "discovery",
+    "id": "federation-discovery",
     "tui": [
       {
         "screen": "discover",

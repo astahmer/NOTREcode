@@ -11,7 +11,6 @@ import { Schema } from 'effect'
 
 export const DiscoveredKind = Schema.Literals(['agent', 'skill', 'pack', 'compute'])
 export type DiscoveredKind = typeof DiscoveredKind.Type
-export const discoveredKinds = ['agent', 'skill', 'pack', 'compute'] as const
 
 const Name = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120), Schema.isTrimmed())
 const Text = Schema.String.check(Schema.isMaxLength(500), Schema.isTrimmed())
@@ -43,13 +42,12 @@ export const SignedEntry = Schema.Struct({ entry: DiscoveryEntry, signature: Sch
 export type SignedEntry = typeof SignedEntry.Type
 
 /** A publisher withdrawing an entry it signed: other installations drop it wherever they saw it. */
-export const DiscoveryRevocation = Schema.Struct({
+const DiscoveryRevocation = Schema.Struct({
   entry: Schema.String,
   publisher: Did,
   revokedAt: Schema.Int,
   reason: Schema.NullOr(Text),
 })
-export type DiscoveryRevocation = typeof DiscoveryRevocation.Type
 
 export const SignedDiscoveryRevocation = Schema.Struct({ revocation: DiscoveryRevocation, signature: Schema.String })
 export type SignedDiscoveryRevocation = typeof SignedDiscoveryRevocation.Type
@@ -77,7 +75,7 @@ export const SearchSource = Schema.Struct({
 })
 export type SearchSource = typeof SearchSource.Type
 
-export const SearchResult = Schema.Struct({
+const SearchResult = Schema.Struct({
   entries: Schema.Array(EntryView),
   sources: Schema.Array(SearchSource),
   /** Answers from every source that did not verify (a forged or expired entry). */
@@ -85,7 +83,6 @@ export const SearchResult = Schema.Struct({
   /** Local entries past their TTL, removed from the local index. */
   expired: Schema.Int,
 })
-export type SearchResult = typeof SearchResult.Type
 
 /** What a peer answers: its own signed entries and revocations. The caller verifies both; this server asserts nothing. */
 export const PeerAnswer = Schema.Struct({
@@ -112,9 +109,6 @@ export class DiscoveryEntryNotFound extends Schema.TaggedError<DiscoveryEntryNot
   hint: Schema.String,
 }) {}
 
-export const DiscoveryError = Schema.Union([DiscoveryRefused, DiscoveryFailure, DiscoveryEntryNotFound])
-export type DiscoveryError = typeof DiscoveryError.Type
-
 const ReadError = Schema.Union([DiscoveryRefused, DiscoveryFailure])
 const WriteError = Schema.Union([DiscoveryRefused, DiscoveryFailure, DiscoveryEntryNotFound])
 
@@ -123,7 +117,7 @@ export const discoveryPublish = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Publish one signed entry about what this installation offers (kind agent, skill, pack or compute) with a TTL. Nothing is published by default: the kind must be listed in discovery.publish first, and every entry is signed with this installation’s Ed25519 key so peers can verify it and this installation can revoke it. Runs only when the user asked.',
+    'Publish one signed entry about what this installation offers (kind agent, skill, pack or compute) with a TTL. Nothing is published by default: the kind must be listed in federation-discovery.publish first, and every entry is signed with this installation’s Ed25519 key so peers can verify it and this installation can revoke it. Runs only when the user asked.',
   input: Schema.Struct({
     kind: DiscoveredKind,
     name: Name,
@@ -133,7 +127,7 @@ export const discoveryPublish = defineOperation({
     endpoint: Schema.optionalKey(HostUrl),
     operations: Schema.optionalKey(Labels),
     tags: Schema.optionalKey(Labels),
-    /** Default: discovery.ttlSeconds in config. Clamped to discovery.maxTtlSeconds. */
+    /** Default: federation-discovery.ttlSeconds in config. Clamped to federation-discovery.maxTtlSeconds. */
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 31_536_000 }))),
   }),
   output: SignedEntry,
@@ -160,12 +154,12 @@ export const discoverySearch = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Search this installation’s published entries and those of the peer installations named in discovery.peers (or `peers`), over the signed federation channel. Every answer is verified here: an entry whose publisher signature, TTL or revocation fails is dropped, never shown. Runs only when the user asked (it makes network calls).',
+    'Search this installation’s published entries and those of the peer installations named in federation-discovery.peers (or `peers`), over the signed federation channel. Every answer is verified here: an entry whose publisher signature, TTL or revocation fails is dropped, never shown. Runs only when the user asked (it makes network calls).',
   input: Schema.Struct({
     /** Case-insensitive; every word must appear in the entry’s name, description, ref, kind or tags. */
     query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
     kinds: Schema.optionalKey(Schema.Array(DiscoveredKind)),
-    /** Extra peer urls to ask, beyond discovery.peers. */
+    /** Extra peer urls to ask, beyond federation-discovery.peers. */
     peers: Schema.optionalKey(Schema.Array(HostUrl)),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
   }),

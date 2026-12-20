@@ -94,7 +94,7 @@ describe('the shipped default profile', () => {
       'carrier-iroh',
       'tailscale',
       'pools',
-      'discovery',
+      'federation-discovery',
       'pr-steward',
       'share-links',
       'portals',

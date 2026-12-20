@@ -118,7 +118,7 @@ const ordered = (views: ReadonlyArray<Schema.Schema.Type<typeof EntryView>>) =>
 
 /** What the row a fresh installation lists says, and what `r` on it refuses with: publishing is a command, not a key. */
 const NOTHING_PUBLISHED =
-  'nothing is published by this installation yet: allow a kind with `notre config set discovery.publish \'["agent"]\'`, then publish one with `notre tool discovery.publish kind=agent name=… ref=…`'
+  'nothing is published by this installation yet: allow a kind with `notre config set federation-discovery.publish \'["agent"]\'`, then publish one with `notre tool discovery.publish kind=agent name=… ref=…`'
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const listed = ScreenSpecs.decode(Listed, output)

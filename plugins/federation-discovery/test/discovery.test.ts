@@ -6,16 +6,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
-import {
-  DiscoveryRefused,
-  discoveryList,
-  discoveryPeerSearch,
-  discoveryPublish,
-  discoveryRevoke,
-  discoverySearch,
-  verifySignedEntry,
-  verifySignedRevocation,
-} from '../src/index.ts'
+import { DiscoveryRefused, discoveryList, discoveryPeerSearch, discoveryPublish, discoveryRevoke, discoverySearch } from '../src/contracts.ts'
+import { verifySignedEntry, verifySignedRevocation } from '../src/verify.ts'
 import { makeDiscoveryPlugin } from '../src/plugin.ts'
 
 const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
@@ -47,7 +39,7 @@ describe('public discovery', () => {
             .invoke(discoveryPublish, { kind: 'agent', name: 'reviewer', ref: 'reviewer' })
             .pipe(Effect.catchTag('DiscoveryRefused', error => Effect.succeed(error)))
           assert.instanceOf(refused, DiscoveryRefused)
-          assert.include(refused.hint, 'discovery.publish')
+          assert.include(refused.hint, 'federation-discovery.publish')
           const listed = yield* installation.kernel.invoke(discoveryList, {})
           assert.deepStrictEqual(listed.entries, [])
         }),

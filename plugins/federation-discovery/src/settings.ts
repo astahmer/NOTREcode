@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { DiscoveredKind } from './contracts.ts'
 
 /**
- * `plugins.builtin.discovery.config` (`discovery.*` keys). Defaults are off: no kind may be published and no peer is
+ * `plugins.builtin.federation-discovery.config` (`federation-discovery.*` keys). Defaults are off: no kind may be published and no peer is
  * asked until the installation says so.
  */
 export const DiscoverySettings = Schema.Struct({

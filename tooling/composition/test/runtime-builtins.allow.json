@@ -7,7 +7,6 @@
     "packages/runtime/src/cache-builtin.ts",
     "packages/runtime/src/chat-bridge-builtin.ts",
     "packages/runtime/src/compositions-builtin.ts",
-    "packages/runtime/src/discovery-builtin.ts",
     "packages/runtime/src/doctor-builtin.ts",
     "packages/runtime/src/drafts-builtin.ts",
     "packages/runtime/src/dsh-compat-builtin.ts",

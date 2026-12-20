@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { dockerComputePlugin } from '../src/index.ts'
+import { microvmComputePlugin } from '@notrecode/compute-microvm'
 import { fleetRun, fleetWorkers } from '@notrecode/fleet'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -10,8 +10,8 @@ import { boot, platformLayer, scratch } from '@notrecode/compute/testing'
 import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**
- * A real container on the local docker daemon (Docker, OrbStack), placed by demand: no worker is connected, the compute
- * plugin's on-demand policy names docker, `fleet.run { placement: "remote", labels }` provisions a container worker,
+ * A real container on the local docker daemon (Docker, OrbStack), placed by demand: compute-microvm's `docker` engine on
+ * a local host, opted in with allowPlainDocker. No worker is connected, the compute plugin's on-demand policy names microvm, `fleet.run { placement: "remote", labels }` provisions a container worker,
  * the command runs inside the snapshot of `dir.workspace`, and the idle reaper removes exactly that container. It pulls
  * or reuses an image and spends minutes of machine time, so it runs only from
  * `pnpm run verify:periodic --only compute/docker-real` (which sets NOTRECODE_VERIFY_DOCKER=1), never from `pnpm test` or
@@ -37,7 +37,7 @@ const releaseTap = (released: Deferred.Deferred<string>) =>
     ]),
   })
 
-describe('compute-docker on a real daemon', () => {
+describe('compute-microvm docker engine on a real daemon', () => {
   it.live(
     'a container worker joins through host.docker.internal, runs a command and is removed on release',
     () =>
@@ -48,7 +48,7 @@ describe('compute-docker on a real daemon', () => {
         const repo = path.resolve(import.meta.dirname, '..', '..', '..')
         const dir = yield* scratch
         // Every container this test starts carries a label unique to the run, so cleanup can never touch another one.
-        const marker = `compute-docker-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`
+        const marker = `compute-microvm-docker-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`
         const label = `notrecode.verify=${marker}`
         const docker = (args: ReadonlyArray<string>) =>
           Shell.run({
@@ -72,7 +72,7 @@ describe('compute-docker on a real daemon', () => {
         )
         // Registered before anything is provisioned: a failure below leaves no container of this run behind.
         yield* Effect.addFinalizer(() => sweep.pipe(Effect.ignore))
-        // The container dials the host, so the coordinator listens beyond loopback; the adapter rewrites 0.0.0.0.
+        // The container dials the host, so the coordinator listens beyond loopback; a local host rewrites 0.0.0.0.
         const fleet = yield* makeTestCoordinator({ host: '0.0.0.0', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
         const released = yield* Deferred.make<string>()
         const kernel = yield* boot({
@@ -82,15 +82,24 @@ describe('compute-docker on a real daemon', () => {
             enrollTimeoutMs: 120_000,
             idleCheckMs: 100,
             // Nothing provisions a worker here yet: `fleet.run` has to ask the compute plugin for one.
-            onDemand: { enabled: true, provider: 'docker', spec: { labels: ['container'], idleTtlMs: 10_000 } },
+            onDemand: { enabled: true, provider: 'microvm', spec: { labels: ['container'], idleTtlMs: 10_000 } },
           },
           extra: [releaseTap(released)],
           adapters: [
-            dockerComputePlugin({
-              dockerPath: env.docker,
-              image: env.image,
-              runArgs: ['--volume', `${repo}:/repo:ro`, '--label', label],
-              command: ['node', '/repo/plugins/fleet/src/worker-main.ts', '--url', '{url}'],
+            microvmComputePlugin({
+              hosts: [
+                {
+                  name: 'here',
+                  transport: 'local',
+                  homeRoot: dir.homes,
+                  binaries: { docker: env.docker },
+                  image: env.image,
+                  engineArgs: { docker: ['--volume', `${repo}:/repo:ro`, '--label', label] },
+                },
+              ],
+              engines: ['docker'],
+              allowPlainDocker: true,
+              workerCommand: ['node', '/repo/plugins/fleet/src/worker-main.ts', '--url', '{url}'],
             }),
           ],
         })
@@ -107,12 +116,12 @@ describe('compute-docker on a real daemon', () => {
         assert.strictEqual(ran.placement.reason, 'provisioned-worker')
         assert.strictEqual(ran.placement.workerId, machineId)
         // The id the run reports is the on-demand machine the compute plugin recorded, not a name the test chose.
-        assert.match(machineId, /^docker-[0-9a-f]{6}$/)
+        assert.match(machineId, /^microvm-[0-9a-f]{6}$/)
         assert.strictEqual(ran.result.exitCode, 0)
         assert.strictEqual(ran.result.stdout, 'hello from the workspace:Linux\n')
         assert.strictEqual((yield* kernel.invoke(computeGet, { machineId })).workerId, machineId)
 
-        const name = `notrecode-compute-${machineId}`
+        const name = `notrecode-${machineId}`
         // Once the machine is known, cleanup also removes exactly this container, by the adapter's own naming formula.
         yield* Effect.addFinalizer(() => docker(['rm', '--force', name]).pipe(Effect.ignore))
         const inspected = yield* docker(['inspect', '--format', '{{.Id}} {{index .Config.Labels "notrecode.compute"}}', name])

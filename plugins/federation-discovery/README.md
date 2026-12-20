@@ -1,4 +1,4 @@
-# @notrecode/discovery
+# @notrecode/federation-discovery
 
 Public discovery over federation: an installation opts in to publish what it offers — agents, skills, packs and compute
 offers — as entries signed with its installation Ed25519 key, with a TTL and a signed revocation. Other installations
@@ -7,25 +7,27 @@ entry but can never forge one. Closes **VT16** in
 [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24) for
 discovery between installations; a public directory (DHT, gossip, ATProto) remains open.
 
-Off by default: the built-in is `enabledByDefault: false`, and even enabled it publishes nothing until a kind is listed in
-`discovery.publish`. It depends on [`@notrecode/federation`](../federation/README.md) for identity and the signed peer
+Off by default: the built-in `federation-discovery` is `enabledByDefault: false`, and even enabled it publishes nothing
+until a kind is listed in `federation-discovery.publish`. Its operations keep the `discovery.*` ids: peers call
+`discovery.peerSearch` across installations, so the plugin's id changed (2026-12-20, from `discovery`) and the wire did
+not; a stored `plugins.builtin.discovery` entry moves to `plugins.builtin.federation-discovery` on the next boot. It depends on [`@notrecode/federation`](../federation/README.md) for identity and the signed peer
 channel; publishing and listing work without federation loaded, search needs it.
 
 ## Operations
 
-| Id                     | Kind     | What                                                                                                                                                                                                              |
-| ---------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `discovery.publish`    | mutation | `{ kind, name, ref, description?, endpoint?, operations?, tags?, ttlSeconds? }`: sign an entry for what this installation offers. Refused `publishOff` unless `discovery.publish` lists the kind.                 |
-| `discovery.list`       | query    | This installation's own entries, each with `verified` (the signature re-checked), `revokedAt` and its source; `includeRevoked` shows withdrawn ones.                                                              |
-| `discovery.search`     | mutation | Search locally plus every peer in `discovery.peers` (or `peers`), over the signed federation channel. Every answer is verified here before it is shown; `sources` reports per-peer counts, rejections and errors. |
-| `discovery.revoke`     | mutation | `{ id, reason?, confirm: true }`: sign a revocation for an entry this installation published. Destructive (needs the opt-in); peers drop it on their next search.                                                 |
-| `discovery.peerSearch` | query    | Served to peers: this installation's own unexpired, unrevoked entries plus its signed revocations. Internal; peers reach it through `discovery.search`.                                                           |
+| Id                     | Kind     | What                                                                                                                                                                                                                         |
+| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discovery.publish`    | mutation | `{ kind, name, ref, description?, endpoint?, operations?, tags?, ttlSeconds? }`: sign an entry for what this installation offers. Refused `publishOff` unless `federation-discovery.publish` lists the kind.                 |
+| `discovery.list`       | query    | This installation's own entries, each with `verified` (the signature re-checked), `revokedAt` and its source; `includeRevoked` shows withdrawn ones.                                                                         |
+| `discovery.search`     | mutation | Search locally plus every peer in `federation-discovery.peers` (or `peers`), over the signed federation channel. Every answer is verified here before it is shown; `sources` reports per-peer counts, rejections and errors. |
+| `discovery.revoke`     | mutation | `{ id, reason?, confirm: true }`: sign a revocation for an entry this installation published. Destructive (needs the opt-in); peers drop it on their next search.                                                            |
+| `discovery.peerSearch` | query    | Served to peers: this installation's own unexpired, unrevoked entries plus its signed revocations. Internal; peers reach it through `discovery.search`.                                                                      |
 
 One `exposeTools` declaration in [src/plugin.ts](src/plugin.ts): every published operation is an agent tool, an MCP tool,
 a generated `notre discovery publish|list|search|revoke` command and a web palette action (the four declare the
 `default` audience on their contracts, `exposure`).
 
-Recorded CLI session: [plugins/discovery/artifacts/discovery-session.txt](../../plugins/discovery/artifacts/discovery-session.txt) (enable,
+Recorded CLI session: [artifacts/discovery-session.txt](artifacts/discovery-session.txt) (enable,
 the opt-in refusal with its recovery hint, opt in, publish, list, search, revoke, list revoked, search again).
 
 ## Identity, TTL and revocation
@@ -54,7 +56,7 @@ source error. Calls are bounded by `discovery.peerTimeoutMillis` (default 5 s) a
 fails the search. Results are local entries first, then peer entries in source order, deduplicated by entry id and capped
 by `limit`.
 
-Config (`plugins.builtin.discovery.config` / `discovery.*`):
+Config (`plugins.builtin.federation-discovery.config` / `federation-discovery.*`):
 
 | Key                 | Default | What                                                     |
 | ------------------- | ------- | -------------------------------------------------------- |
@@ -65,19 +67,19 @@ Config (`plugins.builtin.discovery.config` / `discovery.*`):
 | `maxEntries`        | 500     | Live entries kept before publish refuses `indexFull`.    |
 | `peerTimeoutMillis` | 5000    | One peer answer’s budget.                                |
 
-Enable it with `notre plugins enable discovery`, then for example:
+Enable it with `notre plugins enable federation-discovery`, then for example:
 
 ```sh
-notre config set discovery.publish '["agent"]'
+notre config set federation-discovery.publish '["agent"]'
 notre discovery publish agent reviewer --ref default --description "reviews diffs" --tags review
-notre config set discovery.peers '["http://127.0.0.1:7341"]'
+notre config set federation-discovery.peers '["http://127.0.0.1:7341"]'
 notre discovery search reviewer
 ```
 
 ## Design decisions
 
 1. **Opt-in twice, and the second gate is per kind.** The built-in is off (a default boot costs nothing), and publishing
-   still refuses until `discovery.publish` names the kind: installing discovery for search does not publish anything.
+   still refuses until `federation-discovery.publish` names the kind: installing discovery for search does not publish anything.
 2. **Explicit entries, not an automatic inventory of everything.** Publishing is a user act with its own `ref`,
    description and TTL; a plugin that wants to advertise more can call `discovery.publish` itself. Auto-publishing local
    agents or skills would leak names the user never chose to share.
@@ -110,19 +112,19 @@ entries as custom lexicon records (`app.notrecode.discovery.entry`) to a user’
    a product surface this wave does not need. A future adapter can stay optional: publish the _same_ signed entry as an
    ATProto record and keep signature verification local; only the discovery step (handle → records) would use ATProto.
 
-Open for that future: a `discovery.bridges.atproto` config with a PDS url and a lexicon, behind the same
+Open for that future: a `federation-discovery.bridges.atproto` config with a PDS url and a lexicon, behind the same
 `verifySignedEntry`, would need no change to the entry schema. Not built now (no user demand, no PDS to test against).
 
 ## Verified
 
-- `plugins/discovery/test/discovery.test.ts` — nothing published without the opt-in (refused with the config key in the
+- `plugins/federation-discovery/test/discovery.test.ts` — nothing published without the opt-in (refused with the config key in the
   hint); a signed entry verifies, expires on its TTL, a tampered body is rejected; a revocation is signed and hides the
   entry from search and `peerSearch`; a tampered sqlite row is `verified: false` and never searched.
-- `plugins/discovery/test/federation.test.ts` — two real installations: A searches B by url and by `discovery.peers`,
+- `plugins/federation-discovery/test/federation.test.ts` — two real installations: A searches B by url and by `federation-discovery.peers`,
   verifies B's signature and reports the source; B's signed revocation removes the entry from A's next search; stray
   queries match nothing.
-- `pnpm exec vitest run plugins/discovery` — 6 tests, three consecutive green runs.
-- `plugins/discovery/artifacts/discovery-session.txt` — the real `notre` session above: `discovery publish` refuses before the
+- `pnpm exec vitest run plugins/federation-discovery` — 6 tests, three consecutive green runs.
+- `plugins/federation-discovery/artifacts/discovery-session.txt` — the real `notre` session above: `discovery publish` refuses before the
   opt-in and names the config key; after it the entry is signed, listed, searched, revoked and gone from the next search.
 
 ## Open

@@ -43,7 +43,7 @@ const publishOff = (kind: DiscoveredKind) =>
   new DiscoveryRefused({
     reason: 'publishOff',
     message: `nothing is published for ${kind}s on this installation`,
-    hint: `Nothing is published by default. Allow this kind with \`notre config set discovery.publish '["${kind}"]'\`, then publish again.`,
+    hint: `Nothing is published by default. Allow this kind with \`notre config set federation-discovery.publish '["${kind}"]'\`, then publish again.`,
   })
 
 const wordsOf = (query: string | undefined) =>
@@ -69,12 +69,12 @@ type PeerSearchInput = Record<string, Schema.Json>
 
 /**
  * Public discovery: an installation opts in per kind, publishes entries it signs with its installation key, and searches
- * its own entries plus the peers in `discovery.peers`. Every entry and revocation from any source is verified here before
+ * its own entries plus the peers in `federation-discovery.peers`. Every entry and revocation from any source is verified here before
  * it is shown, so relaying one is safe and forging one is not. Off by default; nothing is published without config.
  */
 export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
   definePlugin({
-    id: 'discovery',
+    id: 'federation-discovery',
     version: '0.1.0',
     operations,
     setup: Effect.gen(function* () {
@@ -183,8 +183,8 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
           if (count >= settings.maxEntries)
             return yield* new DiscoveryRefused({
               reason: 'indexFull',
-              message: `this installation already publishes ${count} entries (discovery.maxEntries is ${settings.maxEntries})`,
-              hint: 'Revoke entries you no longer offer (discovery.revoke), or raise discovery.maxEntries, then publish again.',
+              message: `this installation already publishes ${count} entries (federation-discovery.maxEntries is ${settings.maxEntries})`,
+              hint: 'Revoke entries you no longer offer (discovery.revoke), or raise federation-discovery.maxEntries, then publish again.',
             })
           const ttlSeconds = Math.max(1, Math.min(input.ttlSeconds ?? settings.ttlSeconds, settings.maxTtlSeconds))
           const entry = {
@@ -320,7 +320,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
                   _tag: 'Text',
                   lines: [
                     '{entry.kind} {entry.name} published by {entry.publisher|head:24} until {entry.expiresAt|time}',
-                    { status: 'on a peer: `notre discovery search <name>` once this installation url is in its discovery.peers' },
+                    { status: 'on a peer: `notre discovery search <name>` once this installation url is in its federation-discovery.peers' },
                   ],
                 },
               },
@@ -379,6 +379,3 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
       ]
     }),
   })
-
-/** Discovery with the default settings: everything off until config enables it. */
-export const discoveryPlugin = makeDiscoveryPlugin()

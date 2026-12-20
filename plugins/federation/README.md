@@ -393,7 +393,7 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 8. Only `messages.*` is location-transparent. `threads.create/get/rename/archive` stay local; a shared thread shows up
    in `threads.list` (cached and merged, see _Remote threads in the list_), and `notre threads remote list` reads the held
    capabilities instead. Discovery is
-   by grant and by url (`peers.discover`); the public half is the [`discovery`](../discovery/README.md) plugin (opt-in
+   by grant and by url (`peers.discover`); the public half is the [`federation-discovery`](../federation-discovery/README.md) plugin (opt-in
    signed entries with a TTL and revocation, searched over `peers.ask`), not a directory: there is still no public
    directory, gossip or DHT (VT16), and the ATProto identity adapter is deferred there.
 9. A caller's own open watch on a locally hosted thread keeps reading the old copy if the thread moves under it; peers'

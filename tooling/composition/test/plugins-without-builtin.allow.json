@@ -12,7 +12,6 @@
     "plugins/cli-chat",
     "plugins/cli-headless",
     "plugins/compositions",
-    "plugins/discovery",
     "plugins/drafts",
     "plugins/dsh-compat",
     "plugins/events-bus",

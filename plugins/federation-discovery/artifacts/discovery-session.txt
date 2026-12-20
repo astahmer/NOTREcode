@@ -1,20 +1,20 @@
 $ notre discovery / plugins … (one session: enable, publish opt-in refusal, opt in, publish, list, search, revoke, list revoked)
-$ notre plugins enable discovery
-enabled discovery
-  <tmp>/home/config.json: plugins.builtin.discovery.enabled = true
-  generation 3: +discovery
+$ notre plugins enable federation-discovery
+enabled federation-discovery
+  <tmp>/home/config.json: plugins.builtin.federation-discovery.enabled = true
+  generation 3: +federation-discovery
 
 $ notre discovery publish agent reviewer --ref default --description reviews-diffs
 error: nothing is published for agents on this installation
-hint: Nothing is published by default. Allow this kind with `notre config set discovery.publish '["agent"]'` (or discovery.publish in config.json), then publish again.
+hint: Nothing is published by default. Allow this kind with `notre config set federation-discovery.publish '["agent"]'` (or federation-discovery.publish in config.json), then publish again.
 
-$ notre config set discovery.publish ["agent"]
-discovery.publish = ["agent"]  [installation: <tmp>/home/config.json]
+$ notre config set federation-discovery.publish ["agent"]
+federation-discovery.publish = ["agent"]  [installation: <tmp>/home/config.json]
 A running `notre serve` or web app applies it now, without a restart.
 
 $ notre discovery publish agent reviewer --ref default --description reviews-diffs --tags review
 agent reviewer published by did:key:z6Mkfcx4SX84MpKB until 2026-11-26T12:09:36.572Z
-on a peer: `notre discovery search <name>` once this installation url is in its discovery.peers
+on a peer: `notre discovery search <name>` once this installation url is in its federation-discovery.peers
 
 $ notre discovery list
 agent	reviewer	default	until 2026-11-26T12:09:36.572Z

@@ -832,17 +832,37 @@ const destroyMicrosandbox = (input: { readonly msb: string; readonly name: strin
 /** The container engines' machine directory. Prints `home=`. */
 const createContainer = (input: { readonly homeRoot: string; readonly machineId: string }) => [...makeHome(input), `printf 'home=%s\\n' "$home"`].join('\n')
 
+/**
+ * `rm --force <name>`, where only exit 0 or docker's own `No such container: <name>` (with or without the daemon's
+ * `Error response from daemon: ` prefix) count as removed. An unreachable daemon, a permission error or a timeout leaves
+ * the container's fate unknown: the script stops there, so no replacement runs over it and no destroy reports it gone.
+ */
+const removeContainer = (input: { readonly docker: string; readonly name: string }) => {
+  const absent = `No such container: ${input.name}`
+  return [
+    `if ! removed=$(${q(input.docker)} rm --force ${q(input.name)} 2>&1); then`,
+    `  case "$removed" in ${q(absent)}|${q(`Error response from daemon: ${absent}`)}) ;;`,
+    `  *) printf '%s\\n' "$removed" ${q(`could not remove container ${input.name}: check that \`${input.docker} info\` reaches the daemon and that \`${input.docker} inspect ${input.name}\` finds it, then retry.`)} >&2; exit 1;;`,
+    '  esac',
+    'fi',
+  ]
+}
+
 /** Replaces this machine's container with a fresh one; the token reaches docker through its environment only. */
 const startContainer = (input: { readonly docker: string; readonly name: string; readonly runArguments: ReadonlyArray<string> }) =>
   [
     'IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1',
     'export NOTRECODE_ENROLLMENT_TOKEN',
-    `${q(input.docker)} rm --force ${q(input.name)} >/dev/null 2>&1`,
+    ...removeContainer(input),
     `exec ${q(input.docker)} ${input.runArguments.map(q).join(' ')}`,
   ].join('\n')
 
 const destroyContainer = (input: { readonly docker: string; readonly name: string; readonly home: string }) =>
-  [`${q(input.docker)} rm --force ${q(input.name)} >/dev/null 2>&1`, `/bin/rm -rf ${q(input.home)}`, 'exit 0'].join('\n')
+  [...removeContainer(input), `/bin/rm -rf ${q(input.home)}`, 'exit 0'].join('\n')
+
+/** A loopback coordinator URL rewritten to the name a container reaches this host by; null keeps it. */
+const containerUrl = (url: string, alias: string | null) =>
+  alias === null ? url : url.replace(/^((?:wss?|https?):\/\/)(127\.0\.0\.1|0\.0\.0\.0|localhost|\[::1\])(?=[:/]|$)/, `$1${alias}`)
 
 /** The remote scripts and the engine choice, exported for their tests. */
 export const MicrovmScripts = {
@@ -873,4 +893,5 @@ export const MicrovmScripts = {
   createContainer,
   startContainer,
   destroyContainer,
+  containerUrl,
 }

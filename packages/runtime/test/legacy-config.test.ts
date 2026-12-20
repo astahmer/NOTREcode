@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem } from 'effect'
+import { Effect, FileSystem, type Schema } from 'effect'
 import { loadConfig } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -28,5 +28,85 @@ describe('a config written before fleet, compute and federation became built-in 
       assert.notProperty(written, 'federation')
       assert.include(yield* fs.readFileString(`${dirs.installationFile}.before-builtin-entries.bak`), '"fleet"')
     }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('moves an entry stored under a built-in former id to its current one, where a value already set wins', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: {
+          builtin: {
+            discovery: { enabled: true, config: { publish: ['agent'], peers: ['http://127.0.0.1:7341'] } },
+            'federation-discovery': { config: { peers: ['http://10.0.0.2:7341'] } },
+          },
+        },
+      })
+      const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepInclude(config.plugins.builtin['federation-discovery'], {
+        enabled: true,
+        config: { peers: ['http://10.0.0.2:7341'], publish: ['agent'] },
+      })
+      assert.notProperty(config.plugins.builtin, 'discovery')
+      const written = JSON.parse(yield* fs.readFileString(dirs.installationFile))
+      assert.notProperty(written.plugins.builtin, 'discovery')
+      assert.include(yield* fs.readFileString(`${dirs.installationFile}.before-builtin-entries.bak`), '"discovery"')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect(
+    'moves a compute-docker entry to compute-microvm’s docker engine on this machine, drops one that never ran, and leaves one whose move would widen plain docker',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const migrated = (builtin: Schema.Json) =>
+          Effect.gen(function* () {
+            const dirs = yield* scratch
+            yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin } })
+            const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+
+            return { builtin: config.plugins.builtin, written: JSON.parse(yield* fs.readFileString(dirs.installationFile)).plugins.builtin }
+          })
+        const docker = {
+          enabled: true,
+          config: {
+            dockerPath: '/usr/local/bin/docker',
+            image: 'ghcr.io/me/worker:1',
+            runArgs: ['--network', 'host'],
+            hostAlias: null,
+            command: ['notre', 'worker', 'join', '{url}'],
+          },
+        }
+
+        const moved = yield* migrated({ 'compute-docker': docker, 'compute-microvm': { config: { workerHome: '/w' } } })
+        assert.deepStrictEqual(moved.written['compute-microvm'], {
+          enabled: true,
+          config: {
+            workerHome: '/w',
+            hosts: [
+              {
+                name: 'docker',
+                transport: 'local',
+                binaries: { docker: '/usr/local/bin/docker' },
+                image: 'ghcr.io/me/worker:1',
+                engineArgs: { docker: ['--network', 'host'] },
+                hostAlias: null,
+              },
+            ],
+            engines: ['docker'],
+            allowPlainDocker: true,
+            workerCommand: ['notre', 'worker', 'join', '{url}'],
+          },
+        })
+        assert.notProperty(moved.builtin, 'compute-docker')
+
+        const neverRan = yield* migrated({ 'compute-docker': { enabled: false } })
+        assert.notProperty(neverRan.written, 'compute-docker')
+        assert.notProperty(neverRan.written, 'compute-microvm')
+
+        const kept = yield* migrated({ 'compute-docker': docker, 'compute-microvm': { config: { hosts: [{ name: 'pi', target: 'me@pi' }] } } })
+        assert.deepStrictEqual(kept.written['compute-docker'], docker)
+        assert.deepStrictEqual(kept.written['compute-microvm'], { config: { hosts: [{ name: 'pi', target: 'me@pi' }] } })
+      }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

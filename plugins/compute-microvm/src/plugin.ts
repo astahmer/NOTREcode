@@ -475,7 +475,9 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           case 'microsandbox':
             return MicrovmScripts.startMicrosandbox({ msb: handle.binary, name: handle.name, command: input.command })
           case 'gvisor':
-          case 'docker':
+          case 'docker': {
+            const alias = input.host.hostAlias === undefined ? (input.host.transport === 'local' ? 'host.docker.internal' : null) : input.host.hostAlias
+            const url = MicrovmScripts.containerUrl(input.coordinatorUrl, alias)
             return MicrovmScripts.startContainer({
               docker: handle.binary,
               name: handle.name,
@@ -484,12 +486,17 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
                 machineId: input.machineId,
                 cpu: input.spec.cpu,
                 memoryMb: input.spec.memoryMb,
-                extra: [...(handle.engine === 'gvisor' ? ['--runtime', 'runsc'] : []), ...(input.host.engineArgs?.[handle.engine] ?? [])],
+                extra: [
+                  ...(handle.engine === 'gvisor' ? ['--runtime', 'runsc'] : []),
+                  ...(alias === null || url === input.coordinatorUrl ? [] : ['--add-host', `${alias}:host-gateway`]),
+                  ...(input.host.engineArgs?.[handle.engine] ?? []),
+                ],
                 image: handle.image ?? '',
-                command: Shell.withUrl(workerCommand, input.coordinatorUrl),
+                command: Shell.withUrl(workerCommand, url),
                 flags: Shell.workerFlags({ machineId: input.machineId, home: workerHome, slots: input.slots, tools, labels: input.labels }),
               }),
             })
+          }
         }
       }
 

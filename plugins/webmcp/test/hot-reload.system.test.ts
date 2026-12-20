@@ -68,8 +68,8 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
           assert.include(registeredBefore, 'page.state', 'the page actions are registered by the page')
           assert.include(registeredBefore, 'tools.call', 'the meta tool that reaches the deferred catalog')
 
-          const enabled = yield* request('plugins.enable', { id: 'discovery' })
-          assert.isTrue(enabled.ok, `plugins.enable discovery: ${reasonOf(enabled)}`)
+          const enabled = yield* request('plugins.enable', { id: 'federation-discovery' })
+          assert.isTrue(enabled.ok, `plugins.enable federation-discovery: ${reasonOf(enabled)}`)
           // The generation swap is what withdraws the pairing, and the one step the person repeats: another click.
           const stale = yield* request(pageToolsOp.id, { pairing: first.pairing })
           assert.isFalse(stale.ok, 'a pairing does not outlive its kernel generation')
@@ -83,8 +83,8 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
           assert.include(registeredAfter, 'tools.search', 'the rest of the surface keeps its tools')
           assert.include(registeredAfter, 'page.thread.open', 'the page actions are the page’s own, not the plugin’s')
 
-          const disabled = yield* request('plugins.disable', { id: 'discovery' })
-          assert.isTrue(disabled.ok, `plugins.disable discovery: ${reasonOf(disabled)}`)
+          const disabled = yield* request('plugins.disable', { id: 'federation-discovery' })
+          assert.isTrue(disabled.ok, `plugins.disable federation-discovery: ${reasonOf(disabled)}`)
           yield* pairingWithdrawn(page)
           const third = yield* pairedTools(page, desktop)
           yield* third.list

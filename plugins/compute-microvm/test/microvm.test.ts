@@ -339,12 +339,22 @@ describe('microvm host scripts', () => {
       name: 'notrecode-c1',
       runArguments: ['run', '--env', 'NOTRECODE_ENROLLMENT_TOKEN', '--runtime', 'runsc', 'img'],
     })
-    assert.deepStrictEqual(script.split('\n'), [
+    const lines = script.split('\n')
+    assert.deepStrictEqual(lines.slice(0, 3), [
       'IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1',
       'export NOTRECODE_ENROLLMENT_TOKEN',
-      `'/usr/bin/docker' rm --force 'notrecode-c1' >/dev/null 2>&1`,
-      `exec '/usr/bin/docker' 'run' '--env' 'NOTRECODE_ENROLLMENT_TOKEN' '--runtime' 'runsc' 'img'`,
+      `if ! removed=$('/usr/bin/docker' rm --force 'notrecode-c1' 2>&1); then`,
     ])
+    assert.strictEqual(lines.at(-1), `exec '/usr/bin/docker' 'run' '--env' 'NOTRECODE_ENROLLMENT_TOKEN' '--runtime' 'runsc' 'img'`)
+  })
+
+  it('containers: only a loopback coordinator URL is rewritten to the host alias, and null keeps it', () => {
+    assert.strictEqual(MicrovmScripts.containerUrl('ws://localhost:1/x', 'host.docker.internal'), 'ws://host.docker.internal:1/x')
+    assert.strictEqual(MicrovmScripts.containerUrl('ws://0.0.0.0:1', 'host.docker.internal'), 'ws://host.docker.internal:1')
+    assert.strictEqual(MicrovmScripts.containerUrl('ws://[::1]:1', 'host.docker.internal'), 'ws://host.docker.internal:1')
+    assert.strictEqual(MicrovmScripts.containerUrl('ws://10.0.0.2:1', 'host.docker.internal'), 'ws://10.0.0.2:1')
+    assert.strictEqual(MicrovmScripts.containerUrl('ws://localhost.example:1', 'host.docker.internal'), 'ws://localhost.example:1')
+    assert.strictEqual(MicrovmScripts.containerUrl('ws://127.0.0.1:1', null), 'ws://127.0.0.1:1')
   })
 })
 

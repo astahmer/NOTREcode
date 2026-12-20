@@ -1,41 +1,41 @@
 {
-  "plugin": "discovery",
+  "plugin": "federation-discovery",
   "features": [
     {
       "id": "opt-in-publish",
       "title": "Nothing is published until you allow its kind",
-      "summary": "discovery.publish refuses with the command that fixes it until `discovery.publish` names that kind, so an installation publishes nothing by accident. Once allowed, it records the entry (an agent, a skill, a pack or a compute offer) and discovery.list shows the installation's own entries with their state.",
+      "summary": "discovery.publish refuses with the command that fixes it until `federation-discovery.publish` names that kind, so an installation publishes nothing by accident. Once allowed, it records the entry (an agent, a skill, a pack or a compute offer) and discovery.list shows the installation's own entries with their state.",
       "surfaces": ["cli", "agent"],
       "operations": ["discovery.publish", "discovery.list"],
-      "settings": ["discovery.publish", "discovery.ttlSeconds"],
+      "settings": ["federation-discovery.publish", "federation-discovery.ttlSeconds"],
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/discovery/test/discovery.test.ts",
+          "file": "plugins/federation-discovery/test/discovery.test.ts",
           "test": "nothing is published without the per-kind opt-in"
         },
-        { "kind": "cli", "recording": "plugins/discovery/artifacts/discovery-session.txt" }
+        { "kind": "cli", "recording": "plugins/federation-discovery/artifacts/discovery-session.txt" }
       ]
     },
     {
       "id": "signed-and-expiring",
       "title": "A published entry is signed, expires and is visible to peers",
-      "summary": "A published entry is signed with the installation's identity, verifies on the far side, and expires after `discovery.ttlSeconds` unless renewed; a tampered copy is rejected. discovery.search asks the local index and discovery.peerSearch asks the peers named in the federation config, so another installation finds a useful agent or a skill before writing its own.",
+      "summary": "A published entry is signed with the installation's identity, verifies on the far side, and expires after `federation-discovery.ttlSeconds` unless renewed; a tampered copy is rejected. discovery.search asks the local index and discovery.peerSearch asks the peers named in the federation config, so another installation finds a useful agent or a skill before writing its own.",
       "surfaces": ["cli", "agent"],
       "operations": ["discovery.publish", "discovery.search", "discovery.peerSearch"],
-      "settings": ["discovery.ttlSeconds"],
+      "settings": ["federation-discovery.ttlSeconds"],
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/discovery/test/discovery.test.ts",
+          "file": "plugins/federation-discovery/test/discovery.test.ts",
           "test": "an opted-in entry is signed, verifies, expires on its TTL, and a tampered copy is rejected"
         },
         {
           "kind": "unit",
-          "file": "plugins/discovery/test/federation.test.ts",
+          "file": "plugins/federation-discovery/test/federation.test.ts",
           "test": "a peer finds a signed entry by url, and a revocation there drops it from later searches"
         },
-        { "kind": "cli", "recording": "plugins/discovery/artifacts/discovery-session.txt" }
+        { "kind": "cli", "recording": "plugins/federation-discovery/artifacts/discovery-session.txt" }
       ]
     },
     {
@@ -47,10 +47,10 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/discovery/test/discovery.test.ts",
+          "file": "plugins/federation-discovery/test/discovery.test.ts",
           "test": "a revocation is signed, hides the entry from every search and stays visible on the local list"
         },
-        { "kind": "cli", "recording": "plugins/discovery/artifacts/discovery-session.txt" }
+        { "kind": "cli", "recording": "plugins/federation-discovery/artifacts/discovery-session.txt" }
       ]
     },
     {
@@ -62,7 +62,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/discovery/test/federation.test.ts",
+          "file": "plugins/federation-discovery/test/federation.test.ts",
           "test": "an entry published for one kind is found by kind, and peers named in config are searched"
         }
       ]
@@ -76,7 +76,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/discovery/test/discovery.test.ts",
+          "file": "plugins/federation-discovery/test/discovery.test.ts",
           "test": "a tampered row in the local index is shown as unverified and never reaches a search result"
         }
       ]

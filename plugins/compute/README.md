@@ -46,7 +46,7 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
    The token is never stored (not in `compute_machines`, not in the journal: `enroll` journals only `{ workerId }`),
    travels as `Redacted`, and each adapter hands it over out of band: `NOTRECODE_ENROLLMENT_TOKEN` in the worker's
    environment (local), ssh's stdin read by the remote shell (ssh), `docker run -e NOTRECODE_ENROLLMENT_TOKEN` with the
-   value only in the docker CLI's environment (docker).
+   value only in the docker CLI's environment (microvm's gVisor and docker engines).
 4. **Idle TTL** — a reaper (acting as the service participant `compute:idle`) checks every `idleCheckMs` (30 s) and
    releases a `ready` machine with no outstanding work idle for `idleTtlMs` (15 min, or the spec's). `fleet.run` and
    `tests.run` observers refresh `lastUsedAt` on the machines they ran on. On boot it also finishes releases a crash
@@ -65,7 +65,6 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
 | -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`@notrecode/compute-local`](../compute-local)     | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests).                                                                                                                              |
 | [`@notrecode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
-| [`@notrecode/compute-docker`](../compute-docker)   | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                                                                                                  |
 | [`@notrecode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                                                                                                     |
 | [`@notrecode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
 
@@ -89,7 +88,12 @@ a local shell.
       "onDemand": { "enabled": false, "provider": "local", "spec": { "labels": ["spot"] } },
       "local": { "costMicrosPerHour": 0 },
       "ssh": { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "region": "eu" }] },
-      "docker": { "enabled": true, "dockerPath": "/usr/local/bin/docker", "image": "node:24-trixie" }
+      "microvm": {
+        "enabled": true,
+        "hosts": [{ "name": "here", "transport": "local", "binaries": { "docker": "/usr/local/bin/docker" }, "image": "node:24-trixie" }],
+        "engines": ["docker"],
+        "allowPlainDocker": true
+      }
     }
   }
 }
@@ -123,24 +127,26 @@ list | show | release` against `notre serve` ([recorded session](../../plugins/c
    release under `TestClock`; `fleet.run --labels` provisioning on demand (and refusing when off); unknown provider.
 2. `test/adapters.system.test.ts` (real OS processes): compute-local's worker process gets the token from its
    environment and is gone after release; compute-ssh through a fake `ssh` script that runs the remote script here,
-   the token on stdin and never on any command line; compute-docker through a fake `docker` CLI.
+   the token on stdin and never on any command line.
 3. `test/microvm.system.test.ts` (fake hosts behind a fake ssh): the `microvm` provider's Firecracker branch (token
    through MMDS, tap/NAT torn down), its gVisor fallback (released by the idle reaper) and smolvm with `compute.fork`
    (two copies made by one batch branch, each its own worker and token) and its warm pool (refilled after the fork
    returns, failures to health), Firecracker `compute.fork` by snapshot/restore; `test/microvm-real.system.test.ts` is
    the read-only real-host probe, `test/microvm-lifecycle.system.test.ts` a real Firecracker VM and fork (CP6).
-4. `test/docker.system.test.ts`: a real container worker; runs only from `pnpm run verify:periodic --only
-   compute/docker-real` (`verification/src/checks/compute.ts`, ledger CP1).
+4. `compute-microvm/test/docker-real.system.test.ts`: a real container worker (the microvm `docker` engine on a local
+   host); runs only from `pnpm run verify:periodic --only compute/docker-real` (`verification/src/checks/compute.ts`,
+   ledger CP1).
    `test/ssh.system.test.ts`: a real host over ssh; runs only from `--only compute/ssh-real` (ledger CP2, passed on
    a Raspberry Pi 2026-11-25).
 5. `test/render.test.ts`: every render spec over a real session; `NOTRECODE_SCREENSHOTS=1` rewrites
    `plugins/compute/artifacts/compute-session.txt`.
-6. Adapter packages: `compute-ssh/test/ssh.test.ts` (script quoting), `compute-docker/test/docker.test.ts` (run
-   arguments, URL rewrite).
+6. Adapter packages: `compute-ssh/test/ssh.test.ts` (script quoting), `compute-microvm/test/container.system.test.ts`
+   (docker removal answers, URL rewrite).
 
 ## Open
 
-1. **No cloud VM has run for real.** ssh is proven on a real Raspberry Pi and docker on a real daemon, both in periodic
+1. **No cloud VM has run for real.** ssh is proven on a real Raspberry Pi and docker on a real daemon (as compute-docker, before it became
+   compute-microvm's docker engine), both in periodic
    checks (`compute/ssh-real`, `compute/docker-real`); `compute-hetzner` is proven against a local API stub, and its
    real check needs `NOTRECODE_VERIFY_SPEND=1` and a token. A hosted boat.dev client, a real Firecracker run (CP6) and other clouds (EC2, Fly) are
    not written ([plans/17](../../plans/17-verification-debt.md) CP3).

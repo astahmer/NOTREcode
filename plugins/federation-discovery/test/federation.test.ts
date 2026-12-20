@@ -83,7 +83,7 @@ describe('discovery over federation', () => {
         assert.deepStrictEqual(
           found.entries.map(entry => entry.entry.id),
           [offer.entry.id],
-          'discovery.peers is searched without naming it per call',
+          'federation-discovery.peers is searched without naming it per call',
         )
         assert.strictEqual(found.entries[0]?.entry.endpoint, 'https://gpu.example.test/offer')
         const agentsOnly = yield* a.kernel.invoke(discoverySearch, { kinds: ['agent'] })

@@ -40,7 +40,6 @@
     "@notrecode/chat-discord": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/compositions": "workspace:*",
-    "@notrecode/discovery": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/drafts": "workspace:*",
     "@notrecode/dsh-compat": "workspace:*",

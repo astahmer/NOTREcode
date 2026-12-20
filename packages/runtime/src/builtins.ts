@@ -22,7 +22,6 @@ import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
 import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
-import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
 import { portalsBuiltin } from './portals-builtin.ts'
@@ -223,8 +222,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   backupBuiltin(),
   doctorBuiltin(),
   secretsBuiltin(),
-  // Off by default: an installation opts in per kind and names the peers it searches (nothing is published by default).
-  discoveryBuiltin(),
   // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
   draftsBuiltin(),
   // After threads and runs: admit guards and stream wrappers on their operations. On by default, inert until the first
