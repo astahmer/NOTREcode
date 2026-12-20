@@ -56,17 +56,18 @@ const liveOf = (runs: ReadonlyArray<{ readonly kind: string; readonly state: str
 
 /**
  * The runs a page's facts are placed by, read in a fixed handful of bulk calls for the whole page (the same reading as
- * `threads.placementFacts`): parked waits, each thread's last turn, the runs still going, and — only when a row has no
- * message yet — which threads have any run at all. A page of a hundred rows costs at most four reads, never one per row.
+ * `threads.placementFacts`): parked waits, each thread's last turn, the runs still going, and each thread's newest run of
+ * any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred rows costs four reads,
+ * never one per row.
  */
-const bulkRuns = Effect.fn('thread facts runs')(function* (options: { readonly anyRuns: boolean }) {
+const bulkRuns = Effect.fn('thread facts runs')(function* () {
   const kernel = yield* Kernel
   const [waits, lastTurns, going, anyRuns] = yield* Effect.all(
     [
       personWaits,
       kernel.invoke(runsList, { kind: turnRunKind, latestPerThread: true, limit: 1000 }),
       kernel.invoke(runsList, { states: goingOn, limit: 1000 }),
-      options.anyRuns ? kernel.invoke(runsList, { latestPerThread: true, limit: 1000 }) : Effect.succeed([]),
+      kernel.invoke(runsList, { latestPerThread: true, limit: 1000 }),
     ],
     { concurrency: 4 },
   )
@@ -76,6 +77,7 @@ const bulkRuns = Effect.fn('thread facts runs')(function* (options: { readonly a
     lastOf: new Map(lastTurns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const]))),
     goingOf: Map.groupBy(going, run => run.threadId ?? ''),
     used: new Set(anyRuns.flatMap(run => (run.threadId === null ? [] : [run.threadId]))),
+    latestOf: new Map(anyRuns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const]))),
   }
 })
 
@@ -129,14 +131,16 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
     input.base,
     base => {
       const { last, asksPerson, turnGoes, live, placed } = placedOf(base, input.runs)
+      // The model of the thread's newest run of any kind: an external CLI's turn (`agent.external.*`) names one too.
+      const model = input.runs.latestOf.get(base.thread)?.agent?.model ?? last?.agent?.model ?? base.model
       // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
-      if (last === undefined && live === null && !asksPerson) return Effect.succeed({ ...base, empty: placed.empty })
+      if (last === undefined && live === null && !asksPerson) return Effect.succeed({ ...base, empty: placed.empty, model })
       const withActivity = (activity: string): ThreadFacts =>
         last === undefined
-          ? { ...base, ...placed, activity }
+          ? { ...base, ...placed, activity, model }
           : asksPerson
             ? // A row waiting on the person still names the model that asked, as the sidebar's logo shows it.
-              { ...base, ...placed, activity, model: last.agent?.model ?? '' }
+              { ...base, ...placed, activity, model }
             : {
                 ...base,
                 ...placed,
@@ -144,7 +148,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
                 host: last.host ?? '',
                 startedAt: last.createdAt,
                 endedAt: turnGoes ? null : last.updatedAt,
-                model: last.agent?.model ?? '',
+                model,
               }
       if (placed.waitingOn !== '') return Effect.succeed(withActivity('Waiting for you'))
       if (placed.state === 'working') return Effect.map(activityOf(base.thread), withActivity)
@@ -162,7 +166,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
 const placementsOf = (facts: ReadonlyArray<PlacementFacts>) =>
   facts.length === 0
     ? Effect.succeed(facts)
-    : bulkRuns({ anyRuns: true }).pipe(
+    : bulkRuns().pipe(
         Effect.map(runs =>
           facts.map(base => {
             const { placed } = placedOf(base, runs)
@@ -179,7 +183,7 @@ const placementsOf = (facts: ReadonlyArray<PlacementFacts>) =>
 const hasAnyRun = (threads: ReadonlyArray<string>) =>
   threads.length === 0
     ? Effect.succeed<ReadonlyArray<boolean>>([])
-    : bulkRuns({ anyRuns: true }).pipe(
+    : bulkRuns().pipe(
         Effect.map(runs => threads.map(thread => runs.used.has(thread))),
         Effect.orElseSucceed(() => threads.map(() => false)),
       )
@@ -204,7 +208,8 @@ const threadFactsContribution = whenLoaded(
     map: output =>
       output.facts.length === 0
         ? Effect.succeed(output)
-        : bulkRuns({ anyRuns: output.facts.some(fact => fact.empty) }).pipe(
+        : // Every row reads the newest run of any kind: its model, and whether an empty row was ever used.
+          bulkRuns().pipe(
             Effect.flatMap(runs => factsWithRuns({ base: output.facts, runs })),
             Effect.map(facts => ({ facts })),
             Effect.orElseSucceed(() => output),
