@@ -483,6 +483,15 @@ describe('invites: remove one guest of a link for anyone (D86, D87)', () => {
       assert.strictEqual(reasonOf(failureText(unknown)), 'not-found')
       assert.isNull((yield* guestSessions(kernel, created.invite.id)).sessions[0]?.revokedAt ?? null, 'no refusal ended anything')
 
+      // A named person's invitation is that one guest: Revoke ends it whole (D29), Remove would leave a live invitation nobody holds.
+      const named = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bea' })
+      yield* redeem(kernel, named.link)
+      const namedGuest = `guest:${named.invite.id}:1`
+      const onNamed = yield* Effect.exit(removeGuest(kernel, root, named.invite.id, namedGuest))
+      assert.strictEqual(reasonOf(failureText(onNamed)), 'invalid')
+      assert.include(failureText(onNamed), 'notre invites revoke')
+      assert.isNull((yield* guestSessions(kernel, named.invite.id)).sessions[0]?.removedAt ?? null, 'the named guest was not removed')
+
       yield* removeGuest(kernel, root, created.invite.id, guest.participant.id)
       const twice = yield* removeGuest(kernel, root, created.invite.id, guest.participant.id)
       assert.lengthOf(twice.joined, 0)

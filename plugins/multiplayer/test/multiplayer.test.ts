@@ -475,6 +475,18 @@ describe('multiplayer.revoke', () => {
     ),
   )
 
+  // D86: Remove on one guest never widens to its whole link when the invitation cannot be read.
+  it.effect('a guest whose invitation is not listed is refused, and nothing is revoked', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel, world } = yield* scene()
+        const failure = yield* failureOf(kernel.invoke(multiplayerRevoke, { kind: 'guest', id: 'guest:inv_9:1', thread: 't1', confirm: true }).pipe(asRoot))
+        assert.strictEqual(failure.reason, 'not-found')
+        assert.deepStrictEqual(world.calls, [])
+      }),
+    ),
+  )
+
   it.effect('refuses the public URL to a member, without calling tunnel.stop', () =>
     Effect.scoped(
       Effect.gen(function* () {

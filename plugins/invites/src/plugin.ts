@@ -861,6 +861,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             `List who joined with \`notre invites list ${row.thread}\` and remove one of the guests it names.`,
           )
           if (!input.guest.startsWith(`${prefixOf(row.id)}:`)) return yield* noGuest
+          // A named person's invitation is that one guest: removing it alone would leave a live invitation nobody holds (D29).
+          if (row.target === 'person')
+            return yield* invalid(
+              `${row.id} is an invitation for one person, so its guest is the whole invitation`,
+              `Revoke it with \`notre invites revoke ${row.id} --yes\`.`,
+            )
           const kernel = yield* Kernel
           const output = yield* kernel.invokeEncoded('web.guestRemove', { prefix: prefixOf(row.id), participant: input.guest }).pipe(
             Effect.catch(error => {

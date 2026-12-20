@@ -1082,7 +1082,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   const linkRights = link === undefined ? [] : grantOf(link)
   // D86: everyone who joined through a link for anyone is a person here too, each removable alone; the role is the link's.
   const linkGuests = links.flatMap(each => each.joined.map(guest => ({ invite: each, guest })))
-  const linkRole = roleOptions.find(option => option.value === choiceOf(linkRights))?.label ?? ''
+  const roleLabelOf = (invite: Invite) => roleOptions.find(option => option.value === choiceOf(grantOf(invite)))?.label ?? ''
   // The link for anyone Copy link hands out: the server keeps it (D43), so it is there after a reload too.
   const linkInHand = anyoneLinkOf(model)
   const generalFacts =
@@ -1302,7 +1302,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               needsApproval: false,
               role: choiceOf(grantOf(invite)),
               control: h.span.class(styles.controls).children(
-                h.span.class(styles.fixed).children(linkRole),
+                h.span.class(styles.fixed).children(roleLabelOf(invite)),
                 h.button
                   .attr('type', 'button')
                   .class(buttonClasses.ghostSm)
