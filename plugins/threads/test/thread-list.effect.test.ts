@@ -75,6 +75,7 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   empty,
   host: '',
   waitingOn: '',
+  resumesAt: null,
   startedAt: null,
   endedAt: null,
   model: '',

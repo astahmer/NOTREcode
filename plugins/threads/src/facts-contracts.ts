@@ -43,10 +43,12 @@ export const ThreadFacts = Schema.Struct({
   /** The fleet worker its last turn was bound to; `''` when it ran here. */
   host: Schema.String,
   /**
-   * The tool a run on the thread waits on the person for (`question`, `fs.write`): the list groups the row under Needs
-   * you. `''` when no run waits on a person.
+   * The tool a run on the thread waits on the person for (`question`, `fs.write`), or `quota` while its turn waits for a
+   * spent plan's reset (`resumesAt`): the list groups the row under Needs you. `''` when no run waits on either.
    */
   waitingOn: Schema.String,
+  /** When a turn blocked on quota (`waitingOn: 'quota'`) runs again on its own: the reset it waits for; `null` otherwise. */
+  resumesAt: Schema.NullOr(Schema.Number),
   /**
    * When its latest work began: its latest turn's start, or for a thread that mirrors a CLI subagent the subagent's.
    * `null` when none is on record.
@@ -208,6 +210,7 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  resumesAt: null,
   startedAt: null,
   endedAt: null,
   model: '',

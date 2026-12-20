@@ -215,7 +215,8 @@ describe.concurrent('a strict external turn waits for quota before it starts a C
           // Nothing is started while every account is spent: the run parks on the reset it was given.
           assert.strictEqual(run.state, 'waiting', (yield* detailOf(run.runId)).reason ?? '')
           const parked = yield* detailOf(run.runId)
-          assert.deepStrictEqual(parked.pendingWait, { key: 'quota-reset:1', kind: 'timer', until, event: null })
+          assert.deepInclude(parked.pendingWait, { key: 'quota-reset:1', kind: 'timer', until, event: null })
+          assert.strictEqual(parked.pendingWait?.reason?.label, 'Quota spent', 'every surface explains the wait')
           // The strict bit is frozen on the journaled turn at claim, so a replay reads the same one.
           assert.deepInclude(parked.input, { agent: 'claude-code', strictQuota: true })
           assert.notInclude(textOf(yield* messagesOf(threadId)), 'prompt:first', 'no CLI process ran while the account was spent')

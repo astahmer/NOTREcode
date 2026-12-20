@@ -185,6 +185,32 @@ const failureHint = (input: {
 }) =>
   `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess || input.asks ? '' : guardedActionRoute}`
 
+/**
+ * The way out of a turn the account plugin's every account refused for quota: wait for the reset its message names, or
+ * switch the thread's account or provider and run the turn again now (a retry replaces a quota follow-up still waiting).
+ */
+const quotaHint = (input: { readonly threadId: string; readonly agent: string }) =>
+  `Every ${input.agent} account this turn could use is spent. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+
+/** How to run a turn blocked on quota now: another account pinned on the thread, or another provider, then a retry. */
+const switchRoute = (input: { readonly threadId: string; readonly agent: string }) =>
+  `switch now: pick an account with headroom in \`notre accounts list\`, pin it with \`notre ops run accounts.useForThread '{"thread":"${input.threadId}","account":"<account>"}'\` (or pick another provider in the composer), then run the turn again with \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","retry":true,"wait":true}'\`.`
+
+/** The explained wait of a turn parked on a spent plan's reset: every surface draws it as "Quota spent · retrying in …". */
+const quotaWaitSpec = (input: { readonly threadId: string; readonly agent: string; readonly until: number }) => ({
+  kind: 'timer' as const,
+  until: input.until,
+  event: null,
+  reason: {
+    label: 'Quota spent',
+    detail: `every ${input.agent} account this turn could use is spent until ${new Date(input.until).toISOString()}`,
+    hint: `It runs on its own at that reset. To run it sooner, ${switchRoute(input)} A retry replaces this wait.`,
+    attempt: null,
+    attempts: null,
+    retryNow: null,
+  },
+})
+
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 export const refusalOf = (text: string): 'quota' | 'auth' | null => {
   if (/usage limit|rate[ _-]?limit|limit reached|hit your (?:\w+ )?limit|spend limit|quota|out of credits|insufficient_quota|\b429\b/i.test(text))
@@ -1864,7 +1890,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               hint: 'Add another account with accounts.add, or wait for a reset and call agent.run again.',
             })
           holds.add(admission.until)
-          yield* scope.wait(`quota-reset:${check}`, { kind: 'timer', until: admission.until, event: null })
+          yield* scope.wait(`quota-reset:${check}`, quotaWaitSpec({ threadId: input.threadId, agent: input.agent, until: admission.until }))
           check += 1
         }
       }
@@ -1989,7 +2015,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+        hint:
+          outcome.refusal === 'quota'
+            ? quotaHint({ threadId: input.threadId, agent: input.agent })
+            : failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     }
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.

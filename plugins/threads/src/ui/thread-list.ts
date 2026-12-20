@@ -102,6 +102,7 @@ const Facts = Schema.Struct({
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
+  resumesAt: Schema.NullOr(Schema.Number),
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),
   model: Schema.String,
@@ -3937,6 +3938,7 @@ const makeThreadList = (compact: boolean) =>
         const state = stateOf(thread.id)
         if (state === 'waiting') {
           const tool = facts?.waitingOn ?? ''
+          if (tool === 'quota') return ThreadRow.quotaWords(facts?.resumesAt ?? null, model.now)
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
           return tool === '' ? 'Waiting for you' : `Wants to run ${tool}`
         }
