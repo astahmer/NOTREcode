@@ -147,11 +147,16 @@ team profile on, and `notre sharing stop` goes back to solo while nothing is sha
    presence, Share and mentions. You follow or `@mention` the agent itself, not one of its runs.
 5. **Teams.** A signed roster of installations on one repository, with a shared feed, and commits that name the thread
    they came from. One person can be in several teams and switch between them; "Join with a code" in the palette joins.
-6. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
+6. **Notifications that reach you.** Per-device push (phones that installed the web app too), quiet hours and rules
+   per device, and an opt-in email channel.
+7. **Chat bridges.** A Discord thread can talk to a notrecode thread, its posters admitted as guests when the owner
+   turns it on, and several servers can share one bot.
+8. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
    every call.
 
-Partial: co-editing a shared draft converges in browser tests, but has no real phone keyboard test yet. Not built:
-merging edits made offline, chat bridges beyond Discord, and relay browser invitations.
+Partial: the Discord bridge is proven against a fake Discord only, and co-editing is proven with an emulated phone
+keyboard. Not built: merging edits made offline, chat platforms beyond Discord, federated co-editing, and relay
+browser invitations.
 [plans/work/multiplayer-overview.md](plans/work/multiplayer-overview.md) says what is done and what is left.
 
 ## Not built yet
