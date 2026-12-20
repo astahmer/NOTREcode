@@ -1051,7 +1051,7 @@ const styles = {
     overflowY: 'auto',
     fontSize: 'base',
     lineHeight: 'base',
-    '&::selection, & *::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
+    '&::selection, & *::selection': { backgroundColor: 'selection', color: 'selection-fg' },
   }),
   /** Over the board, the composer is a create dialog: three lines before it grows. */
   composerFieldTall: css.class({ minHeight: '72px' }),

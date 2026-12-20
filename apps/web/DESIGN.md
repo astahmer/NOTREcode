@@ -147,12 +147,13 @@ both schemes. The table is the default theme (DSH's tones, `--dshx-tone-N` as sR
 | `kind-thread` / `kind-message` / `kind-backlog` / `kind-file`                             | #006384 / #664787 / #834510 / #5c5c00 | #7acae9 / #cbafed / #ebaf86 / #c1c37e | a palette row's glyph, one per object kind       |
 | `kind-thread-subtle` / `kind-message-subtle` / `kind-backlog-subtle` / `kind-file-subtle` | #c2dfeb / #ded4ec / #ecd4c4 / #dadcc1 | #143643 / #372c44 / #432b1b / #333417 | the plate under that glyph                       |
 | `focus`                                                                                   | accent                                | accent                                | focus ring                                       |
+| `selection` / `selection-fg`                                                              | #3b5bd4 / #fefcfa                     | #839ffc / #15120f                     | selected text: 3:1 off every surface (#40)       |
 
 In light a card or popover is the page's own tone, as in DSH: its hairline and elevation separate it. In dark DSH lifts
 the popover to tone 2, and `bg-muted` takes tone 3 so a chip inside a popover still shows.
 
 Every text role reaches 4.5:1 on every surface it sits on (`fg-subtle` on `bg-muted` is the floor, 4.5 light / 4.9
-dark). Proof: `packages/design/test/preset.test.ts` checks every text role on its surfaces, the focus ring at 3:1 and
+dark). Proof: `packages/design/test/preset.test.ts` checks every text role on its surfaces, the focus ring and selected text at 3:1 and
 that this table matches the preset; `test/redesign.system.test.ts` reads every visible text element's computed color
 against its painted background, in both schemes.
 

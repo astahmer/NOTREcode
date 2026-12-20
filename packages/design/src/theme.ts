@@ -2,7 +2,7 @@
  * A contributed theme's colors, as the semantic colors the preset publishes. A theme gives dshfiles' seventeen roles
  * per scheme (`plugin-ui/src/theme/theme-definition.ts`, so a dshfiles saved theme ports as is); this module places
  * them on NOTREcode's semantic names, derives the washes, and fits every text role to WCAG AA on the surfaces DESIGN.md
- * puts it on (4.5:1 for text, 3:1 for the focus ring and field and selection edges), moving only its OKLCH lightness.
+ * puts it on (4.5:1 for text, 3:1 for the focus ring, selected text and field and selection edges), moving only its OKLCH lightness.
  * A theme's fills keep their exact colors. Plain data and math, no CSS tooling: the page paints the result as
  * `--notre-color-*` overrides under `:root[data-theme="<id>"][data-scheme="<scheme>"]`, which out-rank the preset's own.
  */
@@ -69,6 +69,8 @@ const themedNames = [
   'info-subtle',
   'info-ink',
   'focus',
+  'selection',
+  'selection-fg',
 ] as const
 type ThemedColor = (typeof themedNames)[number]
 type ThemePaint = Readonly<Record<ThemedColor, string>>
@@ -186,6 +188,7 @@ const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: Theme
     return { base: roles[name], subtle, ink: fit(roles[name], [bg, raised, subtle], 4.5) }
   }
   const [accent, success, warning, danger, info] = [status('accent'), status('success'), status('warning'), status('danger'), status('info')]
+  const focus = fit(accent.base, surfaces, 3)
   return {
     bg,
     'bg-sidebar': roles.panel,
@@ -222,7 +225,10 @@ const semantic = (options: { readonly scheme: ThemeScheme; readonly roles: Theme
     info: info.base,
     'info-subtle': info.subtle,
     'info-ink': info.ink,
-    focus: fit(accent.base, surfaces, 3),
+    focus,
+    // Selected text, as a browser's Highlight / HighlightText: the accent 3:1 off every surface, its label 4.5:1 on it.
+    selection: focus,
+    'selection-fg': fit(roles.onAccent, [focus], 4.5),
   } satisfies ThemePaint
 }
 
@@ -243,6 +249,8 @@ const pairs: ReadonlyArray<readonly [ThemedColor, ReadonlyArray<ThemedColor>, nu
   ['control-on-fg', ['control-on'], 4.5],
   ['focus', textSurfaces, 3],
   ['field-edge', textSurfaces, 3],
+  ['selection', textSurfaces, 3],
+  ['selection-fg', ['selection'], 4.5],
 ]
 
 /** The pairs of a painted scheme under their floor, as `<text> on <surface> <ratio>:1`; empty when all hold. */
