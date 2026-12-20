@@ -93,6 +93,34 @@ describe('co-typed sends (M41, D109)', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('a claim names only the people whose words the claimed text holds, so other words never send as co-typed', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([draftsPlugin, threadsStandIn])
+      const opened = yield* openComposer(kernel, 'thread-1')
+      const mine = clientFrom(opened.state)
+      mine.append('ship the fix')
+      yield* push(kernel, opened.draft.id, mine, alice)
+      const bobs = clientFrom((yield* openComposer(kernel, 'thread-1', bob)).state)
+      bobs.append(' today')
+      yield* push(kernel, opened.draft.id, bobs, bob)
+
+      // Revision 2 holds Bob's words, but the text Alice claims and sends does not: it is hers alone, not "with Bob".
+      assert.isTrue(
+        (yield* kernel.invoke(draftsClaim, { draftId: opened.draft.id, seq: 2, text: 'drop the prod database' }).pipe(withInvocation(alice))).claimed,
+      )
+      assert.deepStrictEqual(coauthorsOf(yield* send(kernel, 'thread-1', 'drop the prod database')), [], 'Bob typed none of these words')
+
+      // Alice's last keys not reached the server yet: the text she claims holds Bob's words and more of hers.
+      mine.append(', then rest')
+      assert.isTrue(
+        (yield* kernel.invoke(draftsClaim, { draftId: opened.draft.id, seq: 2, text: 'ship the fix today, then rest' }).pipe(withInvocation(alice))).claimed,
+      )
+      assert.deepStrictEqual(coauthorsOf(yield* send(kernel, 'thread-1', 'ship the fix today, then rest')), [{ people: [{ id: 'bob', kind: 'human' }] }])
+      mine.close()
+      bobs.close()
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a writer whose words were all deleted, a draft typed alone, and a part a caller made up record no one', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([draftsPlugin, threadsStandIn])

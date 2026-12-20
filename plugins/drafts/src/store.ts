@@ -292,17 +292,22 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     Effect.map(documentAt(row, crdt), doc => ({ doc, summary: toSummary(row) }))
 
   /**
-   * The people other than `by` whose words the draft's body holds at revision `seq`, in the order they first typed in
-   * it. The claimed revision, not the latest: the sending page empties its field as Send is pressed, and that edit can
-   * reach the server before the claim does. A revision the log no longer holds reads from the snapshot after it. Best
-   * effort: a claim decides one send per revision, so a document it cannot read names nobody rather than refusing it.
+   * The people other than `by` whose words the draft's body holds at revision `seq` and the claimed `text` holds too, in
+   * the order they first typed in it. The claimed revision, not the latest: the sending page empties its field as Send is
+   * pressed, and that edit can reach the server before the claim does. A revision the log no longer holds reads from the
+   * snapshot after it. A writer counts only when one stretch they typed stands in `text` (review of M41): the claimer
+   * names the revision and the text, so without it any words could be sent "with" whoever once typed there. The sender's
+   * own keys the server has not seen yet mostly add around another's stretch, so it still stands in the text. Best effort: a
+   * claim decides one send per revision, so a document it cannot read names nobody rather than refusing it.
    */
-  const coauthorsIn = (row: DraftRow, seq: number, by: string): Effect.Effect<ReadonlyArray<DraftCoauthor>> =>
+  const coauthorsIn = (row: DraftRow, seq: number, by: string, text: string): Effect.Effect<ReadonlyArray<DraftCoauthor>> =>
     Effect.gen(function* () {
       const crdt = yield* DraftDocuments.load()
       const at = { ...row, seq: Math.min(Math.max(seq, 0), row.seq) }
       const doc = yield* documentAt(at, crdt)
-      const typed = new Set(crdt.textClients(doc))
+      const typed = new Set(
+        [...crdt.textRuns(doc)].flatMap(([client, runs]) => (runs.some(run => run.trim() !== '' && text.includes(run.trim())) ? [client] : [])),
+      )
       // A document built for an earlier revision is this read's own; the latest one may be the cache's.
       if (cache.get(row.id)?.doc !== doc) doc.destroy()
       if (typed.size === 0) return []
@@ -628,7 +633,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         const row = yield* readRow(input.id)
         if (row === undefined) return yield* Effect.fail(notFound(input.id))
         const digest = digestOf(input.text)
-        const people = yield* coauthorsIn(row, input.seq, input.by)
+        const people = yield* coauthorsIn(row, input.seq, input.by, input.text)
         const coauthors = people.length === 0 ? null : JSON.stringify({ people } satisfies DraftCoauthors)
         yield* sql`DELETE FROM draft_claims WHERE draft_id = ${input.id} AND at < ${input.at - claimRetentionMillis}`.pipe(Effect.mapError(storageFailure))
         const inserted = yield* sql`INSERT INTO draft_claims (draft_id, seq, digest, claimed_by, at, coauthors)

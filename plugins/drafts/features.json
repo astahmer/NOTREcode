@@ -121,6 +121,11 @@
         {
           "kind": "unit",
           "file": "plugins/drafts/test/coauthors.test.ts",
+          "test": "a claim names only the people whose words the claimed text holds, so other words never send as co-typed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drafts/test/coauthors.test.ts",
           "test": "a writer whose words were all deleted, a draft typed alone, and a part a caller made up record no one"
         },
         {

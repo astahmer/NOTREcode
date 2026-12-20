@@ -44,8 +44,11 @@ export interface DraftCrdt {
    * an update; `apply` reports those.
    */
   readonly newClients: (doc: Doc, update: string) => ReadonlyArray<number>
-  /** The client ids that typed the body's characters still standing: a writer whose words were all deleted is not one. */
-  readonly textClients: (doc: Doc) => ReadonlyArray<number>
+  /**
+   * The body's characters still standing, by the client id that typed them, as the runs they read in: each run is one
+   * stretch of the text one client typed. A writer whose words were all deleted has none.
+   */
+  readonly textRuns: (doc: Doc) => ReadonlyMap<number, ReadonlyArray<string>>
   readonly title: (doc: Doc, fallback: string) => string
   /**
    * The update that turns `current` into `after` in the document at `state`, or `Option.none()` when the text already is
@@ -105,12 +108,22 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
       return []
     }
   },
-  textClients: doc => {
-    const clients = new Set<number>()
+  textRuns: doc => {
+    const runs = new Map<number, Array<string>>()
+    let last: number | undefined
     for (let item = doc.getText(draftTextName)._start; item !== null; item = item.right) {
-      if (!item.deleted && item.countable) clients.add(item.id.client)
+      if (item.deleted || !item.countable) continue
+      const client = item.id.client
+      const content: ReadonlyArray<unknown> = item.content.getContent()
+      const piece = content.every(character => typeof character === 'string') ? content.join('') : ''
+      const own = runs.get(client) ?? []
+      // A deleted stretch between two of one client's items leaves them side by side in the text: one run.
+      if (last === client && own.length > 0) own[own.length - 1] += piece
+      else own.push(piece)
+      runs.set(client, own)
+      last = client
     }
-    return [...clients]
+    return runs
   },
   title: (doc, fallback) => {
     const value = doc.getMap(draftMetaName).get(draftTitleKey)
