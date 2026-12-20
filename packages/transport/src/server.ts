@@ -742,7 +742,10 @@ const serveConnection = (options: {
                 onFailure: fail(frame.id),
               }),
             )
-          : streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }))
+          : streamed(frame).pipe(
+              Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? socketInterrupted(frame.operation) : Effect.failCause(cause))),
+              Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }),
+            )
       return FiberMap.run(
         running,
         frame.id,
@@ -865,9 +868,7 @@ const socketDefect = Effect.fn('socket invoke defect')(function* (operationId: s
  */
 const socketInterrupted = (operationId: string) => {
   const hint = 'Call it again; the server stopped this call before it finished.'
-  return Effect.fail(
-    new OperationFailed({ operationId, error: encodeStopped(new StreamStopped({ message: 'the server interrupted this call', hint })), hint }),
-  )
+  return Effect.fail(new OperationFailed({ operationId, error: encodeStopped(new StreamStopped({ message: 'the server interrupted this call', hint })), hint }))
 }
 
 const statusOf = (error: WireError): number =>

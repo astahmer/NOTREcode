@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Fiber, Schema } from 'effect'
+import { Effect, Fiber, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
 import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'
@@ -16,21 +16,27 @@ const interrupted = defineOperation({ id: 'test.interrupted.invoke', kind: 'quer
 /** A call that only ends when its caller cancels it. */
 const hang = defineOperation({ id: 'test.interrupted.hang', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 
+/** A stream whose source ends on the same server-side interruption, before its first element. */
+const interruptedStream = defineOperation({ id: 'test.interrupted.stream', kind: 'stream', input: Schema.Struct({}), output: Schema.Number })
+
+/** A stream that only ends when its caller cancels it. */
+const hangStream = defineOperation({ id: 'test.interrupted.hangStream', kind: 'stream', input: Schema.Struct({}), output: Schema.Number })
+
+const joinInterrupted = Effect.gen(function* () {
+  const work = yield* Effect.forkDetach(Effect.never)
+  yield* Fiber.interrupt(work)
+  return yield* Fiber.join(work)
+})
+
 const plugin = definePlugin({
   id: 'interrupted-fixtures',
   version: '1.0.0',
-  operations: [interrupted, hang],
+  operations: [interrupted, hang, interruptedStream, hangStream],
   setup: Effect.succeed([
     contribute(hang).impl({ name: 'impl', run: () => Effect.never }),
-    contribute(interrupted).impl({
-      name: 'impl',
-      run: () =>
-        Effect.gen(function* () {
-          const work = yield* Effect.forkDetach(Effect.never)
-          yield* Fiber.interrupt(work)
-          return yield* Fiber.join(work)
-        }),
-    }),
+    contribute(interrupted).impl({ name: 'impl', run: () => joinInterrupted }),
+    contribute(hangStream).impl({ name: 'impl', run: () => Stream.never }),
+    contribute(interruptedStream).impl({ name: 'impl', run: () => Stream.fromEffect(joinInterrupted) }),
   ]),
 })
 
@@ -38,7 +44,7 @@ const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scop
 
 const connect = Effect.gen(function* () {
   const kernel = yield* makeKernel([plugin])
-  const server = yield* serve({ expose: [interrupted.id, hang.id], port: 0 }).pipe(
+  const server = yield* serve({ expose: [interrupted.id, hang.id, interruptedStream.id, hangStream.id], port: 0 }).pipe(
     Effect.provideService(Kernel, kernel),
     Effect.provide(layerStaticTokens(new Map([['alice-token', alice]]))),
   )
@@ -76,6 +82,35 @@ describe('a call interrupted on the server', () => {
         yield* writer.write(encodeClientFrame({ _tag: 'Cancel', id: 'h1' }))
         yield* writer.write(encodeClientFrame({ _tag: 'Ping', id: 'p1' }))
         // Frames are handled in order, so the Pong comes after anything the Cancel could have produced.
+        const [raw] = yield* pull
+        assert.strictEqual((yield* decodeServerFrame(raw ?? ''))._tag, 'Pong')
+      }),
+    )
+
+    for (const [label, credit] of [
+      ['a flow-controlled', 8],
+      ['a legacy', undefined],
+    ] as const)
+      it.effect(`answers a Failure frame for ${label} stream the server interrupted`, () =>
+        Effect.gen(function* () {
+          const { pull, writer } = yield* connect
+          yield* writer.write(encodeClientFrame({ _tag: 'Stream', id: 's1', operation: interruptedStream.id, input: {}, credit }))
+          const [raw] = yield* pull.pipe(Effect.timeoutOrElse({ duration: '3 seconds', orElse: () => Effect.succeed(['silence']) }))
+          assert.notStrictEqual(raw, 'silence', 'the subscriber is answered')
+          const frame = yield* decodeServerFrame(raw ?? '')
+          assert.strictEqual(frame._tag, 'Failure')
+          if (frame._tag !== 'Failure') return
+          assert.strictEqual(frame.id, 's1')
+          assert.strictEqual(frame.error._tag, 'OperationFailed')
+        }),
+      )
+
+    it.effect('still answers nothing for a stream the client cancelled', () =>
+      Effect.gen(function* () {
+        const { pull, writer } = yield* connect
+        yield* writer.write(encodeClientFrame({ _tag: 'Stream', id: 's1', operation: hangStream.id, input: {}, credit: 8 }))
+        yield* writer.write(encodeClientFrame({ _tag: 'Cancel', id: 's1' }))
+        yield* writer.write(encodeClientFrame({ _tag: 'Ping', id: 'p1' }))
         const [raw] = yield* pull
         assert.strictEqual((yield* decodeServerFrame(raw ?? ''))._tag, 'Pong')
       }),
