@@ -2471,10 +2471,7 @@ export const Timeline = TimelineDef.make({
                         .attr('data-part', 'mail-card')
                         .children(mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf)), ...body),
                     ]
-                  : [
-                      ...authorLine(item),
-                      ...body,
-                    ]),
+                  : [...authorLine(item), ...body]),
                 ...(foldable
                   ? [
                       h.button
