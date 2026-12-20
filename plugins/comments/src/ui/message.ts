@@ -373,14 +373,15 @@ const styles = {
   folded: css.class({ flex: '1 1 0', minWidth: 0, justifyContent: 'flex-start' }),
   foldedText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   resolvedLine: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs', paddingInlineStart: '6px' }),
-  // GitHub's Outdated label: what the discussion quotes is no longer what the anchor holds.
+  // GitHub's Outdated label: what the discussion quotes is no longer what the anchor holds. A badge with words takes the
+  // badge radius, never a pill (DESIGN.md "Radius and elevation"; the control-radius guard).
   outdated: css.class({
     alignSelf: 'flex-start',
     paddingInline: 0.75,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'full',
+    borderRadius: 'xs',
     color: 'fg-muted',
     fontSize: 'xs',
     lineHeight: 'tight',
