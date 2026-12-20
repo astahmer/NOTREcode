@@ -148,6 +148,12 @@ const Plan = {
   preset: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent preset both sides run with.' })),
   agent: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent both sides run with; omitted: the default agent.' })),
   price: Schema.optionalKey(Price),
+  account: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        'A `claude`, `codex` or `opencode` account of `evals.accounts`: both sides run that CLI on the subscription, `model` being its model. No price needed; the CLI reads its own skills folder, so use mode `inline`.',
+    }),
+  ),
   repeats: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })).annotate({ description: 'Runs per task and side. Default 3: one run says little.' }),
   ),

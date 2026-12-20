@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { evalsBuiltin, type EvalsOptions } from '@notrecode/evals/builtin'
-import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
+import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRoutes, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
 import { evalsPlugin } from '@notrecode/evals'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -263,6 +263,94 @@ describe('evals', () => {
             )
             assert.strictEqual(yield* fs.readFileString(credentials), '{"rotated":true}\n', 'a credential the CLI rotated is written back')
             assert.deepStrictEqual(yield* dirs.left, [], 'the copy goes with the scratch home')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'runs a configuration on one subscription account: priced at zero, signed in alone, and refused for an unknown or API account or another CLI',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const source = path.join(path.dirname(dirs.runs), 'claude-source')
+        yield* fs.makeDirectory(source, { recursive: true })
+        const credentials = path.join(source, 'credentials.json')
+        yield* fs.writeFileString(credentials, '{"claude":true}\n')
+        const list = `"${process.execPath}" --no-warnings ${notre} accounts list --json`
+        const alone: EvalTask = {
+          id: 'alone',
+          title: 'Sees only its own account',
+          prompt: 'List the accounts.',
+          files: {},
+          scorers: [
+            { type: 'file-equals', path: 'own.txt', content: '1\n' },
+            { type: 'file-equals', path: 'other.txt', content: '0\n' },
+          ],
+          tokenGuess: { input: 1000, output: 100 },
+          script: [
+            {
+              toolCalls: [
+                {
+                  id: 'c1',
+                  name: 'shell_run',
+                  params: { command: `${list} | grep -c '"id": "claude-eval"' > own.txt; ${list} | grep -c '"id": "go-eval"' > other.txt; true` },
+                },
+              ],
+            },
+            { text: ['Done.'] },
+          ],
+        }
+        yield* session(
+          {
+            home: dirs.home,
+            evals: {
+              scratchRoot: dirs.runs,
+              tasks: [alone],
+              accounts: [
+                { id: 'claude-eval', kind: 'claude', credentials },
+                { id: 'go-eval', kind: 'api', provider: 'opencode-go', secret: 'secret:EVAL_GO_KEY' },
+              ],
+            },
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // The form's routes: the CLI account by id and its models, never its credential path; API accounts are not routes.
+            const routes = yield* kernel.invoke(evalsRoutes, {})
+            assert.deepStrictEqual(
+              routes.accounts.map(account => [account.id, account.kind, account.agent, account.judges, account.models.includes('opus')]),
+              [['claude-eval', 'claude', 'claude-code', true, true]],
+            )
+            assert.notInclude(JSON.stringify(routes), credentials)
+            assert.isAbove(routes.models.length, 0)
+            // No model and no price: a subscription run spends quota, so it estimates at zero and is not refused.
+            const estimate = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'sub', account: 'claude-eval' }], budgetMicros: 1 })
+            assert.deepStrictEqual(estimate.refusals, [])
+            assert.strictEqual(estimate.totalMicros, 0)
+            const refused = yield* kernel.invoke(evalsEstimate, {
+              configs: [
+                { label: 'ghost', account: 'nobody' },
+                { label: 'api', account: 'go-eval', model: 'm' },
+                { label: 'mixed', account: 'claude-eval', agent: 'codex' },
+              ],
+              budgetMicros: 1,
+            })
+            assert.include(refused.refusals.join('\n'), 'no account of evals.accounts is called nobody')
+            assert.include(refused.refusals.join('\n'), 'names the API account go-eval')
+            assert.include(refused.refusals.join('\n'), 'runs the codex agent on the claude account claude-eval')
+            const ran = yield* kernel.invoke(evalsRun, {
+              configs: [{ label: 'sub', account: 'claude-eval' }],
+              dry: true,
+              budgetMicros: 1,
+              acceptTotalMicros: 0,
+            })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.task, row.pass, row.detail]),
+              [['alone', true, '']],
+            )
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

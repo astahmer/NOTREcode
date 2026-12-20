@@ -74,6 +74,12 @@ export const EvalConfig = Schema.Struct({
     }),
   ),
   price: Schema.optionalKey(Price),
+  account: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        'A `claude`, `codex` or `opencode` account of `evals.accounts`: every run of this configuration signs in only that account and runs its CLI (`claude-code`, `codex` or `opencode`, unless `agent` names it), `model` being the CLI’s model. It spends subscription quota, not tokens: no price needed.',
+    }),
+  ),
   plugins: Schema.optionalKey(
     Schema.Array(Schema.NonEmptyString).annotate({
       description: 'Plugins each run’s scratch home enables before the turn (`notre plugins enable <id>`), such as `codemode`.',
@@ -345,4 +351,33 @@ export const evalsAsk = defineOperation({
   error: Schema.Union([EvalRefused, EvalFailure]),
 })
 
-export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory, evalsAsk] as const
+/** Where an eval's turns can run: the subscription accounts of `evals.accounts` and the priced API models. */
+export const EvalRoutes = Schema.Struct({
+  accounts: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      kind: Schema.Literals(['claude', 'codex', 'opencode']),
+      agent: Schema.String.annotate({ description: 'The agent a configuration on this account runs with.' }),
+      judges: Schema.Boolean.annotate({ description: 'Whether it can carry the judge too (a claude or codex account).' }),
+      models: Schema.Array(Schema.String).annotate({ description: 'Model ids its CLI takes, the maintained list; another id the CLI knows works too.' }),
+    }),
+  ),
+  models: Schema.Array(
+    Schema.Struct({ id: Schema.String, provider: Schema.String, available: Schema.Boolean, price: Schema.NullOr(Price) }).annotate({
+      description: 'An API model (`notre models list`): `available` when a key for its provider is configured; `price` null when unknown.',
+    }),
+  ),
+})
+export type EvalRoutes = typeof EvalRoutes.Type
+
+export const evalsRoutes = defineOperation({
+  id: 'evals.routes',
+  kind: 'query',
+  description:
+    'Where an eval’s turns and judge can run: each subscription account of `evals.accounts` (id, CLI and the models it takes; never its credentials) and each API model with its price. What a form picking “subscription or API, then a model” reads. Spends nothing. Read-only.',
+  input: Schema.Struct({}),
+  output: EvalRoutes,
+  error: EvalFailure,
+})
+
+export const operations = [evalsTasks, evalsNew, evalsEstimate, evalsRun, evalsResults, evalsHistory, evalsAsk, evalsRoutes] as const

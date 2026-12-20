@@ -11,6 +11,7 @@
     "./harness": "./src/harness.ts",
     "./notification": "./src/notification.ts",
     "./options": "./src/options.ts",
+    "./maintained-models": "./src/maintained-models.ts",
     "./cli/provision": "./src/cli/provision.ts",
     "./provision-contracts": "./src/provision-contracts.ts",
     "./panel-contracts": "./src/panel-contracts.ts",

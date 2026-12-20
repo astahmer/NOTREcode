@@ -1,6 +1,6 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks } from './contracts.ts'
+import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRoutes, evalsRun, evalsTasks } from './contracts.ts'
 
 const summaryLines = {
   each: 'summary',
@@ -70,6 +70,24 @@ export const exposures = whenLoaded(
         _tag: 'Tool',
         operation: evalsResults.id,
         render: { _tag: 'Text', lines: ['eval {evalId}{evalId|missing:none yet; notre evals estimate, then notre evals run}', resultLines, summaryLines] },
+      },
+      {
+        _tag: 'Tool',
+        operation: evalsRoutes.id,
+        render: {
+          _tag: 'Text',
+          lines: [
+            {
+              each: 'accounts',
+              lines: ['subscription {id}\t{kind} via {agent}{judges|yes: · can judge}\t{models|join}'],
+              empty: 'no subscription account in evals.accounts',
+            },
+            {
+              each: 'models',
+              lines: ['api {id}\t{provider}{available|no: · no key}\t{price.inputPerMillion}/{price.outputPerMillion} µ$ per M{price|missing:unpriced}'],
+            },
+          ],
+        },
       },
     ],
   }),

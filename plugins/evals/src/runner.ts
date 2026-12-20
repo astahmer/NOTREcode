@@ -1,4 +1,5 @@
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { maintainedModelIds } from '@notrecode/ai-accounts/maintained-models'
 import { modelsList } from '@notrecode/models/contracts'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -26,6 +27,9 @@ import { builtinTasks } from './tasks.ts'
 import { promptMicros, recordedCost, type TurnPrice, type TurnStop, watchTurn } from './turn-guard.ts'
 
 type Plan = typeof evalsEstimate.input.Type
+
+/** The agent that runs each CLI account kind's official CLI. */
+const agentOfKind = { claude: 'claude-code', codex: 'codex', opencode: 'opencode' } as const
 
 /** What picks a judge: its model, and the subscription account it runs on, if any. */
 type JudgeRoute = { readonly model: string; readonly account?: string | undefined }
@@ -341,10 +345,14 @@ export const makeRunner = (services: RunnerServices) => {
       ])
     })
     const resolved = new Map(resolvedPairs.flat())
+    for (const config of input.configs) {
+      const account = configAccountOf(config)
+      if (typeof account === 'string') refusals.push(account)
+    }
     for (const config of input.configs)
-      if (!dry && config.agent !== undefined && config.skill !== undefined && config.skill !== 'none' && config.skill.mode === 'installed')
+      if (!dry && agentOf(config) !== undefined && config.skill !== undefined && config.skill !== 'none' && config.skill.mode === 'installed')
         refusals.push(
-          `configuration ${config.label} installs its skill for the ${config.agent} agent, which reads its own skills folder rather than notrecode's: use mode inline, or the default agent`,
+          `configuration ${config.label} installs its skill for the ${agentOf(config)} agent, which reads its own skills folder rather than notrecode's: use mode inline, or the default agent`,
         )
     const cells = chosen.flatMap(task =>
       task === undefined
@@ -364,7 +372,11 @@ export const makeRunner = (services: RunnerServices) => {
                 brief: role?.instructions ?? null,
                 skill,
                 preset: config.preset ?? role?.preset ?? undefined,
-                price: config.price ?? listed.find(model => model.id === config.model)?.price ?? null,
+                // A subscription run bills no tokens: priced at zero, its budget is never the limit.
+                price:
+                  config.account !== undefined
+                    ? { inputPerMillion: 0, outputPerMillion: 0 }
+                    : (config.price ?? listed.find(model => model.id === config.model)?.price ?? null),
               }
               if (dry) return { ...shape, estimateMicros: 0 }
               return { ...shape, estimateMicros: shape.price === null ? null : priced(task.tokenGuess, shape.price) }
@@ -398,7 +410,8 @@ export const makeRunner = (services: RunnerServices) => {
       refusals.push(`the judge is estimated at ${judgeMicros} µ$, above its budget of ${input.judge.budgetMicros} µ$: raise judge.budgetMicros or drop tasks`)
     for (const config of input.configs) {
       if (dry) continue
-      if (config.model === undefined) refusals.push(`configuration ${config.label} names no model: a real run needs one (or run it dry)`)
+      if (config.model === undefined && config.account === undefined)
+        refusals.push(`configuration ${config.label} names no model: a real run needs one (or run it dry)`)
       else if (cells.some(cell => cell.config === config && cell.estimateMicros === null))
         refusals.push(
           `${config.model} has no known price, so its runs cannot be gated: give the configuration a \`price\`, or the model one with \`notre config set models.prices\`, or run it dry`,
@@ -420,6 +433,25 @@ export const makeRunner = (services: RunnerServices) => {
     if (account.kind !== 'claude' && account.kind !== 'codex')
       return `the judge account ${account.id} is a ${account.kind} account: a judge runs on a claude or codex one`
     return { id: account.id, kind: account.kind, credentials: account.credentials }
+  }
+
+  /** The configuration's subscription account, `null` without one, or why the named one cannot run it. */
+  const configAccountOf = (config: EvalConfig) => {
+    if (config.account === undefined) return null
+    const account = (options.accounts ?? []).find(candidate => candidate.id === config.account)
+    if (account === undefined) return `no account of evals.accounts is called ${config.account}: \`notre config search evals.accounts\` lists them`
+    if (account.kind === 'api')
+      return `configuration ${config.label} names the API account ${account.id}: an account runs a CLI on a subscription, so leave it out and name an API model`
+    if (config.agent !== undefined && config.agent !== agentOfKind[account.kind])
+      return `configuration ${config.label} runs the ${config.agent} agent on the ${account.kind} account ${account.id}, which only ${agentOfKind[account.kind]} signs in with`
+    return account
+  }
+
+  /** The agent a configuration's turns run with: its own, else its account's CLI, else the default (undefined). */
+  const agentOf = (config: EvalConfig) => {
+    if (config.agent !== undefined) return config.agent
+    const account = configAccountOf(config)
+    return account === null || typeof account === 'string' ? undefined : agentOfKind[account.kind]
   }
 
   /** How results name the judge: its model, and the account when it runs on a subscription. */
@@ -650,7 +682,10 @@ export const makeRunner = (services: RunnerServices) => {
           ),
         )
         const refused = yield* Effect.gen(function* () {
-          for (const account of options.accounts ?? []) yield* signIn(account, path.join(root, 'profiles', account.id), place)
+          // A configuration on one subscription account signs in only that one, so its CLI cannot lease another.
+          const own = configAccountOf(cell.config)
+          const accounts = own === null || typeof own === 'string' ? (options.accounts ?? []) : [own]
+          for (const account of accounts) yield* signIn(account, path.join(root, 'profiles', account.id), place)
           // The hard budget lives in the run's own home: the budgets plugin refuses a model call past it.
           yield* setup(
             [
@@ -674,7 +709,7 @@ export const makeRunner = (services: RunnerServices) => {
           if (cell.preset !== undefined) yield* setup(['presets', 'set', cell.preset, '--json'], place)
           for (const plugin of cell.config.plugins ?? []) yield* setup(['plugins', 'enable', plugin, '--json'], place)
           for (const [key, value] of Object.entries(cell.config.settings ?? {})) yield* setup(['config', 'set', key, JSON.stringify(value), '--json'], place)
-          if (cell.config.agent !== undefined && !input.dry) {
+          if (agentOf(cell.config) !== undefined && !input.dry) {
             yield* setup(['plugins', 'enable', 'agent-runtimes', '--json'], place)
             // A CLI turn cannot park an approval: without full access it runs read-only. The home and workspace are this run's.
             yield* setup(['config', 'set', 'approvals.mode', 'full-access', '--json'], place)
@@ -683,7 +718,8 @@ export const makeRunner = (services: RunnerServices) => {
           return null
         }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
-        const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
+        const cliAgent = agentOf(cell.config)
+        const agent = input.dry || cliAgent === undefined ? [] : ['--agent', cliAgent]
         const skill = cell.skill === null || cell.skill.mode === 'installed' ? '' : `Follow this skill:\n\n${cell.skill.instructions}`
         const prompt = [cell.brief ?? '', skill, cell.task.prompt].filter(part => part !== '').join('\n\n')
         const turn =
@@ -861,5 +897,27 @@ export const makeRunner = (services: RunnerServices) => {
 
   const history = (input: { readonly task?: string; readonly limit?: number }) => services.store.history({ task: input.task ?? null, limit: input.limit ?? 50 })
 
-  return { tasks: loadTasks, create, estimate, run, read, history, ask }
+  /** The subscription accounts (credentials left out) and the API models a configuration or judge can name. */
+  const routes = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const listed = Option.isNone(yield* Effect.option(kernel.operation(modelsList.id))) ? [] : yield* kernel.invoke(modelsList, {})
+    const accounts = (options.accounts ?? []).flatMap(account =>
+      account.kind === 'api'
+        ? []
+        : [
+            {
+              id: account.id,
+              kind: account.kind,
+              agent: agentOfKind[account.kind],
+              judges: account.kind !== 'opencode',
+              models: [...maintainedModelIds[account.kind]],
+            },
+          ],
+    )
+    const models = listed.map(model => ({ id: model.id, provider: model.provider, available: model.available, price: model.price }))
+
+    return { accounts, models }
+  }).pipe(Effect.mapError(error => new EvalFailure({ message: `could not list the models: ${String(error)}`, hint: 'Check the models plugin is on.' })))
+
+  return { tasks: loadTasks, create, estimate, run, read, history, ask, routes }
 }

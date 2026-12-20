@@ -209,6 +209,7 @@ export const makeBench = (services: BenchServices) => {
         ...(input.preset === undefined ? {} : { preset: input.preset }),
         ...(input.agent === undefined ? {} : { agent: input.agent }),
         ...(input.price === undefined ? {} : { price: input.price }),
+        ...(input.account === undefined ? {} : { account: input.account }),
         skill: player.kind === 'none' ? 'none' : { name: seat, files: player.files, mode },
       })
       const repeats = input.repeats ?? 3
