@@ -79,7 +79,9 @@ const onFirstUse = (build: Effect.Effect<ChatAdapter>, platform: { readonly id: 
 
 /**
  * The bridge on Slack (M57, D140 PROPOSED): one channel, one workspace, both secrets resolved on first use like
- * Discord's token, so storing them needs no restart. Without a channel the bridge says how to set one.
+ * Discord's token, so a cold `notre serve` reads them from a secret store. The listener `notre serve` started while they
+ * were missing listens to nothing, so storing them later needs a restart, as Discord's token does; the hint says so.
+ * Without a channel the bridge says how to set one.
  */
 const slackBridge = async (
   config: ChatBridgeConfig,
@@ -104,7 +106,7 @@ const slackBridge = async (
         if (token._tag === 'None' || signingSecret._tag === 'None')
           return unconfiguredAdapter({
             problem: `${token._tag === 'None' ? tokenReference : signingReference} is not set`,
-            hint: 'Store the Slack app’s Bot User OAuth Token and Signing Secret with `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`.',
+            hint: 'Store the Slack app’s Bot User OAuth Token and Signing Secret with `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`, then restart `notre serve`.',
           })
         return yield* slack
           .slackAdapter({ token: token.value, signingSecret: signingSecret.value, channelId: channel, teamId: config.slackTeam, baseUrl: config.slackApi })
