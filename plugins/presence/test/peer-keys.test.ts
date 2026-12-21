@@ -14,7 +14,9 @@ import {
   presenceWhereabouts,
 } from '@notrecode/presence'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { makeLeaseStore } from '../src/store.ts'
 import { Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 
 /**
@@ -127,5 +129,24 @@ describe('presence keys a person by installation and participant (PR #82 review 
       assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(peerAlice))).you, peerKey, 'the peer’s page')
       assert.strictEqual((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))).you, 'alice', 'this installation’s')
     }).pipe(Effect.provide(database)),
+  )
+
+  it.effect(
+    'an Invisible another installation sent before the keys stays hidden until that person beats again, and never hides this installation’s namesake',
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* (yield* makeLeaseStore(sql)).prefsOf('alice')
+        // A database from before migration 010: another installation's alice said Invisible, stored under her bare id.
+        yield* sql`DELETE FROM _migrations WHERE plugin = 'presence' AND id = '010-presence-peer-keys'`
+        yield* sql`INSERT INTO presence_prefs (participant, share_where, status) VALUES ('alice', 1, 'invisible-peer')`
+        const store = yield* makeLeaseStore(sql)
+        const peerBob = JSON.stringify(['did:key:zB', 'bob'])
+
+        assert.deepStrictEqual([...(yield* store.invisibleAmong(['alice', peerKey, peerBob]))], [peerKey], 'her open view stays hidden')
+        assert.strictEqual((yield* store.prefsOf('alice')).status, 'visible', 'this installation’s alice')
+        yield* store.rememberForwarded({ participant: peerKey, invisible: false })
+        assert.deepStrictEqual([...(yield* store.invisibleAmong(['alice', peerKey]))], [], 'her next heartbeat says what holds')
+      }).pipe(Effect.provide(database)),
   )
 })

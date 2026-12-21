@@ -60,6 +60,11 @@
           "test": "each answer names its reader as its watchers do, so a page of another installation finds its own entry"
         },
         {
+          "kind": "unit",
+          "file": "plugins/presence/test/peer-keys.test.ts",
+          "test": "an Invisible another installation sent before the keys stays hidden until that person beats again, and never hides this installation’s namesake"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/presence/artifacts/presence-session.txt"
         },
