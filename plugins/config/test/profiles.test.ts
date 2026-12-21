@@ -5,7 +5,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { sharingStatus } from '@notrecode/plugin-manager/contracts'
+import { onboardingStatus, sharingStatus } from '@notrecode/plugin-manager/contracts'
 import { configResolve, ConfigLayers, local, runtimeInfo, UserProfileFile, UserProfiles, distributionBuiltins } from '@notrecode/runtime'
 import type { ResolvedProfile } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
@@ -979,6 +979,36 @@ describe('profiles.use minimal in a runtime', () => {
         assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(file)), { sharing: false, profile: { default: 'minimal' } })
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots a local runtime with every built-in, twice swapped live: seconds on a loaded machine.
+    30_000,
+  )
+
+  // M64 review: setup's Pick a profile step defaults to minimal, and `notre setup --yes` runs it on a home that never chose
+  // one. Since minimal is the way back to solo, that run would turn sharing off unasked (or fail on a home with a team), so
+  // a home that shares has its set already, and setup counts the step settled instead of offering minimal.
+  it.live(
+    'setup never offers minimal to a home that shares: its Pick a profile step is settled by sharing',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-setup-' })
+        const home = path.join(root, 'home')
+        const file = path.join(home, 'config.json')
+        yield* fs.makeDirectory(home, { recursive: true })
+        const stepOf = (sharing: boolean) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(file, JSON.stringify({ sharing }))
+            const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
+            return yield* Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const report = yield* kernel.invoke(onboardingStatus, { plugin: 'config' }).pipe(soloOwner)
+              return report.steps.find(step => step.id === 'profile')?.status
+            }).pipe(Effect.provide(local({ project: null, builtins: () => withManager, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
+          })
+        assert.strictEqual(yield* stepOf(true), 'done', 'a shared home is not offered the solo set')
+        assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(file)), { sharing: true })
+        assert.strictEqual(yield* stepOf(false), 'todo', 'a solo home that never chose a profile is still asked')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
 })
