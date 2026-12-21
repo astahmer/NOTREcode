@@ -1,9 +1,13 @@
 import { Option, Schema } from 'effect'
 import type { ChatGuestRights } from './contracts.ts'
 
-/** The part of `threads.access` the bridge reads: the caller's own rights and who holds a grant (members contract). */
+/**
+ * The part of `threads.access` the bridge reads: the caller's own rights, whether they may share it (`mayShare`, absent
+ * from an older members plugin, read as no), and who holds a grant (members contract).
+ */
 const ThreadAccess = Schema.Struct({
   rights: Schema.Array(Schema.String),
+  mayShare: Schema.optionalKey(Schema.Boolean),
   grants: Schema.Array(Schema.Struct({ participant: Schema.String, rights: Schema.Array(Schema.String) })),
 })
 const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)

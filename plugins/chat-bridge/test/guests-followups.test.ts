@@ -143,7 +143,7 @@ describe('Discord guests, the M50 follow-ups', () => {
   )
 
   it.live(
-    'the thread state says who may flip the guests switch: the sharer yes; a viewer, and a home with sharing off, no',
+    'the thread state says who may flip the guests switch: the sharer and an org admin yes; a viewer, a member on a thread not theirs, and a home with sharing off, no',
     () =>
       Effect.gen(function* () {
         yield* session({ sharing: true }, ({ kernel, chat }) =>
@@ -154,6 +154,14 @@ describe('Discord guests, the M50 follow-ups', () => {
             yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'lee', role: 'viewer' }).pipe(as('local'))
             assert.isTrue((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('local'))).guestsSwitch)
             assert.isFalse((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('lee'))).guestsSwitch)
+            // A member's role renames and archives (so `manage` is among their rights) but shares only threads they
+            // created: `chatBridge.guests` refuses them here, so the switch must not show for them either.
+            yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'sam', role: 'member' }).pipe(as('local'))
+            assert.isFalse((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('sam'))).guestsSwitch, 'a member on a thread not theirs')
+            const flipped = yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'comment' }).pipe(as('sam'), Effect.exit)
+            assert.isTrue(flipped._tag === 'Failure', 'and the operation the switch calls refuses them')
+            yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'ana', role: 'admin' }).pipe(as('local'))
+            assert.isTrue((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('ana'))).guestsSwitch, 'an org admin may')
           }),
         )
         yield* session({}, ({ kernel, chat }) =>

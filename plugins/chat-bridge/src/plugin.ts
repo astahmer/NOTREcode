@@ -1164,7 +1164,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const pause = (yield* pausesNow).find(each => ChatPauses.covers(each, binding)) ?? null
             const guests = (yield* store.guests(input.thread))?.rights ?? 'off'
             // The switch is the caller's only where `chatBridge.guests` would let them flip it: a person, sharing on
-            // (the members plugin answers access at all), and `manage` on this thread. Anything else fails closed.
+            // (the members plugin answers access at all), and allowed to share this thread. Not `manage` among their
+            // rights: a member's role carries it through renaming, yet shares only threads they created, and would
+            // see a switch that always refuses. Anything else fails closed.
             const caller = (yield* CurrentInvocation).participant
             const kernel = yield* handle.ready
             const access =
@@ -1174,7 +1176,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                     Effect.orElseSucceed(() => undefined),
                   )
                 : undefined
-            const guestsSwitch = access?.rights.includes('manage') === true
+            const guestsSwitch = access?.mayShare === true
 
             return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null, guests, guestsSwitch }
           }),
