@@ -703,6 +703,9 @@ describe('the thread list Started by (multiplayer M77)', () => {
       const linked = yield* loadedScene([thread('a', 2), thread('b', 1)])
       linked.expect(inDisplay('sort:creator')).toExist()
       linked.expect(inDisplay('group:creator')).toExist()
+      // Who started it has one order, so no arrow offers to reverse it.
+      linked.expect(inDisplay('sort:flip')).toBeAbsent()
+      shared.expect(inDisplay('sort:flip')).toExist()
     }),
   )
 

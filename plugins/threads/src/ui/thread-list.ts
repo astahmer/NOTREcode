@@ -4459,6 +4459,8 @@ const makeThreadList = (compact: boolean) =>
       } as const satisfies Record<ThreadSort, { readonly flipped: ThreadSort; readonly ascending: boolean; readonly words: string }>
       const sortField = model.sort === 'creator' ? 'creator' : model.sort === 'title' || model.sort === 'title-desc' ? 'title' : 'recent'
       const sortDirection = sortDirections[model.sort]
+      // Who started it has one order (Me first, then people, then agents), so its row draws no arrow to reverse.
+      const flippable = sortDirection.flipped !== model.sort
       const groupWords = { state: 'State', project: 'Project', host: 'Machine', creator: 'Started by', none: 'None' } satisfies Record<ThreadGroup, string>
       const projectWords = (project: string) => (project === '' ? 'All' : project === noProject ? 'No project' : ThreadRow.projectLabel(project))
       /** One name, or the first and how many more: the button stays one short line. */
@@ -4640,7 +4642,7 @@ const makeThreadList = (compact: boolean) =>
         const items = editingView === null ? listed : listed.map(item => ({ ...item, disabled: true }))
         const displayItems = [
           { value: 'view:sort', label: 'Sort' },
-          { value: 'sort:flip', label: 'Reverse order' },
+          ...(flippable ? [{ value: 'sort:flip', label: 'Reverse order' }] : []),
           { value: 'view:group', label: 'Group' },
           ...displays.flatMap(section => section.switches).map(display => ({ value: `display:${display.value}`, label: display.label })),
         ]
@@ -4655,7 +4657,7 @@ const makeThreadList = (compact: boolean) =>
           if (kind === 'recent') return ThreadListMessage.ChoseProject({ project: option })
           if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ToggledShow({ state: option })
-          if (kind === 'sort' && option === 'flip') return ThreadListMessage.ChoseSort({ sort: sortDirection.flipped })
+          if (kind === 'sort' && option === 'flip') return flippable ? ThreadListMessage.ChoseSort({ sort: sortDirection.flipped }) : undefined
           // The order picked again keeps its direction; another starts from its natural one (newest, A to Z).
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return option === sortField ? undefined : ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
@@ -5152,14 +5154,16 @@ const makeThreadList = (compact: boolean) =>
                         `sort:${sortField}`,
                         false,
                       ),
-                      menu
-                        .item({ element: h.div, value: 'sort:flip', closeOnClick: false })
-                        .class(classes(styles.menuEntry, styles.sortFlip))
-                        .attr('data-list-option', 'sort:flip')
-                        .attr('data-ascending', sortDirection.ascending ? 'true' : 'false')
-                        .attr('aria-label', `${sortDirection.words}, reverse`)
-                        .attr('data-tip', sortDirection.words)
-                        .children(h.span.class(classes(iconMasks.arrowDown, styles.sortArrow)).attr('aria-hidden', 'true')),
+                      flippable
+                        ? menu
+                            .item({ element: h.div, value: 'sort:flip', closeOnClick: false })
+                            .class(classes(styles.menuEntry, styles.sortFlip))
+                            .attr('data-list-option', 'sort:flip')
+                            .attr('data-ascending', sortDirection.ascending ? 'true' : 'false')
+                            .attr('aria-label', `${sortDirection.words}, reverse`)
+                            .attr('data-tip', sortDirection.words)
+                            .children(h.span.class(classes(iconMasks.arrowDown, styles.sortArrow)).attr('aria-hidden', 'true'))
+                        : h.span.class(styles.sortSpacer).attr('aria-hidden', 'true'),
                     ),
                     h.div.class(styles.sortRow).children(
                       submenu(
