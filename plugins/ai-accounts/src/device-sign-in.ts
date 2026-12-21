@@ -52,8 +52,11 @@ export interface DeviceSignInDeps {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   /** The plugin scope: a waiting login outlives the call that started it and stops with the plugin. */
   readonly scope: Scope.Scope
-  /** Records a finished login the way the account's card and routing read it (the CLI status, a parked turn woken). */
-  readonly completed: (account: Account, result: DeviceLoginResult) => Effect.Effect<void, never, Kernel>
+  /**
+   * Records a finished login the way the account's card and routing read it (the CLI status, a parked turn woken), and
+   * answers whether the account is now signed in as it expects: false refuses the login (another identity, no status).
+   */
+  readonly completed: (account: Account, result: DeviceLoginResult) => Effect.Effect<boolean, never, Kernel>
 }
 
 /**
@@ -136,7 +139,8 @@ export const makeDeviceSignIns = (deps: DeviceSignInDeps) => {
             }).pipe(Effect.provide(context)),
     }).pipe(
       Effect.matchEffect({
-        onSuccess: result => deps.completed(input.account, result).pipe(Effect.andThen(finish(session, input.account.id, 'completed'))),
+        onSuccess: result =>
+          deps.completed(input.account, result).pipe(Effect.flatMap(signedIn => finish(session, input.account.id, signedIn ? 'completed' : 'refused'))),
         onFailure: error => finish(session, input.account.id, error.reason === 'expired' || error.reason === 'timed-out' ? 'expired' : 'refused'),
       }),
       Effect.onInterrupt(() => finish(session, input.account.id, 'cancelled')),

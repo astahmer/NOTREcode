@@ -1106,7 +1106,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * Device sign-ins asked for through `accounts.login` (D164): a finished one is recorded the way an interactive login is,
-   * so the card, routing and parked turns see it without a manual status read.
+   * so the card, routing and parked turns see it without a manual status read, and held to the account's expected
+   * identity the same way: whoever approves the code signs in with the provider account their browser holds.
    */
   const deviceSignIns = makeDeviceSignIns({
     spawner: deps.spawner,
@@ -1124,8 +1125,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
           })
           yield* signalSignedIn()
         }
-        yield* status(account.id)
-      }).pipe(Effect.ignore),
+        const checked = yield* status(account.id)
+        yield* assertIdentity(account, checked)
+        return checked.state === 'authenticated'
+      }).pipe(Effect.orElseSucceed(() => false)),
   })
 
   const login = Effect.fn('accounts login')(function* (input: { readonly account: string; readonly mode?: 'instructions' | 'interactive' | 'device' }) {

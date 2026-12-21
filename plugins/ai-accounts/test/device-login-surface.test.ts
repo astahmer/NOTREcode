@@ -37,20 +37,25 @@ const remote =
     )
 
 /** The fixture reads its mode from the environment it inherits: one variable per test, put back when the scope ends. */
-const withMode = (mode: string) =>
+const withMode = (mode: string, email?: string) =>
   Effect.acquireRelease(
     Effect.sync(() => {
-      const saved = [globalThis.process.env['FAKE_DEVICE_LOGIN_MODE'], globalThis.process.env['FAKE_DEVICE_LOGIN_CODE']] as const
-      globalThis.process.env['FAKE_DEVICE_LOGIN_MODE'] = mode
-      globalThis.process.env['FAKE_DEVICE_LOGIN_CODE'] = 'WXYZ-2345'
+      const env = globalThis.process.env
+      const saved = [env['FAKE_DEVICE_LOGIN_MODE'], env['FAKE_DEVICE_LOGIN_CODE'], env['FAKE_DEVICE_LOGIN_EMAIL']] as const
+      env['FAKE_DEVICE_LOGIN_MODE'] = mode
+      env['FAKE_DEVICE_LOGIN_CODE'] = 'WXYZ-2345'
+      if (email === undefined) delete env['FAKE_DEVICE_LOGIN_EMAIL']
+      else env['FAKE_DEVICE_LOGIN_EMAIL'] = email
       return saved
     }),
-    ([mode, code]) =>
+    saved =>
       Effect.sync(() => {
-        if (mode === undefined) delete globalThis.process.env['FAKE_DEVICE_LOGIN_MODE']
-        else globalThis.process.env['FAKE_DEVICE_LOGIN_MODE'] = mode
-        if (code === undefined) delete globalThis.process.env['FAKE_DEVICE_LOGIN_CODE']
-        else globalThis.process.env['FAKE_DEVICE_LOGIN_CODE'] = code
+        const names = ['FAKE_DEVICE_LOGIN_MODE', 'FAKE_DEVICE_LOGIN_CODE', 'FAKE_DEVICE_LOGIN_EMAIL'] as const
+        names.forEach((name, index) => {
+          const value = saved[index]
+          if (value === undefined) delete globalThis.process.env[name]
+          else globalThis.process.env[name] = value
+        })
       }),
   )
 
@@ -161,6 +166,33 @@ describe('a device sign-in asked for from another device', () => {
           assert.include(row?.body, login.device?.receipt ?? 'no receipt')
           const [view] = yield* kernel.invoke(accountsList, {})
           assert.strictEqual(view?.auth?.state, 'authenticated', 'the CLI status read after the login is what the card shows')
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'does not record a login as someone other than the account expects, and closes its notice as expired',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // The person approving the code signs in with whatever provider account their browser holds: the expected
+          // identity an interactive login enforces must hold here too, or routing would spend someone else's plan.
+          yield* withMode('split', 'alice@example.com')
+          const { kernel } = yield* kernelWithInbox
+          yield* kernel.invoke(accountsAdd, { id: 'codex-5', kind: 'codex', expectedIdentity: 'bob@example.com' })
+
+          const login = yield* kernel.invoke(accountsLogin, { account: 'codex-5', mode: 'device' }).pipe(remote(owner))
+          assert.isDefined(login.device)
+          const [row] = yield* eventually(
+            notices(kernel, owner),
+            rows => rows[0]?.resolution !== undefined && rows[0]?.resolution !== null,
+            'the notice of the mismatched login was closed',
+          )
+          assert.strictEqual(row?.resolution, 'expired', 'a login as another identity did not sign the account in')
+          const [view] = yield* kernel.invoke(accountsList, {})
+          assert.strictEqual(view?.auth?.state, 'unauthenticated', 'a mismatched login is not left recorded as signed in')
+          assert.include(view?.auth?.detail ?? '', 'bob@example.com')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     30_000,
