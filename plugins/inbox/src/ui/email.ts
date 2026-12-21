@@ -375,6 +375,12 @@ const styles = {
   failed: css.class({ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1 }),
   failedRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
   reason: css.class({ color: 'danger-ink', fontSize: 'xs', fontFamily: 'mono' }),
+  /**
+   * The phone's New button floats 64 px over the bottom of the page (56 px and its margin, `phone-nav.ts`), so the
+   * last line here, a refused mail's reason, sat under it with no way to scroll it out: the panel ends with that much
+   * room and some air, as a list under Gmail's compose button does.
+   */
+  panel: css.class({ phone: { paddingBottom: '88px' } }),
   /** A member's form: their address alone, as wide as one column of the owner's grid. */
   own: css.class({ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: '420px' }),
 }
@@ -519,7 +525,7 @@ export const EmailSettingsNoDeps = Definition.make({
     return h.div
       .attr('data-email-settings', model.loaded ? (configured ? 'configured' : 'off') : 'loading')
       .attr('data-email-view', model.owner ? 'owner' : 'member')
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(settingsPanel, phoneTargets, styles.panel))
       .children(
         h.p
           .attr('id', 'email-status')
