@@ -85,8 +85,8 @@ const runKinds = 'runs.kinds'
  * unkeyed operation is not) leaves who serves it unknown for every call, while a **seam** (an internal operation another
  * plugin fills, `workstream.backend.apply`, `secrets.backend.get`) can never be reached by a query — only a read that
  * fans out over seams (`readsSeams`: `leftovers.list`, `activity.list`) would report a contributor left out as
- * unavailable — and a write can route through one a config names. `bootOf` is `undefined` for an operation that never
- * narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
+ * unavailable — and a write can route through one a config names. An operation whose contract says it calls other
+ * plugins by id (`callsOthersById`) never narrows either. `bootOf` is `undefined` for an operation that never narrows; all of it is `undefined` without the map (a runtime the CLI did not compose).
  */
 const bootPlansOf = Effect.fn('boot plans of')(function* (
   explained: ReadonlyMap<string, PlanExplanation>,
@@ -131,7 +131,10 @@ const bootPlansOf = Effect.fn('boot plans of')(function* (
       readonly kind: 'query' | 'mutation'
       readonly formatter: string | undefined
       readonly readsSeams: boolean
+      readonly callsOthersById: boolean
     }) => {
+      // Its implementation calls plugins its plan does not name: no set derived here could hold them.
+      if (options.callsOthersById) return undefined
       const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter])].map(id => plans.get(id))
       const entries = new Set(own.flatMap(each => [...(each ?? [])]))
       if (own.includes(undefined) || entries.size === 0) return undefined
@@ -212,6 +215,7 @@ const write = (kernel: KernelShape) =>
     // names who fills it, and blocking every read on it would refuse narrowing the plugins that serve one.
     const seams = new Set(operations.filter(operation => operation.seam === true && unplanned.has(operation.id)).map(operation => operation.id))
     const readsSeams = new Set(operations.filter(operation => operation.readsSeams === true).map(operation => operation.id))
+    const callsOthersById = new Set(operations.filter(operation => operation.callsOthersById === true).map(operation => operation.id))
     const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation), explained })
     const plans = yield* bootPlansOf(explained, unplanned, seams)
     const builtinsOf = (tool: (typeof catalog.tools)[number]) => {
@@ -220,6 +224,7 @@ const write = (kernel: KernelShape) =>
         kind: tool.kind,
         formatter: tool.render?._tag === 'Formatter' ? tool.render.operation : undefined,
         readsSeams: readsSeams.has(tool.operation),
+        callsOthersById: callsOthersById.has(tool.operation),
       })
       return builtins === undefined ? {} : { builtins }
     }

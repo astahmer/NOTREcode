@@ -87,39 +87,42 @@ describe('the boot set a hand-written command derives', () => {
     }),
   )
 
-  it.live('`notre inbox email set-address` boots every built-in: it writes the address through config.set, outside its plan', () =>
-    onScratch(() =>
-      Effect.gen(function* () {
-        // On the 2026-12-21 side server the narrowed boot loaded the email plugin without the config plugin, and the
-        // command stopped with "config.set is not registered in this generation" instead of saving the address.
-        const narrowed = Option.some(['inbox', 'plugin-manager', 'runs'])
-        assert.isTrue(Option.isNone(yield* unlessWidened({ operations: ['inbox.email.setAddress'], only: narrowed })))
-        assert.isTrue(Option.isSome(yield* unlessWidened({ operations: ['inbox.email.status'], only: narrowed })), 'a read of the status still narrows')
-      }),
-    ),
-  )
-
-  it.live('`notre inbox email test` boots every built-in: the rules it reports are the router, outside its plan (M56)', () =>
-    onScratch(() =>
-      Effect.gen(function* () {
-        // M51's side proof: from the bundle the narrowed boot left notification-routing out, so the test mail went and the
-        // line "your rules for email now" never printed; through the serve (`--remote`) it did.
-        const narrowed = Option.some(['inbox', 'plugin-manager', 'runs'])
-        assert.isTrue(Option.isNone(yield* unlessWidened({ operations: ['inbox.email.test'], only: narrowed })))
-      }),
-    ),
-  )
-
-  it.live('`notre multiplayer` boots every built-in: its list reads share-links, invites and members by id (M56)', () =>
-    onScratch(() =>
-      Effect.gen(function* () {
-        // M56's side proof: from the bundle the narrowed boot held multiplayer alone, so the owner's list came back empty
-        // with every source "not loaded" while the serve listed them. Its plan cannot see the plugins it calls by id.
-        const narrowed = Option.some(['multiplayer', 'plugin-manager', 'runs'])
-        for (const operation of ['multiplayer.status', 'multiplayer.exposure', 'multiplayer.revoke', 'multiplayer.revokeAll', 'multiplayer.summary'])
-          assert.isTrue(Option.isNone(yield* unlessWidened({ operations: [operation], only: narrowed })), operation)
-      }),
-    ),
+  it.live(
+    'an operation that calls other plugins by id boots every built-in because its contract says so, never a list here',
+    () =>
+      onScratch(dirs =>
+        Effect.gen(function* () {
+          // On the 2026-12-21 side servers the narrowed boot held one plugin and lost what it calls by id: `notre inbox
+          // email set-address` stopped on "config.set is not registered" (M51), the bundled test mail never printed the
+          // router's answer, and the owner's `notre multiplayer exposure` came back empty with every source "not loaded"
+          // (M56). Each contract declares `callsOthersById`, so its manifest row records no boot set at all.
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
+          yield* fs.writeFileString(
+            path.join(dirs.home, 'config.json'),
+            JSON.stringify({ sharing: true, profile: { default: 'team' }, plugins: { builtin: { inbox: { config: { email: relay } } } } }),
+          )
+          const written = yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
+          const callers = [
+            'inbox.email.setAddress',
+            'inbox.email.test',
+            'multiplayer.exposure',
+            'multiplayer.revoke',
+            'multiplayer.revokeAll',
+            'multiplayer.status',
+            'multiplayer.summary',
+          ]
+          for (const operation of callers) {
+            const row = written.find(each => each.operation === operation)
+            assert.isDefined(row, `${operation} is exposed on this installation`)
+            assert.isUndefined(row?.builtins, `${operation} calls other plugins by id and must not narrow`)
+            assert.notInclude(knownWidened, operation, `${operation} is declared by its plugin, not listed in apps/`)
+          }
+          assert.isDefined(written.find(each => each.operation === 'inbox.email.status')?.builtins, 'a read that calls nobody still narrows')
+        }),
+      ),
+    60_000,
   )
 
   it.effect('the workstream history command boots its own plan, and a read that fans out over seams still boots everything', () =>

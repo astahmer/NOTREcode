@@ -65,6 +65,8 @@ export const emailTest = defineOperation({
   error: Schema.Union([EmailAddressMissing, EmailTestTooSoon, EmailStorageFailure]),
   /** Like the inbox's own operations: each person tests mail to their own address, so a member may call it remotely. */
   exposure: ['default'],
+  /** It asks the notification router (`notify.route`) by id: a boot without the router mails and never says what it would do. */
+  callsOthersById: true,
 })
 
 /** One mail the relay refused for good: it is not retried, and stays listed until the outbox forgets settled rows. */
@@ -131,6 +133,8 @@ export const emailSetAddress = defineOperation({
    * since the row it writes is keyed by the caller's own participant id.
    */
   exposure: ['default'],
+  /** The row is written through `config.set` by id (the inbox imports no config package). */
+  callsOthersById: true,
 })
 
 export const emailOperations = [emailTest, emailStatus, emailSetAddress] as const

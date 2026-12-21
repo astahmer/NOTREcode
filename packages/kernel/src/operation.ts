@@ -26,6 +26,14 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly readsSeams?: boolean
   /**
+   * An implementation that calls other plugins' operations by id, outside any plan `explain` can name, and reports a
+   * missing one itself instead of failing (`multiplayer.exposure` lists share-links, invites and members; `inbox.email.test`
+   * asks the notification router). A narrowed boot would load this plugin alone and answer with less, never knowing it:
+   * such an operation never narrows. The plugin declares it on its own contract, so the CLI's boot reads this flag instead
+   * of keeping a list of other plugins' operation ids.
+   */
+  readonly callsOthersById?: boolean
+  /**
    * Decides a parked gate: approving a run, accepting a review, an external hook, a composition, a plan or a capability.
    * A paired device needs the owner's approval grant (`devices.pair { approve: true }`) to call one, because deciding
    * would answer its own request. Declared here so a security check names the family, never one operation id.

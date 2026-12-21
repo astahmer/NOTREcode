@@ -7,7 +7,9 @@ import type { NarrowWatch } from './watched-kernel.ts'
  * Operations whose call reached a built-in outside the set their plan derives, on some boot: their commands boot every
  * built-in. This build's list is checked in here (a guard test keeps it to operations this build exposes); an
  * installation adds what its own boots met (`learnedFile`), so the next call of that command starts whole at once instead
- * of starting narrowed, missing and either booting twice (a query) or stopping (a write).
+ * of starting narrowed, missing and either booting twice (a query) or stopping (a write). A plugin whose operation calls
+ * others by id says so on its contract (`callsOthersById`, read where the manifest records boot sets): list here only what
+ * the boot audit found and no contract declares yet.
  */
 export const knownWidened: ReadonlyArray<string> = [
   // apps/cli/bench/boot-audit.md, 2026-12-12: each answered differently on its derived set than on every built-in. Their
@@ -16,19 +18,6 @@ export const knownWidened: ReadonlyArray<string> = [
   'agentPresets.set',
   'disk.rootAssign',
   'host.open',
-  // M51: a member's own mail address is one row of `inbox.email`, written through `config.set` by id (the inbox imports
-  // no config package); a narrowed boot loaded the email plugin alone and the address was never saved.
-  'inbox.email.setAddress',
-  // M56: the test mail reports what the person's rules do with email (`notify.route`); a narrowed boot left the router
-  // out, so the bundle mailed and never said it.
-  'inbox.email.test',
-  // M56: Settings › Multiplayer's list, counts and Revokes call share-links, invites and members by id and report a missing
-  // one as "not loaded" themselves; a narrowed boot held multiplayer alone, so the owner's list from the bundle was empty.
-  'multiplayer.exposure',
-  'multiplayer.revoke',
-  'multiplayer.revokeAll',
-  'multiplayer.status',
-  'multiplayer.summary',
   'notifications.sendTest',
   'toolkit.describe',
 ]
