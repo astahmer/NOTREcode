@@ -545,4 +545,32 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
       ),
     30_000,
   )
+
+  it.live(
+    'a Deny that lands after someone else already decided the phone says nobody waits, and no row reads it denied',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          const id = waiting?.id ?? ''
+          // Two managers answer at once: another one's Approve settles the request between this Deny's read of what
+          // waits and its turning the phone down. The database plays that order back: the Deny finds it already let in.
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`CREATE TRIGGER approved_first BEFORE UPDATE OF status ON relay_asks WHEN NEW.status = 'refused' AND OLD.status = 'pending'
+            BEGIN UPDATE relay_asks SET status = 'allowed' WHERE id = OLD.id; SELECT RAISE(IGNORE); END`
+
+          const denied = yield* Effect.flip(kernel.invoke(invitesDeny, { code: phone.code }).pipe(asRoot))
+          assert.include(denied.message, phone.code, 'the one denying learns nobody waits on those words any more')
+          const rows = yield* rowsAbout(kernel, id)
+          assert.isFalse(
+            rows.some(row => /denied by/i.test(row.title)),
+            'no row says a phone someone let in was denied',
+          )
+        }),
+      ),
+    30_000,
+  )
 })

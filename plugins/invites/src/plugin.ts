@@ -1467,7 +1467,13 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const relayFailed = (error: unknown) =>
             storage(`the phone asking with ${ask.code} was not ${input.decision === 'approve' ? 'let in' : 'turned away'}: ${messageOf(error)}`)
           if (input.decision === 'deny') {
-            yield* kernel.invokeEncoded('devices.askDecide', { _tag: 'Deny', id: ask.id }).pipe(Effect.mapError(relayFailed))
+            const turnedDown = yield* kernel.invokeEncoded('devices.askDecide', { _tag: 'Deny', id: ask.id }).pipe(
+              Effect.mapError(relayFailed),
+              Effect.map(output => Option.exists(decodeAskDecided(output), each => each.ask !== null)),
+            )
+            // Another manager's answer (or the phone leaving) settled it since the read above: whoever settled it closes
+            // the rows, so this one neither writes "denied by" over a phone let in nor tells its caller it was denied.
+            if (!turnedDown) return yield* notWaiting(input.code)
             yield* answered(ask, 'denied', at)
             return { invite: '', thread: ask.thread, matchCode: ask.code, decision: input.decision }
           }
