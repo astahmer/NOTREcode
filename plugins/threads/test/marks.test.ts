@@ -4,7 +4,8 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { threadsCounts, threadsFacts, threadsMark, threadsMarkAllRead } from '../src/facts-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
-import { threadsSee } from '../src/seen-contracts.ts'
+import { ForeignThread } from '../src/contracts.ts'
+import { threadsSee, threadsSeen } from '../src/seen-contracts.ts'
 import { agent, alice, bob, createThread, database, send } from './harness.ts'
 
 /** A reader's own marks on a thread (`threads.mark`), read back with the row's facts. */
@@ -74,6 +75,26 @@ describe("a reader's marks on a thread", () => {
 
       assert.deepStrictEqual(yield* kernel.invoke(threadsMarkAllRead, {}).pipe(asAlice), { marked: 1 })
       assert.strictEqual((yield* kernel.invoke(threadsCounts, {}).pipe(asAlice)).unread, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect("keeps a reader's marks on a thread another plugin vouched for, and on no other id this store does not hold (M74, D174)", () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const shared = 'notre://z6MkHost/thread/t1'
+      const asAlice = withInvocation(alice)
+      const vouched = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provideService(ForeignThread, shared))
+
+      const unknown = yield* Effect.flip(kernel.invoke(threadsMark, { thread: shared, pinned: true }).pipe(asAlice))
+      assert.strictEqual(unknown._tag, 'ThreadNotFound', 'an id nobody vouched for is not found')
+      const other = yield* Effect.flip(vouched(kernel.invoke(threadsMark, { thread: 'notre://z6MkHost/thread/t2', pinned: true }).pipe(asAlice)))
+      assert.strictEqual(other._tag, 'ThreadNotFound', 'vouching for one thread is not vouching for another')
+
+      assert.deepInclude(yield* vouched(kernel.invoke(threadsMark, { thread: shared, pinned: true }).pipe(asAlice)), { thread: shared, pinned: true })
+      assert.deepInclude(yield* vouched(kernel.invoke(threadsSee, { thread: shared, seq: 4 }).pipe(asAlice)), { thread: shared, seq: 4 })
+      assert.strictEqual((yield* vouched(kernel.invoke(threadsSeen, { thread: shared }).pipe(asAlice))).seq, 4)
+      const [facts] = (yield* kernel.invoke(threadsFacts, { threads: [shared] }).pipe(asAlice)).facts
+      assert.strictEqual(facts?.pinned, true, 'the row facts read the pin kept under the shared id')
     }).pipe(Effect.provide(database)),
   )
 })

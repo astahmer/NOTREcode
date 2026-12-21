@@ -1,7 +1,7 @@
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { type ParticipantKind } from '@notrecode/kernel/invocation'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { Context, Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'
 
@@ -418,6 +418,28 @@ export const threadsFork = defineOperation({
   output: Thread,
   error: ReadError,
 })
+
+/** The thread a fork copies when this store does not hold it: its row and the messages its reader may read. */
+export interface ForkSourceShape {
+  readonly thread: Thread
+  readonly messages: ReadonlyArray<Message>
+}
+
+/**
+ * The source of a fork of a thread another installation hosts (M74, D175): the plugin that read it from the host, as
+ * the caller and through the caller's share, hands the copy over in process. The fork then lands here as the caller's
+ * own thread with the host's resource id as its lineage. Absent for every local fork; never read from an input, so no
+ * caller can choose what a fork copies.
+ */
+export const ForkSource = Context.Reference<ForkSourceShape | undefined>('notrecode/threads/ForkSource', { defaultValue: () => undefined })
+
+/**
+ * A thread id this store does not hold but the caller may keep their own marks on (M74, D174): a thread another
+ * installation shares with them, vouched for by the plugin that checked the share. A person's pin, done, snooze and
+ * read place are theirs, so they stay on their installation under that id and never travel to the host. Absent, an
+ * id this store does not hold is not found, as before.
+ */
+export const ForeignThread = Context.Reference<string | undefined>('notrecode/threads/ForeignThread', { defaultValue: () => undefined })
 
 /**
  * Why a thread exists relative to another one. `fork` and `import` come from the thread's own `forkedFrom` /

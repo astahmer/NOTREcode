@@ -28,6 +28,8 @@ import { migrate } from '@notrecode/storage'
 import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Schema, Scope, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
+  ForeignThread,
+  ForkSource,
   Message,
   MessageAttachmentFailed,
   type MessagesEvent,
@@ -89,7 +91,7 @@ import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
-import { makeStore, migrations } from './store.ts'
+import { makeStore, migrations, type ThreadsStore } from './store.ts'
 import { makeMessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
@@ -201,6 +203,16 @@ const readableParent = (parent: string): Effect.Effect<Thread, ThreadNotFound | 
 
 /** A fork keeps the source title but must stay inside the 200-character contract. */
 const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
+
+/**
+ * The id a person's own marks are kept under: a thread this store holds, or the shared thread the federation plugin
+ * vouched for (`ForeignThread`, D174). Anything else is not found, so a mark never names a thread its caller cannot see.
+ */
+const markedThread = (store: ThreadsStore, thread: string) =>
+  Effect.gen(function* () {
+    if ((yield* ForeignThread) === thread) return thread
+    return (yield* store.resolveThread(thread)).id
+  })
 
 /** The child a fork must land on, and the request it answers: supplied in process, never read from an operation input. */
 export interface ForkIdentityShape {
@@ -520,11 +532,11 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const thread = yield* store.resolveThread(input.thread)
+              const thread = yield* markedThread(store, input.thread)
               const invocation = yield* CurrentInvocation
-              const seen = yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })
+              const seen = yield* store.seenOf({ thread, participant: invocation.participant.id })
 
-              return { thread: thread.id, ...seen }
+              return { thread, ...seen }
             }),
         }),
         // Many readers' places at once is still the caller's own: one read for a list that marks each row by its thread.
@@ -657,28 +669,27 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const thread = yield* store.resolveThread(input.thread)
+              const thread = yield* markedThread(store, input.thread)
               const invocation = yield* CurrentInvocation
               const participant = invocation.participant.id
-              const marks = yield* store.marksOf({ thread: thread.id, participant })
-              const [newest] = yield* store.latestMessages({ thread: thread.id, after: 0, limit: 1 })
+              const marks = yield* store.marksOf({ thread, participant })
+              const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
               const doneSeq = input.done === undefined ? marks.doneSeq : input.done ? (newest?.seq ?? 0) : null
               const next = {
                 pinned: input.pinned ?? marks.pinned,
                 doneSeq,
                 snoozedUntil: input.snoozedUntil === undefined ? marks.snoozedUntil : input.snoozedUntil,
               }
-              yield* store.mark({ thread: thread.id, participant, ...next })
+              yield* store.mark({ thread, participant, ...next })
               yield* live.bus.publish(marksTopic, participant)
               if (input.unread === true) {
                 // Back to just before the newest message someone else posted, so the facts read it unread again.
-                const recent = yield* store.latestMessages({ thread: thread.id, after: 0, limit: 50 })
+                const recent = yield* store.latestMessages({ thread, after: 0, limit: 50 })
                 const theirs = recent.find(message => message.author.id !== participant)
-                if (theirs !== undefined)
-                  yield* store.placeAt({ thread: thread.id, participant, seq: Math.max(1, theirs.seq - 1), at: yield* Clock.currentTimeMillis })
+                if (theirs !== undefined) yield* store.placeAt({ thread, participant, seq: Math.max(1, theirs.seq - 1), at: yield* Clock.currentTimeMillis })
               }
 
-              return { thread: thread.id, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
+              return { thread, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
             }),
         }),
         contribute(threadsMarkAllRead).impl({
@@ -700,13 +711,13 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const thread = yield* store.resolveThread(input.thread)
+              const thread = yield* markedThread(store, input.thread)
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
-              yield* store.see({ thread: thread.id, participant: invocation.participant.id, seq: input.seq, at })
+              yield* store.see({ thread, participant: invocation.participant.id, seq: input.seq, at })
               yield* live.bus.publish(marksTopic, invocation.participant.id)
 
-              return { thread: thread.id, ...(yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })) }
+              return { thread, ...(yield* store.seenOf({ thread, participant: invocation.participant.id })) }
             }),
         }),
         /**
@@ -927,8 +938,11 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const identity = yield* ForkIdentity
-              const source = yield* store.getThread(input.threadId)
-              const all = yield* readableMessages(source.id)
+              // A thread another installation hosts arrives read already (D175); only the thread the call names is used.
+              const vouched = yield* ForkSource
+              const foreign = vouched !== undefined && vouched.thread.id === input.threadId ? vouched : undefined
+              const source = foreign?.thread ?? (yield* store.getThread(input.threadId))
+              const all = foreign?.messages ?? (yield* readableMessages(source.id))
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
               const forkedAt = kept.at(-1)?.seq ?? 0

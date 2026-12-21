@@ -1,10 +1,12 @@
 import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
-import { type Contribution, contribute, type EachContribution } from '@notrecode/kernel/contribution'
+import { type Contribution, contribute, contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs'
 import {
+  ForeignThread,
+  ForkSource,
   ThreadArchived,
   ThreadNotFound,
   ThreadsStorageFailure,
@@ -15,6 +17,7 @@ import {
   threadsArchive,
   threadsArchiveHolds,
   threadsExport,
+  threadsFork,
   threadsRename,
   threadsUnarchive,
 } from '@notrecode/threads/contracts'
@@ -86,6 +89,47 @@ const coEditingOperations = ['messages.send', 'messages.watch'] as const
 
 /** The share a person needs to read another installation's agents and follow them in its thread (M54): reading it live. */
 const readingOperations = ['messages.list', 'messages.watch'] as const
+
+/**
+ * A person's own marks on a thread (M74, D174): pin, done, snooze, unread and the read place. They are what one reader
+ * means for themselves, so on a thread another installation hosts they stay on the reader's installation, under the
+ * resource id, and never travel: the host neither needs nor gets them. Selected by id, since they live in the threads
+ * plugin's `/facts` and `/seen` contracts, which a plugin outside it does not import.
+ */
+const personalMarkOperations: ReadonlySet<string> = new Set(['threads.mark', 'threads.see', 'threads.seen'])
+
+const decodeMarkedThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String }))
+
+/**
+ * The share right that carries each peer operation a host can find missing, in the words of the share dialog and
+ * `threads.share` (members' rights): what the caller asks the owner for. The wire name stays in the reason.
+ */
+const shareRightOf: ReadonlyArray<readonly [string, string]> = [
+  [peersThreadManage.id, 'manage'],
+  [peersThreadApprove.id, 'approve'],
+  [peersThreadAct.id, 'steer'],
+  ['messages.send', 'steer'],
+  [peersThreadWatch.id, 'read'],
+  ['messages.watch', 'read'],
+  [peersThreadRead.id, 'read'],
+  ['messages.list', 'read'],
+]
+
+/**
+ * A host's refusal as the caller reads it (M74): the reason as the host gave it, which names the missing peer operation,
+ * and a hint that says which right of a share to ask the owner for. A refusal that names none is left as it came.
+ */
+export const namedRefusal = (error: OperationDenied): OperationDenied => {
+  const missing = shareRightOf.find(([operation]) => error.reason.includes(operation))
+  if (missing === undefined) return error
+  const [operation, right] = missing
+  return new OperationDenied({
+    operationId: error.operationId,
+    reason: error.reason,
+    by: error.by,
+    hint: `the owner's share does not give you the ${right} right on this thread (${operation} over the wire); ask them to share it with ${right}, then retry`,
+  })
+}
 
 /** The runs journal's own page size when a caller names none (`runs.list`). */
 const defaultRunsPageSize = 100
@@ -215,7 +259,7 @@ const asThreadFailure =
   }) =>
   (error: PeerError | OperationDenied): E | ThreadsStorageFailure | OperationDenied =>
     error._tag === 'OperationDenied'
-      ? error
+      ? namedRefusal(error)
       : ((error._tag === 'PeerCallFailed' ? decodedFailure(options.error, error) : undefined) ??
         new ThreadsStorageFailure({
           message: `${options.operation} could not be answered by the installation hosting the thread: ${describePeerError(error)}`,
@@ -237,6 +281,7 @@ export const remoteThreadRoutes = (options: {
   readonly contributions: ReadonlyArray<Contribution>
   readonly drafts: ReadonlyArray<EachContribution>
   readonly presence: ReadonlyArray<EachContribution>
+  readonly marks: ReadonlyArray<EachContribution>
   readonly agents: ReadonlyArray<Contribution>
   readonly agentsById: ReadonlyArray<EachContribution>
 } => {
@@ -775,6 +820,20 @@ export const remoteThreadRoutes = (options: {
         }),
     }),
 
+    contribute(threadsFork).around({
+      name: 'remote-threads.fork',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          if ((yield* routeOf(input.threadId)) !== 'remote') return yield* next(input)
+          // A fork of a shared thread is the caller's own copy (D175): read from the host as the caller, through their
+          // read share, then written here by the threads plugin's own fork. The host's project means nothing here.
+          const document = sharedExport(yield* exportRemote({ resource: input.threadId, input: { threadId: input.threadId } }), input.threadId)
+          const source = { thread: { ...document.thread, project: null }, messages: document.messages }
+          return yield* next(input).pipe(Effect.provideService(ForkSource, source))
+        }),
+    }),
+
     contribute(presenceGet).around({
       name: 'remote-presence.get',
       band: 'outermost',
@@ -831,12 +890,45 @@ export const remoteThreadRoutes = (options: {
       return undefined
     })
 
+  /**
+   * The caller holds a live share of the thread, whatever it carries, by the key they sign peer calls with: what makes a
+   * thread another installation hosts theirs to keep their own marks on. A lookup failure reads as no.
+   */
+  const shareHeld = (resource: string): Effect.Effect<boolean, never, Kernel> =>
+    Effect.gen(function* () {
+      const invocation = yield* Effect.serviceOption(CurrentInvocation)
+      if (Option.isNone(invocation)) return false
+      const signer = yield* PeerClient.resolveSigner(deps, invocation.value.participant).pipe(Effect.orElseSucceed(() => undefined))
+      if (signer === undefined) return false
+      const held = yield* store.heldCapability({ resource, grantee: signer.key.did }).pipe(Effect.orElseSucceed(() => undefined))
+      return held !== undefined && held.capability.expiresAt > (yield* Clock.currentTimeMillis)
+    })
+
+  /** A person's own marks on a shared thread are kept here under its resource id (D174); without a share it is not found. */
+  const personalMarks = contributeEach({
+    select: operation => personalMarkOperations.has(operation.id),
+    build: operation => ({
+      phase: 'around',
+      name: `remote-${operation.id}`,
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const thread = Option.getOrUndefined(decodeMarkedThread(input))?.thread
+          if (thread === undefined || (yield* routeOf(thread)) !== 'remote' || !(yield* shareHeld(thread))) {
+            return yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
+          }
+          return yield* (next(input) as Effect.Effect<unknown, unknown, Kernel>).pipe(Effect.provideService(ForeignThread, thread))
+        }),
+    }),
+  })
+
   const agents = remoteAgentContributions({ self: self.did, routeOf, hostOf, coEditor, readableThreadOf, callPeer, watchPeer, qualified })
 
   return {
     contributions,
     drafts: remoteDraftContributions({ routeOf, callPeer, watchPeer }),
     presence: remotePresenceContributions({ routeOf, coEditor, callPeer, watchPeer }),
+    marks: [personalMarks],
     agents: agents.contributions,
     agentsById: agents.byId,
   }
