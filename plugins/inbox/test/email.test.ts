@@ -140,6 +140,8 @@ const setup = (input: {
   readonly people?: ReadonlyArray<string>
   /** The connector the plugin dials the relay with; the Node one unless a test breaks it on purpose. */
   readonly connect?: SmtpConnect
+  /** How long one caller waits between two test mails; none here unless a test is about the limit. */
+  readonly testEveryMillis?: number
 }) =>
   Effect.gen(function* () {
     const relay = yield* makeSmtpStub
@@ -185,6 +187,7 @@ const setup = (input: {
           link: 'https://notre.example.test/',
           connect: input.connect ?? nodeSmtpConnect,
           tickMillis: 40,
+          testEveryMillis: input.testEveryMillis ?? 0,
         }),
         { timeout: '2 seconds' },
       ),
@@ -472,6 +475,22 @@ describe('email delivery follow-ups (M51)', () => {
 
         const nobody = yield* Effect.flip(fixture.kernel.invoke(emailTest, {}).pipe(withInvocation({ ...alice, participant: { id: 'carol', kind: 'human' } })))
         assert.strictEqual(nobody._tag, 'EmailAddressMissing')
+      }),
+    ),
+  )
+
+  it.live('one caller sends at most one test mail per window; another person still may', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'off', testEveryMillis: 30_000 })
+        assert.strictEqual((yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))).state, 'sent')
+        const again = yield* Effect.flip(fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice)))
+        assert.strictEqual(again._tag, 'EmailTestTooSoon')
+        if (again._tag === 'EmailTestTooSoon') assert.isAtLeast(again.retryInSeconds, 29)
+        const bob = { ...alice, participant: { id: 'bob', kind: 'human' as const } }
+        assert.strictEqual((yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(bob))).state, 'sent', 'the window is per caller')
+        yield* Effect.sleep('100 millis')
+        assert.lengthOf(fixture.relay.received, 2, 'the refused test never reached the relay')
       }),
     ),
   )

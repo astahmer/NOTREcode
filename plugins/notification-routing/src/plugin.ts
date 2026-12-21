@@ -446,9 +446,11 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             { concurrency: 'unbounded' },
           )
           const quietSettings = settings.find(entry => entry.quiet && entry.window !== undefined)
-          // One question per notification, asked only when quiet hours actually hold something back.
+          // One question per notification, asked only when quiet hours actually hold something back. Never for a test
+          // (Send test, `inbox.email.test`): a person checking a channel must not spend model credits on it, and a test is
+          // never urgent, so quiet hours answer it exactly as they would with no judge.
           const advice =
-            urgencyAdvice === 'decide' && quietSettings !== undefined && quietSettings.window !== undefined
+            urgencyAdvice === 'decide' && input.subject.kind !== 'test' && quietSettings !== undefined && quietSettings.window !== undefined
               ? yield* adviceFor(input, quietSettings.window, now)
               : undefined
 

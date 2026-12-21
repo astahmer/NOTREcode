@@ -371,6 +371,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "one caller sends at most one test mail per window; another person still may"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/inbox/test/email-ui.effect.test.ts",
           "test": "writes the password as a secret reference, keeps the others, and checks a field before any write"
         },

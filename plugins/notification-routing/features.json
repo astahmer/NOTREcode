@@ -101,6 +101,11 @@
           "kind": "unit",
           "file": "plugins/notification-routing/test/routing.test.ts",
           "test": "lets the person opt out of breaking through, whatever the installation policy says"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/urgency-advice.test.ts",
+          "test": "a test notice never asks the judge: a test spends no model credits, and quiet hours answer it alone"
         }
       ]
     },

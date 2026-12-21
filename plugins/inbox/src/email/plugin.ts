@@ -10,7 +10,16 @@ import { Cause, Clock, Effect, Exit, Option, Ref, Result, type Redacted, Semapho
 import { SqlClient } from 'effect/sql'
 import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
 import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity, type SmtpVerdict } from './smtp.ts'
-import { EmailAddressMissing, EmailAddressRefused, emailOperations, emailSetAddress, emailStatus, EmailStorageFailure, emailTest } from './contracts.ts'
+import {
+  EmailAddressMissing,
+  EmailAddressRefused,
+  emailOperations,
+  emailSetAddress,
+  emailStatus,
+  EmailStorageFailure,
+  emailTest,
+  EmailTestTooSoon,
+} from './contracts.ts'
 
 /** The channel id the router decides and Settings › Notification rules draws a column for. */
 export const emailChannel = 'email'
@@ -36,6 +45,8 @@ export interface EmailOptions {
   readonly connect: SmtpConnect
   /** How often held and queued mail is looked at again. Default one minute. */
   readonly tickMillis?: number | undefined
+  /** How long one caller waits between two test mails. Default thirty seconds. */
+  readonly testEveryMillis?: number | undefined
 }
 
 /** The router's answer for one person on the email channel, or `undefined` when it named nobody by that id. */
@@ -148,6 +159,9 @@ export const emailPlugin = (options: EmailOptions) =>
       const tickMillis = options.tickMillis ?? 60_000
       // Kept in memory: a restart or a settings change (which reloads this plugin) asks the relay again at once.
       const relay = yield* Ref.make<RelayState | null>(null)
+      const testEveryMillis = options.testEveryMillis ?? 30_000
+      /** When each caller last sent a test mail: in memory, as a restart is no flood. */
+      const lastTest = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
 
       /** The relay refused the server settings: hold everyone's mail and wait twice as long as last time. */
       const relayRefused = (reason: string, at: number) =>
@@ -314,6 +328,18 @@ export const emailPlugin = (options: EmailOptions) =>
                   hint: `Add your address for "${participant}" under Settings › Notifications › Email (inbox.email.recipients), then send the test again.`,
                 })
               const now = yield* Clock.currentTimeMillis
+              // Stamped before the send, so two clicks at once are one test, not two mails.
+              const previous = yield* Ref.modify(lastTest, sent => {
+                const last = sent.get(participant)
+                return last !== undefined && now - last < testEveryMillis ? [last, sent] : [undefined, new Map(sent).set(participant, now)]
+              })
+              if (previous !== undefined) {
+                const retryInSeconds = Math.ceil((previous + testEveryMillis - now) / 1_000)
+                return yield* new EmailTestTooSoon({
+                  retryInSeconds,
+                  hint: `You sent a test mail moments ago; send another in ${String(retryInSeconds)} s.`,
+                })
+              }
               const testId = `${String(now)}-${WallClock.randomId()}`
               const outcome = yield* NotificationRoutes.route({
                 audience: { _tag: 'Caller' },

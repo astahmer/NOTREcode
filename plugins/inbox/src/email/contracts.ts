@@ -13,6 +13,12 @@ export class EmailAddressMissing extends Schema.TaggedError<EmailAddressMissing>
   hint: Schema.String,
 }) {}
 
+/** The caller sent a test mail moments ago: one per window, so a stuck button or a loop cannot flood the relay or the inbox. */
+export class EmailTestTooSoon extends Schema.TaggedError<EmailTestTooSoon>()('EmailTestTooSoon', {
+  retryInSeconds: Schema.Int,
+  hint: Schema.String,
+}) {}
+
 export class EmailStorageFailure extends Schema.TaggedError<EmailStorageFailure>()('EmailStorageFailure', {
   message: Schema.String,
   hint: Schema.String,
@@ -56,7 +62,7 @@ export const emailTest = defineOperation({
     ),
   }),
   output: EmailTestResult,
-  error: Schema.Union([EmailAddressMissing, EmailStorageFailure]),
+  error: Schema.Union([EmailAddressMissing, EmailTestTooSoon, EmailStorageFailure]),
   /** Like the inbox's own operations: each person tests mail to their own address, so a member may call it remotely. */
   exposure: ['default'],
 })
