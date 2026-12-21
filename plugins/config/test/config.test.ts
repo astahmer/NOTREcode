@@ -260,6 +260,37 @@ describe('set and unset', () => {
     }),
   )
 
+  // Multiplayer M67 (VISION §6 item 24, D161): the chat bridge refuses a plain-http relay address to another machine when
+  // it loads (M66, D159), so `config set` writing one only moved the refusal to the next boot. A write refuses it with the
+  // bridge's own message; a value already in config.json stays readable and other writes still go through, so an
+  // installation that has one keeps booting and keeps being configurable.
+  live('a plain-http relay address to another machine is refused when written, and one already written does not block other writes', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup()
+      const refused = yield* Effect.flip(fixture.service.set({ key: 'chat-bridge.relayUrl', value: 'http://hub.example.com:7340/chat-bridge/relay' }))
+      assert.strictEqual(refused._tag, 'ConfigValueInvalid')
+      assert.include(refused.message, 'plain http')
+      assert.include(refused.message, 'https://')
+      assert.include(refused.hint, 'https://')
+      assert.isFalse(yield* fixture.exists(fixture.installationFile), 'nothing written')
+      const written = yield* Effect.flip(
+        fixture.service.write({ document: { plugins: { builtin: { 'chat-bridge': { config: { relayUrl: 'http://10.0.0.2/chat-bridge/relay' } } } } } }),
+      )
+      assert.strictEqual(written._tag, 'ConfigValueInvalid', 'config.write refuses it too')
+      for (const url of ['http://127.0.0.1:7385/chat-bridge/relay', 'http://localhost:7385/chat-bridge/relay', 'https://hub.example.com/chat-bridge/relay'])
+        assert.strictEqual((yield* fixture.service.set({ key: 'chat-bridge.relayUrl', value: url })).value, url, `${url} is kept`)
+
+      const old = yield* setup({
+        installation: { plugins: { builtin: { 'chat-bridge': { config: { transport: 'relay', relayUrl: 'http://hub.example.com/chat-bridge/relay' } } } } },
+      })
+      assert.strictEqual((yield* old.service.set({ key: 'chat-bridge.routing', value: 'routed' })).value, 'routed', 'another chat-bridge key still saves')
+      assert.strictEqual((yield* old.service.set({ key: 'runs.pollIntervalMillis', value: 250 })).value, 250, 'another plugin’s key still saves')
+      const changed = yield* Effect.flip(old.service.set({ key: 'chat-bridge.relayUrl', value: 'http://other.example.com/chat-bridge/relay' }))
+      assert.strictEqual(changed._tag, 'ConfigValueInvalid', 'a new plain-http address is still refused')
+      yield* old.service.set({ key: 'chat-bridge.relayUrl', value: 'https://hub.example.com/chat-bridge/relay' })
+    }),
+  )
+
   live('the store is pluggable: the same service over the in-memory store', () =>
     Effect.gen(function* () {
       const store = yield* ConfigStores.memory([[{ scope: 'installation' }, { server: { port: 9000 } }]])

@@ -199,13 +199,18 @@ const invalid = (options: { readonly key: string | null; readonly message: strin
 /**
  * The checks the runtime applies at boot, before anything is written: the file Schema with unknown keys rejected,
  * project-only restrictions, known built-in ids and each built-in's own config Schema. A thread document may only hold
- * thread-scoped settings.
+ * thread-scoped settings. With `before`, a write: each built-in's `writeProblems` also refuses a field the write changes.
  */
 export const validateDocument = Effect.fn('config validate')(function* (options: {
   readonly registry: SettingsRegistry
   /** `profile`: a profile's `config` object (what a project may set, without `profile`). */
   readonly scope: ConfigScope | 'profile'
   readonly document: JsonObject
+  /**
+   * The same file before the write. A field it already held as written is not refused again (M67, D161): an installation
+   * whose config.json an older binary accepted keeps saving its other settings, and the plugin itself says what is wrong.
+   */
+  readonly before?: JsonObject | undefined
 }) {
   const document = options.document
   const registry = options.registry
@@ -261,6 +266,12 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
         }),
       ),
     )
+    const before = options.before
+    const problemsOf = registry.builtinWriteProblems.get(id)
+    if (before === undefined || problemsOf === undefined) continue
+    const path = ['plugins', 'builtin', id, 'config']
+    const written = problemsOf(config).find(problem => !sameJson(getAt(before, [...path, problem.field]), getAt(document, [...path, problem.field])))
+    if (written !== undefined) return yield* invalid({ key: `${id}.${written.field}`, message: written.message, hint: written.hint })
   }
 })
 

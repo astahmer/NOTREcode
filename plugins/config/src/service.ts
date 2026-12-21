@@ -481,9 +481,9 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   const applyAfter = (scopes: ReadonlyArray<ConfigScope>) =>
     options.applyLive === undefined || scopes.every(scope => scope === 'thread') ? Effect.succeed(null) : options.applyLive
 
-  const writeValidated = (target: Exclude<ConfigTarget, { readonly scope: 'profile' }>, document: JsonObject) =>
+  const writeValidated = (target: Exclude<ConfigTarget, { readonly scope: 'profile' }>, document: JsonObject, before: JsonObject) =>
     Effect.gen(function* () {
-      yield* validateDocument({ registry, scope: target.scope, document })
+      yield* validateDocument({ registry, scope: target.scope, document, before })
       yield* store.write(target, document)
     })
 
@@ -497,14 +497,16 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   /** A profile file holds its settings under `config`; every other scope's file is the settings document itself. */
   const pathIn = (target: ConfigTarget, path: ReadonlyArray<string>) => (target.scope === 'profile' ? ['config', ...path] : path)
 
-  const writeTarget = (target: ConfigTarget, document: JsonObject) =>
+  /** Writes `document` over `before`, the same file as it was read: what a write changes is checked against it. */
+  const writeTarget = (target: ConfigTarget, document: JsonObject, before: JsonObject) =>
     target.scope === 'profile'
       ? Effect.gen(function* () {
           const config = ConfigDocument.getAt(document, ['config'])
-          yield* validateDocument({ registry, scope: 'profile', document: isObject(config) ? config : {} })
+          const previous = ConfigDocument.getAt(before, ['config'])
+          yield* validateDocument({ registry, scope: 'profile', document: isObject(config) ? config : {}, before: isObject(previous) ? previous : {} })
           yield* store.write(target, document)
         })
-      : writeValidated(target, document)
+      : writeValidated(target, document, before)
 
   /**
    * Where a write that names no scope lands (R14): the layer that already sets the key wins, else the key's own
@@ -563,13 +565,13 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
     // refuses the string: `server.port 8080` stays a port.
     const asNumber = isDigitString(input.value) ? Number(input.value) : undefined
-    const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(input.value)).pipe(
+    const value: Schema.Json | undefined = yield* writeTarget(target, documentWith(input.value), before).pipe(
       Effect.as(settingValue(input.value)),
       Effect.catchTag('ConfigValueInvalid', error =>
         asNumber === undefined || !Number.isSafeInteger(asNumber)
           ? Effect.fail(error)
           : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
-            writeTarget(target, documentWith(asNumber)).pipe(Effect.as(settingValue(asNumber))),
+            writeTarget(target, documentWith(asNumber), before).pipe(Effect.as(settingValue(asNumber))),
       ),
       Effect.mapError(error =>
         error._tag === 'ConfigValueInvalid'
@@ -1069,7 +1071,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       }
     }
 
-    for (const slot of targets.values()) yield* validateDocument({ registry, scope: slot.target.scope, document: slot.after })
+    for (const slot of targets.values()) yield* validateDocument({ registry, scope: slot.target.scope, document: slot.after, before: slot.before })
     if (input.apply === true)
       yield* Effect.forEach(
         changesList.filter(item => item.action !== 'unchanged'),
@@ -1181,7 +1183,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       return yield* new ConfigValueInvalid({ key: null, message: 'a config document is one JSON object', hint: 'Wrap the settings in { … }.' })
     const before = yield* readTarget(target)
     const after = input.document
-    yield* validateDocument({ registry, scope, document: after })
+    yield* validateDocument({ registry, scope, document: after, before })
     yield* Effect.forEach(
       registry.settings.filter(
         definition => !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),

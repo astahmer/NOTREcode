@@ -115,6 +115,19 @@ export interface BuiltinPlugin {
    * or not the entry is enabled, so the package declares them and the runtime names no plugin package.
    */
   readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
+  /**
+   * What a new value of the entry's config must also pass when `config.*` writes it, beyond its Schema: checked only for
+   * a field the write changes, never at boot, so a value an older binary accepted keeps the installation booting and the
+   * entry itself says what is wrong (multiplayer M67, D161: the chat bridge's plain-http relay address).
+   */
+  readonly writeProblems?: (config: Schema.Json) => ReadonlyArray<BuiltinWriteProblem>
+}
+
+/** One field a config write may not set as written: its top-level config field, why, and what to do instead. */
+export interface BuiltinWriteProblem {
+  readonly field: string
+  readonly message: string
+  readonly hint: string
 }
 
 /** A runtime profile, as `BuiltinPlugin.profiles` names it. */
