@@ -16,5 +16,6 @@ export const serverClientsBuiltin = {
     name: 'Server clients',
     capabilities: { operations: ['server.*', 'clients.*'] },
   },
+  notificationKinds: async () => (await import('./notification.ts')).serverClientNotificationKinds,
   load: async (config: ServerClientsOptions) => [(await import('./plugin.ts')).makeServerClientsPlugin(config)],
 }

@@ -19,6 +19,10 @@ export const agentLoopBuiltin = {
     requires: { plugins: ['runs', 'threads', 'models'] },
     capabilities: { operations: ['agent.*', 'questions.*', 'turns.*', 'context.*'] },
   },
+  notificationKinds: async () => {
+    const { questionNotificationKinds, routeNotificationKinds } = await import('./notification.ts')
+    return [...questionNotificationKinds, ...routeNotificationKinds]
+  },
   load: async (config: AgentLoopSettings) => {
     const { agentLoopPlugin } = await import('./plugin.ts')
     const configured = config.agents ?? []

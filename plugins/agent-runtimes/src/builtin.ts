@@ -129,6 +129,7 @@ export const agentRuntimesBuiltin = {
     requires: { plugins: ['agent-loop', 'runs'] },
     capabilities: { permissions: ['process' as const] },
   },
+  notificationKinds: async () => (await import('./notification.ts')).agentRuntimeNotificationKinds,
   load: async (config: AgentRuntimesConfig) => {
     const { agentRuntimesEntryPlugins } = await import('./builtin-plugins.ts')
     return agentRuntimesEntryPlugins(config)

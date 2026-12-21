@@ -33,6 +33,7 @@ export const toolsBuiltin = {
   enabledByDefault: true,
   config: ToolsConfig,
   manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },
+  notificationKinds: async () => (await import('./notification.ts')).shellNotificationKinds,
   load: async (config: ToolsConfig) => {
     const { toolsPlugins } = await import('./tools-entry.ts')
     return toolsPlugins(config)

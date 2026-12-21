@@ -1,5 +1,5 @@
 import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
-import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { NotificationKinds, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
 /**
@@ -31,6 +31,14 @@ export const deviceLoginWaitingKind = NotificationKinds.define({
     provider: Schema.String.check(Schema.isMaxLength(40)),
   }),
 })
+
+/**
+ * The kind the center accepts from this producer, declared on the `ai-accounts` entry (M62): before, nothing registered
+ * it, so a relayed login's notice was refused and Notification rules could not name it.
+ */
+export const deviceLoginNotificationKinds: ReadonlyArray<ProducedNotificationKind> = [
+  { kind: deviceLoginWaitingKind, owner: { ...deviceLoginProducer, installation: null } },
+]
 
 /** One login is one notice: a repeated start updates its row instead of stacking another. */
 const waitingDedupeKey = (receipt: string): string => `accounts.device-login-waiting:${receipt}`.slice(0, 400)

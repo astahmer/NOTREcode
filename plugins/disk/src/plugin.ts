@@ -13,6 +13,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { asDiskProducer, lowSpaceKind } from './notification.ts'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { migrate } from '@notrecode/storage'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -102,16 +103,6 @@ const readable = (value: number): string => {
   if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(0)} MB`
   return `${String(Math.max(0, Math.round(value / 1024)))} KB`
 }
-
-/** One kind per producer, declared where it is written: a low volume, once per crossing, resolved when it recovers. */
-const lowSpaceKind = NotificationKinds.define({
-  id: 'disk.lowSpace',
-  title: 'Free disk space is low',
-  version: 1,
-  payload: Schema.Struct({ availableBytes: Schema.Number, floorBytes: Schema.Number }),
-  severity: 'failed',
-  producer: 'disk',
-})
 
 export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
   definePlugin({
@@ -337,26 +328,32 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (low && armed) {
             yield* Ref.set(warningArmed, false)
             const reclaimableBytes = (yield* reclaimable(snapshot)).bytes
-            yield* NotificationKinds.publish({
-              kind: lowSpaceKind,
-              payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
-              audience: { _tag: 'Owner' },
-              eventId: `disk.lowSpace:${volumeValue.path}:${String(WallClock.currentTimeMillis())}`,
-              occurredAt: WallClock.currentTimeMillis(),
-              subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
-              title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
-              body:
-                reclaimableBytes > 0
-                  ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimableBytes)} is reclaimable from thread copies that hold no work; open Storage to see the receipt.`
-                  : `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. Open Storage to see what takes the space.`,
-              groupKey: dedupeKey,
-              dedupeKey,
-            })
+            yield* asDiskProducer(
+              NotificationKinds.publish({
+                kind: lowSpaceKind,
+                payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
+                audience: { _tag: 'Owner' },
+                eventId: `disk.lowSpace:${volumeValue.path}:${String(WallClock.currentTimeMillis())}`,
+                occurredAt: WallClock.currentTimeMillis(),
+                subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
+                title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
+                body:
+                  reclaimableBytes > 0
+                    ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimableBytes)} is reclaimable from thread copies that hold no work; open Storage to see the receipt.`
+                    : `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. Open Storage to see what takes the space.`,
+                groupKey: dedupeKey,
+                dedupeKey,
+              }),
+              volumeValue.path,
+            )
             return
           }
           if (!low && !armed) {
             yield* Ref.set(warningArmed, true)
-            yield* NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: WallClock.currentTimeMillis() })
+            yield* asDiskProducer(
+              NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: WallClock.currentTimeMillis() }),
+              volumeValue.path,
+            )
           }
         })
 

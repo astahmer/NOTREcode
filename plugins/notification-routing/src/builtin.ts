@@ -6,7 +6,8 @@ import { NotificationRoutingConfig } from './settings.ts'
 /**
  * The `notification-routing` built-in entry, as data (the runtime builds the registry entry from it,
  * `distribution-entries.ts`). The kinds it lists and the channels it decides come from the host that composed the
- * producers (`NotificationInstallation`); a host that provides none routes the in-app record only and lists no kind.
+ * producers (`NotificationInstallation`: the kinds each producer's entry declares, so a plugin's own kind is a Focus
+ * row like any other); a host that provides none routes the in-app record only and lists no kind.
  */
 export const notificationRoutingBuiltin = {
   id: 'notification-routing',
@@ -42,7 +43,8 @@ export const notificationRoutingBuiltin = {
           return yield* notificationRoutingPlugin({
             ...options,
             channels,
-            kinds: kinds.map(entry => ({ id: entry.kind.id, title: entry.kind.title, severity: entry.kind.severity })),
+            // One row per kind id: two entries of one package may declare the same kind (the center keeps one too).
+            kinds: [...new Map(kinds.map(entry => [entry.kind.id, { id: entry.kind.id, title: entry.kind.title, severity: entry.kind.severity }])).values()],
           }).setup
         }),
       }),

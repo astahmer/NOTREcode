@@ -22,5 +22,6 @@ export const integrationQueueBuiltin = {
     requires: { plugins: ['runs', 'workspace'] },
     capabilities: { operations: ['integrations.*', 'landing.*'] },
   },
+  notificationKinds: async () => (await import('./notification.ts')).queueNotificationKinds,
   load: loadQueue,
 }

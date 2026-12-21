@@ -73,7 +73,12 @@ const drive = (size: { readonly columns: number; readonly rows: number }) =>
     yield* term.press('return')
     const opened = yield* frameMatching(frames, seen => inScreen(seen) && keysOf(seen).length > 2, 'the rule rows')
     const keys = keysOf(opened)
-    assert.deepStrictEqual(keys.slice(0, 3), ['quiet', 'cell:*/desktop', 'cell:web.access-request/desktop'], 'quiet hours, then every kind under desktop')
+    // The kinds follow the order the installation's entries declare them in (M62), so only the first two rows are pinned.
+    assert.deepStrictEqual(keys.slice(0, 2), ['quiet', 'cell:*/desktop'], 'quiet hours, then every kind under desktop')
+    assert.include(keys, 'cell:web.access-request/desktop', 'a kind the runtime’s own web-auth entry declares')
+    assert.include(keys, 'cell:disk.lowSpace/desktop', 'a kind a plugin package declares on its own entry')
+    assert.include(keys, 'cell:accounts.device-login-waiting/desktop', 'a blocking kind the accounts entry declares beside its update notice')
+    assert.include(keys, 'cell:agent.osc/desktop', 'the runtimes entry’s kind')
     assert.include(keys, 'cell:questions.asked/desktop', 'a kind the agent loop declares is listed by its title')
     assert.include(opened.text, 'Quiet hours')
     assert.include(opened.text, '● All notifications')

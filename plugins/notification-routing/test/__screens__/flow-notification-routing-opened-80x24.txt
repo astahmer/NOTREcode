@@ -1,23 +1,23 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Notification rules · quiet hours · 19 ──────────────────────────────────┐ │
+│/┌─ Notification rules · quiet hours · 21 ──────────────────────────────────┐ │
 │ │ › Quiet hours                          off                               │ │
 │ │   ● All notifications                  on                                │ │
-│ │   ● Someone asks to sign in            on                                │ │
+│ │   ● A health check fails               on                                │ │
 │ │   ● A budget nears its limit           on                                │ │
 │ │   ● A budget is exceeded               on                                │ │
-│ │   ● A harness update is available      on                                │ │
-│ │   ● A landing is parked                on                                │ │
-│ │   ● A shell command asks for attention on                                │ │
-│ │   ● An agent CLI asks for attention    on                                │ │
-│ │   ● A health check fails               on                                │ │
-│ │   ● A review is requested              on                                │ │
 │ │   ● A goal stopped                     on                                │ │
-│ │   ● A new machine connects             on                                │ │
+│ │   ● A review is requested              on                                │ │
 │ │   ● An agent asks you a question       on                                │ │
 │ │   ● A thread lost its model            on                                │ │
-│ │   ● Agent mail arrives                 on                                │ │
+│ │   ● A shell command asks for attention on                                │ │
 │ │   ● Auto landed a thread               on                                │ │
-│ │   ● A secret grant waits for approval  on                                │─┘
+│ │   ● A landing is parked                on                                │ │
+│ │   ● Agent mail arrives                 on                                │ │
+│ │   ● A secret grant waits for approval  on                                │ │
+│ │   ● A new machine connects             on                                │ │
+│ │   ● Someone asks to sign in            on                                │ │
+│ │   ● Something is dropped to you        on                                │ │
+│ │   ● Free disk space is low             on                                │─┘
 │ │ [q] Quiet hours on or off  [b] Blocking breaks through  [esc] close      │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘

@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { type NotificationAction, NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { type NotificationAction, NotificationKinds, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import { webApproveAccess, webDenyAccess } from './contracts.ts'
 
@@ -41,6 +41,11 @@ export const webAccessRequestKind = NotificationKinds.define({
  * whoever clicks: the operation re-checks the caller's exposure and that the request is still pending when it runs.
  */
 export const webAccessActions: ReadonlyArray<NotificationAction> = decisions.map(action => action.descriptor)
+
+/** The kind the center accepts from this producer, declared on the `web-auth` entry. */
+export const webAccessNotificationKinds: ReadonlyArray<ProducedNotificationKind> = [
+  { kind: webAccessRequestKind, owner: { ...webAccessProducer, installation: null } },
+]
 
 /** One request is one notification: approving, denying or expiring it closes the same row. */
 export const webAccessDedupeKey = (accessId: string): string => `web.access-request:${accessId}`

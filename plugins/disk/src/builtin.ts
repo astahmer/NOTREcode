@@ -55,6 +55,7 @@ export const diskBuiltin = {
     },
     permissions: ['fs'] as const,
   },
+  notificationKinds: async () => (await import('./notification.ts')).diskNotificationKinds,
   load: async (config: DiskConfig) => {
     const [{ makeDiskPlugin }, exposures] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
     const plugin = makeDiskPlugin(config)

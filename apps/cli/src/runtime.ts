@@ -237,7 +237,7 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
     project,
     recoverRuns: !(yield* liveServerHoldsHome),
     builtins: (distribution: ReadonlyArray<BuiltinPlugin>) =>
-      [...distribution.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...capabilityPlaceholders].filter(
+      [...distribution.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...placeholdersOf(distribution)].filter(
         entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
       ),
     pluginLoad,
@@ -314,6 +314,17 @@ const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...capabilityEntry
   enabledByDefault: false,
   resolve: () => Effect.succeed([]),
 }))
+
+/**
+ * The placeholders, each still declaring the notification kinds of the entry it stands for (M62): the kinds come from
+ * the entries now, so a placeholder that declared none would drop the accounts' and the runtimes' kinds from a core
+ * command's Notification rules, which listed them when the runtime kept its own list.
+ */
+const placeholdersOf = (distribution: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> =>
+  capabilityPlaceholders.map(placeholder => {
+    const declared = distribution.find(entry => entry.id === placeholder.id)?.notificationKinds
+    return declared === undefined ? placeholder : { ...placeholder, notificationKinds: declared }
+  })
 
 /**
  * The full profile: the runtime, the CLI's capability built-ins, and the scripted provider when `NOTRECODE_SCRIPTED_MODEL`

@@ -38,6 +38,7 @@ export const workspaceBuiltin = {
     requires: { plugins: ['threads', 'tools'] },
     capabilities: { operations: ['workspaces.*', 'vcs.*', 'thread.*', 'projects.*'] },
   },
+  notificationKinds: async () => (await import('./notification.ts')).workspaceNotificationKinds,
   load: async (config: WorkspaceConfig) => {
     const { workspaceEntryPlugin } = await import('./builtin-plugins.ts')
     return [workspaceEntryPlugin(config)]

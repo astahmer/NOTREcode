@@ -4,6 +4,7 @@ import { WebAuthOptions } from '@notrecode/web-auth/settings'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { notreCommandFor } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
@@ -47,6 +48,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
         permissions: ['net'],
       },
     },
+    notificationKinds: async () => (await importIfInstalled(() => import('@notrecode/web-auth/notification')))?.webAccessNotificationKinds ?? [],
     load: async config => {
       const auth = await loadPlugin('@notrecode/web-auth')
       return [

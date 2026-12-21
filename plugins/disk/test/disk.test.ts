@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -64,7 +64,7 @@ interface Fixtures {
   readonly removed: Array<string>
   /** Changed between reads by the warning test: this is the volume's free space. */
   readonly volume: { availableBytes: number }
-  readonly notifications: Array<{ kind: string; title: string }>
+  readonly notifications: Array<{ kind: string; title: string; producer?: string; granted?: boolean }>
   readonly resolved: Array<string>
   /** Set: `processes.list` signals `entered` and never answers, recording whether the walk waiting on it was interrupted. */
   readonly hold?: { readonly entered: Deferred.Deferred<void>; interrupted: boolean }
@@ -160,8 +160,16 @@ const standIns = (fixtures: Fixtures) =>
         name: 'recorder',
         strength: 'default',
         run: input =>
-          Effect.sync(() => {
-            fixtures.notifications.push({ kind: input.kind, title: input.title })
+          Effect.gen(function* () {
+            // The center accepts a kind only from its registered producer, invoked with no caller grant: record both.
+            const invocation = yield* CurrentInvocation
+            const granted = (yield* CallerGrant) !== undefined
+            fixtures.notifications.push({
+              kind: input.kind,
+              title: input.title,
+              producer: `${invocation.participant.kind}:${invocation.participant.id}`,
+              granted,
+            })
             return { _tag: 'Accepted' as const }
           }),
       }),
@@ -410,6 +418,8 @@ describe('the disk plugin', () => {
         yield* firstUsage(kernel)
         assert.lengthOf(fixtures.notifications, 1, 'the first read under the floor publishes one notice')
         assert.strictEqual(fixtures.notifications[0]?.kind, 'disk.lowSpace')
+        assert.strictEqual(fixtures.notifications[0]?.producer, 'service:disk', 'published as the producer the kind is registered under')
+        assert.strictEqual(fixtures.notifications[0]?.granted, false, 'with no caller grant, as the center requires of a producer')
         yield* firstUsage(kernel)
         assert.lengthOf(fixtures.notifications, 1, 'a second read on the same crossing publishes nothing')
         fixtures.volume.availableBytes = 40 * gib
