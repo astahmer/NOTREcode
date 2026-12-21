@@ -593,7 +593,9 @@ export const makePluginManagerPlugin = (options: {
     setup: Effect.gen(function* () {
       const control = yield* PluginControl
       const path = yield* Path.Path
-      const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>()
+      const services = PersonalConfig.unviewed(
+        yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>(),
+      )
       const digest = yield* Layer.build(Digest.layerWebCrypto)
       const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
       const active = yield* control.active
@@ -818,7 +820,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(packsList).impl({ name: 'manager', run: () => PersonalConfig.viewed(run(manager.packsList), PersonalConfig.summaries) }),
         contribute(packsPreview).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsPreview(input))) }),
         contribute(packsInstall).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsInstall(input))) }),
-        contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
+        contribute(packsRemove).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsRemove(input))) }),
         contribute(packsUpdate).impl({ name: 'manager', run: input => PersonalConfig.planned(run(manager.packsUpdate(input))) }),
         contribute(packsExport).impl({ name: 'manager', run: input => PersonalConfig.viewed(run(manager.packsExport(input)), PersonalConfig.pack) }),
         contribute(presetsList).impl({ name: 'manager', run: () => run(manager.presetsList) }),

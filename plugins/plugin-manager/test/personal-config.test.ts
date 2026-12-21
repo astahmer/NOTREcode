@@ -4,7 +4,7 @@ import { CallerGrant, CallerOwner, type Invocation, withInvocation } from '@notr
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, FileSystem, Path } from 'effect'
-import { packsExport, packsList, packsPreview, pluginsInfo } from '../src/contracts.ts'
+import { packsExport, packsInstall, packsList, packsPreview, packsRemove, pluginsInfo } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -48,6 +48,11 @@ const reading = <A, E>(read: Effect.Effect<A, E, Kernel>) =>
     // What `notre packs export household --save` leaves when the owner runs it: every row, the addresses first.
     yield* fs.makeDirectory(path.join(dirs.home, 'packs'), { recursive: true })
     yield* fs.writeFileString(path.join(dirs.home, 'packs', 'household.json'), JSON.stringify(household))
+    // The same relay sent from another address: installing it writes the inbox config, and removing it writes it back.
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'packs', 'relay.json'),
+      JSON.stringify({ ...household, name: 'relay', plugins: [{ id: 'inbox', config: { email: { ...email, from: 'relay@home.test' } } }] }),
+    )
     return yield* session({ home: dirs.home, profile: { project: dirs.project }, use: read })
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
@@ -107,6 +112,36 @@ describe('per-person config through the plugin reads', () => {
           memberPlan.items.map(item => item.action),
           ownerPlan.items.map(item => item.action),
         )
+      }),
+    60_000,
+  )
+
+  it.live(
+    'packs.install and packs.remove name the config they write with only the member’s own address, and every one to the owner (PR #82 review 2, point 4)',
+    () =>
+      Effect.gen(function* () {
+        const member = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(withInvocation(caller('josselin')), Effect.provideService(CallerGrant, new Set(['packs.install', 'packs.remove'])))
+        const installThenRemove = (as: typeof member) =>
+          Effect.flatMap(Kernel, kernel =>
+            Effect.all([
+              as(kernel.invoke(packsInstall, { name: 'relay', confirm: true })),
+              as(kernel.invoke(packsRemove, { name: 'relay', restore: 'restored', confirm: true })),
+            ]),
+          )
+        const [[installed, removed], [ownerInstalled, ownerRemoved]] = yield* reading(Effect.all([installThenRemove(member), installThenRemove(asOwner)]))
+        for (const [name, answer] of [
+          ['packs.install', installed],
+          ['packs.remove', removed],
+        ] as const) {
+          const text = JSON.stringify(answer.files)
+          assert.include(text, 'inbox.config', `${name} names the config it wrote`)
+          assert.notInclude(text, 'owner@home.test', `${name} names another person's address to a member`)
+          assert.notInclude(text, 'bob@home.test', `${name} names another person's address to a member`)
+          assert.include(text, 'josselin@home.test', `${name} keeps the member's own address`)
+        }
+        assert.include(JSON.stringify(ownerInstalled.files), 'bob@home.test', 'the owner reads every address')
+        assert.include(JSON.stringify(ownerRemoved.files), 'bob@home.test')
       }),
     60_000,
   )

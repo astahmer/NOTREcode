@@ -395,6 +395,29 @@ describe('profile pictures in the presence faces', () => {
     }),
   )
 
+  it.effect('another installation’s person keeps its key in every face, and is resolved and followed by its did', () =>
+    Effect.gen(function* () {
+      // PR #82 review 2, point 3 (M79): presence names another installation's person `["<installation>","<id>"]`, a key
+      // with a comma in it. Their colour and picture are their did's, the same person on every surface.
+      const gusDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH'
+      const gusKey = JSON.stringify(['did:key:z6MkInstallationOfGus', gusDid])
+      const calls = yield* Ref.make<ReadonlyArray<string>>([])
+      const named = yield* AvatarPictures.resolve(client(calls, { profiles: [profile(gusDid, 'h-gus'), profile('ada', null)] }), [gusKey, 'ada'])
+      assert.deepStrictEqual(named, { colors: { [gusKey]: 'green', ada: 'green' }, avatars: { [gusKey]: 'h-gus' } })
+
+      const s = yield* HtmlScene.make(TypingLineNoDeps, {})
+      s.expectHas(TypingPlaced.make()).resolve(TypingPlaced, TypingLineMessage.Configured({ threadId: 't1' }))
+      const typists: ReadonlyArray<RowWatcher> = [
+        { ...person('lee', 'Lee Park'), typing: true },
+        { ...person(gusKey, 'Gus Peer'), typing: true },
+      ]
+      s.subscription(Subscription.keyOf('presence-typing', 't1'), TypingLineMessage.Received({ seat: { held: true, typing: { count: 2, typists } } }))
+      s.resolve(TypingColors, TypingLineMessage.Colored({ colors: {}, avatars: {} }))
+      s.subscription(Subscription.keyOf('presence-faces', AvatarPictures.people(typists)), TypingLineMessage.FacesChanged())
+      s.expectHas(TypingColors.make({ ids: [gusKey, 'lee'] })).resolve(TypingColors, TypingLineMessage.Colored({ colors: {}, avatars: {} }))
+    }),
+  )
+
   it.effect('each picture is read once per page, however many faces and islands draw it', () =>
     Effect.gen(function* () {
       const calls = yield* Ref.make<ReadonlyArray<string>>([])

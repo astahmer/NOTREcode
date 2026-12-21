@@ -1,7 +1,7 @@
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { PresenceStorageFailure, WatcherKind, WatchVia } from './contracts/heartbeat.ts'
+import { PresenceKey, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts/heartbeat.ts'
 import { type AgentsChoice, type PresenceStatus } from './contracts/views.ts'
 
 /**
@@ -9,6 +9,12 @@ import { type AgentsChoice, type PresenceStatus } from './contracts/views.ts'
  * `expires_at` is checked at read time and expired rows are deleted by the reads and heartbeats that see them: there is
  * no timer. `presence_prefs` holds what a participant shares: hiding *where* it is never hides *who* is watching.
  */
+/**
+ * Where migration 010 keeps an Invisible another installation sent before presence keyed peers: the old row named the
+ * person but not the installation, so `*` stands for whichever one it was.
+ */
+const unknownInstallationKey = (id: string) => JSON.stringify(['*', id])
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-presence-leases',
@@ -106,6 +112,27 @@ const migrations: ReadonlyArray<Migration> = [
         yield* sql`ALTER TABLE presence_prefs ADD COLUMN status TEXT NOT NULL DEFAULT 'visible'`
         yield* sql`ALTER TABLE presence_prefs ADD COLUMN show_idle INTEGER NOT NULL DEFAULT 1`
         yield* sql`ALTER TABLE presence_leases ADD COLUMN invisible INTEGER NOT NULL DEFAULT 0`
+      }),
+    ),
+  },
+  {
+    // Another installation's person is stored under `presenceIdOf` (PR #82 review 2, point 3), no longer under its bare
+    // id, where it shared this installation's same-named person's status, leases and typing. The bare row gives that
+    // person back: `invisible-peer` was only ever a forwarded status, never one chosen here (and the row may hold this
+    // installation's person's other choices). A peer's lease and typing flag come back under the key with its next
+    // heartbeat or keystroke. Its Invisible cannot wait for that (a hidden tab's open view beats no more), and the old row
+    // never said which installation: it moves to `unknownInstallationKey`, which hides that id from every installation until one
+    // of them beats again (`invisibleAmong`, `rememberForwarded`).
+    id: '010-presence-peer-keys',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        const forwarded = yield* decodeHidden(yield* sql`SELECT participant FROM presence_prefs WHERE status = 'invisible-peer'`).pipe(Effect.orDie)
+        for (const row of forwarded)
+          yield* sql`INSERT INTO presence_prefs (participant, share_where, status) VALUES (${unknownInstallationKey(row.participant)}, 1, 'invisible-peer')
+            ON CONFLICT (participant) DO NOTHING`
+        yield* sql`UPDATE presence_prefs SET status = 'visible' WHERE status = 'invisible-peer' AND participant NOT LIKE '[%'`
+        yield* sql`DELETE FROM presence_leases WHERE kind = 'peer'`
+        yield* sql`DELETE FROM presence_typing WHERE kind = 'peer'`
       }),
     ),
   },
@@ -353,13 +380,21 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   /** Whether a participant shares where it is; sharing is the default, and an Invisible participant shares nothing. */
   const sharesWhere = (participant: string) => Effect.map(prefsOf(participant), prefs => prefs.where)
 
-  /** The participants among `participants` that are Invisible, or that chose not to show idle (M75). */
+  /**
+   * The participants among `participants` that are Invisible, or that chose not to show idle (M75). Another
+   * installation's person is Invisible too while migration 010's `unknownInstallationKey` row for its id stands.
+   */
   const invisibleAmong = (participants: ReadonlyArray<string>) =>
     run(
-      Effect.map(
-        Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE status IN ('invisible', 'invisible-peer')`, decodeHidden),
-        rows => new Set(rows.flatMap(row => (participants.includes(row.participant) ? [row.participant] : []))),
-      ),
+      Effect.map(Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE status IN ('invisible', 'invisible-peer')`, decodeHidden), rows => {
+        const invisible = new Set(rows.map(row => row.participant))
+        return new Set(
+          participants.filter(participant => {
+            const peer = PresenceKey.peerOf(participant)
+            return invisible.has(participant) || (peer !== undefined && invisible.has(unknownInstallationKey(peer.id)))
+          }),
+        )
+      }),
     )
   const hidingIdleAmong = (participants: ReadonlyArray<string>) =>
     run(
@@ -389,18 +424,25 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     )
 
   /**
-   * Remembers what another installation's heartbeat said of its person (M75): Invisible there holds here past the lease,
+   * Remembers what another installation's heartbeat said of its person (M75), under its `presenceIdOf` key, so it never
+   * reads as this installation's same-named person (PR #82 review 2, point 3): Invisible there holds here past the lease,
    * so the thread that person still has open (a hidden tab's live view) never shows them either. Stored as
    * `invisible-peer`, so a heartbeat without the mark turns back only what a heartbeat set, never a status the participant
-   * chose here; a person never seen invisible gets no row.
+   * chose here; a person never seen invisible gets no row. Any heartbeat of the id ends migration 010's `unknownInstallationKey`
+   * row for it: from then on, what each installation says holds.
    */
-  const rememberForwarded = (options: { readonly participant: string; readonly invisible: boolean }) =>
-    run(
-      options.invisible
-        ? sql`INSERT INTO presence_prefs (participant, share_where, status) VALUES (${options.participant}, 1, 'invisible-peer')
+  const rememberForwarded = (options: { readonly participant: string; readonly invisible: boolean }) => {
+    const peer = PresenceKey.peerOf(options.participant)
+    return run(
+      Effect.gen(function* () {
+        if (peer !== undefined) yield* sql`DELETE FROM presence_prefs WHERE participant = ${unknownInstallationKey(peer.id)}`
+        yield* options.invisible
+          ? sql`INSERT INTO presence_prefs (participant, share_where, status) VALUES (${options.participant}, 1, 'invisible-peer')
             ON CONFLICT (participant) DO UPDATE SET status = 'invisible-peer' WHERE status = 'visible'`
-        : sql`UPDATE presence_prefs SET status = 'visible' WHERE participant = ${options.participant} AND status = 'invisible-peer'`,
+          : sql`UPDATE presence_prefs SET status = 'visible' WHERE participant = ${options.participant} AND status = 'invisible-peer'`
+      }),
     )
+  }
 
   const setSharesWhere = (options: { readonly participant: string; readonly where: boolean }) =>
     run(

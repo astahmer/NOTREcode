@@ -200,7 +200,8 @@ describe('two notre serve processes co-edit one shared thread (multiplayer M54)'
           Stream.map(overview =>
             (overview.threads.find(row => row.thread === thread.id)?.watchers ?? [])
               .filter(watcher => watcher.typing === true)
-              .map(watcher => watcher.participant),
+              // Presence names another installation's person by `JSON.stringify([installation, id])` (PR #82 review 2, point 3).
+              .map(watcher => Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])))(watcher.participant)[1]),
           ),
           Stream.filter(names => names.length > 0),
           Stream.runHead,
@@ -209,7 +210,7 @@ describe('two notre serve processes co-edit one shared thread (multiplayer M54)'
         assert.deepStrictEqual(
           Option.getOrElse(typists, () => []),
           [bobDid],
-          'alice sees bob typing',
+          'alice sees bob typing, as B’s',
         )
 
         // Both press Send on the same revision: one claim wins, and the thread on A holds the message once.

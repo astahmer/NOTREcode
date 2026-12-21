@@ -260,10 +260,18 @@ const localPaths = (value: Schema.Json, home: string | undefined): Schema.Json =
           : item,
       )
 
-/** What `profiles.*` shares with `config.*`: the person-only guard and the profile layer as `config.get` reads it. */
+/** The hint an undo or a revert answers with, naming the value it put back (narrowed alike for a member, PR #82 review 2, point 4). */
+const revertedHint = (key: string, value: Schema.Json | undefined, scope: WriteScope) =>
+  `Reverted ${key} to ${value === undefined || value === null ? 'not set' : JSON.stringify(value)} (${scope}).`
+
+/**
+ * What `profiles.*` and the plugin's narrowed views share with `config.*`: the person-only guard, the profile layer as
+ * `config.get` reads it, and the hint an undo or a revert answers with.
+ */
 export class ConfigAccess {
   static readonly ensureHuman = ensureHuman
   static readonly readProfileLayer = readProfileLayer
+  static readonly revertedHint = revertedHint
 }
 
 export const makeConfigService = Effect.fn('config service make')(function* (options: ConfigServiceOptions) {
@@ -665,7 +673,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   })
 
   /** What a revert or undo did, in the words of the button pressed. */
-  const backTo = (entry: HistoryEntry) => `Reverted ${entry.key} to ${entry.before === undefined ? 'not set' : JSON.stringify(entry.before)} (${entry.scope}).`
+  const backTo = (entry: HistoryEntry) => revertedHint(entry.key, entry.before, entry.scope)
 
   /** The newest set or unset (in one layer when asked) that no later change reverted: what Undo puts back. */
   const undo = Effect.fn('config undo')(function* (input: Where & { readonly scope?: WriteScope | undefined }) {
@@ -790,16 +798,20 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     return definition === undefined ? undefined : resolveSetting(definition, layers).value
   }
 
-  const exportConfig = Effect.fn('config export')(function* (input: {
-    readonly plugins?: ReadonlyArray<string> | undefined
-    readonly keys?: ReadonlyArray<string> | undefined
-    readonly scopes?: ReadonlyArray<'installation' | 'project'> | undefined
-    readonly includePlugins?: boolean | undefined
-    readonly full?: boolean | undefined
-    readonly sections?: ReadonlyArray<SectionName> | undefined
-    readonly device?: string | undefined
-    readonly project?: string | null | undefined
-  }) {
+  const exportConfig = Effect.fn('config export')(function* (
+    input: {
+      readonly plugins?: ReadonlyArray<string> | undefined
+      readonly keys?: ReadonlyArray<string> | undefined
+      readonly scopes?: ReadonlyArray<'installation' | 'project'> | undefined
+      readonly includePlugins?: boolean | undefined
+      readonly full?: boolean | undefined
+      readonly sections?: ReadonlyArray<SectionName> | undefined
+      readonly device?: string | undefined
+      readonly project?: string | null | undefined
+    },
+    /** Each exported setting as the caller may read it, applied before the share string is packed (PR #82 review 2, point 4). */
+    narrow: (setting: ExportedSetting) => ExportedSetting = setting => setting,
+  ) {
     const listed = input.includePlugins === false ? null : yield* options.installedPlugins
     // An installed plugin has no settings in the registry; its export is its row, config and grant.
     const installedIds = new Set(pluginIdsOf(listed))
@@ -819,11 +831,13 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     const settings: Array<ExportedSetting> = definitions.flatMap(definition =>
       resolveSetting(definition, layers)
         .layers.filter(layer => (layer.source === 'installation' || layer.source === 'project') && scopes.has(layer.source))
-        .map(layer => ({
-          key: definition.info.key,
-          scope: layer.source === 'project' ? ('project' as const) : ('installation' as const),
-          value: SecretReferences.redact(portable(definition.info.key, layer.value), `${layer.source}:${definition.info.key}`, redacted),
-        })),
+        .map(layer =>
+          narrow({
+            key: definition.info.key,
+            scope: layer.source === 'project' ? ('project' as const) : ('installation' as const),
+            value: SecretReferences.redact(portable(definition.info.key, layer.value), `${layer.source}:${definition.info.key}`, redacted),
+          }),
+        ),
     )
     const grants = input.includePlugins === false ? null : yield* options.installedGrants ?? Effect.succeed(null)
     const chosen = (id: Schema.Json | undefined) => everything || (typeof id === 'string' && pluginSet.has(id))

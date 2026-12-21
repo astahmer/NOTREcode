@@ -172,7 +172,7 @@ export const TypingLineNoDeps = Def.make({
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     FacesChanged: $ => {
       const people = AvatarPictures.people($.model.seat.typing?.typists ?? [])
-      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: AvatarPictures.idsOf(people) }))
     },
   },
   view: (h, model) => {

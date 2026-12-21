@@ -24,6 +24,8 @@ const PresenceAnswer = Schema.Struct({
       invisible: Schema.optionalKey(Schema.Boolean),
     }),
   ),
+  /** This page's person as `watchers` names them: on a thread another installation hosts, that installation's key for them. */
+  you: Schema.optionalKey(Schema.String),
 })
 
 /** Retry interval when presence itself fails (a server without the plugin, a lost grant): still worth checking again. */
@@ -42,7 +44,7 @@ const waitForCompany = Effect.fn('for company wait')(function* (options: {
 }) {
   while (true) {
     const company = yield* options.presenceOf(options.threadId).pipe(
-      Stream.filter(answer => shouldShare(answer.watchers, options.self)),
+      Stream.filter(answer => shouldShare(answer.watchers, answer.you ?? options.self)),
       Stream.runHead,
       // Presence is a hint: any failure (absent plugin, lost read) leaves the field local and follows again later.
       Effect.catch(() => Effect.succeed(Option.none<SharedPresence>())),
@@ -63,7 +65,7 @@ const waitForInvisible = Effect.fn('for invisible wait')(function* (options: {
 }) {
   while (true) {
     const hidden = yield* options.presenceOf(options.threadId).pipe(
-      Stream.filter(answer => answer.watchers.some(watcher => watcher.participant === options.self && watcher.invisible === true)),
+      Stream.filter(answer => answer.watchers.some(watcher => watcher.participant === (answer.you ?? options.self) && watcher.invisible === true)),
       Stream.runHead,
       // A lost read proves nothing either way: the field stays shared and presence is followed again later.
       Effect.catch(() => Effect.succeed(Option.none<SharedPresence>())),

@@ -27,6 +27,11 @@
           "kind": "unit",
           "file": "plugins/drop/test/drop.test.ts",
           "test": "targets lists the people of the thread and says who can take a secret"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "a person of another installation watching the thread is offered once, by their did and their name"
         }
       ]
     },

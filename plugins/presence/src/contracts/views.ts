@@ -100,7 +100,8 @@ export const presenceWhereabouts = defineOperation({
     'Follow where one participant is (a person; an agent by its identity `agent:<handle>@<did>`, whichever of its runs is live, each tool call a move to that call; or `run:<id>` for one run): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, or watches nothing, is nowhere (`thread: null`); so is another installation’s agent, unless that installation shares a thread with the caller and answers where its agent is. Read-only.',
   input: Schema.Struct({
     participant: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
-      description: 'The participant id to follow, an agent identity `agent:<handle>[@<did>]`, or `run:<id>`.',
+      description:
+        'The participant to follow as presence names it (another installation’s person is `["<installation>","<id>"]`), an agent identity `agent:<handle>[@<did>]`, or `run:<id>`.',
     }),
     /**
      * Where an agent was followed from (M38): its runs in this thread are the ones followed, the next one included, so

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { bindWhenShared } from '../src/ui/composer-presence.ts'
 import type { SharedComposerClient } from '../src/ui/shared-composer.ts'
@@ -35,6 +35,40 @@ describe('bindWhenShared', () => {
 
       assert.strictEqual(yield* Ref.get(reads), 0, 'no presence.list read while idle')
       assert.strictEqual(yield* Ref.get(follows), 1, 'one presence.changed subscription')
+      yield* Fiber.interrupt(gate)
+    }),
+  )
+
+  it.effect('on a thread another installation hosts, this page finds itself under the key that installation names it by', () =>
+    Effect.gen(function* () {
+      // PR #82 review 2, point 3 (M79): the host's presence names Bob `["<his installation>","<his id>"]`, never his bare id,
+      // and says so in `you`; his page knows only his bare id.
+      const bobKey = JSON.stringify(['did:key:zInstallationB', 'did:key:zBob'])
+      const together = {
+        you: bobKey,
+        watchers: [
+          { participant: 'alice', kind: 'human', name: 'Alice', stale: false },
+          { participant: bobKey, kind: 'peer', name: 'Bob', stale: false },
+        ],
+      }
+      const opened = yield* Deferred.make<void>()
+      const client: SharedComposerClient = {
+        participant: { id: 'did:key:zBob', kind: 'human' },
+        invoke: () => Deferred.succeed(opened, undefined).pipe(Effect.andThen(Effect.never)),
+        invokeById: () => Effect.die('the gate follows presence'),
+        stream: operation => Stream.make(together).pipe(Stream.mapEffect(view => Schema.decodeUnknownEffect(operation.output)(view).pipe(Effect.orDie))),
+      }
+      const gate = yield* Effect.forkChild(
+        bindWhenShared({
+          client,
+          threadId: 'notre://did:key:zInstallationA/thread/t1',
+          field: document.createElement('textarea'),
+          report: { text: () => undefined },
+        }),
+      )
+
+      // Two people watch, Bob among them: his field opens the shared draft (before the fix, it never did).
+      yield* Deferred.await(opened)
       yield* Fiber.interrupt(gate)
     }),
   )

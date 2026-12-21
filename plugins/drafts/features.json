@@ -100,6 +100,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/drafts/test/composer-presence.test.ts",
+          "test": "on a thread another installation hosts, this page finds itself under the key that installation names it by"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/drafts/test/claim.test.ts",
           "test": "lets the first claim of a revision win and names the winner to every later one"
         },

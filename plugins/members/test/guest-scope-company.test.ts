@@ -30,6 +30,9 @@ const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, sc
 const vi = as('guest:inv_vi:1')
 const erin = as('erin')
 const frank = as('frank')
+/** Gus watches from another installation (federation's forwarded participant): presence names him by installation and did. */
+const gusDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH'
+const gus: Invocation = { participant: { id: gusDid, kind: 'human', installation: 'did:key:z6MkInstallationOfGus' }, scope: {}, correlationId: 'corr-gus' }
 
 const setup = Effect.gen(function* () {
   const pages = yield* Ref.make(0)
@@ -64,6 +67,7 @@ const setup = Effect.gen(function* () {
     [bob, 'Bob Private'],
     [erin, 'Erin Commenter'],
     [frank, 'Frank Watcher'],
+    [as(gusDid), 'Gus Peer'],
   ] as const)
     yield* kernel.invoke(participantsSet, { name }).pipe(withInvocation(who))
   const thread = yield* createThread(kernel, root, 'Review')
@@ -79,6 +83,10 @@ const setup = Effect.gen(function* () {
   yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web', session: 'frank-tab' }).pipe(withInvocation(frank))
   yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: 'frank' }).pipe(withInvocation(root))
 
+  yield* kernel.invoke(threadsShare, { thread: thread.id, with: gusDid, rights: ['read'] }).pipe(withInvocation(root))
+  yield* kernel.invoke(presenceWatch, { thread: thread.id, via: 'web', session: 'gus-tab' }).pipe(withInvocation(gus))
+  yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: gusDid }).pipe(withInvocation(root))
+
   return { kernel, pages }
 })
 
@@ -93,6 +101,14 @@ describe('a guest names everyone its thread shows (multiplayer M49)', () => {
     Effect.gen(function* () {
       const { kernel } = yield* setup
       assert.deepStrictEqual(yield* namesFor(kernel, ['erin', 'frank', 'bob']), ['Erin Commenter', 'Frank Watcher', 'Someone'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a person of another installation watching the thread reads by name, as presence names him by installation and did', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* setup
+      // PR #82 review 2, point 3 (M79): presence lists Gus as `["<installation>","<did>"]`; his did is the id the page asks.
+      assert.deepStrictEqual(yield* namesFor(kernel, [gusDid]), ['Gus Peer'])
     }).pipe(Effect.provide(database)),
   )
 

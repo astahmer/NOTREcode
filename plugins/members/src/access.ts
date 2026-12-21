@@ -244,6 +244,18 @@ const decodeCommentPeople = Schema.decodeUnknownOption(CommentPeople)
 /** Who is on a thread now (`presence.list`): a heartbeat lease, an open view or a run, by participant id alone. */
 const PresentPeople = Schema.Struct({ watchers: Schema.Array(Schema.Struct({ participant: Schema.String })) })
 const decodePresentPeople = Schema.decodeUnknownOption(PresentPeople)
+/** How presence names another installation's person (`JSON.stringify([installation, id])`, D186): read here by shape. */
+const decodePresenceKey = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])))
+/**
+ * The id a presence watcher is asked by here: this installation's person by their id, another installation's by their
+ * did, the same person everywhere (as a share's grantee names them). Another installation's other ids name nobody here.
+ */
+const presentIdOf = (participant: string): string | undefined => {
+  if (!participant.startsWith('[')) return participant
+  const key = decodePresenceKey(participant)
+  if (Option.isNone(key)) return participant
+  return key.value[1].startsWith('did:') ? key.value[1] : undefined
+}
 /** The shares this installation signed for its threads (`shares.list`, federation's), as far as the guest scope reads them. */
 const IssuedShares = Schema.Array(Schema.Struct({ resource: Schema.String, grantee: Schema.String, expiresAt: Schema.Number, revoked: Schema.Boolean }))
 const decodeIssuedShares = Schema.decodeUnknownOption(IssuedShares)
@@ -753,7 +765,10 @@ export const makeAccess = (options: AccessOptions) => {
         if (unfound().length === 0) break
         // Who is there now is not remembered: a lease ends, and the person with it.
         const present = yield* people('presence.list', thread, decodePresentPeople)
-        for (const watcher of present?.watchers ?? []) if (wanted.has(watcher.participant)) seen.add(watcher.participant)
+        for (const watcher of present?.watchers ?? []) {
+          const id = presentIdOf(watcher.participant)
+          if (id !== undefined && wanted.has(id)) seen.add(id)
+        }
       }
       for (const thread of readable) {
         let cursor: number | null = null

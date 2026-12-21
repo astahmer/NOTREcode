@@ -161,15 +161,12 @@ const Rule = Schema.Struct({
   org: Schema.String,
   project: Schema.String,
   role: Schema.String,
-  // members' ProjectRule names who set it and when (`setBy`, `setAt`); the other names are read as well.
-  setBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  setAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-  addedBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  createdBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  addedAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-  createdAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  // members' ProjectRule names who set it and when, and only under these names: an answer without them is a changed
+  // contract that reads as unavailable, never a rule guessed from another field (PR #82 review 2, point 6).
+  setBy: Schema.String,
+  setAt: Schema.Int,
 })
-const Rules = Schema.Union([Schema.Array(Rule), Schema.Struct({ rules: Schema.Array(Rule) })])
+const Rules = Schema.Struct({ rules: Schema.Array(Rule) })
 const Setting = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, plugin: Schema.String, value: Schema.Json })) })
 const decodeAccess = Schema.decodeUnknownOption(Access)
 const decodeInvites = Schema.decodeUnknownOption(Invites)
@@ -363,20 +360,19 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             if (rules._tag === 'Absent') unavailable.push({ source: 'rules', reason: offReason('project rules', 'members') })
             else if (rules._tag === 'Refused') unavailable.push({ source: 'rules', reason: rules.message })
             else
-              for (const rule of 'rules' in rules.value ? rules.value.rules : rules.value) {
-                const setBy = rule.setBy ?? rule.addedBy ?? rule.createdBy ?? null
-                if (!mine(setBy)) continue
+              for (const rule of rules.value.rules) {
+                if (!mine(rule.setBy)) continue
                 rows.push({
                   kind: 'rule',
                   id: rule.project,
                   thread: null,
                   title: null,
                   org: rule.org,
-                  sharedBy: setBy,
+                  sharedBy: rule.setBy,
                   sharedByName: null,
                   audience: `Organization ${rule.org} · every new thread of ${rule.project}`,
                   role: rule.role,
-                  createdAt: rule.setAt ?? rule.addedAt ?? rule.createdAt ?? null,
+                  createdAt: rule.setAt,
                   expiresAt: null,
                   lastOpenedAt: null,
                 })
