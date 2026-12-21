@@ -1,7 +1,8 @@
 import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket, type ThreadLink, ThreadLinks } from '../client.ts'
 import { Bytes } from '../channel.ts'
 import { waitingRefusal } from '../refusals.ts'
-import { Effect, Option, Schema } from 'effect'
+import type { TransportClient } from '@notrecode/transport/client'
+import { Effect, Option, Predicate, Schema } from 'effect'
 
 /**
  * What the pairing page (`pair-page.ts`), its route and the page's relay connection share: the link a phone opens from
@@ -61,4 +62,60 @@ const showRefused = (options: { readonly container: HTMLElement; readonly thread
     page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: options.reason === waitingRefusal }),
   )
 
-export const Pairing = { linkOf: pairingLinkOf, threadLinkOf, transport: storedTransport, remember: rememberCredentials, keptKey, openApp, showRefused }
+/** The first row of a `threads.list` page, read by id: the page holds no contract before the shell loads. */
+const decodeFirst = Schema.decodeUnknownOption(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+
+/**
+ * Whether this welcomed device lost the thread the page opens on (M71, D168): one phone reaches several threads and loses
+ * them one by one (Share › Remove, an invitation's end), its way in still working. A policy refusal of `threads.get` is
+ * that loss, answered with the most recent thread the phone still reaches (the shell on no thread would reopen the panel
+ * it kept, on the lost thread). The list is filtered after paging (the members guard drops the rows a guest cannot
+ * read), so it reads the largest page: a thread past the 200 most recent is not offered. Any other failure is not a loss,
+ * and the shell says what went wrong as before.
+ */
+const lostOf = (client: Pick<TransportClient, 'invokeById'>, thread: string): Effect.Effect<Option.Option<{ readonly reaches: string | undefined }>> =>
+  client.invokeById('threads.get', { thread }, { readOnly: true }).pipe(
+    Effect.as(Option.none()),
+    Effect.catch(error =>
+      Predicate.isTagged(error, 'OperationDenied')
+        ? client.invokeById('threads.list', { limit: 200 }, { readOnly: true }).pipe(
+            Effect.map(page => Option.getOrUndefined(Option.flatMap(decodeFirst(page), first => Option.fromUndefinedOr(first.threads[0]?.id)))),
+            Effect.orElseSucceed(() => undefined),
+            Effect.map(reaches => Option.some({ reaches })),
+          )
+        : Effect.succeed(Option.none()),
+    ),
+  )
+
+/** A phone still let in that lost the thread it opened on (M71): only that thread's access ended; `reaches` opens another. */
+const showLost = (options: { readonly container: HTMLElement; readonly thread: string; readonly reaches: string | undefined }): Effect.Effect<never> =>
+  Effect.flatMap(
+    Effect.promise(() => import('./access-ended.ts')),
+    page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: false, lost: true, reaches: options.reaches }),
+  )
+
+/** Before the shell mounts on `thread`: the lost thread's page when this device no longer reaches it, else nothing. */
+const openedOn = (options: {
+  readonly container: HTMLElement
+  readonly thread: string | undefined
+  readonly client: Pick<TransportClient, 'invokeById'>
+}): Effect.Effect<void> => {
+  const thread = options.thread
+  if (thread === undefined) return Effect.void
+  return Effect.flatMap(
+    lostOf(options.client, thread),
+    Option.match({ onNone: () => Effect.void, onSome: ({ reaches }) => showLost({ container: options.container, thread, reaches }) }),
+  )
+}
+
+export const Pairing = {
+  linkOf: pairingLinkOf,
+  threadLinkOf,
+  transport: storedTransport,
+  remember: rememberCredentials,
+  keptKey,
+  openApp,
+  showRefused,
+  lostOf,
+  openedOn,
+}

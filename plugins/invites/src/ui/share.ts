@@ -117,7 +117,14 @@ export const ShareChange = Schema.Union([
   Schema.TaggedStruct('RemoveGuest', { thread: Schema.String, invite: Schema.String, guest: Schema.String, label: Schema.String }),
   /** One guest's invitation, or every live link for anyone (General access back to Restricted). */
   Schema.TaggedStruct('Revoke', { thread: Schema.String, ids: Schema.Array(Schema.String), label: Schema.String }),
-  Schema.TaggedStruct('Role', { thread: Schema.String, participant: Schema.String, label: Schema.String, role: RoleChoice }),
+  /** `until`: the end an invitation's grant already has (M71), kept, since sharing again without one would forget it. */
+  Schema.TaggedStruct('Role', {
+    thread: Schema.String,
+    participant: Schema.String,
+    label: Schema.String,
+    role: RoleChoice,
+    until: Schema.optionalKey(Schema.Number),
+  }),
   /** Who needs approval in this thread (D39); Nobody asks first. */
   Schema.TaggedStruct('Approvals', { thread: Schema.String, policy: ApprovalPolicy }),
   /** A team picked from Invite by name's suggestions: every member reaches the thread, at most as a commenter (D73). */
@@ -295,6 +302,8 @@ const anyoneLinkOf = (model: {
 
 const isGuestPattern = (participant: string) => participant.startsWith('guest:')
 const guestPattern = (invite: string) => `guest:${invite}:*`
+/** Who an invitation's grant names: the guest already let in elsewhere it added to this thread (M71), else its pattern. */
+const granteeOf = (invite: Invite) => invite.grantee ?? guestPattern(invite.id)
 
 const unreachable: Reach = { origin: null, running: false, tunnel: false, provider: 'none', usable: [], why: null }
 
@@ -694,7 +703,16 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
             ),
           Unshare: unshare => settled(unshare, client.invoke(threadsUnshare, { thread: unshare.thread, with: unshare.participant })),
           RemoveGuest: remove => settled(remove, client.invoke(invitesRemoveGuest, { id: remove.invite, guest: remove.guest, confirm: true })),
-          Role: role => settled(role, client.invoke(threadsShare, { thread: role.thread, with: role.participant, rights: [...roleRights[role.role]] })),
+          Role: role =>
+            settled(
+              role,
+              client.invoke(threadsShare, {
+                thread: role.thread,
+                with: role.participant,
+                rights: [...roleRights[role.role]],
+                ...(role.until === undefined ? {} : { until: role.until }),
+              }),
+            ),
           Approvals: approvals => settled(approvals, client.invoke(threadsApprovalsSet, { thread: approvals.thread, policy: approvals.policy })),
           Org: org => settled(org, client.invoke(threadsShare, { thread: org.thread, with: `org:${org.org}`, rights: [...roleRights[org.role]] })),
         })
@@ -1367,8 +1385,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
   const guests = live.filter(invite => invite.target === 'person')
   const links = live.filter(invite => invite.target === 'anyone')
   // A guest's role is its invitation's grant, which a role change rewrites; the invitation keeps the role it was made with.
-  const grantOf = (invite: Invite) =>
-    access.grants.some(grant => grant.participant === guestPattern(invite.id)) ? rightsOf(guestPattern(invite.id)) : invite.rights
+  const grantOf = (invite: Invite) => (access.grants.some(grant => grant.participant === granteeOf(invite)) ? rightsOf(granteeOf(invite)) : invite.rights)
   const ownerName = access.createdBy === null ? '' : (model.names[access.createdBy] ?? access.createdBy)
   const guestLabel = (invite: Invite) => invite.joined.map(guest => guest.name ?? guest.participant).join(', ') || invite.name || 'One person'
   const guestFacts = (invite: Invite) =>
@@ -1598,7 +1615,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                   id: invite.id,
                   label,
                   rights: grantOf(invite),
-                  participant: guestPattern(invite.id),
+                  participant: granteeOf(invite),
                   invite: invite.id,
                   removeLabel: 'Revoke',
                   disabled: model.busy,
@@ -1913,8 +1930,19 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         )
       const role = decodeRole(value)
       if (role._tag === 'None') return $
+      // An invitation's grant keeps the end it was made with (a phone's added thread, M71); a person's share is as before.
+      const until = invite === null ? undefined : $.model.access?.grants.find(grant => grant.participant === participant)?.until
       return $.evolve({ busy: true, error: '' }).run(
-        RunShareChange.make({ change: { _tag: 'Role', thread: $.model.threadId, participant, label, role: role.value } }),
+        RunShareChange.make({
+          change: {
+            _tag: 'Role',
+            thread: $.model.threadId,
+            participant,
+            label,
+            role: role.value,
+            ...(until === undefined || until === null ? {} : { until }),
+          },
+        }),
       )
     },
     PickedApprovals: ($, { value }) => {

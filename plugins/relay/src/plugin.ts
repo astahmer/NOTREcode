@@ -1,6 +1,6 @@
 import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@notrecode/federation'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { raiseNotice } from '@notrecode/kernel/notices'
 import type { AnyOperation } from '@notrecode/kernel/operation'
@@ -191,6 +191,19 @@ const decodeRefusal = Schema.decodeUnknownOption(
   ]),
 )
 const decodeResolution = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('ResolutionError'), kind: Schema.Literal('UnknownOperation') }))
+/** What `threads.access` answers that the ask door reads (M71): the caller's rights on the thread. */
+const decodeRights = Schema.decodeUnknownOption(Schema.Struct({ rights: Schema.Array(Schema.String) }))
+/**
+ * A clear no from `threads.access`, as the kernel hands it over: the guard's denial, or members' own refusal of a thread
+ * the caller cannot see. Mirrored, not imported: plugins do not import one another's failures.
+ */
+const decodeRefusedRead = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.Struct({ _tag: Schema.Literal('OperationDenied') }),
+    Schema.Struct({ _tag: Schema.Literal('MembersFailure'), reason: Schema.Literals(['forbidden', 'not-found']) }),
+  ]),
+)
+const refusedRead = (error: unknown) => Option.isSome(decodeRefusedRead(error))
 
 /**
  * What a pairing call asks this installation to grant the device it pairs: its exposure entries (an empty list is the
@@ -665,6 +678,32 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             )
 
       /**
+       * M71 (D168): the threads added to a guest phone end with its Revoke. Their grants name the phone's own guest, whom
+       * the invitation it was bound to can let in again once the phone is gone (Show code, Invite a phone), so a grant left
+       * standing would hand those threads to whoever joins next, unasked by their managers. Each ends as its invitation
+       * (`invites.revoke`: the grant, then the row, so Share stops listing the phone); one that cannot is said, with the
+       * command that ends it, after the others were tried. The device itself is revoked already.
+       */
+      const endAddedThreads = (device: Device) =>
+        deviceGuest(device) === undefined
+          ? Effect.void
+          : Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const invites = yield* store.addedInvites(device.id)
+              const failed = (yield* Effect.forEach(invites, invite =>
+                kernel.invokeEncoded('invites.revoke', { id: invite, confirm: true }).pipe(
+                  Effect.as([]),
+                  Effect.catch(error => Effect.as(Effect.logWarning('relay: a thread added to a revoked phone was not ended', String(error)), [invite])),
+                ),
+              )).flat()
+              if (failed.length > 0)
+                return yield* new RelayFailure({
+                  message: `device ${device.id} is revoked, but the invitations that added threads to it were not: ${failed.join(', ')}`,
+                  hint: `Revoke each with \`notre invites revoke <id> --yes\` (${failed.join(', ')}), or ask a manager of its thread to.`,
+                })
+            })
+
+      /**
        * A guest phone that is gone takes its push subscriptions with it (M53, D132): revoked here, through its invitation
        * (`devices.revokeInvited`), or run out with its invitation. Without this, the rows it filed under its guest stayed in
        * the owner's database for a device nobody may reach. Best effort, and nothing when web push is not loaded: the
@@ -682,17 +721,48 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             )
       }
 
-      /** What `devices.asks` and `devices.askDecide` answer: the row without the phone's key or device. */
-      const askView = (row: AskRow) => ({
-        id: row.id,
-        thread: row.thread,
-        role: row.role,
-        name: row.name,
-        code: row.code,
-        status: row.status,
-        createdAt: row.createdAt,
-        expiresAt: row.expiresAt,
-      })
+      /**
+       * What `devices.asks` and `devices.askDecide` answer: the row without the phone's key. A phone that is already a live
+       * guest device here says which (M71, D168), so its approval adds the thread to that device instead of making one.
+       */
+      const askView = (row: AskRow) =>
+        Effect.gen(function* () {
+          const view = {
+            id: row.id,
+            thread: row.thread,
+            role: row.role,
+            name: row.name,
+            code: row.code,
+            status: row.status,
+            createdAt: row.createdAt,
+            expiresAt: row.expiresAt,
+          }
+          const holder = yield* liveGuestDevice(row.did)
+          if (holder === undefined) return view
+          return { ...view, device: { id: holder.device.id, guest: holder.guest, expiresAt: holder.device.expiresAt } }
+        })
+
+      /** The live guest device this key is (D122), and the invitation guest it speaks for; `undefined` for any other key. */
+      const liveGuestDevice = (did: string) =>
+        Effect.gen(function* () {
+          const device = yield* store.byDid(did)
+          if (device === undefined || deviceRefusal(device, yield* Clock.currentTimeMillis) !== undefined) return undefined
+          const guest = deviceGuest(device)
+          return guest === undefined ? undefined : { device, guest }
+        })
+
+      /**
+       * Whether this invitation guest may read the thread already (M71, D168): `threads.access` asked as that guest, as its
+       * phone's own call would be. Only a clear refusal reads as no; anything else (membership not loaded, an error) reads
+       * as yes, so a phone the installation cannot judge stays the device it is and is told it is already let in.
+       */
+      const guestReads = (kernel: KernelShape, guest: string, thread: string) =>
+        kernel.invokeEncoded('threads.access', { thread }).pipe(
+          withInvocation({ participant: { id: guest, kind: 'human' }, scope: {}, correlationId: `relay-ask:${thread}`.slice(0, 200) }),
+          Effect.provideService(CallerGrant, undefined),
+          Effect.map(output => Option.match(decodeRights(output), { onNone: () => true, onSome: access => access.rights.includes('read') })),
+          Effect.catch(error => Effect.succeed(!refusedRead(error))),
+        )
       const askTtlMs = Duration.toMillis(Duration.fromInputUnsafe(options.askTtl ?? Duration.minutes(5)))
 
       /**
@@ -703,7 +773,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const askDoor = (kernel: KernelShape) => ({
         raise: (ask: { readonly thread: string; readonly role: 'viewer' | 'commenter'; readonly name: string; readonly did: string; readonly code: string }) =>
           Effect.gen(function* () {
-            const parked = yield* store.createAsk({ ...ask, ttlMs: askTtlMs }).pipe(withCrypto)
+            // M71 (D168): a guest phone already let in here asks for another thread as the device it is. One it reads
+            // already is answered as before; one it does not becomes a request to add that thread to the device.
+            const holder = yield* liveGuestDevice(ask.did)
+            if (holder !== undefined && (yield* guestReads(kernel, holder.guest, ask.thread))) return { _tag: 'Refused', reason: askRefusals.already } as const
+            const parked = yield* store.createAsk({ ...ask, ttlMs: askTtlMs, addTo: holder?.device.id }).pipe(withCrypto)
             if (parked._tag === 'Closed') return { _tag: 'Refused', reason: askRefusals.closed } as const
             if (parked._tag === 'Busy') return { _tag: 'Refused', reason: askRefusals.busy } as const
             if (parked._tag === 'Known') return { _tag: 'Refused', reason: askRefusals.already } as const
@@ -778,16 +852,17 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const bound = (yield* store.byInvites([input.invite])).filter(
-                device => device.revokedAt === null && (input.guest === undefined || device.guest === input.guest),
-              )
               // The links first: a phone opening one while the devices are revoked must not land after them.
               const pairings = yield* store.dropInvitePairings({ invite: input.invite, guest: input.guest })
-              yield* Effect.forEach(bound, device => Effect.andThen(store.revoke(device.id), PubSub.publish(revoked, device.id)), { discard: true })
-              yield* Effect.forEach(bound, forgetPush, { discard: true })
+              // M71 (D168): a phone another invitation still lets in keeps its device and loses this invitation's thread only.
+              const ended = yield* store.endInvite({ invite: input.invite, guest: input.guest })
+              const gone = (yield* Effect.forEach(ended.revoked, store.byId)).filter(device => device !== undefined)
+              yield* Effect.forEach(gone, device => PubSub.publish(revoked, device.id), { discard: true })
+              yield* Effect.forEach(gone, forgetPush, { discard: true })
               const devices = yield* store.byInvites([input.invite])
+              const touched = new Set([...ended.revoked, ...ended.kept])
 
-              return { devices: devices.filter(device => bound.some(each => each.id === device.id)), pairings }
+              return { devices: devices.filter(device => touched.has(device.id)), pairings }
             }),
         }),
         contribute(devicesAskThread).impl({
@@ -812,9 +887,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             Effect.gen(function* () {
               if (input.id !== undefined) {
                 const one = yield* store.ask(input.id)
-                return { asks: one === undefined ? [] : [askView(one)] }
+                return { asks: one === undefined ? [] : [yield* askView(one)] }
               }
-              const asks = (yield* store.pendingAsks(input.threads)).map(askView)
+              const asks = yield* Effect.forEach(yield* store.pendingAsks(input.threads), askView)
               const appUrl = options.appUrl
               const url = options.url
               if (input.threads === undefined || appUrl === undefined || url === undefined) return { asks }
@@ -831,7 +906,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             Effect.gen(function* () {
               if (input._tag === 'Deny') {
                 const ended = yield* store.endAsk(input.id, 'refused')
-                return { ask: ended?.status === 'refused' ? askView(ended) : null, device: null }
+                return { ask: ended?.status === 'refused' ? yield* askView(ended) : null, device: null }
               }
               const device = yield* store
                 .allowAsk({
@@ -841,10 +916,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                   label: input.label,
                   deviceTtlMs: guestDeviceTtlSeconds * 1_000,
                   expiresBy: input.expiresBy,
+                  addTo: input.addTo,
                 })
                 .pipe(withCrypto)
               const ask = yield* store.ask(input.id)
-              return { ask: device === undefined || ask === undefined ? null : askView(ask), device: device ?? null }
+              return { ask: device === undefined || ask === undefined ? null : yield* askView(ask), device: device ?? null }
             }),
         }),
         contribute(devicesList).impl({
@@ -902,6 +978,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* PubSub.publish(revoked, input.id)
               yield* sharerDecided(before)
               yield* forgetPush(before)
+              yield* endAddedThreads(before)
               const after = yield* store.byId(input.id)
 
               return after ?? before

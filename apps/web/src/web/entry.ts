@@ -56,6 +56,7 @@ viewer.artifactBase = artifactBaseOf(declarations())
 /** Through the relay with this browser's device credentials; a refused device reads that its access ended (`relay-kernel.ts`). */
 const relayConnection = async () => {
   const { Pairing } = await import('@notrecode/relay/pairing')
+  const pageThread = new URLSearchParams(globalThis.location.search).get('thread') ?? undefined
   return Option.map(Pairing.transport(), relay =>
     relayKernel({
       kernel: renewToken =>
@@ -63,9 +64,11 @@ const relayConnection = async () => {
           Layer.provide(relay.socket),
           Layer.provide(BrowserSocket.layerWebSocketConstructor),
         ),
-      // A guest phone opens on its one thread (`?relay=1&thread=<id>`), which picks the guest's wording.
-      refused: reason => Pairing.showRefused({ container, thread: new URLSearchParams(globalThis.location.search).get('thread') ?? undefined, reason }),
+      // A guest phone opens on one of its threads (`?relay=1&thread=<id>`), which picks the guest's wording.
+      refused: reason => Pairing.showRefused({ container, thread: pageThread, reason }),
       reload: Effect.sync(() => globalThis.location.reload()),
+      // M71: a phone still let in may have lost this thread while it reaches others; that thread's page shows instead.
+      opened: client => Pairing.openedOn({ container, thread: pageThread, client }),
     }),
   )
 }

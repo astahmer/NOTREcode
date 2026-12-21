@@ -47,6 +47,12 @@ const migrations: ReadonlyArray<Migration> = [
     id: '002-invite-link',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE invites ADD COLUMN link TEXT`)),
   },
+  {
+    // M71 (D168): the one participant an invitation granted, when it let an existing guest (a phone already let in to
+    // another thread) into its thread rather than a guest of its own; null for every other row, which grants its pattern.
+    id: '003-invite-guest-m71',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE invites ADD COLUMN guest TEXT`)),
+  },
 ]
 
 const RawInvite = Schema.Struct({
@@ -62,6 +68,7 @@ const RawInvite = Schema.Struct({
   expires_at: Schema.Number,
   max_uses: Schema.Number,
   revoked_at: Schema.NullOr(Schema.Number),
+  guest: Schema.NullOr(Schema.String),
 })
 type RawInvite = typeof RawInvite.Type
 
@@ -77,6 +84,8 @@ const StoredInvite = Schema.Struct({
   expires_at: Schema.Number,
   max_uses: Schema.Number,
   revoked_at: Schema.NullOr(Schema.Number),
+  /** M71 (D168): the existing guest this invitation let into its thread; null when it grants its own `guest:<id>:*`. */
+  guest: Schema.NullOr(Schema.String),
 })
 export type StoredInvite = typeof StoredInvite.Type
 
@@ -115,6 +124,7 @@ const toStored = (raw: RawInvite): Effect.Effect<StoredInvite, Schema.SchemaErro
     expires_at: raw.expires_at,
     max_uses: raw.max_uses,
     revoked_at: raw.revoked_at,
+    guest: raw.guest,
   }))
 
 export interface NewInvite {
@@ -130,6 +140,8 @@ export interface NewInvite {
   readonly maxUses: number
   /** The browser link the invitation was created with (D43); null when it admitted a browser that already waited (D92). */
   readonly link: string | null
+  /** M71 (D168): the existing guest it lets into its thread; absent for an invitation with guests of its own. */
+  readonly guest?: string | undefined
 }
 
 export interface NewEvent {
@@ -141,7 +153,7 @@ export interface NewEvent {
   readonly at: number
 }
 
-const columns = 'id, thread, role, target, name, rights, created_by, created_at, expires_at, max_uses, revoked_at'
+const columns = 'id, thread, role, target, name, rights, created_by, created_at, expires_at, max_uses, revoked_at, guest'
 
 /** Keeps one thread's event table bounded: `keep` newest events stay, the rest go. */
 const pruneEvents = (sql: SqlClient.SqlClient, thread: string, keep: number) =>
@@ -151,7 +163,7 @@ const pruneEvents = (sql: SqlClient.SqlClient, thread: string, keep: number) =>
 
 const insertInvite = (sql: SqlClient.SqlClient, invite: NewInvite) =>
   sql`INSERT INTO invites (${sql.literal(columns)}, link)
-    VALUES (${invite.id}, ${invite.thread}, ${invite.role}, ${invite.target}, ${invite.name}, ${JSON.stringify(invite.rights)}, ${invite.createdBy}, ${invite.createdAt}, ${invite.expiresAt}, ${invite.maxUses}, NULL, ${invite.link})`
+    VALUES (${invite.id}, ${invite.thread}, ${invite.role}, ${invite.target}, ${invite.name}, ${JSON.stringify(invite.rights)}, ${invite.createdBy}, ${invite.createdAt}, ${invite.expiresAt}, ${invite.maxUses}, NULL, ${invite.guest ?? null}, ${invite.link})`
 
 const insertEvent = (sql: SqlClient.SqlClient, entry: NewEvent) =>
   sql`INSERT INTO invite_events (invite, thread, kind, participant, reason, at)

@@ -248,6 +248,31 @@ describe('Share', () => {
     }),
   )
 
+  // M71 (D168): a phone let in to this thread after another one holds this thread through its own guest, not the
+  // invitation's pattern. Its role is that grant's: changing it rewrites that guest's rights and keeps the grant's end.
+  it.effect('a phone added from another thread wears and changes the role of its own guest’s grant, keeping its end (M71)', () =>
+    Effect.gen(function* () {
+      const until = now + 3 * 86_400_000
+      const added = invite('inv_add', {
+        name: 'Cleo',
+        grantee: 'guest:inv_first:1',
+        joined: [{ participant: 'guest:inv_first:1', name: 'Cleo', at: now - 600_000, device: 'Phone · relay' }],
+      })
+      const loaded = ShareMessage.Loaded({
+        ...shared,
+        access: { ...manager, grants: [...manager.grants, { participant: 'guest:inv_first:1', rights: ['read'], grantedBy: 'local', at: 4, until }] },
+        invites: [added],
+      })
+      const s = yield* openSheetWith(loaded)
+      // Made for Comment, then turned to View: the grant says what Cleo may do now.
+      s.expect(Locator.attr('data-share-invite', 'inv_add')).toHaveAttribute('data-role', 'viewer')
+      s.childEmit(SelectField, 'role-inv_add', SelectFieldEvents.Changed({ value: 'commenter' }))
+      s.expectHas(RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'guest:inv_first:1', label: 'Cleo', role: 'commenter', until } }))
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Cleo: Comment.' }))
+      s.resolve(LoadShare, loaded)
+    }),
+  )
+
   // D86: one guest of the link for anyone leaves alone; the link and everyone else who joined through it stay.
   it.effect('each guest of the link for anyone is a row with Remove, which asks, then removes that guest alone (D86)', () =>
     Effect.gen(function* () {

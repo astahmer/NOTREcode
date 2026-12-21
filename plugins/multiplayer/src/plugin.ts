@@ -527,12 +527,17 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
               if (listed._tag === 'Absent')
                 return yield* failure('unavailable', offReason('invites', 'invites'), 'Enable it with `notre plugins enable invites`, then retry.')
               if (listed._tag === 'Refused') return yield* failure('failed', `invites.list refused: ${listed.message}`, 'Read the reason, then retry.')
-              const found = listed.value.invites.find(each => each.id === invite)
+              // M71 (D168): on a thread a phone was added to, the guest is still named for its first invitation; the one-person
+              // invitation of this thread that lists it is what let it in here, and ending it ends this thread alone.
+              const onThread = listed.value.invites.filter(each => thread === null || each.thread === thread)
+              const found =
+                onThread.find(each => each.id === invite) ??
+                onThread.find(each => each.target === 'person' && each.joined.some(guest => guest.participant === row.id))
               if (found === undefined)
                 return yield* failure('not-found', `no invitation ${invite} for ${row.id}`, 'Use an id from `notre multiplayer exposure`.')
               yield* found.target === 'anyone'
-                ? call('invites.removeGuest', { id: invite, guest: row.id, confirm: true }, 'invites')
-                : call('invites.revoke', { id: invite, confirm: true }, 'invites')
+                ? call('invites.removeGuest', { id: found.id, guest: row.id, confirm: true }, 'invites')
+                : call('invites.revoke', { id: found.id, confirm: true }, 'invites')
               break
             }
             case 'grant':

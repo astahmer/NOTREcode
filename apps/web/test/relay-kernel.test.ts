@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Unauthenticated } from '@notrecode/transport/client'
+import { type TransportClient, Unauthenticated } from '@notrecode/transport/client'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { Effect, Fiber, Layer, Option, Ref } from 'effect'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { relayKernel } from '../src/web/relay-kernel.ts'
@@ -46,6 +47,49 @@ describe('the relay connection of a refused device', () => {
       yield* Effect.exit(Effect.scoped(Layer.build(layer)))
       assert.strictEqual(yield* Ref.get(reloads), 1)
       assert.deepStrictEqual(yield* Ref.get(asked), Option.none())
+    }),
+  )
+
+  /**
+   * M71: one phone reaches several threads, and losing one (Share › Remove, its invitation expired) leaves the device
+   * welcomed. The page used to mount the shell on the lost thread and print the raw refusal in each panel; the relay
+   * plugin now looks at the connected client first (`opened`), and a page it draws instead holds the shell back.
+   */
+  const welcomed = Effect.fn('relay kernel welcomed')(function* () {
+    const scene = yield* SceneKernel.make({ scene: 'relay-kernel-opened', fixtures: [] })
+    return KernelClient.of(scene.client)
+  })
+
+  it.effect('a page drawn once the dial is welcomed holds the shell back', () =>
+    Effect.gen(function* () {
+      const client = yield* welcomed()
+      const seen = yield* Ref.make<TransportClient | undefined>(undefined)
+      const layer = relayKernel({
+        kernel: () => Layer.succeed(KernelClient, client),
+        refused: () => Effect.die('the device itself was welcomed'),
+        reload: Effect.void,
+        opened: opened => Effect.andThen(Ref.set(seen, opened), Effect.never),
+      })
+      const fiber = yield* Effect.forkChild(Effect.scoped(Layer.build(layer)))
+      yield* Effect.yieldNow
+      assert.strictEqual(yield* Ref.get(seen), client, 'the relay plugin looks at the connected client')
+      assert.isUndefined(fiber.pollUnsafe(), 'and the shell waits forever instead of printing the refusal')
+      yield* Fiber.interrupt(fiber)
+    }),
+  )
+
+  it.effect('the shell mounts once the look is done', () =>
+    Effect.gen(function* () {
+      const client = yield* welcomed()
+      const looked = yield* Ref.make(0)
+      const layer = relayKernel({
+        kernel: () => Layer.succeed(KernelClient, client),
+        refused: () => Effect.die('the device itself was welcomed'),
+        reload: Effect.void,
+        opened: () => Ref.update(looked, count => count + 1),
+      })
+      yield* Effect.scoped(Layer.build(layer))
+      assert.strictEqual(yield* Ref.get(looked), 1)
     }),
   )
 })
