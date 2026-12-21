@@ -1,17 +1,14 @@
 import type { ChatHandlers, ChatInbound } from '@notrecode/chat-bridge/contracts'
 import { Clock, Duration, Effect, Match, Queue, Ref, Semaphore } from 'effect'
-import { type HubOptions, hubStore, onlineAt as onlineWithin, pullPresenceMs, serveRelay } from './relay-serve.ts'
-import {
-  decodeRelayEvent,
-  encodeRelayEvent,
-  guessPlatform,
-  handedOver,
-  placeOfEvent,
-  type RelayEvent,
-  type RelayPlatform,
-  type WatchedPlace,
-} from './relay-wire.ts'
+import { type HubOptions, pullPresenceMs, RelayRoute } from './relay-serve.ts'
+import { decodeRelayEvent, encodeRelayEvent, handedOver, placeOfEvent, type RelayEvent, type RelayPlatform, type WatchedPlace } from './relay-wire.ts'
 import { Router } from './router.ts'
+
+/**
+ * The platform of a place nothing names one for: an event or a watch list from a server built before M70. A Slack
+ * channel id is a capital `C`, `G` or `D` then capitals and digits (a thread adds `/<ts>`); a Discord id is digits.
+ */
+const guessPlatform = (place: string): RelayPlatform => (/^[CGD][A-Z0-9]+(?:\/\d+\.\d+)?$/u.test(place) ? 'slack' : 'discord')
 
 /**
  * The server that hears a chat platform for several NOTREcode servers and routes each event to the one that should
@@ -79,7 +76,7 @@ export const makeRoutedHub = Effect.fn('chat-bridge hub make')(function* (input:
   const { sql, server } = input.options
   const self = server.id
   const tickMs = input.options.tickMs ?? defaultTickMs
-  const store = hubStore(sql)
+  const store = RelayRoute.store(sql)
   const only = input.platforms.length === 1 ? input.platforms[0] : undefined
   yield* store(() => {
     Router.migrate(sql)
@@ -101,7 +98,7 @@ export const makeRoutedHub = Effect.fn('chat-bridge hub make')(function* (input:
   const loop = yield* Semaphore.make(1)
   const waiting = new Map<string, Waiting>()
   const now = Clock.currentTimeMillis
-  const online = onlineWithin({ sql, self, presenceMs: input.options.presenceMs ?? pullPresenceMs })
+  const online = RelayRoute.onlineAt({ sql, self, presenceMs: input.options.presenceMs ?? pullPresenceMs })
 
   const say = (platform: RelayPlatform, place: string, line: string) =>
     platforms.get(platform)?.say(place, line) ?? Effect.logWarning(`the chat-bridge router has no ${platform} listener to post in ${place}`)
@@ -303,7 +300,7 @@ export const makeRoutedHub = Effect.fn('chat-bridge hub make')(function* (input:
       }).pipe(Effect.catchTag('HubStoreFailed', error => Effect.andThen(Effect.logWarning(`${error.message}; handled here`), interaction.local(false)))),
 
     /** One relay request from another server, answered as the Worker answers it (`relay-serve.ts`). */
-    serve: serveRelay({
+    serve: RelayRoute.serve({
       options: input.options,
       active,
       inactive: inactiveLine[only ?? 'both'],

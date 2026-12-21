@@ -1,8 +1,10 @@
-import { DatabaseSync } from 'node:sqlite'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
 import type { ChatHandlers, ChatInbound } from '@notrecode/chat-bridge/contracts'
-import { type HubSql, makeRelayPeer, makeRoutedHub, Router } from '@notrecode/chat-discord/contracts'
+import { makeRelayPeer } from '@notrecode/chat-discord/relay-peer'
+import { makeRoutedHub } from '@notrecode/chat-discord/routed-hub'
+import { Router } from '@notrecode/chat-discord/router'
+import { openSyncSqlite, type SyncSqlite } from '@notrecode/storage/sync-sqlite'
 import { Effect, Layer, Queue, Redacted, Schedule, Scope } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { TestClock } from 'effect/testing'
@@ -22,30 +24,6 @@ import { deliver, fakeChannel, fakeSigningSecret, fakeSlack, type FakeSlack, fak
  * Discord's Gateway is in memory, its REST API and Slack's Web API loopback fixtures, the router's SQLite in memory, the
  * hub's relay route a loopback HTTP server.
  */
-const database = (): HubSql & { readonly db: DatabaseSync } => {
-  const db = new DatabaseSync(':memory:')
-  return {
-    db,
-    exec: (query, ...bindings) => {
-      const statement = db.prepare(query)
-      const rows = statement.columns().length > 0 ? statement.all(...bindings) : (statement.run(...bindings), [])
-      // SAFETY: node:sqlite returns each row as a plain object keyed by column name.
-      return { toArray: () => rows as Array<Record<string, unknown>> }
-    },
-    transaction: body => {
-      db.exec('BEGIN')
-      try {
-        const result = body()
-        db.exec('COMMIT')
-        return result
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
-    },
-  }
-}
-
 const relayToken = 'relay-secret'
 const hubSlackMirror = `${fakeChannel}/1690000001.000100`
 const peerSlackMirror = `${fakeChannel}/1690000002.000100`
@@ -87,7 +65,7 @@ interface Seen {
 /** The hub: Discord's Gateway holder and Slack's Request URL at once, with one router and one relay route. */
 const hubServer = (slack: FakeSlack, scope: Scope.Scope) =>
   Effect.gen(function* () {
-    const sql = database()
+    const sql = yield* openSyncSqlite(':memory:')
     const hub = yield* makeRoutedHub({
       options: { sql, server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs: 60_000, tickMs: 25 },
       platforms: ['discord', 'slack'],
@@ -164,14 +142,14 @@ const peerServer = (slack: FakeSlack, relayUrl: string, scope: Scope.Scope, toke
   })
 
 /** The router's claims and watch list for one server, as stored. */
-const watchedBy = (sql: ReturnType<typeof database>, server: string) =>
-  sql.db
-    .prepare('SELECT place FROM routed_watch WHERE server = ? ORDER BY place')
-    .all(server)
+const watchedBy = (sql: SyncSqlite, server: string) =>
+  sql
+    .exec('SELECT place FROM routed_watch WHERE server = ? ORDER BY place', server)
+    .toArray()
     .map(row => String(row['place']))
 
 /** The peer's watch list reached the hub with both platforms' places in it. */
-const peerWatching = (sql: ReturnType<typeof database>) =>
+const peerWatching = (sql: SyncSqlite) =>
   Effect.suspend(() => (watchedBy(sql, 'peer').length >= 4 ? Effect.void : Effect.fail('not yet'))).pipe(
     Effect.retry(Schedule.spaced('25 millis')),
     Effect.timeout('6 seconds'),
@@ -227,7 +205,7 @@ describe('Slack routed beside Discord on one installation (M70)', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const slack = yield* fakeSlack
-        const sql = database()
+        const sql = yield* openSyncSqlite(':memory:')
         // An M66 router: the peer's Slack mirror claimed under its bare place.
         Router.migrate(sql)
         Router.watch(sql, { server: 'peer', priority: 0, places: [{ place: peerSlackMirror, guild: fakeTeam, kind: 'mirror' }], now: 1 })
@@ -242,7 +220,7 @@ describe('Slack routed beside Discord on one installation (M70)', () => {
         const reply = yield* slack.say({ user: 'U0ADA', text: 'for the peer', thread: peerSlackMirror.split('/')[1] })
         yield* deliver(adapter, reply)
         const held = yield* Effect.suspend(() => {
-          const rows = sql.db.prepare('SELECT body FROM routed_outbox WHERE server = ?').all('peer')
+          const rows = sql.exec('SELECT body FROM routed_outbox WHERE server = ?', 'peer').toArray()
           return rows.length > 0 ? Effect.succeed(String(rows[0]?.['body'])) : Effect.fail('not yet')
         }).pipe(Effect.retry(Schedule.spaced('25 millis')), Effect.timeout('6 seconds'))
         assert.include(held, 'for the peer')
@@ -300,7 +278,7 @@ describe('Slack routed beside Discord on one installation (M70)', () => {
 
   it.effect('an offline peer’s Discord thread and Slack mirror each wait, then move to the hub, each told on its own platform', () =>
     Effect.gen(function* () {
-      const sql = database()
+      const sql = yield* openSyncSqlite(':memory:')
       const said: Array<{ readonly platform: string; readonly place: string; readonly line: string }> = []
       const hub = yield* makeRoutedHub({
         options: { sql, server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs: 10_000, tickMs: 100, failoverMs: 60_000 },
@@ -377,9 +355,9 @@ describe('Slack routed beside Discord on one installation (M70)', () => {
       for (const each of moved) assert.include(each.line, 'moved to another NOTREcode server')
       assert.deepStrictEqual(yield* onSlack.next, { ...slackReply, moved: { url: 'slack-url' } })
       assert.deepStrictEqual(yield* onDiscord.next, { ...discordReply, moved: { url: 'discord-url' } })
-      const owners = sql.db
-        .prepare('SELECT place, server FROM routed_owners ORDER BY place')
-        .all()
+      const owners = sql
+        .exec('SELECT place, server FROM routed_owners ORDER BY place')
+        .toArray()
         .map(row => [String(row['place']), String(row['server'])])
       assert.deepStrictEqual(owners, [
         [`slack:${peerSlackMirror}`, 'hub'],

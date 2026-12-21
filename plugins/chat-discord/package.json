@@ -6,9 +6,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts",
     "./message": "./src/message.ts",
+    "./relay": "./src/relay.ts",
+    "./relay-peer": "./src/relay-peer.ts",
+    "./relay-serve": "./src/relay-serve.ts",
     "./relay-wire": "./src/relay-wire.ts",
+    "./routed-hub": "./src/routed-hub.ts",
     "./router": "./src/router.ts",
     "./signature": "./src/signature.ts"
   },

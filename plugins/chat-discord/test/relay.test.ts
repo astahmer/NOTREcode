@@ -249,6 +249,7 @@ describe('discord adapter over the Cloudflare relay', () => {
           yield* HttpServer.serveEffect(
             Effect.gen(function* () {
               const request = yield* HttpServerRequest.HttpServerRequest
+
               const path = new URL(request.url, 'http://fixture').pathname
               if (path === '/relay/events') pulls.count += 1
               return HttpServerResponse.jsonUnsafe(path === '/relay/events' ? { events: [] } : { ok: true })
@@ -288,7 +289,11 @@ describe('discord adapter over the Cloudflare relay', () => {
             press: () => Effect.succeed({ _tag: 'Reply', text: '' }),
           })
           .pipe(Scope.provide(yield* Effect.scope))
-        yield* Effect.sleep('4500 millis')
+        // Four sessions inside 4.5 s: a backoff kept from the first drop would still be waiting for its third.
+        yield* Effect.suspend(() => (pulls.count >= 4 && sessions.count >= 4 ? Effect.void : Effect.fail('not yet'))).pipe(
+          Effect.retry(Schedule.spaced('50 millis')),
+          Effect.timeoutOption('4500 millis'),
+        )
         assert.isAtLeast(pulls.count, 4, 'the relay was pulled in every session')
         assert.isAtLeast(sessions.count, 4, 'about one session a second: each reconnect waited a second, not 1, 2, 4 s')
       }),

@@ -20,7 +20,7 @@ const maxRateLimitWaits = 2
  * Slack never answers would otherwise hold a post, a mirror's catch-up or a button's answer forever. Slack answers in well
  * under a second; ten leaves room for a slow network without ever looking like a hang.
  */
-export const slackRequestTimeout = Duration.seconds(10)
+const slackRequestTimeout = Duration.seconds(10)
 
 /** The failure a call that ran past its time limit ends in: named, with how long it waited, so `chat-bridge status` says why. */
 const timedOut = (what: string, limit: Duration.Duration) =>
@@ -31,7 +31,7 @@ const timedOut = (what: string, limit: Duration.Duration) =>
   })
 
 /** The repair for one Slack error code: the token, the app's scopes, the channel membership, or a moment's wait. */
-export const hintOf = (code: string) => {
+const hintOf = (code: string) => {
   if (code === 'invalid_auth' || code === 'not_authed' || code === 'account_inactive' || code === 'token_revoked')
     return 'The Slack bot token was refused: store the app’s Bot User OAuth Token again with `notre secrets set SLACK_BOT_TOKEN`, then restart `notre serve`.'
   if (code === 'missing_scope')
@@ -55,7 +55,7 @@ const Posted = Schema.Struct({ channel: Schema.String, ts: Schema.String })
 const Ephemeral = Schema.Struct({ message_ts: Schema.optionalKey(Schema.String) })
 const Permalink = Schema.Struct({ permalink: Schema.String })
 /** One message as `conversations.replies` and `conversations.history` return it; only what the bridge reads. */
-export const SlackMessage = Schema.Struct({
+const SlackMessage = Schema.Struct({
   ts: Schema.String,
   thread_ts: Schema.optionalKey(Schema.String),
   user: Schema.optionalKey(Schema.String),
@@ -63,7 +63,7 @@ export const SlackMessage = Schema.Struct({
   subtype: Schema.optionalKey(Schema.String),
   bot_id: Schema.optionalKey(Schema.String),
 })
-export type SlackMessage = typeof SlackMessage.Type
+type SlackMessage = typeof SlackMessage.Type
 const Page = Schema.Struct({
   messages: Schema.Array(SlackMessage),
   response_metadata: Schema.optionalKey(Schema.Struct({ next_cursor: Schema.optionalKey(Schema.String) })),
@@ -287,7 +287,7 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
  */
 export const respondToSlack = Effect.fn('slack respond')(function* (
   responseUrl: string,
-  body: Readonly<Record<string, unknown>>,
+  body: Schema.JsonObject,
   timeout: Duration.Input = slackRequestTimeout,
 ) {
   const http = yield* HttpClient.HttpClient
@@ -306,5 +306,3 @@ export const respondToSlack = Effect.fn('slack respond')(function* (
       code: `http_${response.status}`,
     })
 })
-
-export type SlackWebApi = Effect.Success<ReturnType<typeof makeSlackWebApi>>

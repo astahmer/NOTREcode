@@ -21,7 +21,7 @@ type SqlValue = string | number | null
 
 /** The part of SQLite the router uses: the Durable Object's `SqlStorage.exec` has this shape. */
 export interface RouterSql {
-  readonly exec: (query: string, ...bindings: Array<SqlValue>) => { readonly toArray: () => Array<Record<string, unknown>> }
+  readonly exec: (query: string, ...bindings: Array<SqlValue>) => { readonly toArray: () => ReadonlyArray<object> }
 }
 
 /** How a server watches a place: a `mirror` thread is its own conversation, a `channel` takes new posts for anyone. */
@@ -72,7 +72,7 @@ const migrate = (sql: RouterSql) => {
 }
 
 /** The unnamed server of the single-listener path: its watch list is kept so the polled places are everyone's together. */
-const legacy = ''
+const singleListener = ''
 
 /**
  * A routed server said who it is: it is known, and an outage it had is over (its waiting lines may be posted again).
@@ -113,7 +113,7 @@ const watch = (
   sql.exec('DELETE FROM routed_watch WHERE server = ?', input.server)
   for (const each of input.places)
     sql.exec('INSERT OR REPLACE INTO routed_watch (server, place, guild, kind) VALUES (?, ?, ?, ?)', input.server, each.place, each.guild, each.kind)
-  if (input.server === legacy) return
+  if (input.server === singleListener) return
   join(sql, input)
   const mirrors = new Set(input.places.filter(each => each.kind === 'mirror').map(each => each.place))
   // A conversation handed here by failover is kept though not listed yet: the server mirrors it once its first message lands.
@@ -166,7 +166,7 @@ const route = (
         `SELECT w.server AS server, COALESCE(s.priority, 0) AS priority, w.kind AS kind FROM routed_watch w
          LEFT JOIN routed_servers s ON s.server = w.server WHERE w.place = ? AND w.server <> ? ORDER BY priority DESC, w.server ASC`,
         input.place,
-        legacy,
+        singleListener,
       )
       .toArray(),
   )
@@ -229,7 +229,7 @@ const failover = (sql: RouterSql, input: { readonly online: ReadonlySet<string>;
            GROUP BY w.server ORDER BY COALESCE(MAX(s.priority), 0) DESC, w.server ASC`,
           each.guild,
           each.server,
-          legacy,
+          singleListener,
         )
         .toArray(),
     )
@@ -336,7 +336,7 @@ const servers = (sql: RouterSql, online: ReadonlySet<string>) =>
   ).map(row => ({ server: row.server, priority: row.priority, online: online.has(row.server), pending: row.pending }))
 
 export class Router {
-  static readonly legacy = legacy
+  static readonly legacy = singleListener
   static readonly migrate = migrate
   static readonly join = join
   static readonly seen = seen

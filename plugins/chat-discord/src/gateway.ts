@@ -141,7 +141,7 @@ const textOf = (chunk: string | Uint8Array) => (typeof chunk === 'string' ? chun
  * with `DiscordGatewayDropped` when the socket closes or Discord asks for a reconnect, and with `DiscordGatewayRefused`
  * when the close code says no reconnect can help (token, intents). The token travels only in the identify frame.
  */
-export const runGatewaySession = (options: GatewayOptions) =>
+const runGatewaySession = (options: GatewayOptions) =>
   Effect.scoped(
     Effect.gen(function* () {
       const reader = yield* options.socket.reader
@@ -236,16 +236,23 @@ export const runGatewaySession = (options: GatewayOptions) =>
  * The address is Discord's unless `chat-bridge.gatewayUrl` names another (M60): a local fake Gateway a system test or a
  * side server drives, the way `chat-bridge.discordApi` points REST at a fixture.
  */
-export const gatewaySocketAt = (url: string = gatewayUrl) => Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+const gatewaySocketAt = (url: string = gatewayUrl) => Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
 
 /**
  * A resident Gateway connection: each dropped session reconnects after a backoff (capped at a minute), a refused one
  * ends the loop with its repair hint. Lives as long as the caller's scope.
  */
-export const runGateway = (options: GatewayOptions) =>
+const runGateway = (options: GatewayOptions) =>
   runGatewaySession(options).pipe(
     Effect.retry({
       while: error => error._tag === 'DiscordGatewayDropped',
       schedule: Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.minutes(1))]),
     }),
   )
+
+/** The bot's Gateway connection: one session, the resident loop that reconnects it, and the socket it dials. */
+export class DiscordGateway {
+  static readonly runSession = runGatewaySession
+  static readonly run = runGateway
+  static readonly socketAt = gatewaySocketAt
+}

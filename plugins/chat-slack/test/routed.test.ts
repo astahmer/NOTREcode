@@ -1,10 +1,10 @@
-import { DatabaseSync } from 'node:sqlite'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
 import type { ChatChannelCommand, ChatCommand, ChatHandlers, ChatInbound, ChatPress } from '@notrecode/chat-bridge/contracts'
-import { Clock, Effect, Exit, Layer, Queue, Redacted, Schedule, Scope } from 'effect'
+import { openSyncSqlite } from '@notrecode/storage/sync-sqlite'
+import { Clock, Effect, Exit, Layer, Queue, Redacted, Schedule, Schema, Scope } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { type HubSql, slackAdapter } from '../src/adapter.ts'
+import { slackAdapter } from '../src/adapter.ts'
 import {
   commandBody,
   deliver,
@@ -30,27 +30,11 @@ import {
  *
  * Slack is a loopback fixture, the router's SQLite in memory, the hub's relay route a loopback HTTP server.
  */
-const database = (): HubSql => {
-  const db = new DatabaseSync(':memory:')
-  return {
-    exec: (query, ...bindings) => {
-      const statement = db.prepare(query)
-      const rows = statement.columns().length > 0 ? statement.all(...bindings) : (statement.run(...bindings), [])
-      return { toArray: () => rows as Array<Record<string, unknown>> }
-    },
-    transaction: body => {
-      db.exec('BEGIN')
-      try {
-        const result = body()
-        db.exec('COMMIT')
-        return result
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
-    },
-  }
-}
+/** The relay's `/relay/status` answer, as far as these tests read it. */
+const RelayStatus = Schema.Struct({ servers: Schema.Number })
+
+/** A Slack answer's text: the slash command's reply, or what was posted at its `response_url`. */
+const SlackText = Schema.Struct({ text: Schema.String })
 
 const relayToken = 'relay-secret'
 const hubMirror = `${fakeChannel}/1690000001.000100`
@@ -62,6 +46,7 @@ const recorder = Effect.gen(function* () {
   const commands = yield* Queue.unbounded<ChatCommand>()
   const presses = yield* Queue.unbounded<ChatPress>()
   const channelCommands = yield* Queue.unbounded<ChatChannelCommand>()
+
   const handlers = (mirror: string): ChatHandlers => ({
     guilds: [],
     places: Effect.succeed([{ place: mirror, guild: fakeTeam, kind: 'mirror' as const }]),
@@ -94,7 +79,7 @@ const hubServer = (slack: FakeSlack, scope: Scope.Scope, presenceMs: number, fai
   Effect.gen(function* () {
     const adapter = yield* slackAdapter({
       ...slackOptions(slack),
-      hub: { sql: database(), server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs, tickMs: 25, failoverMs },
+      hub: { sql: yield* openSyncSqlite(':memory:'), server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs, tickMs: 25, failoverMs },
     }).pipe(Effect.provide(FetchHttpClient.layer))
     const hub = adapter.hub
     if (hub === undefined) return yield* Effect.die('a routed Slack server serves the relay')
@@ -111,6 +96,7 @@ const hubServer = (slack: FakeSlack, scope: Scope.Scope, presenceMs: number, fai
             ...(typeof request.headers.authorization === 'string' ? { authorization: request.headers.authorization } : {}),
             body: yield* request.text.pipe(Effect.orElseSucceed(() => '')),
           })
+
           return HttpServerResponse.text(answer.body, { status: answer.status, contentType: answer.contentType })
         }),
       )
@@ -118,6 +104,7 @@ const hubServer = (slack: FakeSlack, scope: Scope.Scope, presenceMs: number, fai
     }).pipe(Effect.provideContext(context))
     const bridge = yield* recorder
     yield* adapter.listen(bridge.handlers(hubMirror)).pipe(Scope.provide(scope))
+
     return { adapter, bridge, relayUrl: `${url}/chat-bridge/relay` }
   }).pipe(Effect.provideService(Scope.Scope, scope))
 
@@ -130,6 +117,7 @@ const peerServer = (slack: FakeSlack, relayUrl: string, scope: Scope.Scope, toke
     }).pipe(Effect.provide(FetchHttpClient.layer))
     const bridge = yield* recorder
     yield* adapter.listen(bridge.handlers(peerMirror)).pipe(Scope.provide(scope))
+
     return { adapter, bridge }
   })
 
@@ -137,7 +125,8 @@ const peerServer = (slack: FakeSlack, relayUrl: string, scope: Scope.Scope, toke
 const peerOnline = (relayUrl: string, online: boolean) =>
   Effect.gen(function* () {
     const response = yield* Effect.promise(() => fetch(`${relayUrl}/relay/status`, { headers: { authorization: `Bearer ${relayToken}` } }))
-    const status = (yield* Effect.promise(() => response.json())) as { readonly servers: number }
+    const status = yield* Schema.decodeUnknownEffect(RelayStatus)(yield* Effect.promise(() => response.json()))
+
     return status.servers > 0 === online ? yield* Effect.void : yield* Effect.fail('not yet')
   }).pipe(Effect.retry(Schedule.spaced('25 millis')), Effect.timeout('6 seconds'))
 
@@ -214,8 +203,8 @@ describe('Slack routed across servers (M66)', () => {
         assert.strictEqual(answer.status, 200)
         const command = yield* peer.bridge.nextChannelCommand
         assert.strictEqual(command.authorName, 'Ada Lovelace')
-        const said = JSON.parse(answer.body) as { readonly text: string }
-        const line = said.text.startsWith('Working on it') ? ((yield* slack.nextResponse).body as { readonly text: string }).text : said.text
+        const said = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SlackText))(answer.body)
+        const line = said.text.startsWith('Working on it') ? (yield* Schema.decodeUnknownEffect(SlackText)((yield* slack.nextResponse).body)).text : said.text
         assert.strictEqual(line, 'status from the peer')
       }),
     ),

@@ -12,6 +12,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-slack": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
   }
 }
