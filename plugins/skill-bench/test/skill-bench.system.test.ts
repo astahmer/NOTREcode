@@ -194,6 +194,21 @@ describe('skill bench', () => {
               [1, 2, undefined],
               'a skill’s versions are numbered by the first match each played',
             )
+            const first = board.find(row => row.player === lift.a.player)
+            assert.deepStrictEqual(
+              first?.recent?.map(entry => [entry.match, entry.result]),
+              [
+                [versus.id, 'open'],
+                [lift.id, 'open'],
+              ],
+              'newest first; a dry match settles nothing',
+            )
+            assert.closeTo(
+              (first?.recent ?? []).reduce((total, entry) => total + entry.change, 0),
+              (first?.rating ?? 0) - 1_000,
+              1e-9,
+              'its matches’ changes add up to its rating',
+            )
             assert.deepStrictEqual([listed[0]?.scoreDeltaLow, listed[0]?.scoreDeltaHigh], [versus.scoreDeltaLow, versus.scoreDeltaHigh])
           }),
         )

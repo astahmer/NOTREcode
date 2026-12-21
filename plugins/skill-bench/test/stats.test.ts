@@ -53,6 +53,35 @@ describe('match statistics', () => {
     assert.closeTo(board[0]?.rating ?? 0, 1_029.13, 0.01, '+16, +14.53, then −1.40 for a tie with a lower-rated player')
   })
 
+  it('splits Elo by match: each match moves its players by the updates elo makes, and they add up to the rating', () => {
+    const games: Parameters<typeof Stats.eloChanges>[0] = [
+      {
+        id: 'm1',
+        outcomes: [
+          { a: 'tdd@aaaa', b: 'none', winner: 'a' },
+          { a: 'tdd@aaaa', b: 'none', winner: 'a' },
+        ],
+      },
+      { id: 'm2', outcomes: [{ a: 'tdd@bbbb', b: 'tdd@aaaa', winner: 'tie' }] },
+    ]
+    const changes = Stats.eloChanges(games)
+    assert.deepStrictEqual(
+      changes.map(each => [each.id, each.player]),
+      [
+        ['m1', 'tdd@aaaa'],
+        ['m1', 'none'],
+        ['m2', 'tdd@bbbb'],
+        ['m2', 'tdd@aaaa'],
+      ],
+    )
+    assert.closeTo(changes[0]?.change ?? 0, 30.53, 0.01, '+16 then +14.53')
+    const board = Stats.elo(games.flatMap(game => game.outcomes))
+    for (const row of board) {
+      const sum = changes.filter(each => each.player === row.player).reduce((total, each) => total + each.change, 0)
+      assert.closeTo(sum, row.rating - 1_000, 1e-9, `${row.player}: its changes sum to its rating less the start`)
+    }
+  })
+
   it('gives an Elo rating a margin that narrows with games and never reads a sweep as certain', () => {
     assert.strictEqual(Stats.eloMargin({ wins: 0, losses: 0, ties: 0 }), null)
     assert.strictEqual(Stats.eloMargin({ wins: 4, losses: 1, ties: 1 }), 321, '6 games at a 75 % share')

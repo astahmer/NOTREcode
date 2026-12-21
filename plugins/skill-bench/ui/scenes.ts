@@ -112,9 +112,32 @@ const match = { ok: true as const, output: latest }
 const leaderboard = {
   ok: true as const,
   output: [
-    { player: 'release-notes@3be07c1a', skill: 'release-notes', version: 2, rating: 1063, wins: 4, losses: 1, ties: 1, matches: 1 },
-    { player: 'release-notes@9f12aa40', skill: 'release-notes', version: 1, rating: 1014, wins: 7, losses: 4, ties: 1, matches: 2 },
-    { player: 'none', skill: null, rating: 923, wins: 0, losses: 6, ties: 0, matches: 1 },
+    {
+      player: 'release-notes@3be07c1a',
+      skill: 'release-notes',
+      version: 2,
+      rating: 1063,
+      wins: 4,
+      losses: 1,
+      ties: 1,
+      matches: 1,
+      recent: [{ match: latest.id, change: 63, result: 'open' as const }],
+    },
+    {
+      player: 'release-notes@9f12aa40',
+      skill: 'release-notes',
+      version: 1,
+      rating: 1014,
+      wins: 7,
+      losses: 4,
+      ties: 1,
+      matches: 2,
+      recent: [
+        { match: latest.id, change: -63, result: 'open' as const },
+        { match: lift.id, change: 77, result: 'win' as const },
+      ],
+    },
+    { player: 'none', skill: null, rating: 923, wins: 0, losses: 6, ties: 0, matches: 1, recent: [{ match: lift.id, change: -77, result: 'loss' as const }] },
   ],
 }
 

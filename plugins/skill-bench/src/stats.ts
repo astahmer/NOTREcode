@@ -84,6 +84,34 @@ interface Rating {
   readonly ties: number
 }
 
+/** A's rating change for one game against B: K × (actual − expected), where 1 is A's win and 0.5 a tie. */
+const eloStep = (a: number, b: number, actual: number, k: number) => k * (actual - 1 / (1 + 10 ** ((b - a) / 400)))
+
+/**
+ * Each match's rating change for each of its players, the matches in the order played: the same updates `elo` makes,
+ * summed per match, so a player's changes add up to its rating less the start.
+ */
+const eloChanges = (
+  matches: ReadonlyArray<{ readonly id: string; readonly outcomes: ReadonlyArray<Outcome> }>,
+  options: { readonly start?: number; readonly k?: number } = {},
+): ReadonlyArray<{ readonly id: string; readonly player: string; readonly change: number }> => {
+  const start = options.start ?? 1_000
+  const k = options.k ?? 32
+  const ratings = new Map<string, number>()
+  const rating = (player: string) => ratings.get(player) ?? start
+  return matches.flatMap(match => {
+    const before = new Map<string, number>()
+    for (const outcome of match.outcomes) {
+      if (outcome.a === outcome.b) continue
+      for (const player of [outcome.a, outcome.b]) if (!before.has(player)) before.set(player, rating(player))
+      const change = eloStep(rating(outcome.a), rating(outcome.b), outcome.winner === 'a' ? 1 : outcome.winner === 'b' ? 0 : 0.5, k)
+      ratings.set(outcome.a, rating(outcome.a) + change)
+      ratings.set(outcome.b, rating(outcome.b) - change)
+    }
+    return [...before].map(([player, was]) => ({ id: match.id, player, change: rating(player) - was }))
+  })
+}
+
 /** Elo over pair outcomes in the order they were played: start 1000, K 32, a tie half a win. */
 const elo = (outcomes: ReadonlyArray<Outcome>, options: { readonly start?: number; readonly k?: number } = {}): ReadonlyArray<Rating> => {
   const start = options.start ?? 1_000
@@ -94,9 +122,8 @@ const elo = (outcomes: ReadonlyArray<Outcome>, options: { readonly start?: numbe
     if (outcome.a === outcome.b) continue
     const a = of(outcome.a)
     const b = of(outcome.b)
-    const expected = 1 / (1 + 10 ** ((b.rating - a.rating) / 400))
     const actual = outcome.winner === 'a' ? 1 : outcome.winner === 'b' ? 0 : 0.5
-    const change = k * (actual - expected)
+    const change = eloStep(a.rating, b.rating, actual, k)
     table.set(a.player, {
       ...a,
       rating: a.rating + change,
@@ -134,5 +161,6 @@ export class Stats {
   static readonly wilson = wilson
   static readonly verdict = verdictOf
   static readonly elo = elo
+  static readonly eloChanges = eloChanges
   static readonly eloMargin = eloMargin
 }

@@ -197,19 +197,54 @@ describe('Skill arena on Effect UI', () => {
     Effect.gen(function* () {
       const flawless: Match = { ...won, pairs: won.pairs.map(pair => ({ ...pair, winner: 'a' as const, firstOrder: 'a' as const, secondOrder: 'a' as const })) }
       const board: typeof skillbenchLeaderboard.output.Type = [
-        { player: 'release-notes@aaaaaaaa', skill: 'release-notes', rating: 1120, wins: 4, losses: 0, ties: 1, matches: 5 },
-        { player: 'none', skill: null, rating: 930, wins: 0, losses: 4, ties: 1, matches: 5 },
+        {
+          player: 'release-notes@aaaaaaaa',
+          skill: 'release-notes',
+          rating: 1120,
+          wins: 4,
+          losses: 0,
+          ties: 1,
+          matches: 5,
+          recent: [
+            { match: 'match-e1', change: 24.4, result: 'win' },
+            { match: 'match-e0', change: 10, result: 'win' },
+            { match: 'match-old', change: -3, result: 'open' },
+          ],
+        },
+        {
+          player: 'none',
+          skill: null,
+          rating: 930,
+          wins: 0,
+          losses: 4,
+          ties: 1,
+          matches: 5,
+          recent: [
+            { match: 'match-e1', change: -24.4, result: 'loss' },
+            { match: 'match-e0', change: -10, result: 'loss' },
+          ],
+        },
       ]
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: flawless, standings: board }))
         .expect(Locator.attr('data-arena-side', 'A'))
-        .toHaveText(/Gold1120 ±508 ?30 to PlatinumPairs overall: 4 W · 0 L · 1 T.*Flawless.*Unbeaten 4–0/)
+        .toHaveText(/Gold1120 ±508 ?30 to Platinum\+24 this matchPairs overall: 4 W · 0 L · 1 T2 wins in a rowFlawless.*Unbeaten 4–0/)
         .expect(Locator.attr('data-arena-side', 'B'))
         .toHaveText(/Bronze930 ±508 ?20 to Silver/)
         .expect(Locator.attr('data-arena-standing', 'none'))
         .toHaveText(/^2no skillBronze20 to Silver/)
         .expect(Locator.attr('data-arena-badge', 'debut'))
         .toBeAbsent()
+        .expect(Locator.attr('data-arena-change', 'A'))
+        .toHaveText('+24 this match')
+        .expect(Locator.attr('data-arena-change', 'B'))
+        .toHaveText('−24 this match')
+        .expect(Locator.attr('data-arena-badge', 'streak'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-arena-form', 'release-notes@aaaaaaaa'))
+        .toHaveText('FormWW–')
+        .expect(Locator.attr('data-arena-form', 'none'))
+        .toHaveAttribute('aria-label', 'Latest matches, newest first: loss, loss')
     }),
   )
 

@@ -317,6 +317,20 @@ const Standing = Schema.Struct({
   losses: Count,
   ties: Count,
   matches: Count,
+  /**
+   * The version's latest matches, newest first and at most ten: the rating each one moved it by, and the match's result
+   * for it: a win or a loss only once settled (the score clears chance and the judge clears 50 %), else `open`.
+   * Absent where a reader does not ask the store for history.
+   */
+  recent: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        match: Schema.String,
+        change: Schema.Number,
+        result: Schema.Literals(['win', 'loss', 'open']),
+      }),
+    ),
+  ),
 })
 
 export const skillbenchLeaderboard = defineOperation({

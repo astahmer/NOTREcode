@@ -447,13 +447,15 @@ export const makeBench = (services: BenchServices) => {
   const leaderboard = Effect.fn('skillbench leaderboard')(function* (input: typeof skillbenchLeaderboard.input.Type) {
     const all = yield* store.list({ skill: null, limit: 100_000, includeDry: input.includeDry === true })
     const played = all.toReversed()
-    const outcomes = played.flatMap(each =>
-      each.pairs.map(pair => ({
+    const games = played.map(each => ({
+      id: each.id,
+      outcomes: each.pairs.map(pair => ({
         a: each.a.player,
         b: each.b.player,
         winner: pair.winner ?? (pair.aScore > pair.bScore ? 'a' : pair.aScore < pair.bScore ? 'b' : 'tie'),
       })),
-    )
+    }))
+    const outcomes = games.flatMap(game => game.outcomes)
     const skills = new Map(played.flatMap(each => [[each.a.player, each.a.skill] as const, [each.b.player, each.b.skill] as const]))
     const counts = new Map<string, number>()
     for (const each of played) for (const player of new Set([each.a.player, each.b.player])) counts.set(player, (counts.get(player) ?? 0) + 1)
@@ -474,7 +476,29 @@ export const makeBench = (services: BenchServices) => {
       return skill === null || version === undefined || (seen.get(skill) ?? 0) < 2 ? {} : { version }
     }
 
-    return Stats.elo(outcomes).map(row => ({ ...row, skill: skills.get(row.player) ?? null, ...versionOf(row.player), matches: counts.get(row.player) ?? 0 }))
+    // Each match's rating move per player, newest first, with the match's result for that player: settled as the card
+    // settles it (the score clears chance, the judge's interval clears 50 %, not dry), else open.
+    const byMatch = new Map(played.map(each => [each.id, each] as const))
+    const recent = new Map<string, Array<{ match: string; change: number; result: 'win' | 'loss' | 'open' }>>()
+    const changes = Stats.eloChanges(games)
+    for (const change of changes.toReversed()) {
+      const each = byMatch.get(change.id)
+      const list = recent.get(change.player) ?? []
+      if (each === undefined || list.length >= 10) continue
+      const seat = each.a.player === change.player ? 'a' : 'b'
+      const judgeOpen = each.winRate !== null && (each.winRateLow ?? 0) <= 0.5 && (each.winRateHigh ?? 1) >= 0.5
+      const settled = each.verdict !== 'unclear' && !judgeOpen && !each.dry
+      list.push({ match: change.id, change: change.change, result: settled ? (each.verdict === seat ? 'win' : 'loss') : 'open' })
+      recent.set(change.player, list)
+    }
+
+    return Stats.elo(outcomes).map(row => ({
+      ...row,
+      skill: skills.get(row.player) ?? null,
+      ...versionOf(row.player),
+      matches: counts.get(row.player) ?? 0,
+      recent: recent.get(row.player) ?? [],
+    }))
   })
 
   return { lint, resolveSource, estimate, run, matches, match, leaderboard }

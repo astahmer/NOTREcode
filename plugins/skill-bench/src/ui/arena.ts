@@ -163,6 +163,16 @@ const playerBase = { display: 'inline-flex', alignItems: 'baseline', gap: 0.5, m
 const rankLineBase = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 } as const
 /** A bar's fill grows from its start once, as the card opens. */
 const fillBase = { display: 'block', height: '100%', transformOrigin: 'left center', animation: 'grow 300ms cubic-bezier(0.23, 1, 0.32, 1)' } as const
+const formBase = {
+  display: 'inline-grid',
+  placeItems: 'center',
+  width: '18px',
+  height: '18px',
+  borderRadius: 'sm',
+  fontSize: 'xs',
+  fontWeight: 'bold',
+  fontVariantNumeric: 'tabular-nums',
+} as const
 const dotBase = {
   width: '12px',
   height: '12px',
@@ -262,12 +272,14 @@ const styles = {
   winsA: css.class({ color: 'info-ink' }),
   winsB: css.class({ color: 'danger-ink' }),
   centred: css.class({ textAlign: 'center' }),
-  bout: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'center', gap: 2, phone: { gap: 1 } }),
+  // Stretched, so both corners stand as tall as the taller; the VS disc centres itself.
+  bout: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)', alignItems: 'stretch', gap: 2, phone: { gap: 1 } }),
   // Two exclusive classes, not a base plus an override: two atomic classes setting one property resolve by sheet order.
   cornerA: css.class({ ...cornerBase, alignItems: 'flex-start', borderInlineStartWidth: '4px' }),
   cornerB: css.class({ ...cornerBase, alignItems: 'flex-end', textAlign: 'end', borderInlineEndWidth: '4px' }),
   cornerScore: css.class({ fontWeight: 'bold', lineHeight: 'none', fontVariantNumeric: 'tabular-nums' }),
   vs: css.class({
+    alignSelf: 'center',
     display: 'grid',
     placeItems: 'center',
     width: '52px',
@@ -521,6 +533,12 @@ const styles = {
     // A flex summary loses its marker: draw one, turned down while the section is open.
     '&::before': { content: '"▸"', transition: 'transform 160ms ease-out' },
   }),
+  changeUp: css.class({ fontSize: 'sm', fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums', color: 'success' }),
+  changeDown: css.class({ fontSize: 'sm', fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums', color: 'danger-ink' }),
+  form: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  formWin: css.class({ ...formBase, backgroundColor: 'success-subtle', color: 'success' }),
+  formLoss: css.class({ ...formBase, backgroundColor: 'danger-subtle', color: 'danger-ink' }),
+  formOpen: css.class({ ...formBase, backgroundColor: 'bg-muted', color: 'fg-muted' }),
   rankTop: css.class({ color: 'warning-ink', fontSize: 'md', fontWeight: 'bold', fontVariantNumeric: 'tabular-nums' }),
 }
 
@@ -620,8 +638,21 @@ const tierOf = (row: StandingValue | undefined) => {
   }
 }
 
+/** Settled wins in a row up to the newest match; an open match ends a streak as a loss does. */
+const streakOf = (row: StandingValue | undefined) => {
+  const recent = row?.recent ?? []
+  const broken = recent.findIndex(entry => entry.result !== 'win')
+  return broken < 0 ? recent.length : broken
+}
+
+/** The rating one match moved a version by, when that match is among its latest ten. */
+const changeIn = (row: StandingValue | undefined, match: string) => row?.recent?.find(entry => entry.match === match)?.change ?? null
+
+const eloSigned = (change: number) => `${change >= 0 ? '+' : '−'}${Math.abs(Math.round(change))}`
+
 /** Facts worth a badge, each one checkable on the card: nothing earned by a rating alone. */
 const badgesOf = (row: StandingValue | undefined, match: MatchValue | null, id: 'a' | 'b' | null) => [
+  ...(streakOf(row) >= 2 ? [{ id: 'streak', text: `${streakOf(row)} wins in a row`, title: `Won its last ${streakOf(row)} matches, each one settled` }] : []),
   ...(match !== null && id !== null && match.pairs.length >= 2 && match.pairs.every(pair => pair.winner === id)
     ? [{ id: 'flawless', text: 'Flawless', title: 'Won every judged pair of this match' }]
     : []),
@@ -822,6 +853,13 @@ const corner = ArenaDef.fragment(
             .children(input.side.score.toFixed(2)),
           h.span.class(styles.label).children('score, 0–1'),
           rankView(h, model, { row, end: input.id === 'b' }),
+          changeIn(row, input.match.id) === null
+            ? []
+            : h.span
+                .attr('data-arena-change', input.id.toUpperCase())
+                .attr('title', 'How far this match moved the rating')
+                .class((changeIn(row, input.match.id) ?? 0) >= 0 ? styles.changeUp : styles.changeDown)
+                .children(`${eloSigned(changeIn(row, input.match.id) ?? 0)} this match`),
           row === undefined
             ? []
             : h.span
@@ -1055,6 +1093,10 @@ const winnerChip = (winner: 'a' | 'b' | 'tie' | null) => (winner === 'a' ? style
 
 /** A round's dot on the scorecard strip: the winner's corner colour, a hollow ring for a tie, grey when not judged. */
 const dotOf = { a: styles.dotA, b: styles.dotB, tie: styles.dotTie, none: styles.dotNone } as const
+
+/** A match in a version's form: the letter a ladder prints and its colour. */
+const formLetter = { win: 'W', loss: 'L', open: '–' } as const
+const formOf = { win: styles.formWin, loss: styles.formLoss, open: styles.formOpen } as const
 
 /** Rounds shown before `Show all`; one more than this shows them all, since a button for one row costs as much as the row. */
 const pairsShown = 3
@@ -1674,18 +1716,36 @@ const leaderboard = ArenaDef.fragment((h, model: ArenaModel) => {
             .class(styles.standing)
             .children(
               h.span.class(index === 0 ? styles.rankTop : styles.rank).children(`${index + 1}`),
-              h.span
-                .class(styles.standingBody)
-                .children(
-                  playerView(h, model, row.player),
-                  rankView(h, model, { row, rating: false }),
-                  h.span
-                    .class(styles.facts)
-                    .children(
-                      `Pairs ${row.wins} W · ${row.losses} L · ${row.ties} T · ${TextKit.plural({ count: row.matches, one: 'match', many: 'matches' })}`,
-                    ),
-                  badgeRow(h, model, badgesOf(row, null, null)),
-                ),
+              h.span.class(styles.standingBody).children(
+                playerView(h, model, row.player),
+                rankView(h, model, { row, rating: false }),
+                (row.recent ?? []).length === 0
+                  ? []
+                  : h.span
+                      .attr('data-arena-form', row.player)
+                      .attr(
+                        'aria-label',
+                        `Latest matches, newest first: ${(row.recent ?? [])
+                          .slice(0, 5)
+                          .map(entry => entry.result)
+                          .join(', ')}`,
+                      )
+                      .class(styles.form)
+                      .children(
+                        h.span.class(styles.record).children('Form'),
+                        ...(row.recent ?? []).slice(0, 5).map((entry, index) =>
+                          h.span
+                            .key(`${entry.match}#${index}`)
+                            .attr('title', `${eloSigned(entry.change)} Elo`)
+                            .class(formOf[entry.result])
+                            .children(formLetter[entry.result]),
+                        ),
+                      ),
+                h.span
+                  .class(styles.facts)
+                  .children(`Pairs ${row.wins} W · ${row.losses} L · ${row.ties} T · ${TextKit.plural({ count: row.matches, one: 'match', many: 'matches' })}`),
+                badgeRow(h, model, badgesOf(row, null, null)),
+              ),
               h.span
                 .class(row.matches < provisionalUnder ? styles.ratingYoung : styles.rating)
                 .attr('data-arena-margin', String(Stats.eloMargin(row) ?? ''))
