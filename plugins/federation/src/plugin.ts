@@ -15,6 +15,7 @@ import {
   messagesList,
   messagesSend,
   messagesWatch,
+  StartedBy,
   Thread,
   type ThreadExport,
   threadExportFormat,
@@ -101,7 +102,6 @@ import {
 } from './sharing-contracts.ts'
 import { Records } from './records.ts'
 import { ThreadPages } from '@notrecode/threads/page-merge'
-import { StartedBy } from '@notrecode/threads/started-by'
 import { SharedThread } from './remote-thread-list.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'

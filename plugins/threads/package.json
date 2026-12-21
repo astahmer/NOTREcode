@@ -21,7 +21,6 @@
     "./facts": "./src/facts-contracts.ts",
     "./thread-sections": "./src/thread-sections.ts",
     "./page-merge": "./src/page-merge.ts",
-    "./started-by": "./src/started-by.ts",
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./thread-feed": "./src/ui/thread-feed.ts",

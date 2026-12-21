@@ -3,9 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
-import { type Thread, threadsCreate, threadsList } from '../src/contracts.ts'
+import { StartedBy, type Thread, threadsCreate, threadsList } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
-import { StartedBy } from '../src/started-by.ts'
 import { agent, alice, bob, database } from './harness.ts'
 
 /** A peer installation's own alice: the same id as the local one, another person (PR #82 review). */
