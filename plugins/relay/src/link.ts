@@ -31,8 +31,8 @@ export const PairingLinks = {
       [fields.installation, link.installation],
       [fields.pairing, link.pairing],
       [fields.secret, link.secret],
-      ...(link.thread === undefined ? [] : [[fields.thread, link.thread] as [string, string]]),
     ])
+    if (link.thread !== undefined) params.append(fields.thread, link.thread)
     return `${appUrl.split('#')[0]}#${params.toString()}`
   },
   /** The link fields of a URL or a bare fragment; `None` when any is missing or malformed. */

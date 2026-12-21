@@ -303,7 +303,7 @@ export const devicesRevokeInvited = defineOperation({
  * M58: one phone's request for a thread, asked from that thread's relay link with no invitation. The two words are the
  * code both screens show; the request id is never sent to the phone.
  */
-export const RelayAsk = Schema.Struct({
+const RelayAsk = Schema.Struct({
   id: Schema.String,
   thread: Schema.String,
   role: Schema.Literals(['viewer', 'commenter']),
@@ -320,7 +320,6 @@ export const RelayAsk = Schema.Struct({
    */
   device: Schema.optionalKey(Schema.Struct({ id: Schema.String, guest: Schema.String, expiresAt: Schema.NullOr(Schema.Number) })),
 })
-export type RelayAsk = typeof RelayAsk.Type
 
 /**
  * M58: opens one thread to phones asking through the relay, or closes it, for the invites plugin's `invites.askLink`

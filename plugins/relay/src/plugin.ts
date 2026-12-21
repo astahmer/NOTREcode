@@ -47,7 +47,7 @@ import { askRefusals } from './refusals.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { defaultPortalPacing } from './pace.ts'
 import { terminalQr } from './qr.ts'
-import { type AskRow, deviceGuest, deviceRefusal, holdsInvite, inviteHeld, makeDeviceStore, migrations } from './store.ts'
+import { DeviceRules, type AskRow, makeDeviceStore, migrations } from './store.ts'
 import { devicesSettingsSection } from './ui-metadata.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
@@ -333,7 +333,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (device === undefined) return Verdict.allow
               const now = yield* Clock.currentTimeMillis
 
-              const refusal = deviceRefusal(device, now)
+              const refusal = DeviceRules.refusal(device, now)
               if (refusal === 'revoked') return Verdict.deny('this device was revoked; pair it again with notre pair')
               if (refusal === 'expired')
                 return Verdict.deny("this device's access expired; the owner pairs it again with notre pair (--expires sets the lifetime)")
@@ -482,6 +482,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               message: 'invites.relayGuest returned an unexpected answer',
               hint: 'Retry; if it keeps failing, run `notre doctor`.',
             })
+
           return decoded.value
         })
 
@@ -505,8 +506,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           const decoded = yield* askInvites({ invite: input.invite })
           // One phone per invitation (D122): the host checks again when a phone opens the link, for links minted earlier.
           const now = yield* Clock.currentTimeMillis
-          const holder = (yield* store.byInvites([input.invite])).find(device => holdsInvite(device, now))
-          if (holder !== undefined) return yield* inviteHeld({ invite: input.invite, holder })
+          const holder = (yield* store.byInvites([input.invite])).find(device => DeviceRules.holdsInvite(device, now))
+          if (holder !== undefined) return yield* DeviceRules.inviteHeld({ invite: input.invite, holder })
+
           return { invite: input.invite, ...decoded }
         })
 
@@ -608,7 +610,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
              * Share and `notre invites pending` list the phone anyway, and absent when invitations are not loaded.
              */
             const askSharer = (device: Device, sas: string) => {
-              const guest = deviceGuest(device)
+              const guest = DeviceRules.guest(device)
               if (guest === undefined || device.invite === null || device.invite === undefined) return Effect.void
               return kernel
                 .invokeEncoded('invites.joinRequested', {
@@ -681,7 +683,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * Deny on a phone already decided. Best effort, and nothing when invitations are not loaded.
        */
       const sharerDecided = (device: Device) =>
-        deviceGuest(device) === undefined
+        DeviceRules.guest(device) === undefined
           ? Effect.void
           : Effect.flatMap(Effect.service(Kernel), kernel =>
               kernel.invokeEncoded('invites.joinClosed', { id: device.id }).pipe(
@@ -698,7 +700,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * command that ends it, after the others were tried. The device itself is revoked already.
        */
       const endAddedThreads = (device: Device) =>
-        deviceGuest(device) === undefined
+        DeviceRules.guest(device) === undefined
           ? Effect.void
           : Effect.gen(function* () {
               const kernel = yield* Kernel
@@ -723,7 +725,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * subscription of a guest that may no longer read its thread is not pushed that thread's rows anyway.
        */
       const forgetPush = (device: Device) => {
-        const guest = deviceGuest(device)
+        const guest = DeviceRules.guest(device)
         return guest === undefined
           ? Effect.void
           : Effect.flatMap(Effect.service(Kernel), kernel =>
@@ -751,6 +753,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             expiresAt: row.expiresAt,
           }
           const holder = yield* liveGuestDevice(row.did)
+
           if (holder === undefined) return view
           return { ...view, device: { id: holder.device.id, guest: holder.guest, expiresAt: holder.device.expiresAt } }
         })
@@ -759,8 +762,9 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
       const liveGuestDevice = (did: string) =>
         Effect.gen(function* () {
           const device = yield* store.byDid(did)
-          if (device === undefined || deviceRefusal(device, yield* Clock.currentTimeMillis) !== undefined) return undefined
-          const guest = deviceGuest(device)
+          if (device === undefined || DeviceRules.refusal(device, yield* Clock.currentTimeMillis) !== undefined) return undefined
+
+          const guest = DeviceRules.guest(device)
           return guest === undefined ? undefined : { device, guest }
         })
 
@@ -810,6 +814,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* store.endAsk(parked.ask.id, 'refused')
               return { _tag: 'Refused', reason: askRefusals.closed } as const
             }
+
             return { _tag: 'Parked', id: parked.ask.id } as const
           }).pipe(
             Effect.catchTag('RelayFailure', error =>
@@ -847,7 +852,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         const now = yield* Clock.currentTimeMillis
         const since = yield* Ref.getAndSet(sweptUntil, now)
         const ranOut = (yield* store.list(false)).filter(
-          device => deviceGuest(device) !== undefined && device.expiresAt !== null && device.expiresAt <= now && device.expiresAt > since,
+          device => DeviceRules.guest(device) !== undefined && device.expiresAt !== null && device.expiresAt <= now && device.expiresAt > since,
         )
         yield* Effect.forEach(ranOut, forgetPush, { discard: true })
       }).pipe(Effect.catchCause(cause => Effect.logDebug('relay: the expired guest phone sweep did not run; it tries again', { cause: String(cause) })))
@@ -890,6 +895,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (options.url === undefined) return yield* notConfigured('url')
               if (options.appUrl === undefined) return yield* notConfigured('appUrl')
               yield* store.setAskThread(input)
+
               return { thread: input.thread, open: true, link: askLinkOf(options.appUrl, options.url, input.thread) }
             }),
         }),
@@ -909,6 +915,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               const opened = yield* Effect.forEach(input.threads, thread =>
                 Effect.map(store.askOpener(thread), by => (by === undefined ? [] : [{ thread, link: askLinkOf(appUrl, url, thread), by }])),
               )
+
               return { asks, opened: opened.flat() }
             }),
         }),
@@ -933,6 +940,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 })
                 .pipe(withCrypto)
               const ask = yield* store.ask(input.id)
+
               return { ask: device === undefined || ask === undefined ? null : yield* askView(ask), device: device ?? null }
             }),
         }),
@@ -1019,7 +1027,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                   hint: 'Pair it again with notre pair, confirm its match code, then name it as yours.',
                 })
               // An invitation's guest is somebody else's phone on one thread (D122): it never acts as the owner.
-              if (input.owner && deviceGuest(before) !== undefined)
+              if (input.owner && DeviceRules.guest(before) !== undefined)
                 return yield* new RelayFailure({
                   message: `${before.name} (${before.id}) joined as an invitation’s guest, not as your device`,
                   hint: 'Pair your own phone with `notre devices pair` (no --invite), then name that one as yours.',
@@ -1056,7 +1064,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // A device's calls run as its did (the relay host authenticates its token to it).
               const caller = (yield* CurrentInvocation).participant.id
               const device = yield* store.byDid(caller)
-              if (device === undefined || device.revokedAt !== null || deviceRefusal(device, yield* Clock.currentTimeMillis) === 'expired')
+              if (device === undefined || device.revokedAt !== null || DeviceRules.refusal(device, yield* Clock.currentTimeMillis) === 'expired')
                 return yield* new RelayFailure({
                   message: `${caller} is not a paired device`,
                   hint: 'Call devices.self from a phone paired with notre pair; on this installation use notre devices list.',

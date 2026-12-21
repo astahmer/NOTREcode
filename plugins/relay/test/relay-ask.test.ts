@@ -19,7 +19,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { webAuthPlugin } from '@notrecode/web-auth'
-import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Scope, Stream } from 'effect'
+import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
@@ -113,12 +113,14 @@ const installation = (options: { readonly askTtl?: Duration.Input; readonly serv
         Effect.forkScoped,
       )
       yield* Deferred.await(connected)
+
       return serving
     })
     const serving = options.serve === false ? undefined : yield* serve
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Quarterly launch plan' }).pipe(asRoot)
     const other = yield* kernel.invoke(threadsCreate, { title: 'Payroll' }).pipe(asRoot)
     const status = yield* kernel.invoke(relayStatus, {}).pipe(asRoot)
+
     /** The link a phone would hold for `thread` without anyone opening it to requests: the relay's public fields. */
     const unopened = (id: string) => ({ relay: relay.wsUrl, rendezvous: status.rendezvous, installation: status.installation, thread: id })
     return { kernel, frames, thread, other, unopened, serve, serving }
@@ -137,6 +139,7 @@ const ask = (input: {
     const code = yield* Deferred.make<string>()
     const fiber = yield* askForThread({ ...input, onCode: words => Deferred.succeed(code, words).pipe(Effect.asVoid) }).pipe(Effect.forkScoped)
     const shown = yield* Deferred.await(code).pipe(Effect.raceFirst(Effect.flatMap(Fiber.join(fiber), () => Effect.die('answered before showing a code'))))
+
     return { code: shown, fiber }
   })
 
@@ -266,7 +269,7 @@ describe('asking for a thread through the relay (M58)', () => {
           // The same lifetime as an invitation's phone (D122): seven days at most, and the invitation is its one way out.
           const device = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)
           assert.deepStrictEqual(device?.expose, ['@guest'])
-          assert.isAtMost((device?.expiresAt ?? Number.POSITIVE_INFINITY) - Date.now(), 7 * 86_400_000)
+          assert.isAtMost((device?.expiresAt ?? Number.POSITIVE_INFINITY) - (yield* Clock.currentTimeMillis), 7 * 86_400_000)
           const invitation = (yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).invites.find(
             each => `guest:${each.id}:1` === client.participant.id,
           )
@@ -462,7 +465,7 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
           // What a crash leaves: the request still pending in the database and its row in the sharer's inbox, with no
           // host left to end either (its phone's channel died with the process).
           const sql = yield* SqlClient.SqlClient
-          const at = Date.now()
+          const at = yield* Clock.currentTimeMillis
           yield* sql`INSERT INTO relay_asks (id, thread, role, did, name, code, status, created_at, expires_at)
             VALUES ('ask_left', ${thread.id}, 'viewer', 'did:key:zleft', 'Kim', 'amber-otter', 'pending', ${at}, ${at + 5 * 60_000})`
           yield* kernel
@@ -605,7 +608,8 @@ describe('asking for a thread through the relay, the budget and who hears (M68)'
           )
           const raised = (yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length
           // Past the lifetime of every request above: a time window would let the next ten in and ring the bell again.
-          yield* Effect.sleep('1200 millis')
+          const windowEnds = (yield* Clock.currentTimeMillis) + 1200
+          yield* Clock.currentTimeMillis.pipe(Effect.repeat({ until: at => at >= windowEnds, schedule: Schedule.spaced('50 millis') }))
           const eleventh = yield* ask({ link, role: 'viewer', name: 'Spam 10' })
           assert.strictEqual(yield* refusalOf(eleventh.fiber), askRefusals.busy)
           assert.strictEqual((yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length, raised, 'nothing more is raised')
@@ -802,7 +806,7 @@ describe('one phone reaching several threads (M71)', () => {
           // Each thread is its own invitation, capped at seven days and never outliving the phone.
           const [onSecond] = yield* inviteOn(kernel, other.id)
           assert.strictEqual(onSecond?.role, 'commenter')
-          assert.isAtMost((onSecond?.expiresAt ?? Number.POSITIVE_INFINITY) - Date.now(), 7 * 86_400_000)
+          assert.isAtMost((onSecond?.expiresAt ?? Number.POSITIVE_INFINITY) - (yield* Clock.currentTimeMillis), 7 * 86_400_000)
           assert.isAtMost(onSecond?.expiresAt ?? Number.POSITIVE_INFINITY, live[0]?.expiresAt ?? 0)
           assert.deepStrictEqual(
             onSecond?.joined.map(each => each.participant),

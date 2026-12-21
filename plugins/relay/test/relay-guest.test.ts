@@ -104,6 +104,7 @@ const installation = Effect.gen(function* () {
     const link = PairingLinks.parse(pairing.link)
     if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
     const credentials = yield* pairDevice({ link: link.value, name: 'Bea phone' })
+
     return { pairing, link: link.value, credentials }
   })
   /** A served browser opening the person link Share copied (the code after `#login=`). */

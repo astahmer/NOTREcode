@@ -8,6 +8,7 @@ import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
+import { ChannelError } from '../channel.ts'
 import { askForThread, relayCryptoLayer, type ThreadLink } from '../client.ts'
 import { askRefusals } from '../refusals.ts'
 import { Pairing } from './pairing.ts'
@@ -62,22 +63,12 @@ export const AskMessage = UiSchema.TaggedEnum({
 })
 type AskMessage = typeof AskMessage.Type
 
-const refusalOf = (reason: string): Refusal =>
-  reason === askRefusals.denied
-    ? 'denied'
-    : reason === askRefusals.expired
-      ? 'expired'
-      : reason === askRefusals.closed
-        ? 'closed'
-        : reason === askRefusals.busy
-          ? 'busy'
-          : reason === askRefusals.stopped
-            ? 'stopped'
-            : reason === askRefusals.already
-              ? 'already'
-              : 'other'
+/** The refusals the host words, each read back off its own constant; any other words are `other`. */
+const knownRefusals = ['denied', 'expired', 'closed', 'busy', 'stopped', 'already'] as const
 
-const refusalHeadings: Record<Refusal, string> = {
+const refusalOf = (reason: string): Refusal => knownRefusals.find(each => askRefusals[each] === reason) ?? 'other'
+
+const refusalHeadings = {
   denied: 'Not let in',
   expired: 'Nobody answered',
   closed: 'This link takes no requests',
@@ -86,13 +77,10 @@ const refusalHeadings: Record<Refusal, string> = {
   already: 'Already let in',
   other: 'Not let in',
   '': 'Not let in',
-}
+} satisfies Record<Refusal, string>
 
 /** The installation's `Refused` answer arrives as a `refused` channel failure whose message is the host's own words. */
-const refusalReason = (error: unknown): string | undefined =>
-  typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'ChannelError' && 'reason' in error && error.reason === 'refused'
-    ? String((error as { readonly message?: unknown }).message ?? '')
-    : undefined
+const refusalReason = (error: unknown): string | undefined => (error instanceof ChannelError && error.reason === 'refused' ? error.message : undefined)
 
 /**
  * One request, as a stream: the two words as soon as the handshake fixed them, then how it ended. A stream because the
@@ -253,6 +241,65 @@ const rolePicker = (h: Html.H<AskMessage>, picked: AskedRole) =>
       ),
   })
 
+/** The part of the page that changes with the request: waiting with its two words, approved, refused, or the form. */
+const phaseView = (h: Html.H<AskMessage>, model: typeof Model.Type) => {
+  if (model.phase === 'waiting')
+    return h.section
+      .class(styles.section)
+      .children(
+        h.p.attrs({ id: 'ask-status', role: 'status' }).class(styles.status).children(askedWords(model.role, model.submitted)),
+        h.p.attr('id', 'ask-code').class(styles.code).children(model.code),
+        h.p
+          .class(settingsNote)
+          .children('Their screen shows the same two words: tell them, so they know the request is yours. It ends by itself after five minutes.'),
+      )
+  if (model.phase === 'approved')
+    return h.section.class(styles.section).children(
+      h.p.attrs({ id: 'ask-approved', role: 'status' }).class(styles.approved).children(`Approved. This phone is a guest of the thread as ${model.submitted}.`),
+      Button(h, { props: { type: 'button' }, onPress: AskMessage.Opened() })
+        .attr('id', 'ask-open')
+        .class(buttonClasses.primary)
+        .children('Open the thread'),
+    )
+  if (model.phase === 'refused')
+    return h.section.class(styles.section).children(
+      h.h2.class(styles.heading).children(refusalHeadings[model.refusal]),
+      h.p.attrs({ id: 'ask-refused', role: 'alert' }).class(inlineError).children(model.error),
+      // M63: a phone already let in has nothing to ask; it opens the app with the access it holds.
+      model.refusal === 'already'
+        ? Button(h, { props: { type: 'button' }, onPress: AskMessage.Opened() })
+            .attr('id', 'ask-open')
+            .class(buttonClasses.primary)
+            .children('Open the app')
+        : model.refusal !== 'closed' &&
+            Button(h, { props: { type: 'button' }, onPress: AskMessage.AskedAgain() })
+              .attr('id', 'ask-again')
+              .class(buttonClasses.primary)
+              .children('Ask again'),
+    )
+  return h.form
+    .class(styles.form)
+    .on('submit', AskMessage.Submitted())
+    .children(
+      h.div.class(styles.group).children(
+        h.label.attr('for', 'ask-name').class(styles.label).children('Your name'),
+        h.input
+          .attrs({ type: 'text', id: 'ask-name', autocomplete: 'name', maxlength: '40' })
+          // Locked while the request is sent: it already carries this name.
+          .attr('disabled', model.phase === 'asking' ? '' : undefined)
+          .class(styles.field)
+          .value(model.name)
+          .on('input', ({ value }) => AskMessage.Named({ value })),
+      ),
+      rolePicker(h, model.role),
+      Button(h, { props: { type: 'submit', disabled: model.phase === 'asking' || model.name.trim() === '' } })
+        .attr('id', 'ask-submit')
+        .class(buttonClasses.primary)
+        .children(model.phase === 'asking' ? 'Asking…' : 'Ask'),
+      model.phase === 'failed' && h.p.attrs({ id: 'ask-error', role: 'alert' }).class(inlineError).children(model.error),
+    )
+}
+
 const AskDef = Html.component({ name: 'Ask', props: LinkFields, model: Model, message: AskMessage })
 
 export const AskNoDeps = AskDef.make({
@@ -289,64 +336,7 @@ export const AskNoDeps = AskDef.make({
           .children(
             'The person who shares this thread decides. Once they approve, this phone opens this thread for seven days at most, beside any thread it already opens here.',
           ),
-        model.phase === 'waiting'
-          ? h.section
-              .class(styles.section)
-              .children(
-                h.p.attrs({ id: 'ask-status', role: 'status' }).class(styles.status).children(askedWords(model.role, model.submitted)),
-                h.p.attr('id', 'ask-code').class(styles.code).children(model.code),
-                h.p
-                  .class(settingsNote)
-                  .children('Their screen shows the same two words: tell them, so they know the request is yours. It ends by itself after five minutes.'),
-              )
-          : model.phase === 'approved'
-            ? h.section.class(styles.section).children(
-                h.p
-                  .attrs({ id: 'ask-approved', role: 'status' })
-                  .class(styles.approved)
-                  .children(`Approved. This phone is a guest of the thread as ${model.submitted}.`),
-                Button(h, { props: { type: 'button' }, onPress: AskMessage.Opened() })
-                  .attr('id', 'ask-open')
-                  .class(buttonClasses.primary)
-                  .children('Open the thread'),
-              )
-            : model.phase === 'refused'
-              ? h.section.class(styles.section).children(
-                  h.h2.class(styles.heading).children(refusalHeadings[model.refusal]),
-                  h.p.attrs({ id: 'ask-refused', role: 'alert' }).class(inlineError).children(model.error),
-                  // M63: a phone already let in has nothing to ask; it opens the app with the access it holds.
-                  model.refusal === 'already'
-                    ? Button(h, { props: { type: 'button' }, onPress: AskMessage.Opened() })
-                        .attr('id', 'ask-open')
-                        .class(buttonClasses.primary)
-                        .children('Open the app')
-                    : model.refusal !== 'closed' &&
-                        Button(h, { props: { type: 'button' }, onPress: AskMessage.AskedAgain() })
-                          .attr('id', 'ask-again')
-                          .class(buttonClasses.primary)
-                          .children('Ask again'),
-                )
-              : h.form
-                  .class(styles.form)
-                  .on('submit', AskMessage.Submitted())
-                  .children(
-                    h.div.class(styles.group).children(
-                      h.label.attr('for', 'ask-name').class(styles.label).children('Your name'),
-                      h.input
-                        .attrs({ type: 'text', id: 'ask-name', autocomplete: 'name', maxlength: '40' })
-                        // Locked while the request is sent: it already carries this name.
-                        .attr('disabled', model.phase === 'asking' ? '' : undefined)
-                        .class(styles.field)
-                        .value(model.name)
-                        .on('input', ({ value }) => AskMessage.Named({ value })),
-                    ),
-                    rolePicker(h, model.role),
-                    Button(h, { props: { type: 'submit', disabled: model.phase === 'asking' || model.name.trim() === '' } })
-                      .attr('id', 'ask-submit')
-                      .class(buttonClasses.primary)
-                      .children(model.phase === 'asking' ? 'Asking…' : 'Ask'),
-                    model.phase === 'failed' && h.p.attrs({ id: 'ask-error', role: 'alert' }).class(inlineError).children(model.error),
-                  ),
+        phaseView(h, model),
         h.p.class(settingsNote).children('End-to-end encrypted: the relay forwards ciphertext only, and never learns which thread you asked for.'),
       ),
 })

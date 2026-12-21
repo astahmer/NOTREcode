@@ -18,7 +18,8 @@ const protocolId = 'notrecode-relay/1'
 
 const ChannelErrorReason = Schema.Literals(['handshake', 'tampered', 'replayed', 'refused'])
 
-class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
+/** A relay channel failure: the handshake, a tampered or replayed record, or the installation's refusal. */
+export class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
   reason: ChannelErrorReason,
   message: Schema.String,
   hint: Schema.String,
