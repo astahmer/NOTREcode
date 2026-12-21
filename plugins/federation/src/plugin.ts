@@ -1433,6 +1433,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         // actually loaded here (the draft routes select by id).
         ...threadRoutes.contributions.map(whenLoaded),
         ...threadRoutes.drafts,
+        ...threadRoutes.presence,
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'federation', entries: federationExposures })].map(whenLoaded),
       ]

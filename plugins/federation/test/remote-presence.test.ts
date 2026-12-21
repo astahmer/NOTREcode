@@ -1,0 +1,92 @@
+import { assert, describe, it } from '@effect/vitest'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { builtin } from '@notrecode/runtime'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, Queue, Schema, Stream } from 'effect'
+// The presence plugin, by path: federation routes its operations by id and takes no package dependency on it.
+import { type PresenceView, presenceChanged, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts.ts'
+import { makePresencePlugin } from '../../presence/src/plugin.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
+import { nodeFederationLayer } from '../src/platform.ts'
+import { ResourceIds } from '../src/resources.ts'
+import { startAgentInstallation } from './agent-installation.ts'
+import { as, invocationOf, overTheWire } from './harness.ts'
+
+/**
+ * Multiplayer M49: the shared composer binds once two people watch the thread, so two installations co-editing a draft
+ * must see each other there. Bob, on B, holds a share that lets him write in A's thread: his tab's lease goes to A, which
+ * hosts the thread, and he follows A's view of who is there. A share that only reads keeps bob's lease on B, as before.
+ */
+
+const presenceBuiltin = builtin({
+  id: 'presence',
+  description: 'Presence.',
+  enabledByDefault: true,
+  config: Schema.Struct({}),
+  plugins: () => [makePresencePlugin()],
+})
+
+const startShared = (operations: readonly [string, ...ReadonlyArray<string>]) =>
+  Effect.gen(function* () {
+    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['ready'] }], builtins: [presenceBuiltin] })
+    const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['ready'] }], builtins: [presenceBuiltin] })
+    const alice = yield* a.participant('alice')
+    const bob = yield* b.participant('bob')
+    const thread = yield* a.kernel.invoke(threadsCreate, { title: 'shared composer' }).pipe(as(alice))
+    const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+    const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: [...operations], ttlMs: 3_600_000 }).pipe(as(alice))
+    yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
+    return { a, b, alice, bob, thread, resource }
+  })
+
+const watching = (view: PresenceView): ReadonlyArray<string> => [...new Set(view.watchers.map(watcher => watcher.participant))].sort()
+
+describe('federation: people co-editing a shared thread see each other on its host (multiplayer M49)', () => {
+  it.live(
+    "bob's lease, sent to B, lands on A; his view of the thread is A's, under the resource id; leaving clears it there",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch', 'messages.send'])
+        yield* shared.a.kernel.invoke(presenceWatch, { thread: shared.thread.id, via: 'web', session: 'alice-tab' }).pipe(as(shared.alice))
+
+        const beat = yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        assert.strictEqual(beat.thread, shared.resource, 'B reads the answer under the resource id it knows the thread by')
+        assert.strictEqual(beat.self.participant, shared.bob.id, "the host names the lease with bob's peer identity")
+        assert.deepStrictEqual(watching(beat), [shared.alice.id, shared.bob.id].sort(), 'bob sees alice, who watches on A')
+
+        const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.include(watching(onHost), shared.bob.id, "alice's page on A sees bob, so her composer binds")
+
+        const views = yield* Queue.unbounded<PresenceView>()
+        yield* shared.b.kernel.stream(presenceChanged, { thread: shared.resource }).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(shared.bob)),
+          Stream.runForEach(view => Queue.offer(views, view)),
+          Effect.forkScoped,
+        )
+        const first = yield* Queue.take(views).pipe(Effect.timeout('5 seconds'))
+        assert.strictEqual(first.thread, shared.resource)
+        assert.deepStrictEqual(watching(first), [shared.alice.id, shared.bob.id].sort(), "bob's composer sees two people, so it binds")
+
+        const left = yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(as(shared.bob))
+        assert.isTrue(left.left)
+        assert.strictEqual(left.thread, shared.resource)
+        const after = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.notInclude(watching(after), shared.bob.id, 'leaving on B ends the lease on A')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    "a share that cannot write keeps bob's lease on B, as before: the host never hears of it",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch'])
+        const beat = yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        assert.deepStrictEqual(watching(beat), [shared.bob.id], "B's own lease, alone")
+        const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.notInclude(watching(onHost), shared.bob.id)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+})

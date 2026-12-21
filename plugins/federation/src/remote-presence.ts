@@ -1,0 +1,138 @@
+import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
+import type { OperationDenied } from '@notrecode/kernel/errors'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
+import type { AnyOperation } from '@notrecode/kernel/operation'
+import { Effect, Option, Schema, Stream } from 'effect'
+import { InvalidRecord } from './errors.ts'
+import type { PeerError } from './peer-contracts.ts'
+import type { Json } from './redaction.ts'
+import type { ForwardedThreadCall } from './remote-thread-contracts.ts'
+import { ResourceIds } from './resources.ts'
+
+/**
+ * Multiplayer M49: the shared composer binds once two people watch the thread, so people co-editing the draft of a thread
+ * shared across installations must see each other where the draft lives. A person whose share lets them write there
+ * keeps their tab's lease on the installation hosting the thread and follows that installation's view of who is
+ * there; everyone else (a share that only reads, an agent, a service) keeps the lease here, as before. Selected by
+ * operation id: federation takes no dependency on the presence plugin, and an installation without it routes nothing.
+ */
+
+/** The lease a tab keeps and ends (`peers.thread.act`, the send grant) and the view it follows (`peers.thread.watch`). */
+export const presenceLeaseOperations: ReadonlySet<string> = new Set(['presence.watch', 'presence.leave'])
+export const presenceFollowOperation = 'presence.changed'
+export const presenceThreadOperations: ReadonlySet<string> = new Set([...presenceLeaseOperations, presenceFollowOperation])
+
+const ThreadInput = Schema.Struct({ thread: Schema.String })
+const decodeThreadInput = Schema.decodeUnknownOption(ThreadInput)
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
+
+/** A host presence answer in this installation's terms: the thread is the resource id, never the host's own id. */
+export const presenceInResourceTerms = (json: Json, resource: string): Json => {
+  const fields = Option.getOrUndefined(decodeJsonObject(json))
+  if (fields === undefined || fields['thread'] !== ResourceIds.parse(resource)?.thread) return json
+  return { ...fields, thread: resource }
+}
+
+export interface PresenceRouteOptions {
+  readonly routeOf: (resource: string) => Effect.Effect<'local' | 'remote'>
+  /** Whether the caller holds a share of the thread that lets them write in it and follow it live. */
+  readonly coEditor: (resource: string) => Effect.Effect<boolean, never, Kernel>
+  readonly callPeer: (call: ForwardedThreadCall) => Effect.Effect<Json, PeerError | OperationDenied, Kernel>
+  readonly watchPeer: (call: ForwardedThreadCall) => Effect.Effect<Stream.Stream<Json, PeerError | OperationDenied, Kernel>, never, Kernel>
+}
+
+/** The routes for one installation: an around per presence operation of a thread, ahead of the local plugin's impl. */
+export const remotePresenceContributions = (options: PresenceRouteOptions): ReadonlyArray<EachContribution> => {
+  /** The resource a call routes to, or undefined to keep it here. */
+  const resourceOf = (input: unknown): Effect.Effect<string | undefined, never, Kernel> =>
+    Effect.gen(function* () {
+      const thread = Option.getOrUndefined(decodeThreadInput(input))?.thread
+      if (thread === undefined || (yield* options.routeOf(thread)) !== 'remote') return undefined
+      return (yield* options.coEditor(thread)) ? thread : undefined
+    })
+
+  /**
+   * A peer failure as the presence operation's own error: the host's typed one when it sent one, a storage failure
+   * naming the host otherwise. A refusal stays the caller's own kernel error.
+   */
+  const failureOf = (operation: AnyOperation) => {
+    const decode = operation.error === undefined ? undefined : Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))
+    const typed = (value: unknown): unknown => (decode === undefined ? undefined : Option.getOrUndefined(decode(value)))
+    return (error: PeerError | OperationDenied): unknown => {
+      if (error._tag === 'OperationDenied') return error
+      const sent = error._tag === 'PeerCallFailed' ? typed(error.error) : undefined
+      return (
+        sent ??
+        typed({
+          _tag: 'PresenceStorageFailure',
+          message: `${operation.id} could not be answered by the installation hosting the thread (${error._tag})`,
+          hint: 'check that the owner installation is running and shares this thread with you (`notre threads remote list`), then retry',
+        }) ??
+        error
+      )
+    }
+  }
+
+  const decodeOutput = (operation: AnyOperation) => {
+    const decode = Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))
+    return (json: Json) =>
+      decode(json).pipe(
+        Effect.mapError(error =>
+          failureOf(operation)(
+            new InvalidRecord({
+              reason: `the host answered ${operation.id} with a value this installation cannot read: ${error.message}`,
+              hint: 'both installations must run the same presence contract; update the lagging one',
+            }),
+          ),
+        ),
+      )
+  }
+
+  const encodeInput = (operation: AnyOperation, input: unknown): Json => Schema.encodeSync(Schema.toCodecJson(operation.input))(input) as Json
+
+  return [
+    contributeEach({
+      select: operation => presenceThreadOperations.has(operation.id),
+      build: operation => {
+        const call = (resource: string, input: unknown): ForwardedThreadCall => ({
+          thread: resource,
+          operation: operation.id,
+          input: encodeInput(operation, input),
+        })
+        if (operation.kind === 'subscription')
+          return {
+            phase: 'around',
+            name: `remote-${operation.id}`,
+            band: 'outermost',
+            wrap: next => input =>
+              Stream.unwrap(
+                Effect.gen(function* () {
+                  const resource = yield* resourceOf(input)
+                  // The kernel hands a subscription's around a stream; `Next` covers both kinds.
+                  if (resource === undefined) return next(input) as Stream.Stream<unknown, unknown, Kernel>
+                  const stream = yield* options.watchPeer(call(resource, input))
+                  return stream.pipe(
+                    Stream.mapError(failureOf(operation)),
+                    Stream.map(json => presenceInResourceTerms(json, resource)),
+                    Stream.mapEffect(decodeOutput(operation)),
+                  )
+                }),
+              ),
+          }
+        return {
+          phase: 'around',
+          name: `remote-${operation.id}`,
+          band: 'outermost',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const resource = yield* resourceOf(input)
+              if (resource === undefined) return yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
+              const answer = yield* options.callPeer(call(resource, input)).pipe(Effect.mapError(failureOf(operation)))
+              return yield* decodeOutput(operation)(presenceInResourceTerms(answer, resource))
+            }),
+        }
+      },
+    }),
+  ]
+}

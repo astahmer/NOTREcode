@@ -27,6 +27,7 @@ import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
 import { draftKeyedOperations, draftThreadOperation, remoteDraftContributions } from './remote-drafts.ts'
+import { presenceFollowOperation, presenceLeaseOperations, presenceThreadOperations, remotePresenceContributions } from './remote-presence.ts'
 import { RemoteRunIds } from './remote-run-ids.ts'
 import {
   type ForwardedThreadCall,
@@ -44,10 +45,24 @@ import type { FederationStore } from './store.ts'
 const threadKeyedOperations = new Set([runsList.id, agentEvents.id, threadsExport.id])
 
 /** Operations whose input names the thread in its own `thread` field, so the host rewrites it and runs the call as-is. */
-const threadFieldOperations = new Set([threadsRename.id, threadsArchive.id, threadsUnarchive.id, threadsArchiveHolds.id, presenceGet.id, draftThreadOperation])
+const threadFieldOperations = new Set([
+  threadsRename.id,
+  threadsArchive.id,
+  threadsUnarchive.id,
+  threadsArchiveHolds.id,
+  presenceGet.id,
+  draftThreadOperation,
+  ...presenceThreadOperations,
+])
 
 /** Draft operations a peer sends for writing in the composer (M49): they ride the send grant, like a message would. */
 const draftWrites = new Set(['drafts.open', 'drafts.update', 'drafts.cursor', 'drafts.claim'])
+
+/**
+ * The share a person needs for their tab's lease to live on the host (M49): writing in the thread, the composer being
+ * the reason, and following it live. Anyone else keeps the lease here, as before.
+ */
+const coEditingOperations = ['messages.send', 'messages.watch'] as const
 
 /** The runs journal's own page size when a caller names none (`runs.list`). */
 const defaultRunsPageSize = 100
@@ -195,7 +210,11 @@ export const remoteThreadRoutes = (options: {
   readonly self: KeyIdentity
   readonly store: FederationStore
   readonly deps: FederationDeps
-}): { readonly contributions: ReadonlyArray<Contribution>; readonly drafts: ReadonlyArray<EachContribution> } => {
+}): {
+  readonly contributions: ReadonlyArray<Contribution>
+  readonly drafts: ReadonlyArray<EachContribution>
+  readonly presence: ReadonlyArray<EachContribution>
+} => {
   const { self, store, deps } = options
 
   /** An inner failure keeps its kernel shape (a denial stays a denial); a domain one travels as the peer's typed error. */
@@ -322,7 +341,8 @@ export const remoteThreadRoutes = (options: {
     })
 
   const peerOperationOf = (operation: string): string => {
-    if (draftWrites.has(operation)) return peersThreadAct.id
+    if (draftWrites.has(operation) || presenceLeaseOperations.has(operation)) return peersThreadAct.id
+    if (operation === presenceFollowOperation) return peersThreadWatch.id
     switch (operation) {
       case runsApprove.id:
       case runsReject.id:
@@ -694,5 +714,18 @@ export const remoteThreadRoutes = (options: {
     }),
   ]
 
-  return { contributions, drafts: remoteDraftContributions({ routeOf, callPeer, watchPeer }) }
+  /** The caller holds a share of the thread that lets them write in it and follow it live; a lookup failure reads as no. */
+  const coEditor = (resource: string): Effect.Effect<boolean, never, Kernel> =>
+    Effect.gen(function* () {
+      const invocation = yield* Effect.serviceOption(CurrentInvocation)
+      if (Option.isNone(invocation) || invocation.value.participant.kind !== 'human') return false
+      const held = yield* store.heldCapability({ resource, grantee: invocation.value.participant.id }).pipe(Effect.orElseSucceed(() => undefined))
+      return held !== undefined && coEditingOperations.every(operation => held.capability.operations.includes(operation))
+    })
+
+  return {
+    contributions,
+    drafts: remoteDraftContributions({ routeOf, callPeer, watchPeer }),
+    presence: remotePresenceContributions({ routeOf, coEditor, callPeer, watchPeer }),
+  }
 }

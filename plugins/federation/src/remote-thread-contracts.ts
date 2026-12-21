@@ -39,8 +39,8 @@ export const peersThreadWatch = defineOperation({
   id: 'peers.thread.watch',
   kind: 'subscription',
   description:
-    'Streams a shared thread from the installation hosting it: the lifecycle and activity events of runs.watch and the live progress of agent.events, and the live edits and carets of its composer draft (drafts.watch), as JSON elements. Internal: a peer calls it, and its grant needs messages.watch on the thread.',
-  input: forward(['runs.watch', 'agent.events', 'drafts.watch']),
+    'Streams a shared thread from the installation hosting it: the lifecycle and activity events of runs.watch and the live progress of agent.events, the live edits and carets of its composer draft (drafts.watch), and who watches it there (presence.changed), as JSON elements. Internal: a peer calls it, and its grant needs messages.watch on the thread.',
+  input: forward(['runs.watch', 'agent.events', 'drafts.watch', 'presence.changed']),
   output: Schema.Json,
   error: PeerError,
 })
@@ -49,8 +49,8 @@ export const peersThreadAct = defineOperation({
   id: 'peers.thread.act',
   kind: 'mutation',
   description:
-    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), and opens, edits, moves a caret in or claims a send of its composer draft (drafts.open, drafts.update, drafts.cursor, drafts.claim), as the peer participant, so the host’s own membership, budget and approval guards decide. The run or the draft must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
-  input: forward(['agent.steer', 'agent.interrupt', 'drafts.open', 'drafts.update', 'drafts.cursor', 'drafts.claim']),
+    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), opens, edits, moves a caret in or claims a send of its composer draft (drafts.open, drafts.update, drafts.cursor, drafts.claim), and keeps or ends the peer’s presence lease on it (presence.watch, presence.leave), as the peer participant, so the host’s own membership, budget and approval guards decide. The run or the draft must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
+  input: forward(['agent.steer', 'agent.interrupt', 'drafts.open', 'drafts.update', 'drafts.cursor', 'drafts.claim', 'presence.watch', 'presence.leave']),
   output: Schema.Json,
   error: PeerError,
 })
