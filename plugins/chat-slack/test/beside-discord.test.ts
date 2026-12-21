@@ -5,6 +5,7 @@ import type { ChatHandlers, ChatInbound } from '@notrecode/chat-bridge/contracts
 import { type HubSql, makeRelayPeer, makeRoutedHub, Router } from '@notrecode/chat-discord/contracts'
 import { Effect, Layer, Queue, Redacted, Schedule, Scope } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { TestClock } from 'effect/testing'
 import { discordAdapter } from '../../chat-discord/src/adapter.ts'
 import { fakeGateway, messageCreate } from '../../chat-discord/test/fake-gateway.ts'
 import { fakeChannel as fakeDiscordChannel, fakeDiscord, testInstance } from '../../chat-discord/test/fake-rest.ts'
@@ -295,5 +296,95 @@ describe('Slack routed beside Discord on one installation (M70)', () => {
         assert.strictEqual(watches, 1, 'one refused watch for both platforms, not one per platform')
       }),
     ),
+  )
+
+  it.effect('an offline peer’s Discord thread and Slack mirror each wait, then move to the hub, each told on its own platform', () =>
+    Effect.gen(function* () {
+      const sql = database()
+      const said: Array<{ readonly platform: string; readonly place: string; readonly line: string }> = []
+      const hub = yield* makeRoutedHub({
+        options: { sql, server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs: 10_000, tickMs: 100, failoverMs: 60_000 },
+        platforms: ['discord', 'slack'],
+      })
+      for (const platform of ['discord', 'slack'] as const) {
+        yield* hub.register(platform, {
+          say: (place, line) => Effect.sync(() => void said.push({ platform, place, line })),
+          movedUrl: () => `${platform}-url`,
+        })
+      }
+      const onDiscord = yield* recorder({ place: 'thread-hub', guild: 'guild-1' })
+      const onSlack = yield* recorder({ place: hubSlackMirror, guild: fakeTeam })
+      // The hub bridges a channel on each platform, which makes it a server a stranded conversation can move to.
+      yield* Effect.forkChild(
+        hub.run('discord', { handlers: onDiscord.handlers, places: Effect.succeed([{ place: 'channel-1', guild: 'guild-1', kind: 'channel' as const }]) }),
+      )
+      yield* Effect.forkChild(
+        hub.run('slack', { handlers: onSlack.handlers, places: Effect.succeed([{ place: fakeChannel, guild: fakeTeam, kind: 'channel' as const }]) }),
+      )
+      yield* TestClock.adjust(10)
+      const watch = yield* hub.serve({
+        method: 'POST',
+        path: '/relay',
+        query: {},
+        authorization: `Bearer ${relayToken}`,
+        body: JSON.stringify({
+          _tag: 'Watch',
+          bot: 'bot-1',
+          server: 'peer',
+          priority: 5,
+          places: [
+            { place: peerSlackMirror, guild: fakeTeam, kind: 'mirror', platform: 'slack' },
+            { place: 'thread-peer', guild: 'guild-1', kind: 'mirror', platform: 'discord' },
+          ],
+        }),
+      })
+      assert.strictEqual(watch.status, 200)
+
+      // The peer goes quiet past its presence window; a reply on each platform waits for it.
+      yield* TestClock.adjust(20_000)
+      const slackReply: ChatInbound = {
+        id: `${fakeChannel}/1690000003.000100`,
+        place: peerSlackMirror,
+        guild: fakeTeam,
+        authorId: 'U0ADA',
+        authorName: 'ada',
+        text: 'on Slack',
+      }
+      const discordReply: ChatInbound = { id: '901', place: 'thread-peer', guild: 'guild-1', authorId: 'u-1', authorName: 'ada', text: 'on Discord' }
+      yield* hub.message('slack', slackReply, () => Effect.die('the reply belongs to the peer'))
+      yield* hub.message('discord', discordReply, () => Effect.die('the reply belongs to the peer'))
+      assert.deepStrictEqual(
+        said.map(each => [each.platform, each.place]),
+        [
+          ['slack', peerSlackMirror],
+          ['discord', 'thread-peer'],
+        ],
+        'each waiting line goes to the conversation on its own platform',
+      )
+
+      // Past the failover window both move to the hub, each handed to its own platform's listener with its own link.
+      yield* TestClock.adjust(70_000)
+      // The tick that runs after the window closed is the one that moves them.
+      yield* TestClock.adjust(1_000)
+      const moved = said.slice(2)
+      assert.sameDeepMembers(
+        moved.map(each => [each.platform, each.place]),
+        [
+          ['slack', peerSlackMirror],
+          ['discord', 'thread-peer'],
+        ],
+      )
+      for (const each of moved) assert.include(each.line, 'moved to another NOTREcode server')
+      assert.deepStrictEqual(yield* onSlack.next, { ...slackReply, moved: { url: 'slack-url' } })
+      assert.deepStrictEqual(yield* onDiscord.next, { ...discordReply, moved: { url: 'discord-url' } })
+      const owners = sql.db
+        .prepare('SELECT place, server FROM routed_owners ORDER BY place')
+        .all()
+        .map(row => [String(row['place']), String(row['server'])])
+      assert.deepStrictEqual(owners, [
+        [`slack:${peerSlackMirror}`, 'hub'],
+        ['thread-peer', 'hub'],
+      ])
+    }),
   )
 })
