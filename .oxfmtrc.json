@@ -11,6 +11,7 @@
     "plugins/*/src/vendor/**",
     ".notrecode/evals/fixtures/**",
     "apps/cli/src/exposed/builtin-operations.gen.ts",
+    "apps/cli/src/exposed/builtin-placements.gen.ts",
     "verification/features/generated.json",
     "plugins/plugin-manager/src/marketplace.gen.json",
     "apps/web/src/web/lent-members.gen.ts",

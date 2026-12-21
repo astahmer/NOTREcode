@@ -25,6 +25,8 @@ export const surfaceFiles = [
   'packages/runtime/src/http-mounts.gen.ts',
 ] as const
 export const cliExposedFile = 'apps/cli/src/exposed/builtin-operations.gen.ts'
+/** The pre-boot guard's slice of the exposed snapshot, written beside it so a typed command never loads the whole table. */
+export const cliPlacementsFile = 'apps/cli/src/exposed/builtin-placements.gen.ts'
 export const pluginLoadersFile = 'packages/runtime/src/plugin-loaders.gen.ts'
 export const contractLoadersFile = 'apps/cli/src/contract-loaders.gen.ts'
 export const marketplaceFile = 'plugins/plugin-manager/src/marketplace.gen.json'
@@ -40,6 +42,7 @@ export const generatedPaths: ReadonlyArray<string> = [
   ...pluginIslandFiles,
   ...surfaceFiles,
   cliExposedFile,
+  cliPlacementsFile,
   pluginLoadersFile,
   contractLoadersFile,
   marketplaceFile,
