@@ -80,6 +80,8 @@ const program = Effect.gen(function* () {
   if (map === undefined) return yield* Effect.die('--map is required')
   const records = yield* TestSelectCore.foldRecords({ cwd: root, texts: [yield* fs.readFileString(map)] })
   const coverage = yield* TestSelectCore.coverageOf(root)
+  // The same run's read trace, as a gate has it: a test that opens a changed file is selected for that, not carried.
+  const traces = yield* TestSelectCore.tracedReads(root)
   if (Option.isNone(coverage) || Option.isNone(records)) return yield* Effect.die('no record or no coverage in this checkout')
   const covered = new Set(coverage.value.keys())
   const durations = new Map<string, number>()
@@ -117,7 +119,7 @@ const program = Effect.gen(function* () {
         root,
         changes: [...after.keys()].map(path => ({ status: 'M', path })),
         records,
-        traces: Option.none(),
+        traces,
         universe: Effect.succeed(universe),
         text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')),
         after: file => (after.has(file) ? Effect.succeed(Option.fromUndefinedOr(after.get(file))) : Effect.option(fs.readFileString(`${root}/${file}`))),

@@ -61,7 +61,13 @@ const record = JSON.stringify({
   },
 })
 
-const answerFor = (input: { readonly after: string; readonly coverage: FileCoverage | undefined; readonly helperAfter?: string }) =>
+/** The read trace of the same recording run: the test opened no file. */
+const traces = TestSelectCore.foldTraces({
+  merged: Option.some(JSON.stringify({ version: 1, files: { 'src/a.test.ts': { read: [], listed: [], probed: [] } } })),
+  files: [],
+})
+
+const answerFor = (input: { readonly after: string; readonly coverage: FileCoverage | undefined; readonly helperAfter?: string; readonly traced?: boolean }) =>
   Effect.gen(function* () {
     const records = yield* TestSelectCore.foldRecords({ cwd: root, texts: [record] })
     const head = new Map([
@@ -72,7 +78,7 @@ const answerFor = (input: { readonly after: string; readonly coverage: FileCover
       root,
       changes: [{ status: 'M', path: 'src/a.ts' }],
       records,
-      traces: Option.none(),
+      traces: input.traced === false ? Option.none() : traces,
       universe: Effect.succeed(['src/a.test.ts']),
       text: () => Effect.succeed(''),
       after: file => Effect.succeed(Option.fromUndefinedOr(head.get(file))),
@@ -143,9 +149,12 @@ describe('function-level carry', () => {
     }),
   )
 
-  it.effect('a failed recording, a missing one, or a moved module it saw only whole carries nothing', () =>
+  it.effect('a failed recording, a missing one, a moved module it saw only whole, or no read trace carries nothing', () =>
     Effect.gen(function* () {
       const edit = before.replace('+ 1', '+ 2')
+      // Without the trace, a file the test opens (not imports) could have changed and nothing would select it otherwise.
+      const untraced = yield* answerFor({ after: edit, coverage: observed(before, ['@used:0']), traced: false })
+      expect(untraced._tag === 'Selected' && untraced.files).toStrictEqual(['src/a.test.ts'])
       const failed = yield* answerFor({ after: edit, coverage: { ...observed(before, ['@used:0']), passed: false } })
       const missing = yield* answerFor({ after: edit, coverage: undefined })
       const opaque = yield* answerFor({ after: edit, coverage: observed(before, ['@used:0']), helperAfter: 'export const helper = 2\n' })

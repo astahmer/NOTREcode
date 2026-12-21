@@ -1233,8 +1233,10 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const { unrecorded } = selectedAll
   // Land's carry at the granularity of functions: a file only an import selected, whose recorded run executed none of
   // the code that moved, keeps its pass.
+  // Only beside a read trace: the import record cannot see a file a test opens (a generated file it compares), and the
+  // trace is what selects that test for another reason than its imports, which keeps it out of the carry.
   const carried =
-    input.coverage !== undefined && Option.isSome(input.coverage)
+    input.coverage !== undefined && Option.isSome(input.coverage) && Option.isSome(traced)
       ? yield* carriedOf({ why: selectedAll.why, coverage: input.coverage.value, after: input.after })
       : []
 
@@ -1379,6 +1381,7 @@ export class TestSelectCore {
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces
   static readonly coverageOf = coverageOf
+  static readonly tracedReads = tracedReads
   static readonly parseJj = parseJj
 }
 
