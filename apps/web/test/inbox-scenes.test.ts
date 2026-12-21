@@ -44,9 +44,13 @@ describe('the Inbox from its scenes', () => {
         'inbox-error error desktop',
         'inbox-populated populated desktop',
         'inbox-phone phone phone',
+        'inbox-email-populated populated desktop',
+        'inbox-email-phone phone phone',
       ],
     )
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/inbox/ui/scenes.ts', scenes }]), [
+      'inbox-email-phone',
+      'inbox-email-populated',
       'inbox-empty',
       'inbox-error',
       'inbox-loading',
