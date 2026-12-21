@@ -26,6 +26,7 @@ import {
 } from './contracts.ts'
 import { summaryOf } from './summary.ts'
 import { headerChip, settingsSection } from './ui-metadata.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /**
  * Multiplayer reads, never stores. Every row comes from the operation of the plugin that owns it (shareLinks.list,
@@ -201,7 +202,7 @@ interface Caller {
 
 const callerOf = Effect.gen(function* () {
   const invocation = yield* CurrentInvocation
-  if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
+  if (isGuestSubject(invocation.participant.id)) return yield* forbiddenGuest()
   const rooted = yield* callerRootedAtOwner
   const grant = yield* CallerGrant
   const me = yield* read('members.me', {}, decodeMembersMe)
@@ -589,7 +590,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
       const summary = (input: typeof multiplayerSummary.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
+          if (isGuestSubject(invocation.participant.id)) return yield* forbiddenGuest()
           const at = yield* now
           const [access, invites, links, origin, publicUrl] = yield* Effect.all(
             [

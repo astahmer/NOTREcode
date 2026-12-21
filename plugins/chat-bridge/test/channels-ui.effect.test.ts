@@ -5,7 +5,7 @@ import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { ChatChannel } from '../src/contracts.ts'
-import { AddChannels, ChannelsMessage, ChannelsNoDeps, LoadAvailable, LoadChannels, RemoveChannel, SetChannel } from '../src/ui/channels.ts'
+import { AddChannels, ChannelsMessage, ChannelsNoDeps, LoadAvailable, LoadChannels, RemoveChannel, SetChannel, SetThreadGuests } from '../src/ui/channels.ts'
 import { chatBridgeSettingsSection } from '../src/ui-metadata.ts'
 
 const channel = (input: Partial<ChatChannel> & { readonly channel: string; readonly name: string }): ChatChannel => ({
@@ -96,6 +96,40 @@ describe('Settings › Chat bridge', () => {
       s.expectExact(RemoveChannel.make({ channel: 'c-2' }))
       s.resolve(RemoveChannel, ChannelsMessage.Changed({ channels: [configured] }))
       s.expect(Locator.attr('data-chat-channel', 'c-2')).toBeAbsent()
+    }),
+  )
+
+  it.effect('Discord guests lists the mirrored threads with the same switch as their card; a thread the person may not change shows only its setting', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ChannelsNoDeps, {})
+      s.resolve(
+        LoadChannels,
+        ChannelsMessage.Loaded({
+          channels: [configured],
+          profiles: [],
+          available: null,
+          guests: [
+            { thread: 't1', name: 'Parser bug', guests: 'off', switchable: true },
+            { thread: 't2', name: 'Release notes', guests: 'comment', switchable: false },
+          ],
+        }),
+      )
+      const first = Locator.attr('data-chat-guest-thread', 't1')
+      s.expect(Locator.inside(first, Locator.attr('data-chat-guests-pick', 'off'))).toHaveAttribute('aria-checked', 'true')
+      s.expect(Locator.inside(Locator.attr('data-chat-guest-thread', 't2'), Locator.attr('data-chat-guests-pick', 'off'))).toBeAbsent()
+      s.expect(Locator.attr('data-chat-guest-thread', 't2')).toHaveText(/comment here as guests/u)
+      s.click(Locator.inside(first, Locator.attr('data-chat-guests-pick', 'comment')))
+      s.expectExact(SetThreadGuests.make({ thread: 't1', rights: 'comment' }))
+      s.resolve(SetThreadGuests, ChannelsMessage.GuestsChanged({ thread: 't1', rights: 'comment' }))
+      s.expect(Locator.inside(first, Locator.attr('data-chat-guests-pick', 'comment'))).toHaveAttribute('aria-checked', 'true')
+    }),
+  )
+
+  it.effect('draws no Discord guests section when no mirrored thread has guests this person could see or change', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ChannelsNoDeps, {})
+      s.resolve(LoadChannels, ChannelsMessage.Loaded({ channels: [configured], profiles: [], available: null, guests: [] }))
+      s.expect(Locator.attr('data-chat-guest-threads', '')).toBeAbsent()
     }),
   )
 })

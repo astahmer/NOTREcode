@@ -1,0 +1,192 @@
+import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { chatBridgeBind, chatBridgeGuests, chatBridgeLinksPlan, chatBridgeLinksVerdict, chatBridgeThread } from '../src/index.ts'
+import { messagesOf, type Recording, serving, session, textOf } from './harness.ts'
+
+/**
+ * Multiplayer M50: the follow-ups to Discord guests (M45, D116). A guest reads as their Discord name, never their raw
+ * id; narrowing the thread's setting narrows the guests already in; a revoked guest is told once per period, not on
+ * every post; the links tools are decided by the members guard like any other work on the thread; and the thread state
+ * says whether this caller may flip the switch, so a card offers it only to who may share.
+ */
+const timeout = 25_000
+const owner = 'discord-owner'
+const stranger = '998877665544'
+const guest = `bridge:discord:${stranger}`
+
+const say = (chat: Recording, input: { readonly id: string; readonly author: string; readonly name?: string; readonly text: string }) =>
+  chat.say({ id: input.id, place: 'place-1', guild: 'guild-1', authorId: input.author, authorName: input.name ?? input.author, text: input.text })
+
+const Grants = Schema.Struct({ grants: Schema.Array(Schema.Struct({ participant: Schema.String, rights: Schema.Array(Schema.String) })) })
+const grantsOf = (kernel: KernelShape, thread: string) =>
+  Effect.map(kernel.invokeEncoded('threads.access', { thread }), Schema.decodeUnknownSync(Grants)).pipe(
+    Effect.map(access => access.grants.map(grant => [grant.participant, [...grant.rights]] as const)),
+  )
+
+const Comments = Schema.Struct({ comments: Schema.Array(Schema.Struct({ text: Schema.String, author: Schema.Struct({ id: Schema.String }) })) })
+const commentsOf = (kernel: KernelShape, thread: string) =>
+  Effect.map(kernel.invokeEncoded('comments.list', { thread }), Schema.decodeUnknownSync(Comments)).pipe(Effect.map(list => list.comments))
+
+const Profile = Schema.Struct({ name: Schema.String })
+const nameOf = (kernel: KernelShape, participant: string) =>
+  Effect.map(kernel.invokeEncoded('participants.get', { participant }), each => Schema.decodeUnknownSync(Profile)(each).name)
+
+/** Retries until `check` holds: a guest's post lands through the listener's fiber, after `say` returned. */
+const eventually = <A, E, R>(effect: Effect.Effect<A, E, R>, check: (value: A) => boolean) =>
+  effect.pipe(Effect.filterOrFail(check), Effect.retry({ times: 80 }), Effect.delay('50 millis'), Effect.timeout('6 seconds'))
+
+const bound = Effect.fnUntraced(function* (kernel: KernelShape, chat: Recording) {
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'Discord guests' })
+  yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
+  yield* chat.nextPost
+
+  return thread.id
+})
+
+const as = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: id })
+
+describe('Discord guests, the M50 follow-ups', () => {
+  it.live(
+    'a guest reads as their Discord display name, and a new display name follows them; the raw id is never their name',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          assert.strictEqual(yield* nameOf(kernel, guest), 'Discord guest', 'before the bridge knows them, no raw id either')
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm1', author: stranger, name: 'Ada Lovelace', text: 'hello' })
+          yield* chat.nextPost
+          assert.strictEqual(yield* nameOf(kernel, guest), 'Ada Lovelace')
+          const asked = (yield* messagesOf(kernel, thread)).find(message => textOf(message).includes('hello'))
+          assert.strictEqual(asked?.author.id, guest)
+          yield* say(chat, { id: 'm2', author: stranger, name: 'Ada L.', text: 'again' })
+          yield* chat.nextPost
+          assert.strictEqual(yield* nameOf(kernel, guest), 'Ada L.', 'a renamed Discord account is renamed here')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'moving the setting from queue to comment demotes a guest already admitted with queue: their next post is a comment',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm1', author: stranger, text: 'first, queued' })
+          yield* chat.nextPost
+          assert.deepStrictEqual(yield* grantsOf(kernel, thread), [[guest, ['read', 'queue']]])
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'comment' })
+          assert.deepStrictEqual(yield* grantsOf(kernel, thread), [[guest, ['read', 'comment']]], 'the share itself narrowed')
+          const before = (yield* messagesOf(kernel, thread)).length
+          yield* say(chat, { id: 'm2', author: stranger, text: 'second, a comment now' })
+          const comments = yield* eventually(commentsOf(kernel, thread), list => list.length > 0)
+          assert.deepStrictEqual(
+            comments.map(comment => [comment.author.id, comment.text]),
+            [[guest, 'second, a comment now']],
+          )
+          assert.lengthOf(yield* messagesOf(kernel, thread), before, 'nothing more was queued for the agent')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'narrowing the setting never mints a share the owner revoked',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm1', author: stranger, text: 'first' })
+          yield* chat.nextPost
+          yield* kernel.invokeEncoded('threads.unshare', { thread, with: guest })
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'comment' })
+          assert.deepStrictEqual(yield* grantsOf(kernel, thread), [])
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'a revoked guest reads the refusal once per period, not on every post',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm1', author: stranger, text: 'first' })
+          yield* chat.nextPost
+          yield* kernel.invokeEncoded('threads.unshare', { thread, with: guest })
+          yield* say(chat, { id: 'm2', author: stranger, text: 'second' })
+          assert.include((yield* chat.nextPost).text, 'not admitted')
+          yield* say(chat, { id: 'm3', author: stranger, text: 'third' })
+          yield* say(chat, { id: 'm4', author: stranger, text: 'fourth' })
+          yield* say(chat, { id: 'm5', author: owner, text: 'owner asks' })
+          // Posts are handled in order: had the third or fourth been refused aloud, that line would come first.
+          assert.include((yield* chat.nextPost).text, 'parser fixed')
+          assert.lengthOf(
+            chat.posts.filter(post => post.text.includes('not admitted')),
+            1,
+          )
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'the thread state says who may flip the guests switch: the sharer yes; a viewer, and a home with sharing off, no',
+    () =>
+      Effect.gen(function* () {
+        yield* session({ sharing: true }, ({ kernel, chat }) =>
+          Effect.gen(function* () {
+            const thread = yield* bound(kernel, chat)
+            assert.isTrue((yield* kernel.invoke(chatBridgeThread, { thread })).guestsSwitch)
+            yield* kernel.invokeEncoded('orgs.create', { id: 'acme' }).pipe(as('local'))
+            yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'lee', role: 'viewer' }).pipe(as('local'))
+            assert.isTrue((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('local'))).guestsSwitch)
+            assert.isFalse((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('lee'))).guestsSwitch)
+          }),
+        )
+        yield* session({}, ({ kernel, chat }) =>
+          Effect.gen(function* () {
+            const thread = yield* bound(kernel, chat)
+            assert.isFalse((yield* kernel.invoke(chatBridgeThread, { thread })).guestsSwitch, 'nothing would confine a guest')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'with an organization, a viewer may not record a link verdict or draft a plan on the thread; a member may reach the bridge',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'seed' }] })
+          yield* chat.nextPost
+          yield* kernel.invokeEncoded('orgs.create', { id: 'acme' }).pipe(as('local'))
+          yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'lee', role: 'viewer' }).pipe(as('local'))
+          yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'sam', role: 'member' }).pipe(as('local'))
+          const verdict = { thread, entry: '2026-12-05-example', status: 'idea', reason: 'why', summary: 'what' } as const
+          const plan = { thread, entry: '2026-12-05-example', goal: 'goal', steps: ['one'] as const }
+          const byLee = yield* Effect.flip(kernel.invoke(chatBridgeLinksVerdict, verdict).pipe(as('lee')))
+          assert.strictEqual(byLee._tag, 'OperationDenied')
+          const planByLee = yield* Effect.flip(kernel.invoke(chatBridgeLinksPlan, plan).pipe(as('lee')))
+          assert.strictEqual(planByLee._tag, 'OperationDenied')
+          const bySam = yield* Effect.flip(kernel.invoke(chatBridgeLinksVerdict, verdict).pipe(as('sam')))
+          assert.notStrictEqual(bySam._tag, 'OperationDenied', 'the members guard lets a member through; the bridge then refuses an untracked entry')
+        }),
+      ),
+    timeout,
+  )
+})

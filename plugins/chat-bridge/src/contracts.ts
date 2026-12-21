@@ -296,6 +296,11 @@ export const ChatThreadState = Schema.Struct({
   offer: Schema.NullOr(ChatCatchUpOffer),
   /** What a Discord guest may do on this mirrored thread; absent when the thread is not mirrored. */
   guests: Schema.optionalKey(ChatGuestRights),
+  /**
+   * Whether the caller may change `guests` here (M50): sharing is on and the members plugin gives them `manage` on the
+   * thread. A card offers the switch only then, and shows the setting as plain text otherwise.
+   */
+  guestsSwitch: Schema.optionalKey(Schema.Boolean),
 })
 
 export const chatBridgeThread = defineOperation({

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type Admitted, type Admission, admission, type BindingFacts, type BindingPolicy, defaultBindingPolicy, type Refused } from '../src/policy.ts'
 import { type ChatActor, type ChatLink, ChatIdentity, ChatLinks } from '../src/identity.ts'
+import { ChatGuests } from '../src/guests.ts'
 import {
   decidePending,
   decideRunApproval,
@@ -79,12 +80,13 @@ describe('a chat actor is not a notrecode principal', () => {
     assert.strictEqual(ChatIdentity.key({ ...discord }), ChatIdentity.key(discord))
   })
 
-  it('gives an unlinked person the guest subject the binding shares, never a wildcard', () => {
-    assert.strictEqual(ChatIdentity.guestSubject(binding, discord), 'guest:chat:b_discord_7_general:42')
-    // A binding key or a user id a share cannot name is no subject at all: the caller refuses instead of inventing one.
-    assert.strictEqual(ChatIdentity.guestSubject('b discord', discord), undefined)
-    assert.strictEqual(ChatIdentity.guestSubject(binding, { ...discord, user: '4 2' }), undefined)
-    assert.strictEqual(ChatIdentity.guestSubject(binding, { ...discord, user: '' }), undefined)
+  it('gives an unlinked person the one guest subject the bridge shares, bridge:<platform>:<user>, never a wildcard', () => {
+    assert.strictEqual(ChatIdentity.guestSubject(discord), 'bridge:discord:42')
+    assert.strictEqual(ChatIdentity.guestSubject(discord), ChatGuests.subject('discord', '42'), 'one scheme, the one the bridge admits')
+    // A user id or platform a share cannot name is no subject at all: the caller refuses instead of inventing one.
+    assert.strictEqual(ChatIdentity.guestSubject({ ...discord, user: '4 2' }), undefined)
+    assert.strictEqual(ChatIdentity.guestSubject({ ...discord, user: '' }), undefined)
+    assert.strictEqual(ChatIdentity.guestSubject({ ...discord, platform: 'Discord!' }), undefined)
   })
 })
 
@@ -161,7 +163,7 @@ describe('admission decides who speaks and how', () => {
   it('queues an unlinked person in the inbox on anyone plus approve, and dispatches on direct', () => {
     const queued = admitted(admission(facts({ policy: policy({ who: 'anyone', guestWrites: 'approve' }), links: [] })))
     assert.strictEqual(queued.as, 'guest')
-    assert.strictEqual(queued.subject, 'guest:chat:b_discord_7_general:42')
+    assert.strictEqual(queued.subject, 'bridge:discord:42')
     assert.strictEqual(queued.sender, queued.subject, 'a guest speaks as the pseudonymous subject, never as the owner')
     assert.strictEqual(queued.mode, 'approve')
     assert.deepStrictEqual(queued.rights, ['read', 'queue'])
@@ -214,7 +216,7 @@ describe('a pending guest message waits for the owner', () => {
     binding,
     thread,
     chat: discord,
-    subject: 'guest:chat:b_discord_7_general:42',
+    subject: 'bridge:discord:42',
     text: 'run the tests please',
     createdAt: 1_000,
     expiresAt: 61_000,

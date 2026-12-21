@@ -1,6 +1,7 @@
 import type { Participant } from '@notrecode/kernel/invocation'
 import type { ApprovalPolicy, BuiltinRole, Membership, Org, OrgProject, ProjectRule, Right, ThreadGrant, Visibility } from './contracts.ts'
 import { builtinRoles, defaultApprovalPolicy, rights } from './contracts.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /**
  * The access decision as pure data → verdict, so every rule is unit-testable without a kernel. The plugin loads a
@@ -176,6 +177,10 @@ export const defaultOperationRights = {
   // Letting a bridged chat thread's posters in (multiplayer M45, D116) shares the thread with each of them, so it is
   // decided like sharing: `manage`, and the creator rule below. Turning it off is the same switch.
   'chatBridge.guests': 'manage',
+  // A links-mode verdict rewrites the link's entry file and a plan writes `plans/inbox/` in the project (M50): work on
+  // the thread the link was posted in, so who may queue work there decides, never a viewer or another thread's guest.
+  'chatBridge.links.verdict': 'queue',
+  'chatBridge.links.plan': 'queue',
 } satisfies Readonly<Record<string, Right>>
 
 /**
@@ -218,12 +223,12 @@ const matches = (pattern: string, operation: string) =>
  * hold only their exact grant on the thread they were admitted to, even where no organization is enforced: a bridged
  * person reached the thread through an open channel, not through an account the owner trusts.
  */
-const isGuest = (subject: string) => subject.startsWith('guest:') || subject.startsWith('bridge:')
+const isGuest = isGuestSubject
 
 /**
- * The invite ids no grant pattern may name. `chat` is the chat-bridge's own guest prefix: a chat guest is
- * `guest:chat:<binding>:<user>`, exact and never a wildcard, so a pattern over `chat` would hand one share to every
- * chat guest of every binding — anyone posting in an open channel, spending the owner's tokens.
+ * The invite ids no grant pattern may name. `chat` was once meant as the chat-bridge's guest prefix; chat guests are
+ * `bridge:<platform>:<user>` now (one scheme, M50), and the id stays reserved so no invitation's `guest:chat:*` could
+ * ever read as a share to every chat poster — anyone posting in an open channel, spending the owner's tokens.
  */
 const reservedInviteIds: ReadonlySet<string> = new Set(['chat'])
 

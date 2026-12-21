@@ -1,4 +1,12 @@
+import { Option, Schema } from 'effect'
 import type { ChatGuestRights } from './contracts.ts'
+
+/** The part of `threads.access` the bridge reads: the caller's own rights and who holds a grant (members contract). */
+const ThreadAccess = Schema.Struct({
+  rights: Schema.Array(Schema.String),
+  grants: Schema.Array(Schema.Struct({ participant: Schema.String, rights: Schema.Array(Schema.String) })),
+})
+const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
 
 /** A chat user id a share can name exactly: no separator, no wildcard, no space. */
 const userSegment = /^[A-Za-z0-9._-]{1,64}$/
@@ -11,6 +19,11 @@ const platformSegment = /^[a-z][a-z0-9-]{1,31}$/
 export class ChatGuests {
   /** The members operation that shares a thread; its absence means nothing would confine a guest, so none is admitted. */
   static readonly shareOperation = 'threads.share'
+  /** The members operation that answers the caller's rights and the thread's grants. */
+  static readonly accessOperation = 'threads.access'
+
+  /** A `threads.access` answer, or undefined when it is not one (another members version): the bridge then fails closed. */
+  static readonly accessOf = (encoded: unknown) => Option.getOrUndefined(decodeAccess(encoded))
   static readonly commentOperation = 'comments.add'
 
   /**
@@ -20,6 +33,22 @@ export class ChatGuests {
    */
   static readonly subject = (platform: string, user: string): string | undefined =>
     platformSegment.test(platform) && userSegment.test(user) ? `bridge:${platform}:${user}` : undefined
+
+  /** The participants operation that stores a guest's display name, so no screen shows the raw platform id (M50). */
+  static readonly nameOperation = 'participants.setFor'
+
+  /** A stored right read back from SQLite: anything but `queue` is the narrower `comment`. */
+  static readonly rightsOf = (stored: string): Exclude<ChatGuestRights, 'off'> => (stored === 'queue' ? 'queue' : 'comment')
+
+  /** The narrower of two rights: `comment` wins, so moving a thread's setting down never leaves a guest above it. */
+  static readonly narrower = (a: Exclude<ChatGuestRights, 'off'>, b: Exclude<ChatGuestRights, 'off'>): Exclude<ChatGuestRights, 'off'> =>
+    a === 'comment' || b === 'comment' ? 'comment' : 'queue'
+
+  /** A chat display name a profile can hold (trimmed, at most 60 characters), or undefined when nothing is left. */
+  static readonly nameOf = (name: string): string | undefined => {
+    const trimmed = name.trim().slice(0, 60).trim()
+    return trimmed === '' ? undefined : trimmed
+  }
 
   /** The rights one admission grants: reading the thread, and the one right the owner picked. */
   static readonly grantOf = (rights: Exclude<ChatGuestRights, 'off'>): ReadonlyArray<string> => ['read', rights]

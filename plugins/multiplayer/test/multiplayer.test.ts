@@ -427,6 +427,18 @@ describe('multiplayer.exposure', () => {
       }),
     ),
   )
+
+  it.effect('a bridged Discord guest is a guest too: refused every multiplayer operation (M50)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene()
+        const exposure = yield* failureOf(kernel.invoke(multiplayerExposure, {}).pipe(as('bridge:discord:42')))
+        assert.strictEqual(exposure.reason, 'forbidden')
+        const summary = yield* failureOf(kernel.invoke(multiplayerSummary, { thread: 't1' }).pipe(as('bridge:discord:42')))
+        assert.strictEqual(summary.reason, 'forbidden')
+      }),
+    ),
+  )
 })
 
 describe('multiplayer.revoke', () => {

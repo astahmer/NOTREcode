@@ -20,6 +20,12 @@ describe('participant defaults', () => {
     assert.strictEqual(ProfileDefaults.kindOf({ id: 'librarian-service', kind: 'service' }), 'service')
   })
 
+  it('names a bridged chat poster after its platform until the bridge stores their display name, never by the raw platform id', () => {
+    const name = ProfileDefaults.defaultNameOf({ participant: { id: 'bridge:discord:112233445566', kind: 'human' } })
+    assert.strictEqual(name, 'Discord guest')
+    assert.notInclude(name, '112233445566')
+  })
+
   it('uses the stored device name of a paired device when one is known', () => {
     assert.strictEqual(ProfileDefaults.defaultNameOf({ participant: { id: 'did:key:z6Mkabcdef', kind: 'human' }, deviceName: 'Pixel 9' }), 'Pixel 9')
   })

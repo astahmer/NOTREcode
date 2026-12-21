@@ -43,6 +43,7 @@ import { DropOptions } from './settings.ts'
 import { makeDropStore, type DropStore, type StoredDrop, viewOf } from './store.ts'
 import { type Caller, isMissingImpl, isUnknownOperation, labelOf, listTargets, resolveTarget, type ResolvedTarget } from './targets.ts'
 import { dropsPanel } from './ui-metadata.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /* oxlint-disable antislop/no-export-bag -- this module is the plugin's seam: the runtime built-in (D3) and the tests share its options and factories. */
 /**
@@ -275,7 +276,7 @@ const makeDrop = (deps: DropPluginDeps) => {
           `an agent may not send over the ${target.channel} channel`,
           'Ask the user to send it (`notre drop send`), or drop it to the owner’s devices instead.',
         )
-      if (caller.id.startsWith('guest:') || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
+      if (isGuestSubject(caller.id) || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
         return yield* forbidden(`only the installation owner may send over the ${target.channel} channel`, 'Ask the installation owner to send it.')
       const payload = input.payload
       if (payload.kind === 'secret')
@@ -430,7 +431,7 @@ const makeDrop = (deps: DropPluginDeps) => {
           'envelope' in secret
             ? secret.envelope
             : yield* Effect.gen(function* () {
-                if (caller.id.startsWith('guest:') || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
+                if (isGuestSubject(caller.id) || ((yield* CallerGrant) !== undefined && !(yield* CallerOwner)))
                   return yield* forbidden(
                     'this session cannot send a secret from the installation’s secret store',
                     'Ask the installation owner to send it, or send a locally sealed secret instead.',

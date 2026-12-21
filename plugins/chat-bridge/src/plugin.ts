@@ -71,6 +71,11 @@ export interface ChatBridgeOptions {
   readonly catchUp?: 'offer' | 'off'
   /** How long a failed post waits before its first retry; each retry doubles it, up to 5 attempts. Default 1 second. */
   readonly retryDelay?: Duration.Input
+  /**
+   * How long a refused Discord guest waits before the bridge says so again (M50). Default 1 hour: a revoked guest who
+   * keeps posting reads one line, not one per post, so the channel is not flooded with the bot's refusals.
+   */
+  readonly refusalEvery?: Duration.Input
 }
 
 /** Attempts one mirrored message makes before the bridge gives up on it. */
@@ -157,6 +162,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const path = yield* Path.Path
       const intake = yield* Semaphore.make(1)
       const historyGaps = new Set<string>()
+      /** When each refused guest (thread, platform, user) was last told so: one line per `refusalEvery`, in memory. */
+      const refusedAt = new Map<string, number>()
+      const refusalEveryMs = Duration.toMillis(Duration.fromInputUnsafe(options.refusalEvery ?? '1 hour'))
       const handle = yield* KernelHandle
       const adapter = options.adapter
       const where = platformName(adapter.platform)
@@ -607,15 +615,22 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             scope: { thread },
             correlationId: `chat:${input.inbound.id}`,
           }
+          const refusedKey = `${thread}\u0000${adapter.platform}\u0000${input.inbound.authorId}`
           const refuse = (why: string) =>
-            Effect.andThen(
-              advance,
-              adapter.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore, Effect.as(undefined)),
-            )
+            Effect.gen(function* () {
+              yield* advance
+              const at = yield* Clock.currentTimeMillis
+              const last = refusedAt.get(refusedKey)
+              if (last !== undefined && at - last < refusalEveryMs) return undefined
+              refusedAt.set(refusedKey, at)
+              yield* adapter.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore)
+              return undefined
+            })
           const subject = ChatGuests.subject(adapter.platform, input.inbound.authorId)
           if (subject === undefined) return yield* refuse('this chat account has no id a share can name')
-          const before = yield* store.admitted({ thread, platform: adapter.platform, user: input.inbound.authorId })
-          if (before === undefined) {
+          const admitted = yield* store.admitted({ thread, platform: adapter.platform, user: input.inbound.authorId })
+          const before = admitted === undefined ? undefined : ChatGuests.rightsOf(admitted.rights)
+          if (admitted === undefined) {
             const shared = yield* kernel
               .invokeEncoded(ChatGuests.shareOperation, { thread, with: subject, rights: ChatGuests.grantOf(input.guests.rights) })
               .pipe(withInvocation(owner), Effect.result)
@@ -624,12 +639,21 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               thread,
               platform: adapter.platform,
               user: input.inbound.authorId,
-              name: input.inbound.authorName,
+              name: ChatGuests.nameOf(input.inbound.authorName) ?? input.inbound.authorName,
               rights: input.guests.rights,
               at: yield* Clock.currentTimeMillis,
             })
           }
-          const rights = before ?? input.guests.rights
+          const name = ChatGuests.nameOf(input.inbound.authorName)
+          if (name !== undefined && name !== admitted?.name) {
+            // The timeline and presence name a participant from its profile: without this a guest reads as a raw
+            // Discord id. Best effort — with participants off the post still lands, under the platform's default name.
+            yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: subject, name }).pipe(withInvocation(owner), Effect.ignore)
+            if (admitted !== undefined) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
+          }
+          // The narrower of what they were admitted with and what the thread allows now: a setting moved to comment
+          // holds a guest admitted with queue to comment even if their share could not be narrowed.
+          const rights = ChatGuests.narrower(before ?? input.guests.rights, input.guests.rights)
           const as: Invocation = { participant: { id: subject, kind: 'human' }, scope: { thread }, correlationId: `chat:${input.inbound.id}` }
           if (rights === 'comment') {
             const latest = yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 1 }).pipe(withInvocation(as), Effect.result)
@@ -1100,8 +1124,20 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (binding === undefined) return { pause: null, offer: null }
             const pause = (yield* pausesNow).find(each => ChatPauses.covers(each, binding)) ?? null
             const guests = (yield* store.guests(input.thread))?.rights ?? 'off'
+            // The switch is the caller's only where `chatBridge.guests` would let them flip it: a person, sharing on
+            // (the members plugin answers access at all), and `manage` on this thread. Anything else fails closed.
+            const caller = (yield* CurrentInvocation).participant
+            const kernel = yield* handle.ready
+            const access =
+              caller.kind === 'human'
+                ? yield* kernel.invokeEncoded(ChatGuests.accessOperation, { thread: input.thread }).pipe(
+                    Effect.map(ChatGuests.accessOf),
+                    Effect.orElseSucceed(() => undefined),
+                  )
+                : undefined
+            const guestsSwitch = access?.rights.includes('manage') === true
 
-            return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null, guests }
+            return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null, guests, guestsSwitch }
           }),
       })
 
@@ -1153,6 +1189,37 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           ),
       })
 
+      /**
+       * Moving a thread to `comment` narrows everyone it admitted with `queue` (M50): their share is put again with read
+       * and comment, as the caller who just passed the same guard. Only a share still standing is narrowed — one the owner
+       * revoked is never minted again — and the stored rights narrow either way, so a later post is a comment.
+       */
+      const demote = (thread: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          const queued = (yield* store.admittedOn({ thread, platform: adapter.platform })).filter(row => row.rights === 'queue')
+          if (queued.length === 0) return
+          const access = yield* kernel.invokeEncoded(ChatGuests.accessOperation, { thread }).pipe(
+            Effect.map(ChatGuests.accessOf),
+            Effect.orElseSucceed(() => undefined),
+          )
+          for (const row of queued) {
+            const subject = ChatGuests.subject(adapter.platform, row.user)
+            const standing = access?.grants.find(grant => grant.participant === subject)
+            if (subject !== undefined && standing !== undefined && standing.rights.includes('queue'))
+              yield* kernel.invokeEncoded(ChatGuests.shareOperation, { thread, with: subject, rights: ChatGuests.grantOf('comment') }).pipe(
+                Effect.mapError(
+                  () =>
+                    new ChatBridgeRefused({
+                      message: `the share of ${subject} could not be narrowed to comment`,
+                      hint: `Narrow it by hand: \`notre threads share ${thread} --with ${subject} --rights read,comment\`, or revoke it in Share.`,
+                    }),
+                ),
+              )
+            yield* store.updateGuest({ thread, platform: adapter.platform, user: row.user, rights: 'comment' })
+          }
+        })
+
       const guests = contribute(chatBridgeGuests).impl({
         name: 'chat-bridge',
         run: input =>
@@ -1177,6 +1244,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             }
             const by = (yield* CurrentInvocation).participant.id
             yield* store.setGuests({ thread: input.thread, rights: input.rights, by, at: yield* Clock.currentTimeMillis })
+            if (input.rights === 'comment') yield* demote(input.thread)
 
             return { thread: input.thread, rights: input.rights, setBy: input.rights === 'off' ? null : by }
           }),
