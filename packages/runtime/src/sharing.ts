@@ -1,6 +1,7 @@
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Clock, Effect, FileSystem, type Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import type { BuiltinPlugin } from './builtins.ts'
 import { ConfigFile } from './config-file.ts'
 
 /**
@@ -21,18 +22,20 @@ import { ConfigFile } from './config-file.ts'
  * 2. `sharing` in the installation file, which a person or a Share wrote;
  * 3. a server token for another human: someone else already signs in here (a deliberate config fact, read live, D184);
  * 4. the kept answer in `sharing-recognised.json`;
- * 5. once, a row in a people table: an organization, a grant, an invitation, a share link or a comment. A boot keeps it.
+ * 5. once: a row in a people table (an organization, a grant, an invitation, a share link or a comment), then, on a
+ *    home whose database already exists (an older build ran it), a people built-in a config layer switches on, which
+ *    shared the home before this build (D187). A boot keeps the answer.
  *
  * Otherwise the installation is solo.
  */
 
 /** Why the installation shares or not, for `sharing.status` and the boot trace. */
-export type SharingReason = 'profile' | 'setting' | 'tokens' | 'data' | 'solo'
+export type SharingReason = 'profile' | 'setting' | 'tokens' | 'plugin' | 'data' | 'solo'
 
 export interface SharingState {
   readonly on: boolean
   readonly reason: SharingReason
-  /** The profile, token holder or table that decided it. */
+  /** The profile, token holder, built-in or table that decided it. */
   readonly detail?: string
 }
 
@@ -74,7 +77,12 @@ export const sharingFromConfig = (options: { readonly config: SharingConfig }): 
 /** The home file keeping what the one recognition found (signal 4): its own file, so config.json stays as older builds read it. */
 const recognisedFile = 'sharing-recognised.json'
 
-const Recognised = Schema.Struct({ on: Schema.Boolean, detail: Schema.optionalKey(Schema.String) })
+/** `reason` is the signal that answered: a people switch an older build counted, or a row. */
+const Recognised = Schema.Struct({
+  on: Schema.Boolean,
+  reason: Schema.optionalKey(Schema.Literals(['plugin', 'data'])),
+  detail: Schema.optionalKey(Schema.String),
+})
 const RecognisedJson = Schema.fromJsonString(Recognised)
 
 /** Signal 4: the kept answer, or none when the file is missing or unreadable (the recognition then runs again). */
@@ -86,7 +94,7 @@ const recognisedAnswer = Effect.fn('sharing recognised read')(function* (home: s
 
   return Schema.decodeUnknownOption(RecognisedJson)(text.value).pipe(
     Option.map((kept): SharingState =>
-      kept.on ? { on: true, reason: 'data', ...(kept.detail === undefined ? {} : { detail: kept.detail }) } : { on: false, reason: 'solo' },
+      kept.on ? { on: true, reason: kept.reason ?? 'data', ...(kept.detail === undefined ? {} : { detail: kept.detail }) } : { on: false, reason: 'solo' },
     ),
   )
 })
@@ -94,10 +102,30 @@ const recognisedAnswer = Effect.fn('sharing recognised read')(function* (home: s
 /** Keeps what the recognition found, written atomically (a temporary file renamed over it). */
 const keepRecognised = Effect.fn('sharing recognised write')(function* (home: string, state: SharingState) {
   const path = yield* Path.Path
-  yield* ConfigFile.writeJson(path.join(home, recognisedFile), state.on && state.detail !== undefined ? { on: true, detail: state.detail } : { on: state.on })
+  yield* ConfigFile.writeJson(
+    path.join(home, recognisedFile),
+    state.on
+      ? { on: true, reason: state.reason === 'plugin' ? 'plugin' : 'data', ...(state.detail === undefined ? {} : { detail: state.detail }) }
+      : { on: false },
+  )
 })
 
-/** Signal 5: the first people table holding a row. An unreadable database answers "shares": a guess never hides data. */
+/** The switches a config layer (the installation, a profile, the project) sets for each built-in. */
+interface Switches {
+  readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean | undefined }>> }
+}
+
+/**
+ * Signal 5, the switch half: a people built-in a config layer switches on. An older build counted that as sharing, so a
+ * home it ran that way shared without a `sharing` key or a people row (D95's "owner's live install"); this build reads it
+ * once, at the upgrade, and keeps the answer. From then on enabling one plugin turns on that plugin alone (D181).
+ */
+const sharingFromSwitches = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly config: Switches }): SharingState | null => {
+  const switched = options.catalog.find(entry => entry.people === true && options.config.plugins.builtin[entry.id]?.enabled === true)
+  return switched === undefined ? null : { on: true, reason: 'plugin', detail: switched.id }
+}
+
+/** Signal 5, the data half: the first people table holding a row. An unreadable database answers "shares": a guess never hides data. */
 const sharingFromData = Effect.fn('sharing data probe')(function* (options: {
   readonly sqlite: string
   readonly database: Layer.Layer<SqlClient.SqlClient, unknown>
@@ -125,12 +153,15 @@ const sharingFromData = Effect.fn('sharing data probe')(function* (options: {
 })
 
 /**
- * Whether the installation shares: its configuration, then the kept answer, then (once) its database, read-only. With
- * `keep`, a boot writes what the database said to `sharing-recognised.json`, so no later boot reads a row again; the
- * CLI's pre-boot read leaves it to the boot. An unreadable database is never kept: the next boot asks again.
+ * Whether the installation shares: its configuration, then the kept answer, then (once) what an older build left: its
+ * database, read-only, then its people switches. With `keep`, a boot writes that answer to `sharing-recognised.json`, so
+ * no later boot reads a switch or a row for it again; the CLI's pre-boot read leaves it to the boot. An unreadable
+ * database is never kept: the next boot asks again.
  */
 export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
-  readonly config: SharingConfig & { readonly sqlite: string }
+  /** The entries whose `people` mark the switches an older build counted as sharing. */
+  readonly catalog: ReadonlyArray<BuiltinPlugin>
+  readonly config: SharingConfig & Switches & { readonly sqlite: string }
   /** The installation home, where the kept answer lives. */
   readonly home: string
   /** A read-only connection to the configured database, opened only when neither the configuration nor a kept answer says. */
@@ -138,11 +169,15 @@ export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
   /** Whether to keep what the database said: the boot does, a read before boot does not. */
   readonly keep: boolean
 }) {
+  const fs = yield* FileSystem.FileSystem
   const configured = sharingFromConfig(options)
   if (configured !== null) return configured
   const kept = yield* recognisedAnswer(options.home)
   if (Option.isSome(kept)) return kept.value
-  const recognised = yield* sharingFromData({ sqlite: options.config.sqlite, database: options.database })
+  const data = yield* sharingFromData({ sqlite: options.config.sqlite, database: options.database })
+  // A home whose database does not exist yet is new: no older build ran it, so nothing switched on there shared it.
+  const upgraded = !data.on && (yield* fs.exists(options.config.sqlite).pipe(Effect.orElseSucceed(() => false)))
+  const recognised = (upgraded ? sharingFromSwitches(options) : null) ?? data
   if (options.keep && recognised.detail !== 'unreadable')
     yield* keepRecognised(options.home, recognised).pipe(
       Effect.catchCause(cause => Effect.logWarning('could not keep the sharing recognition; the next boot asks again', cause)),

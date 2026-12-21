@@ -685,7 +685,47 @@ describe('sharing: the team profile and back to solo', () => {
           }),
         })
         assert.strictEqual(yield* fs.readFileString(installation), config, 'the owner’s file is left exactly as it was')
-        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-recognised.json')), { on: true, detail: 'members_orgs' })
+        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-recognised.json')), { on: true, reason: 'data', detail: 'members_orgs' })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'an upgraded home whose people plugins were switched on by hand, with no data, still reads Shared, and the way back keeps the switches (finding 1)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        const config = JSON.stringify({
+          plugins: { builtin: { presence: { enabled: true }, 'share-links': { enabled: true }, multiplayer: { enabled: true } } },
+        })
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(installation, config)
+        // An older build ran this home: its database exists, it recorded no answer, and no people table holds a row.
+        yield* session({ home: dirs.home, use: Effect.void })
+        yield* fs.remove(path.join(dirs.home, 'sharing-recognised.json'))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const status = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual([status.on, status.reason, status.mode], [true, 'plugin', 'shared'])
+            assert.strictEqual(status.summary, `Shared: ${status.detail} was switched on when this installation was upgraded`)
+            assert.includeMembers([...(yield* loaded)], ['presence', 'share-links', 'multiplayer', 'members', 'invites', 'comments'])
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual(
+              stopped.files.map(each => each.change),
+              ['sharing = false'],
+            )
+            assert.sameMembers(
+              stopped.kept.map(each => each.id),
+              ['presence', 'share-links', 'multiplayer'],
+            )
+            assert.deepStrictEqual([stopped.status.on, stopped.status.mode], [false, 'solo'])
+          }),
+        })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

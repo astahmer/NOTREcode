@@ -392,9 +392,32 @@ describe('sharing: decided once', () => {
         const upgraded = yield* statusOf(dirs)
         assert.deepStrictEqual(upgraded.sharing, { on: true, reason: 'data', detail: 'members_orgs' })
         for (const id of people) assert.include(upgraded.loaded, id)
-        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: true, detail: 'members_orgs' })
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: true, reason: 'data', detail: 'members_orgs' })
         const fs = yield* FileSystem.FileSystem
         assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(dirs.installationFile)), {}, 'config.json is left as an older binary reads it')
+      }).pipe(Effect.provide(platform)),
+    30_000,
+  )
+
+  it.live(
+    'an upgraded home that shared only because a people plugin was switched on keeps sharing, decided once (PR #82 review 2, finding 1)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const switched = { plugins: { builtin: { presence: { enabled: true } } } }
+        // An older build ran here with presence switched on: a database, no people row, no `sharing`, no recorded answer.
+        yield* dirs.writeJson(dirs.installationFile, switched)
+        const fresh = yield* statusOf(dirs)
+        assert.isFalse(fresh.sharing.on, 'a home with no database yet is new: enabling presence there shares nothing')
+        yield* fs.remove(`${dirs.home}/sharing-recognised.json`)
+        const upgraded = yield* statusOf(dirs)
+        assert.deepStrictEqual(upgraded.sharing, { on: true, reason: 'plugin', detail: 'presence' })
+        for (const id of people) assert.include(upgraded.loaded, id, `${id} stays on, as the older build ran it`)
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: true, reason: 'plugin', detail: 'presence' })
+        // Decided once: switching presence off later changes that plugin, never the recorded answer.
+        yield* dirs.writeJson(dirs.installationFile, {})
+        assert.deepStrictEqual((yield* statusOf(dirs)).sharing, { on: true, reason: 'plugin', detail: 'presence' })
       }).pipe(Effect.provide(platform)),
     30_000,
   )

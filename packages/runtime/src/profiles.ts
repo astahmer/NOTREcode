@@ -368,7 +368,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
           }),
         )
-      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ config: each, home: paths.home, database: readonlyDatabase(each), keep: true })
+      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, home: paths.home, database: readonlyDatabase(each), keep: true })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
