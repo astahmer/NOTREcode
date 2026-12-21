@@ -19,6 +19,7 @@ import {
 import type { PairingDoor } from './door.ts'
 import { type PairingLink, parseRelayUrl, relayUrlOf, type ThreadLink } from './link.ts'
 import { defaultHeadStarts, raceCarriers } from './race.ts'
+import { askRefusals } from './refusals.ts'
 
 export { PairingLinks, type PairingLink, ThreadLinks, type ThreadLink } from './link.ts'
 export { relayCryptoLayer } from './channel.ts'
@@ -327,14 +328,22 @@ export const askForThread = Effect.fn('relay device ask for thread')(function* (
   readonly link: ThreadLink
   readonly role: 'viewer' | 'commenter'
   readonly name: string
-  /** The phone's key; a fresh one by default. A phone that asks again keeps its key, so it holds one request per thread. */
-  readonly device?: KeyIdentity | undefined
+  /**
+   * The phone's key; a fresh one by default. A phone that asks again keeps its key, so it holds one request per thread;
+   * one already let in passes the seed it was let in with (M63), restored here.
+   */
+  readonly device?: KeyIdentity | Uint8Array | undefined
   /** Called once the handshake fixed the two words, before anyone decides: they are what the phone shows. */
   readonly onCode?: ((code: string) => Effect.Effect<void>) | undefined
   readonly headStarts?: HeadStarts | undefined
 }) {
   const identities = yield* KeyIdentities
-  const device = options.device ?? (yield* identities.generate)
+  const device =
+    options.device === undefined
+      ? yield* identities.generate
+      : options.device instanceof Uint8Array
+        ? yield* identities.restore(options.device)
+        : options.device
   const channel = yield* openChannel({
     carrier: yield* dialInstallation({
       relay: options.link.relay,
@@ -361,8 +370,9 @@ export const askForThread = Effect.fn('relay device ask for thread')(function* (
     role: options.role,
   }
   yield* channel.send(ChannelMessages.encode(ClientAuth, auth))
-  // The installation ends the wait: an answer, its own expiry, or the channel closing when it goes away.
-  const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
+  // The installation ends the wait: an answer, its own expiry, or the channel closing when it goes away. A close is an
+  // answer too (M63, D153): the request ended with the connection, so the phone reads that, not a transport error.
+  const answer = yield* Effect.flatMap(channel.next.pipe(Effect.mapError(() => channelError('refused', askRefusals.stopped))), ChannelMessages.decode(HostAuth))
   if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
 
   const credentials: PairResult & { readonly thread: string } = {

@@ -175,6 +175,11 @@ export const invitesList = defineOperation({
      * relay.appUrl both set. Absent otherwise, where Share stays as it was.
      */
     phones: Schema.optionalKey(Schema.Boolean),
+    /**
+     * M63: the relay link phones ask on, while this thread is open to phone requests (`invites.askLink`); absent when it
+     * is closed, without a thread, or without the relay. No secret: the link only says where to ask.
+     */
+    askLink: Schema.optionalKey(Schema.String),
   }),
   error: InviteFailure,
 })

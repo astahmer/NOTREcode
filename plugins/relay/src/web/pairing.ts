@@ -1,4 +1,5 @@
 import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket, type ThreadLink, ThreadLinks } from '../client.ts'
+import { Bytes } from '../channel.ts'
 import { waitingRefusal } from '../refusals.ts'
 import { Effect, Option, Schema } from 'effect'
 
@@ -21,6 +22,18 @@ const storedCredentials = (): Option.Option<DeviceCredentials> => decodeCredenti
  */
 const storedTransport = () =>
   Option.map(storedCredentials(), credentials => ({ url: RelaySocket.url(credentials), token: credentials.token, socket: RelaySocket.layer(credentials) }))
+
+/**
+ * M63 (D153): the seed this browser was let in to `installation` with, so a phone that opens a thread's ask link after
+ * it was let in asks as the device it already is. Undefined for another installation or none: a fresh key then.
+ */
+const keptKey = (installation: string): Uint8Array | undefined =>
+  Option.getOrUndefined(
+    Option.flatMap(
+      Option.filter(storedCredentials(), credentials => credentials.installation === installation),
+      credentials => Option.fromNullishOr(Bytes.fromBase64Url(credentials.seed)),
+    ),
+  )
 
 const rememberCredentials = (credentials: DeviceCredentials): void => globalThis.localStorage.setItem(credentialsKey, encodeCredentials(credentials))
 
@@ -48,4 +61,4 @@ const showRefused = (options: { readonly container: HTMLElement; readonly thread
     page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: options.reason === waitingRefusal }),
   )
 
-export const Pairing = { linkOf: pairingLinkOf, threadLinkOf, transport: storedTransport, remember: rememberCredentials, openApp, showRefused }
+export const Pairing = { linkOf: pairingLinkOf, threadLinkOf, transport: storedTransport, remember: rememberCredentials, keptKey, openApp, showRefused }

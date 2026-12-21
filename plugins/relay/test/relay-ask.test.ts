@@ -5,6 +5,7 @@ import { KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxAct, inboxList } from '@notrecode/inbox/contracts'
 import { invitesAskLink, invitesDeny, invitesList, invitesPending, invitesRevoke, makeInvitesPlugin } from '@notrecode/invites'
+import { invitesRelayAsked } from '@notrecode/invites/contracts'
 import { invitesNotificationKinds } from '@notrecode/invites/notification'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
@@ -20,9 +21,10 @@ import { webAuthPlugin } from '@notrecode/web-auth'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
+import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { askForThread, type DeviceCredentials, RelaySocket } from '../src/client.ts'
-import { devicesList, relayServe, relayStatus } from '../src/contracts.ts'
+import { devicesAsks, devicesList, relayServe, relayStatus } from '../src/contracts.ts'
 import { ThreadLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -80,7 +82,7 @@ const hubView = (frames: ReadonlyArray<{ readonly text: string }>) =>
     return payloads
   })
 
-const installation = (options: { readonly askTtl?: Duration.Input } = {}) =>
+const installation = (options: { readonly askTtl?: Duration.Input; readonly serve?: boolean } = {}) =>
   Effect.gen(function* () {
     const frames: Array<{ readonly from: 'host' | 'client'; readonly text: string }> = []
     const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
@@ -101,19 +103,24 @@ const installation = (options: { readonly askTtl?: Duration.Input } = {}) =>
         ...(options.askTtl === undefined ? {} : { askTtl: options.askTtl }),
       }),
     ])
-    const connected = yield* Deferred.make<void>()
-    yield* kernel.stream(relayServe, {}).pipe(
-      Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
-      asRoot,
-      Effect.forkScoped,
-    )
-    yield* Deferred.await(connected)
+    /** `notre serve`'s relay connection: forked until its scope ends, or until a test stops it like a server going down. */
+    const serve = Effect.gen(function* () {
+      const connected = yield* Deferred.make<void>()
+      const serving = yield* kernel.stream(relayServe, {}).pipe(
+        Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+        asRoot,
+        Effect.forkScoped,
+      )
+      yield* Deferred.await(connected)
+      return serving
+    })
+    const serving = options.serve === false ? undefined : yield* serve
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Quarterly launch plan' }).pipe(asRoot)
     const other = yield* kernel.invoke(threadsCreate, { title: 'Payroll' }).pipe(asRoot)
     const status = yield* kernel.invoke(relayStatus, {}).pipe(asRoot)
     /** The link a phone would hold for `thread` without anyone opening it to requests: the relay's public fields. */
     const unopened = (id: string) => ({ relay: relay.wsUrl, rendezvous: status.rendezvous, installation: status.installation, thread: id })
-    return { kernel, frames, thread, other, unopened }
+    return { kernel, frames, thread, other, unopened, serve, serving }
   })
 
 type Installation = Effect.Success<ReturnType<typeof installation>>
@@ -141,10 +148,17 @@ const waitingIn = (kernel: Installation['kernel'], thread: string, count: number
     Effect.timeout('5 seconds'),
   )
 
-const needsAction = (kernel: Installation['kernel'], id: string) =>
+const needsAction = (kernel: Installation['kernel'], id: string, as: Invocation = root) =>
   kernel.invoke(inboxList, { view: 'needs-action' }).pipe(
-    asRoot,
+    withInvocation(as),
     Effect.map(listed => listed.items.filter(item => item.notification?.subject.id === id && item.resolvedAt === null)),
+  )
+
+/** Every row about one request in someone's inbox, open or closed: where a decided request is read afterwards. */
+const rowsAbout = (kernel: Installation['kernel'], id: string, as: Invocation = root) =>
+  kernel.invoke(inboxList, { view: 'all' }).pipe(
+    withInvocation(as),
+    Effect.map(listed => listed.items.filter(item => item.notification?.subject.id === id)),
   )
 
 const clientOf = (credentials: DeviceCredentials) =>
@@ -177,6 +191,7 @@ describe('asking for a thread through the relay (M58)', () => {
           const shut = yield* kernel.invoke(invitesAskLink, { thread: thread.id, close: true }).pipe(asRoot)
           assert.isFalse(shut.open)
           assert.isNull(shut.link)
+          assert.isUndefined((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, 'Share reads it closed')
           const after = yield* ask({ link: Option.getOrThrow(link), role: 'commenter', name: 'Cleo' })
           assert.strictEqual(yield* refusalOf(after.fiber), askRefusals.closed)
 
@@ -363,5 +378,199 @@ describe('asking for a thread through the relay (M58)', () => {
         }),
       ),
     60_000,
+  )
+})
+
+/**
+ * M63 (M58's review leftovers): a request reaches everyone who may decide it and closes for all of them with who answered;
+ * a request the server stopped under ends instead of lingering; and the one-request-per-phone limit is about phones the
+ * installation knows (its relay devices), since a key is something any page can mint.
+ */
+describe('asking for a thread through the relay, the rest (M63)', () => {
+  it.live(
+    'a request is raised to every person who may manage the thread, and an answer closes it for all of them with who answered',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const sam: Invocation = { ...root, participant: { id: 'sam', kind: 'human' } }
+          const vic: Invocation = { ...root, participant: { id: 'vic', kind: 'human' } }
+          yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(asRoot)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'sam', role: 'viewer' }).pipe(asRoot)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'vic', role: 'viewer' }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'sam', rights: ['read', 'manage'] }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'vic', rights: ['read'] }).pipe(asRoot)
+
+          // Root opened the link; Sam manages the thread too and hears of the phone as root does. Vic only reads it.
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          // Share reads the open state back (its Phone requests row after a reload), the same link it was opened with.
+          assert.strictEqual((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, opened.link ?? '')
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          const id = waiting?.id ?? ''
+          assert.lengthOf(yield* needsAction(kernel, id), 1, 'the opener hears of it')
+          const [samRow] = yield* needsAction(kernel, id, sam)
+          assert.include(samRow?.title ?? '', phone.code, 'another manager hears of it too')
+          assert.lengthOf(yield* needsAction(kernel, id, vic), 0, 'a reader who may not decide it does not')
+
+          yield* kernel
+            .invoke(inboxAct, { id: samRow?.id ?? '', eventId: samRow?.notification?.eventId ?? '', action: 'approve', confirm: true })
+            .pipe(withInvocation(sam))
+          assert.strictEqual((yield* Fiber.join(phone.fiber)).thread, thread.id)
+
+          // Root's row closed with Sam's answer: nothing is left to decide, and the row says who decided it.
+          assert.lengthOf(yield* needsAction(kernel, id), 0)
+          assert.lengthOf(yield* needsAction(kernel, id, sam), 0)
+          const [rootRow] = yield* rowsAbout(kernel, id)
+          assert.isNotNull(rootRow?.resolvedAt ?? null)
+          assert.match(rootRow?.title ?? '', /approved by sam/i)
+          assert.include(rootRow?.title ?? '', phone.code)
+          const [samClosed] = yield* rowsAbout(kernel, id, sam)
+          assert.match(samClosed?.title ?? '', /approved by sam/i)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a server that stops under a waiting phone tells it so, and leaves nothing waiting',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, serving } = yield* installation()
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')), role: 'viewer', name: 'Kim' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+
+          if (serving !== undefined) yield* Fiber.interrupt(serving)
+          assert.strictEqual(yield* refusalOf(phone.fiber), askRefusals.stopped, 'the phone reads that the installation went away')
+          assert.lengthOf(yield* waitingIn(kernel, thread.id, 0), 0)
+          assert.lengthOf(yield* needsAction(kernel, waiting?.id ?? ''), 0)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a request left waiting by a server that went down without stopping is ended when it starts again, and its row closes',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, serve } = yield* installation({ serve: false })
+          yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          // What a crash leaves: the request still pending in the database and its row in the sharer's inbox, with no
+          // host left to end either (its phone's channel died with the process).
+          const sql = yield* SqlClient.SqlClient
+          const at = Date.now()
+          yield* sql`INSERT INTO relay_asks (id, thread, role, did, name, code, status, created_at, expires_at)
+            VALUES ('ask_left', ${thread.id}, 'viewer', 'did:key:zleft', 'Kim', 'amber-otter', 'pending', ${at}, ${at + 5 * 60_000})`
+          yield* kernel
+            .invoke(invitesRelayAsked, {
+              id: 'ask_left',
+              thread: thread.id,
+              role: 'viewer',
+              name: 'Kim',
+              matchCode: 'amber-otter',
+              expiresAt: at + 5 * 60_000,
+              openedBy: 'root',
+            })
+            .pipe(asRoot)
+          assert.lengthOf(yield* waitingIn(kernel, thread.id, 1), 1)
+          assert.lengthOf(yield* needsAction(kernel, 'ask_left'), 1)
+
+          yield* serve
+          assert.lengthOf(yield* waitingIn(kernel, thread.id, 0), 0, 'nobody can answer a phone that is gone')
+          assert.lengthOf(yield* needsAction(kernel, 'ask_left'), 0, 'and its row does not wait five minutes for it')
+          const [ended] = (yield* kernel.invoke(devicesAsks, { id: 'ask_left' }).pipe(asRoot)).asks
+          assert.strictEqual(ended?.status, 'expired')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a phone already let in counts as that relay device: asking again raises nothing and leaves its access as it was',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const identities = yield* KeyIdentities
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+          const device = yield* identities.generate
+          const first = yield* ask({ link, role: 'viewer', name: 'Lou', device })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          const [row] = yield* needsAction(kernel, waiting?.id ?? '')
+          yield* kernel.invoke(inboxAct, { id: row?.id ?? '', eventId: row?.notification?.eventId ?? '', action: 'approve', confirm: true }).pipe(asRoot)
+          const credentials = yield* Fiber.join(first.fiber)
+          const raised = (yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length
+
+          // The same phone, its same key: a relay device of this installation now, so it is that device asking, not a new phone.
+          const again = yield* ask({ link, role: 'commenter', name: 'Lou', device })
+          assert.strictEqual(yield* refusalOf(again.fiber), askRefusals.already)
+          assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(asRoot)).pending, 0)
+          assert.strictEqual((yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length, raised, 'nothing more is raised')
+          const client = yield* clientOf(credentials)
+          assert.strictEqual((yield* client.invoke(threadsGet, { thread: thread.id })).id, thread.id, 'its access is the one it had')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Share reads a thread closed once whoever opened it to requests no longer manages it, as the phones do, and opening it again works',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const sam: Invocation = { ...root, participant: { id: 'sam', kind: 'human' } }
+          yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(asRoot)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'sam', role: 'viewer' }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'sam', rights: ['read', 'manage'] }).pipe(asRoot)
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(withInvocation(sam))
+          assert.strictEqual((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, opened.link ?? '')
+
+          // Sam's link raises nothing once Sam stops managing the thread, so Share must not read it as open: the owner
+          // would wait on requests no phone can make.
+          yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: 'sam' }).pipe(asRoot)
+          assert.isUndefined((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, 'Share reads it closed')
+
+          // Open to phone requests from Share then takes it over, and the next phone is raised to the owner.
+          const reopened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          assert.strictEqual((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, reopened.link ?? '')
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(reopened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          assert.strictEqual(waiting?.matchCode, phone.code)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'a Deny that lands after someone else already decided the phone says nobody waits, and no row reads it denied',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          const id = waiting?.id ?? ''
+          // Two managers answer at once: another one's Approve settles the request between this Deny's read of what
+          // waits and its turning the phone down. The database plays that order back: the Deny finds it already let in.
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`CREATE TRIGGER approved_first BEFORE UPDATE OF status ON relay_asks WHEN NEW.status = 'refused' AND OLD.status = 'pending'
+            BEGIN UPDATE relay_asks SET status = 'allowed' WHERE id = OLD.id; SELECT RAISE(IGNORE); END`
+
+          const denied = yield* Effect.flip(kernel.invoke(invitesDeny, { code: phone.code }).pipe(asRoot))
+          assert.include(denied.message, phone.code, 'the one denying learns nobody waits on those words any more')
+          const rows = yield* rowsAbout(kernel, id)
+          assert.isFalse(
+            rows.some(row => /denied by/i.test(row.title)),
+            'no row says a phone someone let in was denied',
+          )
+        }),
+      ),
+    30_000,
   )
 })

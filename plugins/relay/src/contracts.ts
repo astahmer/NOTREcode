@@ -334,9 +334,18 @@ export const devicesAskThread = defineOperation({
 export const devicesAsks = defineOperation({
   id: 'devices.asks',
   kind: 'query',
-  description: 'Internal: the relay phone requests still waiting, oldest first, on these threads or everywhere; one by id whatever its state. Read-only.',
+  description:
+    'Internal: the relay phone requests still waiting, oldest first, on these threads or everywhere; one by id whatever its state. With threads, also which of them are open to requests and their link. Read-only.',
   input: Schema.Struct({ threads: Schema.optionalKey(Schema.Array(Schema.String)), id: Schema.optionalKey(Schema.String) }),
-  output: Schema.Struct({ asks: Schema.Array(RelayAsk) }),
+  output: Schema.Struct({
+    asks: Schema.Array(RelayAsk),
+    /**
+     * M63: of the threads named, those open to requests, the link phones ask on and who opened it, so Share shows the
+     * open state and its link again after a reload, and reads it closed once that person no longer manages the thread
+     * (the phones read it closed then). Absent when no thread was named or the relay has no URL to link to.
+     */
+    opened: Schema.optionalKey(Schema.Array(Schema.Struct({ thread: Schema.String, link: Schema.String, by: Schema.String }))),
+  }),
   error: RelayFailure,
 })
 

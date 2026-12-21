@@ -18,4 +18,14 @@ export const askRefusals = {
   busy: 'too many requests wait on this thread; try again in a few minutes',
   denied: 'the person who shares this thread turned the request down',
   expired: 'nobody answered within five minutes; ask again, or ask the person who shares this thread to look at their inbox',
+  /**
+   * M63 (D153): the installation stopped, or the connection to it dropped, before anyone answered. The request ended with
+   * it (a server that stops ends it, one that crashed ends it when it starts again), so asking again is the way on.
+   */
+  stopped: 'the connection to the installation ended before anyone answered; ask again once it is back',
+  /**
+   * M63 (D153): this phone's key is already one of the installation's relay devices, so it is that device asking, not a
+   * new phone: it has its access already, and a second request would replace the device it is.
+   */
+  already: 'this phone is already let in to this installation; open the app, or ask the person who shares the thread to remove it first',
 } as const

@@ -342,7 +342,7 @@
       "title": "Who a notification reaches",
       "summary": "Membership answers the Owner, Thread, Participant and Caller audiences of notifications.audience (an around on the seam) for the routing and inbox adapters: the installation and organization owners, or the people who may read one thread now, and Deciders: who an approval in one thread asks (its creator, the starter and the shares that may approve; never a viewer or a bystander member). A comment discussion’s reply or mention reaches only the people who still read its thread. It is in-process only, passes the Team audience on to the team plugin, never guesses an empty audience and refuses a fan-out over 200.",
       "surfaces": ["server", "agent"],
-      "operations": ["notifications.audience"],
+      "operations": ["notifications.audience", "threads.managers"],
       "proof": [
         {
           "kind": "unit",
@@ -378,6 +378,11 @@
           "kind": "unit",
           "file": "plugins/members/test/reply-notifications.test.ts",
           "test": "reach only the people of the discussion who still read the thread: never a removed member, a guest, or the replier"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/notification-audience.test.ts",
+          "test": "a thread’s managers are its readers who hold `manage`: the creator, an admin, an owner and a `manage` share, never a reader or a guest (M63)"
         }
       ]
     },

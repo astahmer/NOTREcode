@@ -15,6 +15,7 @@ import {
   MakeShareQr,
   RunShareChange,
   SetReach,
+  SetPhoneRequests,
   ShareMessage,
   shareComponent,
   ShowJoinCode,
@@ -648,6 +649,55 @@ describe('Share', () => {
       s.resolve(ShowPhoneLink, ShareMessage.ChangeFailed({ message: 'Mia already has a phone paired. Try again.' }))
       s.expect(Locator.attr('data-share', 'phone-link')).toBeAbsent()
       s.expect(Locator.attr('role', 'alert')).toHaveText('Mia already has a phone paired. Try again.')
+    }),
+  )
+
+  it.effect('Open to phone requests shows the relay link and its QR, Close takes the thread off, and without the relay the row is absent (M63)', () =>
+    Effect.gen(function* () {
+      const without = yield* openSheet
+      without.expect(Locator.attr('data-share', 'phone-requests')).toBeAbsent()
+
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, phones: true }))
+      const row = Locator.attr('data-share', 'phone-requests')
+      s.expect(row).toHaveAttribute('data-requests', 'closed')
+      s.expect(row).toHaveText(/Phone requests/)
+      s.click(Locator.attr('data-share', 'open-requests'))
+      s.expectHas(SetPhoneRequests.make({ thread: 't1', open: true }))
+      const link = 'https://app.notrecode.test/#ask=r.example~abc~did~t1'
+      s.resolve(SetPhoneRequests, ShareMessage.PhoneRequestsSet({ link }))
+      s.expectHas(MakeShareQr.make({ link }))
+      s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: { mask: 'url("data:image/svg+xml,%3Csvg%3E")', modules: 25 } }))
+      s.expect(row).toHaveAttribute('data-requests', 'open')
+      s.expect(Locator.attr('data-share', 'ask-link')).toHaveText(/Scan with the phone that asks/)
+      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('aria-label', 'QR code of the thread’s phone link')
+      s.expect(Locator.attr('data-share', 'ask-link-url')).toHaveText(link)
+      s.expect(Locator.attr('data-share', 'ask-link')).toHaveText(/two words/)
+      // Done hides the QR; the thread stays open, and Show link brings the same link back.
+      s.click(Locator.attr('data-share', 'hide-ask'))
+      s.expect(Locator.attr('data-share', 'ask-link')).toBeAbsent()
+      s.expect(row).toHaveAttribute('data-requests', 'open')
+      s.click(Locator.attr('data-share', 'show-requests'))
+      s.expectHas(MakeShareQr.make({ link }))
+      s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: { mask: 'url("data:image/svg+xml,%3Csvg%3E")', modules: 25 } }))
+      s.expect(Locator.attr('data-share', 'ask-link-url')).toHaveText(link)
+      s.click(Locator.attr('data-share', 'close-requests'))
+      s.expectHas(SetPhoneRequests.make({ thread: 't1', open: false }))
+      s.resolve(SetPhoneRequests, ShareMessage.PhoneRequestsSet({ link: null }))
+      s.expect(row).toHaveAttribute('data-requests', 'closed')
+      s.expect(Locator.attr('data-share', 'ask-link')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a thread already open to phone requests reads open after a reload, and a refusal says why (M63)', () =>
+    Effect.gen(function* () {
+      const link = 'https://app.notrecode.test/#ask=r.example~abc~did~t1'
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, phones: true, askLink: link }))
+      s.expect(Locator.attr('data-share', 'phone-requests')).toHaveAttribute('data-requests', 'open')
+      s.expect(Locator.attr('data-share', 'ask-link')).toBeAbsent()
+      s.click(Locator.attr('data-share', 'close-requests'))
+      s.resolve(SetPhoneRequests, ShareMessage.ChangeFailed({ message: 'the relay is not reachable. Try again.' }))
+      s.expect(Locator.attr('role', 'alert')).toHaveText('the relay is not reachable. Try again.')
+      s.expect(Locator.attr('data-share', 'phone-requests')).toHaveAttribute('data-requests', 'open')
     }),
   )
 

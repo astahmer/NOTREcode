@@ -801,6 +801,21 @@ export const orgsTeamsForget = defineOperation({
   error: MembersFailure,
 })
 
+/**
+ * Who may manage one thread now (M63, D152): the invites plugin raises a phone's request to join a thread to each of
+ * them, so whoever manages it may answer, not only whoever opened it to requests. Only a plugin of this kernel reaches
+ * it: no exposure and no peer entry, since the list names people a caller may not see.
+ */
+export const threadsManagers = defineOperation({
+  id: 'threads.managers',
+  kind: 'query',
+  description:
+    'Internal: the people who hold `manage` on a thread now, by the same rule the guard uses; the installation owners while membership is off. Never a guest, an agent or an organization grant.',
+  input: Schema.Struct({ thread }),
+  output: Schema.Struct({ thread, managers: Schema.Array(Schema.String) }),
+  error: MembersFailure,
+})
+
 export const operations = [
   orgsCreate,
   orgsList,
@@ -843,4 +858,5 @@ export const operations = [
   threadsKeepPrivate,
   orgsTeamsRecord,
   orgsTeamsForget,
+  threadsManagers,
 ] as const
