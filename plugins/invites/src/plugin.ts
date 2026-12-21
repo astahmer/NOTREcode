@@ -205,8 +205,12 @@ const decodeWebFailure = Schema.decodeUnknownOption(WebFailure)
 const decodeWrappedWebFailure = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: WebFailure }))
 const WithMessage = Schema.Struct({ message: Schema.String })
 const decodeMessage = Schema.decodeUnknownOption(WithMessage)
-/** What `relay.status` says that Share needs: a relay URL, so a pairing link can be minted (D133). */
-const decodeRelayUrl = Schema.decodeUnknownOption(Schema.Struct({ relay: Schema.String }))
+/**
+ * What `relay.status` says that Share needs (D133): a relay URL and the app page a phone opens, both of which a pairing
+ * link is minted from. A relay too old to say whether the page is set reads as not set, so the button never leads to a
+ * refusal.
+ */
+const decodePairingReady = Schema.decodeUnknownOption(Schema.Struct({ relay: Schema.String, appUrlSet: Schema.Literal(true) }))
 /** The relay's own refusal of a pairing, plain or wrapped: its message and hint are already worded for the sharer. */
 const decodeRefusal = Schema.decodeUnknownOption(
   Schema.Union([
@@ -972,12 +976,13 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
 
       /**
        * D133: whether Invite a phone can work here, read in-process so the sheet needs no admin call: the relay is loaded
-       * and has a URL. Anything else (not loaded, an error) leaves Share as it was.
+       * with relay.url and relay.appUrl both set. Anything else (not loaded, either one unset, an error) leaves Share as it
+       * was, rather than offering a button whose press could only be refused.
        */
       const phonesHere = Effect.gen(function* () {
         const kernel = yield* Kernel
         const output = yield* kernel.invokeEncoded('relay.status', {}).pipe(Effect.option)
-        return Option.isSome(output) && Option.isSome(decodeRelayUrl(output.value))
+        return Option.isSome(output) && Option.isSome(decodePairingReady(output.value))
       })
 
       /**

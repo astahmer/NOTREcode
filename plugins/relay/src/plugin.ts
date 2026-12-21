@@ -790,6 +790,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               const counts = yield* store.counts
               const status: RelayStatus = {
                 relay: options.url ?? null,
+                appUrlSet: options.appUrl !== undefined,
                 rendezvous: address.rendezvous,
                 installation: identity.did,
                 peerUrl: options.url === undefined ? null : PeerUrls.format({ relay: options.url, rendezvous: address.rendezvous, installation: identity.did }),

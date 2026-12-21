@@ -171,8 +171,8 @@ export const invitesList = defineOperation({
     thread: Schema.NullOr(Schema.String),
     invites: Schema.Array(Invite),
     /**
-     * M53 (D133): whether a named person's row may offer Invite a phone, i.e. the relay is loaded and knows its URL.
-     * Absent from an installation without the relay, where Share stays as it was.
+     * M53 (D133): whether a named person's row may offer Invite a phone, i.e. the relay is loaded with relay.url and
+     * relay.appUrl both set. Absent otherwise, where Share stays as it was.
      */
     phones: Schema.optionalKey(Schema.Boolean),
   }),

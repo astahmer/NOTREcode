@@ -22,7 +22,7 @@ import { WebPush, webPushCryptoLayer } from '../../inbox/src/web-push/crypto.ts'
 import { makePushStub, subscriptionInput } from '../../inbox/test/push-stub.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesConfirm, devicesList, devicesPair, devicesRevoke, devicesTrust, relayServe } from '../src/contracts.ts'
+import { devicesConfirm, devicesList, devicesPair, devicesRevoke, devicesTrust, relayServe, relayStatus } from '../src/contracts.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -72,66 +72,77 @@ const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scop
 const clientOf = (credentials: DeviceCredentials) =>
   connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
 
-/** A loopback relay and push service, an installation behind the relay with the inbox and web-push, and a shared thread. */
-const installation = Effect.gen(function* () {
-  const signatures = yield* Signature.Signature
-  const agreement = yield* KeyAgreement.KeyAgreement
-  const random = yield* SecureRandom.SecureRandom
-  const vapidPair = yield* signatures.generateKeyPair(Signature.ecdsaP256)
-  const vapidJwk = yield* KeyFormat.encode(KeyFormat.jwk, vapidPair.privateKey)
-  const stub = yield* makePushStub({ vapidPublicKey: yield* WebPush.vapidPublicKey(vapidJwk) })
+/**
+ * A loopback relay and push service, an installation behind the relay with the inbox and web-push, and a shared thread.
+ * `appUrl` is the relay app page a pairing link opens; `null` leaves it unset, as an installation that set only relay.url.
+ */
+const installationWith = (relayApp: { readonly appUrl: string | null }) =>
+  Effect.gen(function* () {
+    const signatures = yield* Signature.Signature
+    const agreement = yield* KeyAgreement.KeyAgreement
+    const random = yield* SecureRandom.SecureRandom
+    const vapidPair = yield* signatures.generateKeyPair(Signature.ecdsaP256)
+    const vapidJwk = yield* KeyFormat.encode(KeyFormat.jwk, vapidPair.privateKey)
+    const stub = yield* makePushStub({ vapidPublicKey: yield* WebPush.vapidPublicKey(vapidJwk) })
 
-  const relay = yield* serveRelay({})
-  const kernel = yield* makeKernelWithBus([
-    threadsPlugin,
-    runsPlugin(),
-    makeParticipantsPlugin(),
-    makeMembersPlugin({ owners: ['root'] }),
-    webAuthPlugin(),
-    makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50 }),
-    makeInboxPlugin({ notificationKinds: invitesNotificationKinds }),
-    webPushPlugin({
-      owner: 'root',
-      vapidKey: 'secret:VAPID',
-      subject: 'mailto:notifications@notrecode.test',
-      allowedEndpoints: [stub.origin],
-      resolveSecret: () => Effect.succeed(JSON.stringify(vapidJwk)),
-    }),
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, revocationCheckSeconds: 1 }),
-  ])
-  const connected = yield* Deferred.make<void>()
-  yield* kernel.stream(relayServe, {}).pipe(
-    Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
-    asRoot,
-    Effect.forkScoped,
-  )
-  yield* Deferred.await(connected)
-  const invited = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(asRoot)
-  const { invite } = yield* kernel
-    .invoke(invitesCreate, { thread: invited.id, role: 'member', target: 'person', name: 'Bea', origin: 'https://mates.tail1234.ts.net:7340' })
-    .pipe(asRoot)
+    const relay = yield* serveRelay({})
+    const kernel = yield* makeKernelWithBus([
+      threadsPlugin,
+      runsPlugin(),
+      makeParticipantsPlugin(),
+      makeMembersPlugin({ owners: ['root'] }),
+      webAuthPlugin(),
+      makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50 }),
+      makeInboxPlugin({ notificationKinds: invitesNotificationKinds }),
+      webPushPlugin({
+        owner: 'root',
+        vapidKey: 'secret:VAPID',
+        subject: 'mailto:notifications@notrecode.test',
+        allowedEndpoints: [stub.origin],
+        resolveSecret: () => Effect.succeed(JSON.stringify(vapidJwk)),
+      }),
+      relayPlugin({
+        url: relay.wsUrl,
+        ...(relayApp.appUrl === null ? {} : { appUrl: relayApp.appUrl }),
+        expandExposure,
+        revocationCheckSeconds: 1,
+      }),
+    ])
+    const connected = yield* Deferred.make<void>()
+    yield* kernel.stream(relayServe, {}).pipe(
+      Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+      asRoot,
+      Effect.forkScoped,
+    )
+    yield* Deferred.await(connected)
+    const invited = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(asRoot)
+    const { invite } = yield* kernel
+      .invoke(invitesCreate, { thread: invited.id, role: 'member', target: 'person', name: 'Bea', origin: 'https://mates.tail1234.ts.net:7340' })
+      .pipe(asRoot)
 
-  /** Pairs a phone from a link `devices.pair` printed, with what the caller asked of the pairing. */
-  const pairPhone = (input: typeof devicesPair.input.Type, name: string) =>
-    Effect.gen(function* () {
-      const pairing = yield* kernel.invoke(devicesPair, input).pipe(asRoot)
-      const link = PairingLinks.parse(pairing.link)
-      if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
-      return yield* pairDevice({ link: link.value, name })
-    })
+    /** Pairs a phone from a link `devices.pair` printed, with what the caller asked of the pairing. */
+    const pairPhone = (input: typeof devicesPair.input.Type, name: string) =>
+      Effect.gen(function* () {
+        const pairing = yield* kernel.invoke(devicesPair, input).pipe(asRoot)
+        const link = PairingLinks.parse(pairing.link)
+        if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
+        return yield* pairDevice({ link: link.value, name })
+      })
 
-  /** The browser's half of a subscription: its own P-256 key and auth secret, trusted by the stub at `path`. */
-  const browserKeys = (path: string, label: string) =>
-    Effect.gen(function* () {
-      const device = yield* agreement.generateKeyPair(KeyAgreement.ecdhP256)
-      const uaPublic = yield* KeyAgreement.toBytes(device.publicKey)
-      const auth = yield* random.randomBytes(16)
-      stub.trust({ path, privateKey: device.privateKey, uaPublic, auth })
-      return { ...subscriptionInput({ stubOrigin: stub.origin, path, uaPublic, auth }), label }
-    })
+    /** The browser's half of a subscription: its own P-256 key and auth secret, trusted by the stub at `path`. */
+    const browserKeys = (path: string, label: string) =>
+      Effect.gen(function* () {
+        const device = yield* agreement.generateKeyPair(KeyAgreement.ecdhP256)
+        const uaPublic = yield* KeyAgreement.toBytes(device.publicKey)
+        const auth = yield* random.randomBytes(16)
+        stub.trust({ path, privateKey: device.privateKey, uaPublic, auth })
+        return { ...subscriptionInput({ stubOrigin: stub.origin, path, uaPublic, auth }), label }
+      })
 
-  return { kernel, stub, invited, invite, pairPhone, browserKeys }
-})
+    return { kernel, stub, invited, invite, pairPhone, browserKeys }
+  })
+
+const installation = installationWith({ appUrl: 'https://app.notrecode.test/' })
 
 /** The sharer's Needs action rows for one waiting phone, by the device id its notification names. */
 const needsAction = (kernel: Effect.Success<typeof installation>['kernel'], device: string) =>
@@ -381,6 +392,7 @@ describe('Share’s Invite a phone (VISION §6 item 20, D133)', () => {
           const { kernel, invite, invited } = yield* installation
           const listed = yield* kernel.invoke(invitesList, { thread: invited.id }).pipe(asRoot)
           assert.strictEqual(listed.phones, true, 'Share offers Invite a phone where the relay is loaded')
+          assert.strictEqual((yield* kernel.invoke(relayStatus, {}).pipe(asRoot)).appUrlSet, true, 'relay.url and relay.appUrl are both set')
 
           const shown = yield* kernel.invoke(invitesPhoneLink, { id: invite.id }).pipe(asRoot)
           assert.strictEqual(shown.id, invite.id)
@@ -403,5 +415,18 @@ describe('Share’s Invite a phone (VISION §6 item 20, D133)', () => {
         }),
       ),
     30_000,
+  )
+
+  it.live('with relay.url but no relay.appUrl, relay.status says so and Share offers no Invite a phone', () =>
+    provided(
+      Effect.gen(function* () {
+        const { kernel, invited } = yield* installationWith({ appUrl: null })
+        const status = yield* kernel.invoke(relayStatus, {}).pipe(asRoot)
+        assert.isString(status.relay, 'the relay itself is set')
+        assert.strictEqual(status.appUrlSet, false, 'relay.status says the page a phone opens is missing')
+        const listed = yield* kernel.invoke(invitesList, { thread: invited.id }).pipe(asRoot)
+        assert.isUndefined(listed.phones, 'no button whose press could only be refused')
+      }),
+    ),
   )
 })
