@@ -131,6 +131,7 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
   const parsed = parseArguments(argv, settings)
   if (parsed._tag !== 'Run') return Option.none()
   const file = yield* tuiFileSection(yield* (yield* Host).env)
+
   return Option.some({
     options: parsed.options,
     mouse: mouseEnabled({ flag: parsed.options.mouse, setting: file.mouse, env: settings }),

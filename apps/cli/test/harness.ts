@@ -23,6 +23,7 @@ export const sharingScratch = Effect.gen(function* () {
   const path = yield* Path.Path
   const dirs = yield* scratch
   yield* dirs.writeFile(path.join(dirs.home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
+
   return dirs
 })
 

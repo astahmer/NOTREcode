@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { assert, describe, it } from '@effect/vitest'
-import { Router, type RouterSql } from '../src/router.ts'
+import { type Route, Router, type RouterSql } from '../src/router.ts'
 
 /**
  * Multiplayer M45 (D117 PROPOSED, VISION §6 item 34): several NOTREcode servers on one bot, no lock. The object routes
@@ -16,12 +16,15 @@ const database = (): RouterSql => {
     exec: (query, ...bindings) => {
       const statement = db.prepare(query)
       const rows = statement.columns().length > 0 ? statement.all(...bindings) : (statement.run(...bindings), [])
-      return { toArray: () => rows as Array<Record<string, unknown>> }
+      return { toArray: () => rows }
     },
   }
   Router.migrate(sql)
   return sql
 }
+
+/** The routed server a route names, or `undefined` for the single-listener path. */
+const serverOf = (route: Route) => (route._tag === 'Server' ? route.server : undefined)
 
 const now = 1_000_000
 const thread = (place: string) => ({ place, guild: 'guild-1', kind: 'mirror' as const })
@@ -79,7 +82,7 @@ describe('the multi-server router', () => {
     // The server then watches the thread as its mirror: the claim it already holds becomes firm.
     Router.watch(sql, { server: 'b', priority: 5, places: [channel('channel-1'), thread('post-1')], now })
     Router.watch(sql, { server: 'a', priority: 1, places: [channel('channel-1'), thread('post-1')], now })
-    assert.strictEqual((Router.route(sql, { place: 'post-1', message: 'reply-2', online: online('a', 'b'), now }) as { server: string }).server, 'b')
+    assert.strictEqual(serverOf(Router.route(sql, { place: 'post-1', message: 'reply-2', online: online('a', 'b'), now })), 'b')
   })
 
   it('with nobody online, a channel post waits for the server that would take it first', () => {
@@ -156,7 +159,7 @@ describe('the multi-server router', () => {
     Router.watch(sql, { server: 'a', priority: 0, places: [thread('thread-x')], now })
     Router.watch(sql, { server: 'a', priority: 0, places: [], now })
     Router.watch(sql, { server: 'b', priority: 0, places: [thread('thread-x')], now })
-    assert.strictEqual((Router.route(sql, { place: 'thread-x', message: 'm1', online: online('a', 'b'), now }) as { server: string }).server, 'b')
+    assert.strictEqual(serverOf(Router.route(sql, { place: 'thread-x', message: 'm1', online: online('a', 'b'), now })), 'b')
   })
 
   it('reports each routed server with its priority and what waits for it', () => {
@@ -237,14 +240,11 @@ describe('the multi-server router', () => {
       const sql = outage()
       Router.failover(sql, { online: online('c'), now: now + hour, afterMs: hour })
       Router.watch(sql, { server: 'c', priority: 5, places: [channel('channel-1')], now: now + hour })
-      assert.strictEqual((Router.route(sql, { place: 'thread-a', message: 'm2', online: online('c'), now: now + hour }) as { server: string }).server, 'c')
+      assert.strictEqual(serverOf(Router.route(sql, { place: 'thread-a', message: 'm2', online: online('c'), now: now + hour })), 'c')
       Router.watch(sql, { server: 'c', priority: 5, places: [channel('channel-1'), thread('thread-a')], now: now + hour })
       assert.isFalse(Router.moved(sql, 'thread-a'), 'adopted: its messages are ordinary again')
       Router.watch(sql, { server: 'a', priority: 0, places: [thread('thread-a'), channel('channel-1')], now: now + 2 * hour })
-      assert.strictEqual(
-        (Router.route(sql, { place: 'thread-a', message: 'm3', online: online('a', 'c'), now: now + 2 * hour }) as { server: string }).server,
-        'c',
-      )
+      assert.strictEqual(serverOf(Router.route(sql, { place: 'thread-a', message: 'm3', online: online('a', 'c'), now: now + 2 * hour })), 'c')
     })
 
     it('the old server coming back is told which conversations moved away, until it stops mirroring them', () => {
@@ -275,7 +275,7 @@ describe('the multi-server router', () => {
       online: true,
     })
     assert.strictEqual(
-      (Router.route(sql, { place: 'channel-1', message: 'p1', online: online('a', 'b'), now }) as { server: string }).server,
+      serverOf(Router.route(sql, { place: 'channel-1', message: 'p1', online: online('a', 'b'), now })),
       'a',
       'a channel both paths list: its new posts go to a routed server, never to both',
     )

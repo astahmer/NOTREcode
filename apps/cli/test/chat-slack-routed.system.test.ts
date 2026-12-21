@@ -1,8 +1,9 @@
-import { createHmac } from 'node:crypto'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Stream } from 'effect'
+import { Mac, SecureRandom } from 'effect/crypto'
+import { Hex } from 'effect/encoding'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -41,6 +42,14 @@ interface SlackMessage {
   readonly text: string
 }
 
+const utf8 = new TextEncoder()
+
+/** A request body the fake reads fields from: a JSON object, or nothing for any other body. */
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
+
+/** What A answers a slash command with, at once: the line Slack shows. */
+const SlashAnswer = Schema.fromJsonString(Schema.Struct({ text: Schema.String }))
+
 /**
  * Slack's Web API on a loopback socket, the channel kept in memory: who the bot is, people, posting (in a thread or
  * not), private lines, links, a thread's replies and the channel's history, and answers at a `response_url`.
@@ -49,7 +58,7 @@ const fakeSlack = Effect.gen(function* () {
   const messages: Array<SlackMessage> = []
   const ephemerals: Array<{ readonly user: string; readonly thread_ts?: string; readonly text: string }> = []
   const responses: Array<{ readonly text: string }> = []
-  let clock = Math.floor(Date.now() / 1_000)
+  let clock = Math.floor((yield* Clock.currentTimeMillis) / 1_000)
   const nextTs = () => `${++clock}.000100`
   const context = yield* Layer.build(NodeHttpServer.layerTest)
   const url = yield* Effect.gen(function* () {
@@ -58,8 +67,11 @@ const fakeSlack = Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const address = new URL(request.url, 'http://fixture')
         const read = request.method === 'POST' ? Option.getOrUndefined(yield* Effect.option(request.json)) : undefined
-        const body = (typeof read === 'object' && read !== null ? read : {}) as Record<string, unknown>
-        const field = (name: string) => (typeof body[name] === 'string' ? (body[name] as string) : undefined)
+        const body = Option.getOrElse(decodeJsonObject(read), (): Schema.JsonObject => ({}))
+        const field = (name: string) => {
+          const value = body[name]
+          return typeof value === 'string' ? value : undefined
+        }
         const params = Object.fromEntries(address.searchParams)
         const json = HttpServerResponse.jsonUnsafe
         if (address.pathname.startsWith('/respond/')) {
@@ -128,23 +140,33 @@ const fakeSlack = Effect.gen(function* () {
 })
 
 /** Slack's signature over one body, as the Request URL checks it: `v0=` and the HMAC of `v0:<timestamp>:<body>`. */
-const signed = (body: string, contentType: string) => {
-  const timestamp = String(Math.floor(Date.now() / 1_000))
-  const signature = `v0=${createHmac('sha256', signingSecret).update(`v0:${timestamp}:${body}`).digest('hex')}`
-  return { 'content-type': contentType, 'x-slack-request-timestamp': timestamp, 'x-slack-signature': signature }
-}
+const signed = (body: string, contentType: string) =>
+  Effect.gen(function* () {
+    const timestamp = String(Math.floor((yield* Clock.currentTimeMillis) / 1_000))
+    const mac = yield* Mac.Mac
+    const key = yield* Mac.key(Mac.hmacSha256, utf8.encode(signingSecret))
+    const tag = yield* mac.sign(key, utf8.encode(`v0:${timestamp}:${body}`))
+
+    return { 'content-type': contentType, 'x-slack-request-timestamp': timestamp, 'x-slack-signature': `v0=${Hex.encode(tag)}` }
+  }).pipe(Effect.provide(Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))))
 
 /** Slack delivering to A's one Request URL: a message event (JSON) or a slash command (a form). */
 const toRequestUrl = (body: string, contentType: string) =>
-  Effect.tryPromise(async () => {
-    const started = Date.now()
-    const response = await fetch(`http://127.0.0.1:${hubPort}/chat-bridge/events/slack`, {
-      method: 'POST',
-      headers: signed(body, contentType),
-      body,
-      signal: AbortSignal.timeout(10_000),
+  Effect.gen(function* () {
+    const headers = yield* signed(body, contentType)
+    const started = yield* Clock.currentTimeMillis
+    const answer = yield* Effect.tryPromise(async () => {
+      const response = await fetch(`http://127.0.0.1:${hubPort}/chat-bridge/events/slack`, {
+        method: 'POST',
+        headers,
+        body,
+        signal: AbortSignal.timeout(10_000),
+      })
+      return { status: response.status, text: await response.text() }
     })
-    return { status: response.status, text: await response.text(), ms: Date.now() - started }
+    const ended = yield* Clock.currentTimeMillis
+
+    return { ...answer, ms: ended - started }
   })
 
 const deliver = (message: SlackMessage) =>
@@ -159,6 +181,13 @@ const deliver = (message: SlackMessage) =>
     }),
     'application/json',
   )
+
+/** The chat-bridge settings that set the two servers apart: how each reaches the platform, and which one a new post prefers. */
+interface Routing {
+  readonly routingPriority: number
+  readonly transport?: 'relay'
+  readonly relayUrl?: string
+}
 
 interface Server {
   readonly name: 'A' | 'B'
@@ -216,6 +245,7 @@ const notre = (server: Server, args: ReadonlyArray<string>) =>
           [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
           { concurrency: 'unbounded' },
         )
+
         assert.strictEqual(Number(exitCode), 0, `notre ${args.join(' ')} on ${server.name}: ${stderr}`)
         return stdout
       }),
@@ -228,6 +258,7 @@ const holding = (server: Server, text: string) =>
     const listed = yield* notre(server, ['threads', 'list', '--json'])
     const ids = [...new Set([...listed.matchAll(/"id":\s*"([0-9a-f-]{36})"/gu)].map(match => match[1] ?? ''))]
     const pages = yield* Effect.forEach(ids, id => notre(server, ['threads', 'messages', id, '--json']))
+
     return pages.find(page => page.includes(text))
   })
 
@@ -263,7 +294,7 @@ describe('two notre serve processes on one Slack app, one behind its Request URL
         const slack = yield* fakeSlack
         const relayToken = 'relay-token-m66'
 
-        const installation = (name: 'A' | 'B', settings: Record<string, unknown>, answer: string) =>
+        const installation = (name: 'A' | 'B', settings: Routing, answer: string) =>
           Effect.gen(function* () {
             const home = path.join(root, name, 'home')
             const project = path.join(root, name, 'project')
@@ -287,6 +318,7 @@ describe('two notre serve processes on one Slack app, one behind its Request URL
                 },
               }),
             )
+
             return {
               name,
               project,
@@ -363,7 +395,7 @@ describe('two notre serve processes on one Slack app, one behind its Request URL
         const answered = yield* toRequestUrl(command, 'application/x-www-form-urlencoded')
         assert.strictEqual(answered.status, 200)
         assert.isBelow(answered.ms, 3_000, 'Slack hears back within three seconds')
-        const line = (JSON.parse(answered.text) as { readonly text: string }).text
+        const line = Schema.decodeUnknownSync(SlashAnswer)(answered.text).text
         if (line.startsWith('Working on it'))
           yield* eventually(
             Effect.sync(() => (slack.responses.length > 0 ? slack.responses : undefined)),

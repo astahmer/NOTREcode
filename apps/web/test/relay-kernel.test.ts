@@ -57,6 +57,7 @@ describe('the relay connection of a refused device', () => {
    */
   const welcomed = Effect.fn('relay kernel welcomed')(function* () {
     const scene = yield* SceneKernel.make({ scene: 'relay-kernel-opened', fixtures: [] })
+
     return KernelClient.of(scene.client)
   })
 

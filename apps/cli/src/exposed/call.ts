@@ -418,6 +418,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
       if (table === undefined) return value.lines
       const width = yield* terminalWidth
       const terminal = yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdoutIsTerminal)
+
       return terminal ? TableLayout.lines({ table, after: value.after, width }) : TableLayout.piped({ table, after: value.after, width })
     })
   yield* render(

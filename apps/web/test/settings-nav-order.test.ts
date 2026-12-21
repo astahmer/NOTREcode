@@ -56,7 +56,7 @@ const index = { plugins: [], modified: [] }
 const listed = () => {
   const registry = createRegistry<ShellBodyRequirements>()
   for (const entry of declared) {
-    const { _tag, source, ...section } = { source: undefined, ...entry }
+    const { _tag, source: _source, ...section } = { source: undefined, ...entry }
     registry.registerSettingsSection(section)
   }
   return SettingsSectionsPart.sections(registry, index, undefined)

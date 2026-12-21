@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import type { Item } from '@notrecode/threads/timeline'
 import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
-import { Schema } from 'effect'
+import { Option, Schema } from 'effect'
 
 /**
  * Owner 2026-12-14: every send flickered for half a second, the sent message drawn twice (the sending bubble and the
@@ -11,6 +11,8 @@ import { Schema } from 'effect'
  */
 
 const decode = Schema.decodeUnknownSync(ThreadViewMessage)
+/** The id a `SendMessage` command names its send by. */
+const decodeSent = Schema.decodeUnknownOption(Schema.Struct({ correlationId: Schema.String }))
 
 const send = (model: ThreadViewModel, message: ThreadViewMessage) => ThreadViewPart.update(model, message).model
 
@@ -165,7 +167,9 @@ describe("a message sent in another installation's thread settles on its own cop
     Recording.timeline(model).items.flatMap((item: Item) => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
   const sentWith = (step: ReturnType<typeof ThreadViewPart.update>) => {
     const command = step.commands.find(each => each.name === 'SendMessage')
-    return command === undefined || command._tag === 'Interrupt' ? undefined : (command.args as { readonly correlationId: string }).correlationId
+    return command === undefined || command._tag === 'Interrupt'
+      ? undefined
+      : Option.getOrUndefined(Option.map(decodeSent(command.args), args => args.correlationId))
   }
 
   it("stays Sending… under a third installation's message, and settles on the copy carrying its correlation id", () => {

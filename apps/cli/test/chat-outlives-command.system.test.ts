@@ -49,6 +49,7 @@ describe('a turn a one-shot `notre chat` started outlives it', () => {
                 Stream.runForEach(chunk => Ref.update(text, all => all + chunk)),
               ),
             )
+
             return Ref.get(text)
           })
         const output = (args: ReadonlyArray<string>) =>
@@ -56,6 +57,7 @@ describe('a turn a one-shot `notre chat` started outlives it', () => {
             Effect.gen(function* () {
               const child = yield* notre(args)
               const [stdout] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
+
               return stdout
             }),
           )

@@ -211,7 +211,7 @@ const liveServe = Effect.fn('live serve')(function* () {
   // The token the target carries is the first of `server.tokens`; it is the owner's when it names the participant the
   // minted owner credential names, on the bind the serve itself holds, where that credential holds (`ownerAuthorityOf`).
   const owner = Option.exists(disk, found => {
-    const host = Option.match(record, { onNone: () => undefined, onSome: address => address.explicitHost }) ?? found.config.server.host
+    const host = Option.getOrUndefined(Option.map(record, address => address.explicitHost)) ?? found.config.server.host
     const authority = ownerAuthorityOf({ ...found.config, server: { ...found.config.server, host } })
     return authority !== undefined && found.config.server.tokens[0]?.participant.id === authority.participantId
   })
@@ -229,12 +229,19 @@ const liveServe = Effect.fn('live serve')(function* () {
 const sameOrigin = (a: string, b: string): boolean => a.replace(/\/$/u, '') === b.replace(/\/$/u, '')
 
 /** A JSON document written with its keys sorted, so two files that say the same thing compare equal whatever their order. */
-const canonical = (value: unknown): string =>
-  JSON.stringify(value, (_key, inner: unknown) =>
-    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
-      ? Object.fromEntries(Object.entries(inner).toSorted(([left], [right]) => left.localeCompare(right)))
+const canonical = (value: Schema.Json): string =>
+  JSON.stringify(value, (_key, inner: Schema.Json) =>
+    isJsonObject(inner)
+      ? Object.fromEntries(
+          Object.keys(inner)
+            .toSorted((left, right) => left.localeCompare(right))
+            .map(key => [key, inner[key]]),
+        )
       : inner,
   )
+
+/** Whether a JSON value is an object: the one shape whose keys `canonical` sorts. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** What `runtime.info` says about the folder a serve booted in: its `.notrecode/` and approval mode are what its turns run under. */
 const ServeFolder = Schema.Struct({ project: Schema.NullOr(Schema.String) })
@@ -264,7 +271,7 @@ const turnSettings = Effect.fn('turn settings')(function* (config: NotrecodeConf
  */
 const settingsDiffer = Effect.fn('serve settings differ')(function* (
   target: ServeTarget,
-  here: { readonly home: string; readonly config: NotrecodeConfig; readonly projectFile: unknown },
+  here: { readonly home: string; readonly config: NotrecodeConfig; readonly projectFile: Schema.Json },
 ) {
   const folder = yield* Effect.option(invokeServer(target, { id: 'runtime.info', output: ServeFolder }, {}))
   if (Option.isNone(folder)) return 'its runtime.info did not answer'
@@ -272,6 +279,7 @@ const settingsDiffer = Effect.fn('serve settings differ')(function* (
   if (Option.isNone(there)) return `the settings of ${folder.value.project ?? here.home}, where it runs, could not be read`
   const mine = yield* turnSettings(here.config)
   const theirs = yield* turnSettings(there.value.config)
+
   if (mine.approvals !== theirs.approvals) return `approvals.mode is ${mine.approvals} here and ${theirs.approvals} on the serve`
   if (mine.profile !== theirs.profile) return `the profile is ${mine.profile ?? 'none'} here and ${theirs.profile ?? 'none'} on the serve`
   if (mine.plugins !== theirs.plugins) return "this folder's plugin settings differ from the serve's"

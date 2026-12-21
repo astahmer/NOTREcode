@@ -210,14 +210,14 @@ export class ChatBridgeObject {
 
   /** Pushes what was queued since `after`: a lock-path socket gets the legacy outbox, a routed one only its own events. */
   #broadcast(after: Seqs) {
-    const legacy = this.#events(after.legacy)
+    const outbox = this.#events(after.legacy)
     const routed = new Map<string, ReadonlyArray<string>>()
     for (const socket of this.#state.getWebSockets()) {
       const state = decodeSocketState(socket.deserializeAttachment())
       if (state._tag === 'None' || !state.value.authed) continue
       const server = state.value.server
       if (server === undefined) {
-        for (const event of legacy) quietly(() => socket.send(event))
+        for (const event of outbox) quietly(() => socket.send(event))
         continue
       }
       const events = routed.get(server) ?? this.#routedEvents(server, after.routed)
@@ -227,8 +227,8 @@ export class ChatBridgeObject {
   }
 
   #lastSeq(): Seqs {
-    const legacy = Number(this.#state.storage.sql.exec('SELECT COALESCE(MAX(seq), 0) AS seq FROM outbox').one()['seq'] ?? 0)
-    return { legacy, routed: Router.lastSeq(this.#state.storage.sql) }
+    const outbox = Number(this.#state.storage.sql.exec('SELECT COALESCE(MAX(seq), 0) AS seq FROM outbox').one()['seq'] ?? 0)
+    return { legacy: outbox, routed: Router.lastSeq(this.#state.storage.sql) }
   }
 
   /** The routed servers reachable now: an open socket that named its server, or an HTTP pull in the last minute. */
