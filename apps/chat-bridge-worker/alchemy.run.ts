@@ -24,6 +24,8 @@ const BridgeWorker = Cloudflare.Worker('ChatBridge', {
     POLL_ACTIVE_MS: Config.String('POLL_ACTIVE_MS').pipe(Config.withDefault('2000')),
     POLL_IDLE_MS: Config.String('POLL_IDLE_MS').pipe(Config.withDefault('60000')),
     POLL_ACTIVE_WINDOW_MS: Config.String('POLL_ACTIVE_WINDOW_MS').pipe(Config.withDefault('300000')),
+    // Routed failover (M50, D127 proposed): how long a conversation waits for its offline server before moving. 0 is off.
+    ROUTED_FAILOVER_MS: Config.String('ROUTED_FAILOVER_MS').pipe(Config.withDefault('0')),
   },
 })
 

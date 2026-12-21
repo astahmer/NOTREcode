@@ -103,7 +103,7 @@ const fakeDiscord = Effect.gen(function* () {
 
 type DevWorker = Awaited<ReturnType<typeof unstable_startWorker>>
 
-const startWorker = (input: { readonly api: string; readonly publicKey: string }) =>
+const startWorker = (input: { readonly api: string; readonly publicKey: string; readonly vars?: Record<string, string> }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -126,6 +126,7 @@ const startWorker = (input: { readonly api: string; readonly publicKey: string }
           RELAY_TOKEN: relayToken,
           DISCORD_API_BASE: input.api,
           POLL_ACTIVE_MS: '1000',
+          ...input.vars,
         },
       }),
     )
@@ -205,7 +206,9 @@ const relayServer = (input: {
       guilds: [],
       places: Effect.succeed((input.places ?? ['thread-1']).map(place => ({ place, guild: 'guild-1' }))),
       ready: () => Effect.void,
-      message: message => Queue.offer(received, `message:${message.id}:${message.text}`).pipe(Effect.asVoid),
+      movedAway: places => Queue.offer(received, `moved away:${places.join(',')}`).pipe(Effect.asVoid),
+      message: message =>
+        Queue.offer(received, `message:${message.id}:${message.text}${message.moved === undefined ? '' : ` moved ${message.moved.url}`}`).pipe(Effect.asVoid),
       command: command =>
         command.kind === 'suggest'
           ? Effect.succeed({ _tag: 'Choices' as const, choices: ['opus', 'sol'] })
@@ -441,6 +444,65 @@ describe('chat-bridge Worker in workerd', () => {
             Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.every(each => each.pending === 0) }),
             Effect.timeout('10 seconds'),
           )
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+    60_000,
+  )
+  it.live(
+    'moves a conversation whose server stays offline past the failover window to an available server, with one line in the thread',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const discord = yield* fakeDiscord
+          const worker = yield* startWorker({ api: discord.baseUrl, publicKey: '00'.repeat(32), vars: { ROUTED_FAILOVER_MS: '1500' } })
+          const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/\/$/u, '')
+          discord.post({ id: '400', channel: 'thread-a', content: 'before', author: { id: 'person-1', username: 'ada' } })
+          discord.post({ id: '401', channel: 'channel-1', content: 'before', author: { id: 'person-1', username: 'ada' } })
+          const firstA = yield* Scope.make()
+          yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a', routed: { id: 'a', priority: 9 }, places: ['thread-a'] }).pipe(
+            Scope.provide(firstA),
+          )
+          // b mirrors nothing of a's; it listens in the configured channel of the same Discord server, so it may take over.
+          const b = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/b', routed: { id: 'b', priority: 0 }, places: [] })
+          yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.filter(each => each.online).length === 2 }),
+            Effect.timeout('10 seconds'),
+          )
+          yield* Effect.sync(() => (discord.reads.places.get('thread-a') ?? 0) > 0).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read }),
+            Effect.timeout('10 seconds'),
+          )
+          yield* Scope.close(firstA, Exit.void)
+          yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.some(each => each.server === 'a' && !each.online) }),
+            Effect.timeout('10 seconds'),
+          )
+          discord.post({ id: '402', channel: 'thread-a', content: 'anyone?', author: { id: 'person-1', username: 'ada' } })
+          // Held for a, then handed to b once it waited past the window: b gets it marked as moved, with the thread's link.
+          assert.strictEqual(
+            yield* Queue.take(b.received).pipe(Effect.timeout('15 seconds')),
+            'message:402:anyone? moved https://discord.com/channels/guild-1/thread-a',
+          )
+          const lines = discord.posted('thread-a')
+          assert.lengthOf(lines, 2, 'the waiting line, then one moved line')
+          assert.include(lines[0] ?? '', 'waiting')
+          assert.include(lines[1] ?? '', 'moved to another NOTREcode server')
+          const settled = yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.every(each => each.pending === 0) }),
+            Effect.timeout('10 seconds'),
+          )
+          assert.deepStrictEqual(
+            settled.routed.map(each => [each.server, each.pending]),
+            [
+              ['a', 0],
+              ['b', 0],
+            ],
+            'nothing left waiting for a',
+          )
+          // a comes back still mirroring thread-a: before anything else it is told the conversation moved away, so it
+          // lets go instead of reading the thread's history and answering beside b.
+          const backA = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a', routed: { id: 'a', priority: 9 }, places: ['thread-a'] })
+          assert.strictEqual(yield* Queue.take(backA.received).pipe(Effect.timeout('10 seconds')), 'moved away:thread-a')
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
     60_000,

@@ -87,6 +87,7 @@ import { type AudienceResolver, routeRequestOf } from './center/storage-contract
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /** What a mention comes from: a message or a comment, in a thread, by an author (who is never notified of it). */
 interface MentionSource {
@@ -793,7 +794,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         Effect.gen(function* () {
           const told = new Set([mention.author.id, ...mentioned])
           const people = [...new Map((mention.discussion ?? []).map(entry => [entry.participant.id, entry])).values()].filter(
-            entry => !told.has(entry.participant.id) && !entry.participant.id.startsWith('guest:'),
+            entry => !told.has(entry.participant.id) && !isGuestSubject(entry.participant.id),
           )
           if (people.length === 0) return
           const body = TextKit.clip({ text: mention.text, max: 500 })

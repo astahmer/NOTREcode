@@ -1,11 +1,12 @@
 import { Schema } from 'effect'
+import { ChatGuests } from './guests.ts'
 
 /**
  * Who a chat message is from, and the one link that turns a chat account into a notrecode participant. A verified platform
  * event proves a platform actor — bot installation, tenant, immutable user id — and nothing else: a nickname, an email,
  * a role or a look-alike id is not identity. An actor is a participant-shaped ref (`chat:<platform>:<user>`) only as the
  * author recorded on a message; it becomes a notrecode identity exactly when its own link was proved by a DM, and stays a
- * pseudonymous `guest:` subject otherwise.
+ * pseudonymous `bridge:` subject otherwise.
  */
 
 const BoundedId = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
@@ -28,10 +29,6 @@ export const ChatActor = Schema.Struct({
 })
 export type ChatActor = typeof ChatActor.Type
 
-/** A binding key and a user id a thread share can name: no separator, no wildcard, no space. */
-const bindingSegment = /^[a-z0-9_]{1,64}$/
-const userSegment = /^[A-Za-z0-9._-]{1,64}$/
-
 /** The three names one verified actor carries, and the guest one it does not: none of them is a principal on its own. */
 export class ChatIdentity {
   /** The participant-shaped ref recorded as a message's author: `chat:<platform>:<user>`. Never a principal by itself. */
@@ -44,12 +41,13 @@ export class ChatIdentity {
   static readonly key = (actor: ChatActor): string => [actor.platform, actor.installation, actor.tenant, actor.user].join('\u0000')
 
   /**
-   * The pseudonymous subject one unlinked actor speaks as on one binding: `guest:chat:<binding>:<user>`. Exact, never a
-   * wildcard: a share names one person in one conversation, so revoking it is a single revoke. `undefined` when either
-   * half is not a name a share can carry — the caller refuses instead of inventing a subject.
+   * The pseudonymous subject one unlinked actor speaks as: `bridge:<platform>:<user>`, the same one the bridge admits a
+   * Discord guest under (`ChatGuests.subject`, D116). One scheme (M50): an earlier design keyed it per binding as
+   * `guest:chat:<binding>:<user>`, which nothing minted. Exact, never a wildcard, and a share names one thread, so
+   * revoking it is a single revoke. `undefined` when the id is not a name a share can carry — the caller refuses instead
+   * of inventing a subject.
    */
-  static readonly guestSubject = (binding: string, actor: ChatActor): string | undefined =>
-    bindingSegment.test(binding) && userSegment.test(actor.user) ? `guest:chat:${binding}:${actor.user}` : undefined
+  static readonly guestSubject = (actor: ChatActor): string | undefined => ChatGuests.subject(actor.platform, actor.user)
 }
 
 /** Eight characters in two groups, from the alphabet that has no look-alike pair to mistype. */

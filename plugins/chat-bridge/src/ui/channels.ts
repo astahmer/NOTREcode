@@ -16,15 +16,21 @@ import {
   ChatChannel,
   ChatChannelMode,
   ChatChannelOption,
+  ChatGuestRights,
+  chatBridgeBindings,
   chatBridgeChannelsAdd,
   chatBridgeChannelsAvailable,
   chatBridgeChannelsList,
   chatBridgeChannelsRemove,
   chatBridgeChannelsSet,
+  chatBridgeGuests,
+  chatBridgeThread,
 } from '../contracts.ts'
+import { guestsSentence, guestsSwitch } from './guests-switch.ts'
 
 /**
- * Settings › Chat bridge: the channels the bot listens in, each with its agent profile and mode, and Add channels.
+ * Settings › Chat bridge: the channels the bot listens in, each with its agent profile and mode, and Add channels; then
+ * Discord guests (M50), the newest mirrored threads each with the same switch as the thread's own card.
  * Slack's and Linear's "Add to channel" picker: one searchable list of what the bot can see, grouped by server,
  * several picks, one Add; Raycast's filter-as-you-type and Enter to toggle. Every read and write is a chatBridge
  * operation through the page's own connection.
@@ -32,8 +38,28 @@ import {
 const Offered = Schema.Struct({ ...ChatChannelOption.fields, added: Schema.Boolean })
 type Offered = typeof Offered.Type
 
+/**
+ * One mirrored thread under Discord guests (M50): what its guests may do and whether this person may change it. Only
+ * threads someone could act on are listed — switchable, or guests already on — so a viewer sees no dead controls.
+ */
+export const GuestThread = Schema.Struct({
+  thread: Schema.String,
+  name: Schema.String,
+  guests: ChatGuestRights,
+  switchable: Schema.Boolean,
+})
+export type GuestThread = typeof GuestThread.Type
+
+/** The newest mirrored threads Settings lists under Discord guests; older ones keep the switch in their own card. */
+const guestThreadsShown = 20
+
 export const ChannelsMessage = UiSchema.TaggedEnum({
-  Loaded: { channels: Schema.Array(ChatChannel), profiles: Schema.Array(Schema.String), available: Schema.NullOr(Schema.Array(Offered)) },
+  Loaded: {
+    channels: Schema.Array(ChatChannel),
+    profiles: Schema.Array(Schema.String),
+    available: Schema.NullOr(Schema.Array(Offered)),
+    guests: Schema.optionalKey(Schema.Array(GuestThread)),
+  },
   LoadedAvailable: { channels: Schema.Array(Offered) },
   Toggled: { open: Schema.Boolean },
   Typed: { value: Schema.String },
@@ -43,10 +69,34 @@ export const ChannelsMessage = UiSchema.TaggedEnum({
   PressedRemove: { channel: Schema.String },
   PickedProfile: { channel: Schema.String, profile: Schema.String },
   PickedMode: { channel: Schema.String, mode: ChatChannelMode },
+  PickedGuests: { thread: Schema.String, rights: ChatGuestRights },
+  GuestsChanged: { thread: Schema.String, rights: ChatGuestRights },
   Failed: { message: Schema.String },
 })
 
 const failed = (error: unknown) => ChannelsMessage.Failed({ message: describeError(error) })
+
+/**
+ * The newest mirrored threads with their guest setting, read per thread so each says whether this caller may flip it.
+ * A thread whose state cannot be read is left out; no list at all is no section, never a failed Settings page.
+ */
+const guestThreads = (client: KernelClient['Service']) =>
+  client.invoke(chatBridgeBindings, {}).pipe(
+    Effect.map(result => [...result.bindings].sort((a, b) => b.createdAt - a.createdAt).slice(0, guestThreadsShown)),
+    Effect.flatMap(bindings =>
+      Effect.forEach(
+        bindings,
+        binding =>
+          client.invoke(chatBridgeThread, { thread: binding.thread }).pipe(
+            Effect.map(state => [{ thread: binding.thread, name: binding.name, guests: state.guests ?? 'off', switchable: state.guestsSwitch === true }]),
+            Effect.orElseSucceed(() => []),
+          ),
+        { concurrency: 4 },
+      ),
+    ),
+    Effect.map(rows => rows.flat().filter(row => row.switchable || row.guests !== 'off')),
+    Effect.orElseSucceed((): ReadonlyArray<GuestThread> => []),
+  )
 
 export class LoadChannels extends Command.Service<LoadChannels>()('chat-channels/Load', { args: {}, success: ChannelsMessage }) {
   static readonly layer = this.toLayer(
@@ -61,11 +111,12 @@ export class LoadChannels extends Command.Service<LoadChannels>()('chat-channels
             Effect.map(result => result.channels),
             Effect.orElseSucceed(() => null),
           ),
+          guestThreads(client),
         ]).pipe(
           Effect.match({
             onFailure: failed,
-            onSuccess: ([listed, agents, available]) =>
-              ChannelsMessage.Loaded({ channels: listed.channels, profiles: agents.map(agent => agent.id), available }),
+            onSuccess: ([listed, agents, available, guests]) =>
+              ChannelsMessage.Loaded({ channels: listed.channels, profiles: agents.map(agent => agent.id), available, guests }),
           }),
         ),
     ),
@@ -122,7 +173,24 @@ export class SetChannel extends Command.Service<SetChannel>()('chat-channels/Set
   static readonly layer = this.toLayer(Effect.map(KernelClient, client => input => writeThenList(client, client.invoke(chatBridgeChannelsSet, input))))
 }
 
+/** Sets one mirrored thread's Discord guests from Settings, the same `chatBridge.guests` the thread's card calls. */
+export class SetThreadGuests extends Command.Service<SetThreadGuests>()('chat-channels/Guests', {
+  args: { thread: Schema.String, rights: ChatGuestRights },
+  success: ChannelsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => input =>
+        client
+          .invoke(chatBridgeGuests, input)
+          .pipe(Effect.match({ onFailure: failed, onSuccess: result => ChannelsMessage.GuestsChanged({ thread: result.thread, rights: result.rights }) })),
+    ),
+  )
+}
+
 const Model = Schema.Struct({
+  guests: Schema.Array(GuestThread),
   channels: Schema.NullOr(Schema.Array(ChatChannel)),
   profiles: Schema.Array(Schema.String),
   available: Schema.NullOr(Schema.Array(Offered)),
@@ -238,6 +306,19 @@ const styles = {
   entryNote: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   footer: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingInline: 0.75, paddingTop: 0.5 }),
   note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'sm' }),
+  guestSection: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
+  guestTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg' }),
+  guestRow: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    '&:not(:first-child)': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  guestName: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 200px' }),
 }
 
 const modeOptions = [
@@ -248,9 +329,10 @@ const modeOptions = [
 const Def = Html.component({ name: 'ChatBridgeChannels', model: Model, message: ChannelsMessage, events: IslandEvents })
 
 export const ChannelsNoDeps = Def.make({
-  init: $ => $.set({ channels: null, profiles: [], available: null, open: false, query: '', picked: [], busy: false, error: '' }).run(LoadChannels.make()),
+  init: $ =>
+    $.set({ guests: [], channels: null, profiles: [], available: null, open: false, query: '', picked: [], busy: false, error: '' }).run(LoadChannels.make()),
   update: {
-    Loaded: ($, { channels, profiles, available }) => $.evolve({ channels, profiles, available }),
+    Loaded: ($, { channels, profiles, available, guests }) => $.evolve({ channels, profiles, available, guests: guests ?? [] }),
     LoadedAvailable: ($, { channels }) => $.evolve({ available: channels }),
     Toggled: ($, { open }) => {
       if (!open) return $.evolve({ open, query: '', picked: [] })
@@ -264,6 +346,12 @@ export const ChannelsNoDeps = Def.make({
     PressedRemove: ($, { channel }) => ($.model.busy ? $ : $.evolve({ busy: true, error: '' }).run(RemoveChannel.make({ channel }))),
     PickedProfile: ($, { channel, profile }) => $.evolve({ busy: true, error: '' }).run(SetChannel.make({ channel, profile })),
     PickedMode: ($, { channel, mode }) => $.evolve({ busy: true, error: '' }).run(SetChannel.make({ channel, mode })),
+    PickedGuests: ($, { thread, rights }) =>
+      $.model.busy || $.model.guests.some(row => row.thread === thread && row.guests === rights)
+        ? $
+        : $.evolve({ busy: true, error: '' }).run(SetThreadGuests.make({ thread, rights })),
+    GuestsChanged: ($, { thread, rights }) =>
+      $.evolve({ busy: false, guests: $.model.guests.map(row => (row.thread === thread ? { ...row, guests: rights } : row)) }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
@@ -417,6 +505,31 @@ export const ChannelsNoDeps = Def.make({
           : channels.length === 0
             ? PanelParts.empty(h, { title: 'The bot listens in no channel', icon: iconMasks.chat })
             : h.div.class(styles.rows).children(channels.map(rowView)),
+        model.guests.length > 0 &&
+          h.section
+            .class(styles.guestSection)
+            .attr('aria-label', 'Discord guests')
+            .attr('data-chat-guest-threads', '')
+            .children(
+              h.h3.class(styles.guestTitle).children('Discord guests'),
+              h.div.class(styles.rows).children(
+                model.guests.map(row =>
+                  h.div
+                    .key(row.thread)
+                    .class(styles.guestRow)
+                    .attr('data-chat-guest-thread', row.thread)
+                    .children(
+                      h.div
+                        .class(styles.guestName)
+                        .children(
+                          h.span.class(classes(styles.channel, truncate)).children(row.name),
+                          h.span.class(classes(styles.server, truncate)).children(guestsSentence(row.guests)),
+                        ),
+                      row.switchable && guestsSwitch(h, { value: row.guests, onPick: rights => ChannelsMessage.PickedGuests({ thread: row.thread, rights }) }),
+                    ),
+                ),
+              ),
+            ),
         model.error !== '' && PanelParts.error(h, { message: model.error }),
       )
   },
@@ -424,7 +537,9 @@ export const ChannelsNoDeps = Def.make({
 
 export default {
   component: ChannelsNoDeps.pipe(
-    Component.provide([LoadChannels.layer, LoadAvailable.layer, AddChannels.layer, RemoveChannel.layer, SetChannel.layer], { local: true }),
+    Component.provide([LoadChannels.layer, LoadAvailable.layer, AddChannels.layer, RemoveChannel.layer, SetChannel.layer, SetThreadGuests.layer], {
+      local: true,
+    }),
   ),
   events: IslandEvents,
 } satisfies IslandModule

@@ -6,9 +6,10 @@ import { emptySnapshot, Policy, type Snapshot } from '../src/policy.ts'
 import { createThread, database, membersKernel, root } from './harness.ts'
 
 /**
- * A chat guest is `guest:chat:<binding>:<user>` (`plugins/chat-bridge/src/identity.ts`): exact, never a wildcard, because
- * one share names one person in one conversation. The `chat` invite id is therefore reserved: no invitation pattern may
- * speak for it, or one share would hand `queue` to anyone posting in any open channel and spend the owner's tokens.
+ * A chat guest is `bridge:<platform>:<user>` (`ChatGuests.subject`, M50 kept that one scheme): exact, never a wildcard,
+ * because one share names one person on one thread. The `chat` invite id stays reserved anyway: no invitation pattern may
+ * speak for `guest:chat:*`, so no id that once read as a chat guest's could hand `queue` to anyone posting in an open
+ * channel and spend the owner's tokens. The exact ids below exercise the reservation, not a scheme anyone mints.
  */
 const chatGuest = 'guest:chat:discord_g7:42'
 

@@ -69,6 +69,11 @@ export interface ChatInbound {
   readonly authorId: string
   readonly authorName: string
   readonly text: string
+  /**
+   * Set when `place` is a chat thread another NOTREcode server held and the relay handed here because that server stayed
+   * offline (M50, D127 PROPOSED): no binding here knows it yet, so the bridge adopts it. `url` is the thread's link.
+   */
+  readonly moved?: { readonly url: string } | undefined
 }
 
 /** A slash command the platform could carry: each sets one part of the thread's route for the next turns. */
@@ -86,6 +91,8 @@ export interface ChatCommand {
   readonly value: string
   readonly place: string
   readonly authorId: string
+  /** Sent in a conversation failover just handed to this server (M50, D127 PROPOSED), before it adopted it. */
+  readonly moved?: boolean
 }
 
 /** What the bridge answers a command: a private line to its author, or the choices to offer while typing. */
@@ -105,6 +112,8 @@ export interface ChatPress {
   readonly button: string
   readonly place: string
   readonly authorId: string
+  /** Pressed in a conversation failover just handed to this server (M50, D127 PROPOSED), before it adopted it. */
+  readonly moved?: boolean
 }
 
 /**
@@ -128,6 +137,12 @@ export interface ChatHandlers {
   >
   /** Called on every connection before live messages are handed over. */
   readonly ready: () => Effect.Effect<void>
+  /**
+   * The places a routed relay handed to another server while this one was away (M50, D127 PROPOSED), told on
+   * connecting, before `ready`: this server lets them go instead of reading their history and answering beside the new
+   * owner. Optional, so a listener that never routes, or a bridge built before it, leaves it out.
+   */
+  readonly movedAway?: (places: ReadonlyArray<string>) => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
   readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
   readonly press: (press: ChatPress) => Effect.Effect<ChatPressAnswer>
@@ -296,6 +311,11 @@ export const ChatThreadState = Schema.Struct({
   offer: Schema.NullOr(ChatCatchUpOffer),
   /** What a Discord guest may do on this mirrored thread; absent when the thread is not mirrored. */
   guests: Schema.optionalKey(ChatGuestRights),
+  /**
+   * Whether the caller may change `guests` here (M50): sharing is on and the members plugin gives them `manage` on the
+   * thread. A card offers the switch only then, and shows the setting as plain text otherwise.
+   */
+  guestsSwitch: Schema.optionalKey(Schema.Boolean),
 })
 
 export const chatBridgeThread = defineOperation({

@@ -383,6 +383,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             createdBy: facts.createdBy,
             grants: setting.grants,
             rights: Policy.threadRights(decide),
+            mayShare: Policy.decide({ ...decide, operation: 'threads.share', right: 'manage', project: facts.project }).allowed,
             enforced: Policy.enforced(options_.snapshot),
             entries: accessEntries({ snapshot: options_.snapshot, facts, grants: setting.grants, visibility: setting.visibility, ownerRights }),
             ...(setting.rules === 'kept-private' ? { keptPrivate: true } : {}),

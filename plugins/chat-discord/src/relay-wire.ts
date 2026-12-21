@@ -15,6 +15,11 @@ const RelayInbound = Schema.Struct({
   authorId: Schema.String,
   authorName: Schema.String,
   text: Schema.String,
+  /**
+   * Set while the place is a conversation failover handed to this server (M50, D127 PROPOSED): the server that held it
+   * stayed offline. Optional and extra, so a server built before it decodes the message as before.
+   */
+  moved: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
 })
 
 /** A slash command sent in a watched place: `ChatCommand` with `kind: 'run'` (autocomplete is answered in the object). */
@@ -25,6 +30,8 @@ export const RelayCommand = Schema.Struct({
   value: Schema.String,
   place: Schema.String,
   authorId: Schema.String,
+  /** Sent in a conversation failover handed to this server (M50): optional and extra, as on a message. */
+  moved: Schema.optionalKey(Schema.Boolean),
 })
 
 /** A button press on a bot message: its `custom_id`, who pressed it and where. */
@@ -33,6 +40,8 @@ export const RelayComponent = Schema.Struct({
   customId: Schema.String,
   place: Schema.String,
   authorId: Schema.String,
+  /** Pressed in a conversation failover handed to this server (M50): optional and extra, as on a message. */
+  moved: Schema.optionalKey(Schema.Boolean),
 })
 
 /** Object → server: one outbox entry. `seq` orders them; the server acks a `seq` once it handled everything up to it. */
@@ -43,8 +52,14 @@ export const RelayEvent = Schema.Union([
 ])
 export type RelayEvent = typeof RelayEvent.Type
 
+/**
+ * The conversations failover took from a routed server while it was away (M50, D127 PROPOSED): it lets them go before it
+ * reads any history. Optional and extra, so either side built before it reads the frame as before.
+ */
+const MovedAway = Schema.optionalKey(Schema.Array(Schema.String))
+
 /** Object → server, the first frame after an accepted `Hello` (never queued): the server is connected from here on. */
-const RelayWelcome = Schema.TaggedStruct('Welcome', { pending: Schema.Int })
+const RelayWelcome = Schema.TaggedStruct('Welcome', { pending: Schema.Int, moved: MovedAway })
 
 /** What a relay socket carries from the object: the welcome, then outbox events. */
 const RelayFrame = Schema.Union([RelayWelcome, RelayEvent])
@@ -98,7 +113,7 @@ export const encodeRelayWelcome = Schema.encodeSync(Schema.fromJsonString(RelayW
 export const encodeRelayRequest = Schema.encodeSync(Schema.fromJsonString(RelayRequest))
 
 /** `GET /relay/events?after=<seq>`: the HTTP pull, for servers that cannot hold a socket. */
-export const RelayEvents = Schema.Struct({ events: Schema.Array(RelayEvent) })
+export const RelayEvents = Schema.Struct({ events: Schema.Array(RelayEvent), moved: MovedAway })
 export const decodeRelayEvents = Schema.decodeUnknownEffect(RelayEvents)
 
 /** One place the server wants read, as `Watch` lists it. */

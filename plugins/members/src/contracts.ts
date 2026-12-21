@@ -203,6 +203,12 @@ export const ThreadAccess = Schema.Struct({
   entries: Schema.optionalKey(Schema.Array(AccessEntry)),
   /** Someone chose Keep private: the project rules of its project are not applied to it again. */
   keptPrivate: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether the caller may share this thread now: `threads.share` and every operation decided like it (the creator rule,
+   * e.g. `chatBridge.guests`). Narrower than `manage` in `rights`, which a member's role carries through renaming or
+   * archiving though it shares only the threads it created, so a control that shares is offered only where it works.
+   */
+  mayShare: Schema.optionalKey(Schema.Boolean),
 })
 export type ThreadAccess = typeof ThreadAccess.Type
 

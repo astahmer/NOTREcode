@@ -6,7 +6,7 @@ import { type ChatActor, type ChatLink, ChatIdentity, ChatLinks } from './identi
  * Whether one inbound chat message may become a turn, as whom, and with which rights — a pure decision over state the
  * caller has just read: the binding's policy, the link table, the target thread's current shares and the members
  * organizations. Nothing is widened here. A linked person speaks as themselves with exactly their own share; an unlinked
- * person speaks as an exact `guest:` subject with the guest share; when a rule cannot be checked the answer is a refusal
+ * person speaks as an exact `bridge:` subject with the guest share; when a rule cannot be checked the answer is a refusal
  * that says why and what to do next, never a silent admit.
  */
 
@@ -190,7 +190,7 @@ const guestAdmission = (facts: {
   readonly policy: BindingPolicy
   readonly granted: ReadonlyArray<string> | undefined
 }): Admitted | Refused => {
-  const subject = ChatIdentity.guestSubject(facts.binding, facts.actor)
+  const subject = ChatIdentity.guestSubject(facts.actor)
   if (subject === undefined) return refusal('unsafe-guest-id', ChatIdentity.ref(facts.actor), null)
   const granted = facts.granted
   if (granted === undefined) return refusal('no-share', subject, null)
@@ -215,7 +215,7 @@ const guestAdmission = (facts: {
  */
 export const admission = (facts: BindingFacts): Admission => {
   const linked = ChatLinks.participant(facts.links, facts.actor)
-  const subject = linked ?? ChatIdentity.guestSubject(facts.binding, facts.actor) ?? ChatIdentity.ref(facts.actor)
+  const subject = linked ?? ChatIdentity.guestSubject(facts.actor) ?? ChatIdentity.ref(facts.actor)
   if (!facts.members) return refusal('members-unavailable', subject, facts.policy.org)
   if (facts.bindingRevoked) return refusal('binding-revoked', subject, facts.policy.org)
 

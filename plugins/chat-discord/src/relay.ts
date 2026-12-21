@@ -2,7 +2,7 @@ import type { ChatHandlers, ChatRelayStatus } from '@notrecode/chat-bridge/contr
 import { Clock, Duration, Effect, Match, Queue, Redacted, Schedule, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
-import { decodeRelayEvents, decodeRelayFrame, encodeRelayRequest, type RelayEvent, type RelayRequest } from './relay-wire.ts'
+import { decodeRelayEvents, decodeRelayFrame, encodeRelayRequest, type RelayEvent, type RelayEvents, type RelayRequest } from './relay-wire.ts'
 
 /** The relay socket or HTTP pull broke after it worked; the next session reconnects and the object replays what was not acked. */
 // audit-justified error-hint: a reconnect signal runRelay retries on; it never reaches a person, RelayRefused does
@@ -39,8 +39,11 @@ interface RelayListenerOptions {
   readonly choices: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly choices: ReadonlyArray<string> }>>
   readonly outgoing: Queue.Dequeue<RelayOutgoing>
   readonly handlers: Pick<ChatHandlers, 'message' | 'command' | 'press'>
-  /** The session is accepted (socket welcomed, or the first HTTP request authorized) and watching. */
-  readonly connected: (via: 'socket' | 'pull') => Effect.Effect<void>
+  /**
+   * The session is accepted (socket welcomed, or the first HTTP pull answered) and watching; `moved` are the
+   * conversations failover handed to another server while this one was away (M50), empty from an older relay.
+   */
+  readonly connected: (via: 'socket' | 'pull', moved: ReadonlyArray<string>) => Effect.Effect<void>
   /** How long an empty HTTP pull waits before the next one. */
   readonly pullIntervalMs: number
   /** How long the HTTP pull runs before the socket is tried again. */
@@ -89,6 +92,7 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
           button: event.component.customId,
           place: event.component.place,
           authorId: event.component.authorId,
+          ...(event.component.moved === true ? { moved: true } : {}),
         }),
         answer => send({ _tag: answer._tag === 'Update' ? 'Update' : 'Answer', id: event.component.id, text: answer.text }),
       ),
@@ -140,7 +144,7 @@ const socketSession = (options: RelayListenerOptions) =>
               Effect.ignore,
               Effect.forkScoped,
             )
-            return yield* options.connected('socket')
+            return yield* options.connected('socket', frame.moved ?? [])
           }
           yield* handleEvent(options, frame, send)
           yield* send({ _tag: 'Ack', seq: frame.seq })
@@ -182,18 +186,22 @@ const pullSession = Effect.fn('chat-bridge relay pull')(function* (options: Rela
     }),
   )
   yield* publish(options, send)
-  yield* options.connected('pull')
+  // The first page is read before the session counts as connected: it says which conversations moved away (M50), and
+  // the bridge lets those go before `connected` recovers the rest from Discord history.
+  let page: typeof RelayEvents.Type | undefined = yield* pull
+  yield* options.connected('pull', page.moved ?? [])
   const until = (yield* Clock.currentTimeMillis) + options.socketRetryMs
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one pull at a time, events in seq order
   while ((yield* Clock.currentTimeMillis) < until) {
     yield* Effect.forEach(yield* Queue.clear(options.outgoing), item => sendOutgoing(options, item, send), { discard: true })
-    const page = yield* pull
+    page = page ?? (yield* pull)
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- relay events are handled in seq order
     for (const event of page.events) {
       yield* handleEvent(options, event, send)
       yield* send(server === undefined ? { _tag: 'Ack', seq: event.seq } : { _tag: 'Ack', seq: event.seq, server })
     }
     if (page.events.length === 0) yield* Effect.sleep(Duration.millis(options.pullIntervalMs))
+    page = undefined
   }
   return yield* new RelayDropped({ message: 'trying the relay socket again' })
 })

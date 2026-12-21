@@ -297,12 +297,14 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           .command({ id: `choices-${name}`, kind: 'suggest', name, value: '', place: options.channelId, authorId: '' })
           .pipe(Effect.map(answer => ({ name, choices: answer._tag === 'Choices' ? answer.choices : [] }))),
       )
-      const connected = () =>
+      const connected = (_via: 'socket' | 'pull', moved: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const me = yield* bot.pipe(Effect.orElseSucceed(() => ({ id: '', name: 'Discord bot' })))
           yield* SubscriptionRef.update(connection, current => ({ ...current, state: 'ready' as const, bot: me.name, problem: null, hint: null }))
           const app = yield* application.pipe(Effect.option)
           if (app._tag === 'Some') yield* Ref.set(applicationId, app.value.id)
+          // Before recovery: a conversation failover moved away is let go, never read again from history here.
+          if (moved.length > 0 && handlers.movedAway !== undefined) yield* handlers.movedAway(moved)
           yield* handlers.ready()
           yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
         })

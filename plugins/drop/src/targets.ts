@@ -3,6 +3,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type DropFailure, DropFailure as Failure, type Target, type TargetCandidate } from './contracts.ts'
 import type { DropStore } from './store.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /* oxlint-disable antislop/no-export-bag -- this module is the one target-resolution seam: the plugin and D5's outbox share these helpers. */
 /**
@@ -162,14 +163,14 @@ const authorizeParticipant = Effect.fn('authorize participant')(function* (optio
   readonly caller: Caller
 }): Effect.fn.Return<void, DropFailure> {
   const own = yield* accessOf({ kernel: options.kernel, thread: options.thread, participant: options.caller })
-  if (!own.rights.includes('queue') && (own.enforced || options.caller.id.startsWith('guest:'))) return yield* forbiddenQueue(options.thread)
+  if (!own.rights.includes('queue') && (own.enforced || isGuestSubject(options.caller.id))) return yield* forbiddenQueue(options.thread)
   const theirs = yield* accessOf({
     kernel: options.kernel,
     thread: options.thread,
     participant: { id: options.participant, kind: 'human' },
     role: 'recipient',
   })
-  if (!theirs.rights.includes('read') && (theirs.enforced || options.participant.startsWith('guest:')))
+  if (!theirs.rights.includes('read') && (theirs.enforced || isGuestSubject(options.participant)))
     return yield* forbiddenRecipient(options.thread, options.participant)
 })
 
@@ -319,7 +320,7 @@ export const resolveTarget = Effect.fn('target resolve')(function* (options: {
   readonly now: number
 }): Effect.fn.Return<ResolvedTarget, DropFailure> {
   const { kernel, store, target, caller } = options
-  if (target.kind !== 'participant' && caller.id.startsWith('guest:'))
+  if (target.kind !== 'participant' && isGuestSubject(caller.id))
     return yield* failure('forbidden', 'a guest may only drop to participants of the invited thread', 'Choose a participant in the thread you joined.')
   if (target.kind === 'participant') {
     yield* authorizeParticipant({ kernel, thread: target.thread, participant: target.participant, caller })

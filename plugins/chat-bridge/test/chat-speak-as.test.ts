@@ -21,7 +21,7 @@ const thread = 'thread-1'
 /** The notrecode participant who proved a link in a direct message. */
 const member = 'ana@laptop'
 /** The one name an unlinked actor is ever admitted under on this binding. */
-const guestSubject = 'guest:chat:b_discord_7_general:42'
+const guestSubject = 'bridge:discord:42'
 
 const link = (over: Partial<ChatLink> = {}): ChatLink => ({
   participant: member,

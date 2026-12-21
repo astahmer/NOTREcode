@@ -24,6 +24,7 @@ import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
 import { BarPress, PresentPage, type PresentBarState } from './present.ts'
 import { LeftPerson, RecentlyLeft } from './recently-left.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 const { agentToneOf, fillOf, initials, isAgent, isPersonColor, labelOf } = Avatar
 
@@ -1079,7 +1080,7 @@ export const WatchingNoDeps = WatchingDef.make({
         .attr('aria-label', 'Watching this thread')
         .class(styles.rows)
         // A guest can follow a presentation but not present (the server refuses it too).
-        .children(...others.map(row), ...leftHere(model).map(leftRow), ...(self.startsWith('guest:') ? [] : [presentRow]), ...visibilityRow),
+        .children(...others.map(row), ...leftHere(model).map(leftRow), ...(isGuestSubject(self) ? [] : [presentRow]), ...visibilityRow),
     )
     // Figma tells the person followed; so does the header, beside the avatars. Any of a person's tabs may be the one
     // following: read every session, then name each person once.

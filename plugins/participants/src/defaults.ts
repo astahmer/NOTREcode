@@ -31,7 +31,7 @@ export class ProfileDefaults {
   /**
    * The name a participant has before anyone edits it: an agent's configured name (`agents.get`, D47), else its id, `agent run` for a run, the paired device's
    * own name (or a short did) for a device, `id@<did tail>` for a peer, `$USER` for the local person, `Guest <n>` for an
-   * invitation's guest (numbered in the order guests joined the installation), and the id otherwise. The host name is deliberately absent: it is `@admin` data on this installation, not something every
+   * invitation's guest (numbered in the order guests joined the installation), `Discord guest` for a bridged chat poster, and the id otherwise. The host name is deliberately absent: it is `@admin` data on this installation, not something every
    * client should see.
    */
   static readonly defaultNameOf = (options: {
@@ -49,7 +49,19 @@ export class ProfileDefaults {
     if (participant.id.startsWith('run:')) return 'agent run'
     if (participant.id === 'local' && options.localUser !== undefined && options.localUser !== '') return options.localUser
     if (ProfileDefaults.isGuest(participant.id)) return options.guestNumber === undefined ? 'Guest' : `Guest ${String(options.guestNumber)}`
+    const bridged = ProfileDefaults.bridgedPlatformOf(participant.id)
+    if (bridged !== undefined) return `${bridged} guest`
     return participant.id
+  }
+
+  /**
+   * The platform a bridged chat poster came from (`bridge:discord:<user>` → `Discord`, multiplayer M45/M50), or undefined.
+   * The chat-bridge stores the poster's display name with `participants.setFor`; until it has, the timeline and presence
+   * show this instead of the raw platform id, which means nothing to a reader and is not theirs to see.
+   */
+  static readonly bridgedPlatformOf = (id: string): string | undefined => {
+    const platform = /^bridge:([a-z][a-z0-9-]*):/.exec(id)?.[1]
+    return platform === undefined ? undefined : `${platform.charAt(0).toUpperCase()}${platform.slice(1)}`
   }
 
   /** An invitation's browser guest (`guest:<inviteId>:<n>`, minted by `web.redeem`). */

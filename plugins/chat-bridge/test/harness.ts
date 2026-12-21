@@ -47,6 +47,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
     const posts: Array<Post> = []
     const history: Array<ChatInbound> = []
     const historyReads: Array<string> = []
+    /** What a routed relay tells the next listener failover moved away while it was off (M50). */
+    let movedAway: ReadonlyArray<string> = []
     const posted = yield* Queue.unbounded<Post>()
     const inbound = yield* Queue.unbounded<ChatInbound>()
     const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
@@ -101,6 +103,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
           listeners++
           listenedGuilds = handlers.guilds
           watched = handlers.places
+          if (movedAway.length > 0 && handlers.movedAway !== undefined) yield* handlers.movedAway(movedAway)
           yield* handlers.ready()
           yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
           yield* Queue.take(commands).pipe(
@@ -145,6 +148,11 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         }),
       failedPosts: () => failedPosts,
       historyReads,
+      /** The next listener is told these places moved to another server while it was away, as a routed relay says. */
+      movedWhileAway: (places: ReadonlyArray<string>) =>
+        Effect.sync(() => {
+          movedAway = places
+        }),
       offline: (message: ChatInbound) => Effect.sync(() => history.push(message)),
       say: (message: ChatInbound) =>
         Effect.andThen(
@@ -201,7 +209,10 @@ export const session = <A, E>(
     const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
     if (options.sharing === true) {
       yield* fs.makeDirectory(home, { recursive: true })
-      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
+      // `owner`, the default caller, owns the installation as the person who set the bridge up does: with no
+      // organization only an installation owner may let Discord guests in (D126).
+      const config = { sharing: true, plugins: { builtin: { members: { config: { owners: ['owner'] } } } } }
+      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config)}\n`)
     }
     const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))

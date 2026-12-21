@@ -51,6 +51,7 @@ import {
   typingLine,
   watchingChip,
 } from './ui-metadata.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -195,8 +196,8 @@ const decodeSubscribers = Schema.decodeUnknownOption(
   Schema.Struct({ watchers: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) })) }),
 )
 
-/** A guest's participant id (`members`' policy): a guest may follow a presenter, never present. */
-const isGuest = (participant: string) => participant.startsWith('guest:')
+/** A guest's participant id (`members`' policy), an invitation's or a bridged chat poster's: a guest may follow a presenter, never present. */
+const isGuest = isGuestSubject
 
 /** Whether this tab's own lease presents in the view its heartbeat answers with (a hidden presenter reads as not). */
 const presentsIn = (view: PresenceView, participant: string, session: string) =>

@@ -21,6 +21,7 @@ import { Avatar } from './avatar.ts'
 import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
 import { LeftPerson, RecentlyLeft } from './recently-left.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /**
  * "Here now" (plan §9 M17, D42, D45, D46): who else is where, after Live Share's participant list. A compact section under
@@ -381,8 +382,8 @@ interface Row extends HereEntry {
 /** A line of the list: someone, or the agents folded into one row. */
 type Line = { readonly _tag: 'Someone'; readonly row: Row } | { readonly _tag: 'Agents'; readonly rows: ReadonlyArray<Row> }
 
-/** A guest's participant id (`ProfileDefaults.isGuest` in the participants plugin). */
-const isGuest = (participant: string) => participant.startsWith('guest:')
+/** A guest's participant id: an invitation's or a bridged chat poster's (`isGuestSubject`). */
+const isGuest = isGuestSubject
 
 /** Each face of the overview as a row: the page's open thread names a message by its place, any other `reading`. */
 const rowsOf = (model: Model): ReadonlyArray<Row> =>

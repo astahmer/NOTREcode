@@ -40,6 +40,7 @@ import {
 import { inviteJoinActions, inviteJoinDedupeKey, inviteJoinRequestKind, invitesProducer } from './notification.ts'
 import { InvitesOptions, type ResolvedInvitesOptions, resolveInvitesOptions } from './settings.ts'
 import { makeInviteStore, type StoredInvite } from './store.ts'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 
 /**
  * Invitations that compose existing operations and own no policy of their own: `threads.share` grants the invitation's
@@ -480,7 +481,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const requireManage = (thread: string) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
+          if (isGuestSubject(invocation.participant.id)) return yield* forbiddenGuest()
           const access = yield* readAccess(thread)
           if (access.enforced) {
             if (access.rights.includes('manage')) return
@@ -908,7 +909,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
        */
       const liveRows = Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
-        if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
+        if (isGuestSubject(invocation.participant.id)) return yield* forbiddenGuest()
         const kernel = yield* Kernel
         const output = yield* kernel
           .invokeEncoded('members.me', {})
