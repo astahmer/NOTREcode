@@ -1221,6 +1221,13 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser`,
               'They are in already; to move them to a phone, revoke this invitation and invite them again.',
             )
+          // One holder per guest id: a browser at the door would join as the same guest the phone binds to.
+          const waiting = (yield* guestRequests([prefixOf(row.id)])).filter(request => request.prefix === prefixOf(row.id))
+          if (waiting.length > 0)
+            return yield* invalid(
+              `a browser is waiting on invitation ${row.id} with the code ${waiting[0]?.matchCode ?? ''}`,
+              `Approve or deny it first (\`notre invites deny ${waiting[0]?.matchCode ?? '<code>'}\`), then pair the phone.`,
+            )
           return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at }
         })
 

@@ -19,12 +19,12 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
-import { webAuthPlugin } from '@notrecode/web-auth'
+import { webAuthPlugin, webRedeem, webRequestStatus } from '@notrecode/web-auth'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesList, devicesPair, relayServe } from '../src/contracts.ts'
+import { devicesList, devicesPair, devicesRevoke, relayServe } from '../src/contracts.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -93,7 +93,7 @@ const installation = Effect.gen(function* () {
   yield* Deferred.await(connected)
   const invited = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(asRoot)
   const other = yield* kernel.invoke(threadsCreate, { title: 'Payroll' }).pipe(asRoot)
-  const { invite } = yield* kernel
+  const { invite, link: inviteLink } = yield* kernel
     .invoke(invitesCreate, { thread: invited.id, role: 'member', target: 'person', name: 'Bea', origin: 'https://mates.tail1234.ts.net:7340' })
     .pipe(asRoot)
 
@@ -105,7 +105,13 @@ const installation = Effect.gen(function* () {
     const credentials = yield* pairDevice({ link: link.value, name: 'Bea phone' })
     return { pairing, link: link.value, credentials }
   })
-  return { kernel, invited, other, invite, pairGuest }
+  /** A served browser opening the person link Share copied (the code after `#login=`). */
+  const openInBrowser = kernel.invoke(webRedeem, {
+    code: inviteLink.slice(inviteLink.indexOf('#login=') + '#login='.length),
+    address: '203.0.113.9',
+    userAgent: 'test-browser',
+  })
+  return { kernel, invited, other, invite, pairGuest, openInBrowser }
 })
 
 const clientOf = (credentials: DeviceCredentials) =>
@@ -150,6 +156,8 @@ describe('a relay device paired from an invitation (D122)', () => {
           const device = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)
           assert.strictEqual(device?.expiresAt, invite.expiresAt, 'the device row carries the same end, so the host refuses it then')
 
+          // One phone per invitation: this one goes before the next pairing can bind.
+          yield* kernel.invoke(devicesRevoke, { id: credentials.deviceId, confirm: true }).pipe(asRoot)
           const longer = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true, deviceTtlSeconds: 30 * 86_400 }).pipe(asRoot)
           assert.strictEqual(longer.deviceExpiresAt, invite.expiresAt, 'a caller may shorten a guest phone, never lengthen it')
         }),
@@ -242,6 +250,69 @@ describe('a relay device paired from an invitation (D122)', () => {
           // Revoke is the one way out, and it cuts the phone with the invitation.
           yield* kernel.invoke(invitesRevoke, { id: invite.id, confirm: true }).pipe(asRoot)
           assert.strictEqual((yield* Effect.flip(clientOf(second.credentials)))._tag, 'Unauthenticated')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'one invitation binds one phone: a second pairing is refused on the server, and a browser still waits for the sharer',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, invite, pairGuest, openInBrowser } = yield* installation
+          // Two links minted before either phone opens one: both may exist, only the first phone to open one binds.
+          const early = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
+          const earlyLink = PairingLinks.parse(early.link)
+          if (Option.isNone(earlyLink)) throw new Error(`unparseable pairing link ${early.link}`)
+          const first = yield* pairGuest
+
+          const late = yield* Effect.flip(pairDevice({ link: earlyLink.value, name: 'second phone' }))
+          assert.include(late.message, 'already has a phone', 'the relay host refuses a second phone, not only the CLI')
+          const again = yield* Effect.flip(kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot))
+          assert.include(again.message, 'already has a phone')
+          assert.include(again.message, 'Bea phone')
+          const bound = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.filter(each => each.invite === invite.id)
+          assert.deepStrictEqual(
+            bound.map(each => each.id),
+            [first.credentials.deviceId],
+          )
+
+          // A browser on the same person link after the phone bound: it waits for the sharer's approval, as it always did.
+          yield* kernel.invoke(invitesApprove, { code: first.credentials.sas.toLowerCase() }).pipe(asRoot)
+          const browser = yield* Effect.flip(openInBrowser)
+          if (browser._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${browser._tag}`)
+          assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: browser.requestId }))._tag, 'Pending')
+          const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
+          assert.deepStrictEqual(
+            waiting.map(row => row.matchCode),
+            [browser.matchCode],
+            'Share shows the browser waiting with its two words',
+          )
+
+          // Once the phone is gone (Deny of a waiting one, or an expired device), the invitation binds a phone again.
+          yield* kernel.invoke(invitesDeny, { code: browser.matchCode }).pipe(asRoot)
+          yield* kernel.invoke(devicesRevoke, { id: first.credentials.deviceId, confirm: true }).pipe(asRoot)
+          const next = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
+          assert.strictEqual(next.guest, `guest:${invite.id}:1`)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a browser waiting on the person link holds the guest: no phone binds until the sharer decides it',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invite, openInBrowser } = yield* installation
+          const browser = yield* Effect.flip(openInBrowser)
+          if (browser._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${browser._tag}`)
+          const refused = yield* Effect.flip(kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot))
+          assert.include(refused.message, 'waiting')
+          yield* kernel.invoke(invitesDeny, { code: browser.matchCode }).pipe(asRoot)
+          const paired = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
+          assert.strictEqual(paired.guest, `guest:${invite.id}:1`, 'a denied browser frees the invitation')
         }),
       ),
     20_000,

@@ -277,6 +277,25 @@ export const deviceRefusal = (device: Device, now: number): DeviceRefusal | unde
   return device.confirmedAt === null ? 'unconfirmed' : undefined
 }
 
+/**
+ * The device that holds an invitation's guest at `now` (D122): bound to it and neither revoked nor expired. A phone still
+ * waiting for its match code holds it too, so the sharer decides that one (Deny frees it) before another phone binds.
+ */
+export const holdsInvite = (device: Device, now: number): boolean => {
+  const refusal = deviceRefusal(device, now)
+  return device.invite !== null && device.invite !== undefined && (refusal === undefined || refusal === 'unconfirmed')
+}
+
+/** Why a phone may not bind this invitation: another phone holds its guest already (D122, one holder per guest). */
+export const inviteHeld = (options: { readonly invite: string; readonly holder: Device }) =>
+  new RelayFailure({
+    message: `invitation ${options.invite} already has a phone: ${options.holder.name}`,
+    hint:
+      options.holder.confirmedAt === null
+        ? 'One invitation binds one phone. Deny the phone waiting in Share first, then pair again.'
+        : 'One invitation binds one phone. To move the person to another phone, revoke this invitation and invite them again.',
+  })
+
 const storageFailure = (cause: { readonly message: string }) =>
   new RelayFailure({ message: `relay storage failed: ${cause.message}`, hint: 'Check that the installation database is writable, then retry.' })
 
@@ -420,6 +439,14 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
           )
         const pairing = rows[0]
         if (pairing === undefined) return undefined
+        // One phone per invitation (D122): two links minted before either was opened bind only the first phone to open one.
+        if (pairing.invite !== null) {
+          const bound = yield* sql`SELECT ${deviceColumns} FROM relay_devices WHERE invite = ${pairing.invite} AND revoked_at IS NULL`.pipe(
+            Effect.flatMap(decodeDevices),
+          )
+          const holder = bound.map(deviceOf).find(device => holdsInvite(device, now))
+          if (holder !== undefined) return { held: inviteHeld({ invite: pairing.invite, holder }) } as const
+        }
         yield* sql`DELETE FROM relay_pairings WHERE id = ${options.pairing}`
         // A pairing that asked for confirmation starts unconfirmed: the owner's code check is what admits the device.
         const confirmedAt = pairing.confirm === 1 ? null : now
@@ -436,6 +463,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         })
       }),
     ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+    if (device !== undefined && 'held' in device) return yield* device.held
 
     return device
   })

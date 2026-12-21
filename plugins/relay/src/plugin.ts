@@ -43,7 +43,7 @@ import { relayPairingMethods } from './pairing-methods.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { defaultPortalPacing } from './pace.ts'
 import { terminalQr } from './qr.ts'
-import { deviceGuest, deviceRefusal, makeDeviceStore, migrations } from './store.ts'
+import { deviceGuest, deviceRefusal, holdsInvite, inviteHeld, makeDeviceStore, migrations } from './store.ts'
 import { devicesSettingsSection } from './ui-metadata.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
@@ -445,6 +445,10 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               message: 'invites.relayGuest returned an unexpected answer',
               hint: 'Retry; if it keeps failing, run `notre doctor`.',
             })
+          // One phone per invitation (D122): the host checks again when a phone opens the link, for links minted earlier.
+          const now = yield* Clock.currentTimeMillis
+          const holder = (yield* store.byInvites([input.invite])).find(device => holdsInvite(device, now))
+          if (holder !== undefined) return yield* inviteHeld({ invite: input.invite, holder })
           return { invite: input.invite, guest: decoded.value.guest, thread: decoded.value.thread, expiresAt: decoded.value.expiresAt }
         })
 
