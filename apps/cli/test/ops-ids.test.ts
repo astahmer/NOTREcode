@@ -142,6 +142,7 @@ devices.invited
 devices.list
 devices.pair
 devices.revoke
+devices.revokeInvited
 devices.self
 devices.trust
 drafts.append

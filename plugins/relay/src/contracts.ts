@@ -277,6 +277,21 @@ export const devicesInvited = defineOperation({
   error: RelayFailure,
 })
 
+/**
+ * Ends what an invitation (or one of its guests) let in through the relay (D122), for the invites plugin's Revoke and
+ * Remove: every live device bound to it is revoked, and every pairing link minted for it that no phone opened yet is
+ * dropped, so a link handed out before the revocation can no longer pair a phone as that guest. In-process only.
+ */
+export const devicesRevokeInvited = defineOperation({
+  id: 'devices.revokeInvited',
+  kind: 'mutation',
+  description:
+    'Internal: revokes the relay devices bound to this invitation (only those of `guest` when given) and drops its unused pairing links. Returns the devices it revoked.',
+  input: Schema.Struct({ invite: Schema.String, guest: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ devices: Schema.Array(Device), pairings: Schema.Int }),
+  error: RelayFailure,
+})
+
 export const operations = [
   devicesPair,
   devicesList,
@@ -285,6 +300,7 @@ export const operations = [
   devicesTrust,
   devicesSelf,
   devicesInvited,
+  devicesRevokeInvited,
   relayStatus,
   relayServe,
   relayPair,

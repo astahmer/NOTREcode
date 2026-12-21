@@ -221,6 +221,31 @@ describe('a relay device paired from an invitation (D122)', () => {
   )
 
   it.live(
+    'a pairing link handed out before invites.revoke pairs no phone afterwards',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invite } = yield* installation
+          // The sharer sent the link, then changed their mind before the phone opened it.
+          const pairing = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
+          const link = PairingLinks.parse(pairing.link)
+          if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
+          yield* kernel.invoke(invitesRevoke, { id: invite.id, confirm: true }).pipe(asRoot)
+
+          const late = yield* Effect.flip(pairDevice({ link: link.value, name: 'late phone' }))
+          assert.include(late.message, 'expired or was already used')
+          const devices = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices
+          assert.lengthOf(
+            devices.filter(device => device.invite === invite.id),
+            0,
+            'no device, waiting or not, is bound to a revoked invitation',
+          )
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'a relay device paired without an invite stays the owner-side device it always was',
     () =>
       provided(

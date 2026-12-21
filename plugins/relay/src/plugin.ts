@@ -24,6 +24,7 @@ import {
   devicesList,
   devicesPair,
   devicesRevoke,
+  devicesRevokeInvited,
   devicesSelf,
   devicesTrust,
   operations,
@@ -96,6 +97,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: devicesInvited.id,
       reason: 'invite plumbing: Share lists and revokes the phones paired from an invitation; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: devicesRevokeInvited.id,
+      reason: 'invite plumbing: Revoke and Remove in Share end the phones and unused pairing links of an invitation; in-process only, never a tool',
     },
   ],
 })
@@ -565,6 +571,22 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           name: 'sqlite',
           strength: 'default',
           run: input => Effect.map(store.byInvites(input.invites), devices => ({ devices })),
+        }),
+        contribute(devicesRevokeInvited).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const bound = (yield* store.byInvites([input.invite])).filter(
+                device => device.revokedAt === null && (input.guest === undefined || device.guest === input.guest),
+              )
+              // The links first: a phone opening one while the devices are revoked must not land after them.
+              const pairings = yield* store.dropInvitePairings({ invite: input.invite, guest: input.guest })
+              yield* Effect.forEach(bound, device => Effect.andThen(store.revoke(device.id), PubSub.publish(revoked, device.id)), { discard: true })
+              const devices = yield* store.byInvites([input.invite])
+
+              return { devices: devices.filter(device => bound.some(each => each.id === device.id)), pairings }
+            }),
         }),
         contribute(devicesList).impl({
           name: 'sqlite',

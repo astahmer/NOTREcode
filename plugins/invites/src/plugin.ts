@@ -686,28 +686,27 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       /** A relay device still waiting for the sharer to compare its match code. */
       const waitingOnRelay = (device: RelayDevice) => device.revokedAt === null && device.confirmedAt === null && device.sas !== null
 
-      /** Revokes every live relay device bound to this invitation (or only to one of its guests); how many it revoked. */
+      /**
+       * Revokes every live relay device bound to this invitation (or only to one of its guests), and drops the pairing
+       * links minted for it that no phone opened yet, so a link handed out earlier cannot pair a phone afterwards. How
+       * many devices it revoked; none while the relay is not loaded.
+       */
       const revokeRelayDevices = (input: { readonly invite: string; readonly guest?: string }) =>
         Effect.gen(function* () {
-          const devices = (yield* relayDevices([input.invite])).filter(
-            device => device.revokedAt === null && (input.guest === undefined || device.guest === input.guest),
-          )
           const kernel = yield* Kernel
-          yield* Effect.forEach(
-            devices,
-            device =>
-              kernel
-                .invokeEncoded('devices.revoke', { id: device.id, confirm: true })
-                .pipe(
-                  Effect.catch(error =>
-                    Effect.fail(
-                      storage(`the relay device ${device.name} (${device.id}) bound to invitation ${input.invite} was not revoked: ${messageOf(error)}`),
-                    ),
-                  ),
-                ),
-            { discard: true },
+          const output = yield* kernel.invokeEncoded('devices.revokeInvited', input).pipe(
+            Effect.map(Option.some),
+            Effect.catch(error =>
+              isUnknownOperation(error)
+                ? Effect.succeed(Option.none())
+                : Effect.fail(storage(`the relay devices bound to invitation ${input.invite} were not revoked: ${messageOf(error)}`)),
+            ),
           )
-          return devices.length
+          if (Option.isNone(output)) return 0
+          const decoded = decodeRelayDevices(output.value)
+          if (Option.isNone(decoded)) return yield* storage('devices.revokeInvited returned an unexpected answer')
+
+          return decoded.value.devices.length
         })
 
       const viewOf = (row: StoredInvite, sessions: ReadonlyArray<GuestSession>, names: ReadonlyMap<string, string>) =>

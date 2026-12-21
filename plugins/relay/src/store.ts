@@ -641,6 +641,17 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         : run(
             sql`SELECT ${deviceColumns} FROM relay_devices WHERE ${sql.in('invite', invites)} ORDER BY created_at DESC`.pipe(Effect.flatMap(decodeDevices)),
           ).pipe(Effect.map(rows => rows.map(deviceOf))),
+    /**
+     * Drops the pairing links minted for this invitation (or for one of its guests) that no phone opened yet (D122): a
+     * revoked invitation or a removed guest must not be paired again from a link handed out earlier. How many it dropped.
+     */
+    dropInvitePairings: (options: { readonly invite: string; readonly guest?: string | undefined }) =>
+      run(
+        (options.guest === undefined
+          ? sql`DELETE FROM relay_pairings WHERE invite = ${options.invite} RETURNING id`
+          : sql`DELETE FROM relay_pairings WHERE invite = ${options.invite} AND guest = ${options.guest} RETURNING id`
+        ).pipe(Effect.map(rows => rows.length)),
+      ),
     /** The device a token belongs to, when it is still active. */
     byToken: (token: string) => Effect.flatMap(hashToken(token), hash => select('token_hash', hash)),
     touch: (id: string) => Effect.flatMap(Clock.currentTimeMillis, now => run(sql`UPDATE relay_devices SET last_seen_at = ${now} WHERE id = ${id}`)),
