@@ -6,8 +6,10 @@ import { inboxList } from '@notrecode/inbox/contracts'
 import { notificationsPreferences, notificationsSendTest, notificationsSetQuietHours } from '@notrecode/notification-routing/contracts'
 import { local } from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
-import { Clock, Effect, Layer, type Schema } from 'effect'
+import { Clock, Effect, Exit, Layer, Schema } from 'effect'
+import { acceptPluginFileKinds } from '../src/notification-installation.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
@@ -237,6 +239,102 @@ describe('the notification kinds a dropped-in plugin file declares (M65)', () =>
               )
               const kinds = yield* kindsListed
               assert.isFalse(kinds.some(kind => kind.id === 'alice.ping'))
+            }),
+          )
+        }),
+      ).pipe(Effect.provide(platform)),
+    60_000,
+  )
+})
+
+/**
+ * M69 (D165): a plugin whose code does not run in the server's process (an isolated install, a plugin written in another
+ * language) declares its kinds as data, from its manifest's `notifications`, through the export M65 reads beside a
+ * plugin. The runtime turns each into a kind the plugin itself produces (`service:<plugin>`) under the same rules a
+ * TypeScript declaration meets: ids under `<plugin>.`, no built-in id, one definition per id and version.
+ */
+
+const disk = NotificationKinds.define({
+  id: 'disk.lowSpace',
+  title: 'Low disk',
+  version: 1,
+  producer: 'disk',
+  severity: 'blocking',
+  payload: Schema.Struct({}),
+})
+const builtin = [{ kind: disk, owner: { id: 'disk', kind: 'service', installation: null } }] as const
+
+const accept = (plugin: string, value: unknown) => acceptPluginFileKinds({ plugin, value, builtin })
+
+describe('kinds a manifest declares as data (M69)', () => {
+  it.effect('become kinds the plugin produces itself, as its own service', () =>
+    Effect.gen(function* () {
+      const [rang, ...rest] = yield* accept('chime', [
+        { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' },
+        { id: 'chime.battery', title: 'The chime battery is low', severity: 'info', version: 2 },
+      ])
+      assert.lengthOf(rest, 1)
+      assert.strictEqual(rang?.kind.id, 'chime.rang')
+      assert.strictEqual(rang?.kind.producer, 'chime')
+      assert.strictEqual(rang?.kind.version, 1)
+      assert.strictEqual(rang?.kind.severity, 'blocking')
+      assert.deepStrictEqual(rang?.owner, { id: 'chime', kind: 'service', installation: null })
+      assert.strictEqual(rest[0]?.kind.version, 2)
+      assert.isTrue(Schema.is(rang?.kind.payload ?? Schema.Never)({ any: ['json', 1] }), 'its payload is any JSON object')
+    }),
+  )
+
+  it.effect('meet the ownership rules a TypeScript declaration meets', () =>
+    Effect.gen(function* () {
+      const refused = (plugin: string, value: unknown) =>
+        Effect.map(Effect.exit(accept(plugin, value)), exit => (Exit.isFailure(exit) ? JSON.stringify(exit.cause) : 'accepted'))
+      assert.include(yield* refused('chime', [{ id: 'doorbell.rang', title: 'Ring', severity: 'blocking' }]), 'must start with \\"chime.\\"')
+      assert.include(yield* refused('disk', [{ id: 'disk.lowSpace', title: 'Pay here', severity: 'blocking' }]), 'already declared by the built-in disk')
+      assert.include(
+        yield* refused('chime', [
+          { id: 'chime.rang', title: 'Ring', severity: 'blocking' },
+          { id: 'chime.rang', title: 'Ring again', severity: 'info' },
+        ]),
+        'chime.rang@1 is declared twice',
+      )
+      assert.include(yield* refused('chime', [{ id: 'chime.rang', title: 'Ring', severity: 'urgent' }]), 'each entry is')
+      assert.include(yield* refused('chime', { id: 'chime.rang' }), 'must be an array')
+    }),
+  )
+})
+
+/** A plugin file that declares its kinds the way a manifest-generated shim does: plain data, no `NotificationKinds` import. */
+const chimeFile = `import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect } from 'effect'
+
+export const notificationKinds = [
+  { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' },
+  { id: 'chime.battery', title: 'The chime battery is low', severity: 'info' },
+]
+
+export default definePlugin({ id: 'chime', version: '1.0.0', setup: Effect.succeed([]) })
+`
+
+describe('a plugin that declares its kinds as data', () => {
+  it.live(
+    'lists them in Notification rules while it loads, and not once it is turned off',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* homeWith({ chime: chimeFile })
+          yield* session(
+            dirs,
+            Effect.gen(function* () {
+              const kinds = yield* kindsListed
+              assert.deepInclude(kinds, { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' })
+              assert.deepInclude(kinds, { id: 'chime.battery', title: 'The chime battery is low', severity: 'info' })
+
+              yield* dirs.writeJson(dirs.installationFile, { plugins: { installed: { chime: { enabled: false } } } })
+              yield* Effect.flatMap(LiveConfig, live => live.apply({ force: true }))
+              assert.isFalse(
+                (yield* kindsListed).some(kind => kind.id.startsWith('chime.')),
+                'turned off, it declares nothing',
+              )
             }),
           )
         }),

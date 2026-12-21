@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Ref } from 'effect'
-import type { PluginDeclarations } from '../src/index.ts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, FileSystem, Ref } from 'effect'
+import type { ModuleLoader, PluginDeclarations } from '../src/index.ts'
 import { greet } from './fixtures.ts'
 import { expectTag, platform, workspace } from './workspace.ts'
 
@@ -13,14 +14,20 @@ import { expectTag, platform, workspace } from './workspace.ts'
 
 const recorder = Effect.gen(function* () {
   const composed = yield* Ref.make<ReadonlyArray<ReadonlyArray<unknown>>>([])
+  const accepted = yield* Ref.make<ReadonlyArray<{ readonly plugin: string; readonly value: unknown }>>([])
   const declarations: PluginDeclarations = {
     export: 'notificationKinds',
     accept: request =>
-      typeof request.value === 'string' && request.value.startsWith('bad') ? Effect.fail({ reason: 'not this one' }) : Effect.succeed(request.value),
+      typeof request.value === 'string' && request.value.startsWith('bad')
+        ? Effect.fail({ reason: 'not this one' })
+        : Effect.as(
+            Ref.update(accepted, all => [...all, { plugin: request.plugin, value: request.value }]),
+            request.value,
+          ),
     compose: declared => Ref.update(composed, calls => [...calls, declared]),
   }
   const last = Effect.map(Ref.get(composed), calls => calls.at(-1))
-  return { declarations, last }
+  return { declarations, last, accepted: Ref.get(accepted) }
 })
 
 describe.concurrent('plugin host declarations', () => {
@@ -52,6 +59,67 @@ describe.concurrent('plugin host declarations', () => {
       yield* ws.remove('installation', 'greeter.plugin.ts')
       yield* expectTag(yield* host.reload, 'Reloaded')
       assert.deepStrictEqual(yield* last, [])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /**
+   * M69 (D165): an installed plugin that runs isolated, or in another language, is a shim holding data, and its kinds
+   * come from its manifest as data the plugin manager writes beside that data. The host reads that export too, for the id
+   * the data names, so a plugin whose code never runs in this process still declares the kinds it produces.
+   */
+  it.live('a plugin a loader builds from data declares what its file exports, under the id it names', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const fs = yield* FileSystem.FileSystem
+      const { declarations, last, accepted } = yield* recorder
+      const loader: ModuleLoader = {
+        export: 'polyglot',
+        load: request => Effect.succeed(definePlugin({ id: (request.value as { readonly id: string }).id, version: '1.0.0', setup: Effect.succeed([]) })),
+      }
+      const kinds = [{ id: 'chime.rang', title: 'The chime rang', severity: 'blocking' }]
+      yield* fs.writeFileString(
+        ws.fileOf('installation', 'chime.plugin.ts'),
+        `export const polyglot = { id: 'chime' }\nexport const notificationKinds = ${JSON.stringify(kinds)}\n`,
+      )
+      const { host } = yield* ws.boot({ declarations, loaders: [loader] })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.deepStrictEqual(yield* last, [kinds])
+      assert.deepStrictEqual(yield* accepted, [{ plugin: 'chime', value: kinds }], 'accepted for the plugin the data names')
+
+      // A refused declaration refuses that plugin, as for a plugin written in TypeScript.
+      yield* fs.writeFileString(
+        ws.fileOf('installation', 'chime.plugin.ts'),
+        `export const polyglot = { id: 'chime' }\nexport const notificationKinds = 'bad'\n`,
+      )
+      assert.include((yield* expectTag(yield* host.reload, 'Kept')).reason, 'notificationKinds: not this one')
+
+      // Unloaded, it declares nothing any more.
+      yield* ws.remove('installation', 'chime.plugin.ts')
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.deepStrictEqual(yield* last, [])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('an isolated plugin declares what its shim exports, under its own id, before its child runs', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const fs = yield* FileSystem.FileSystem
+      const { declarations, accepted } = yield* recorder
+      const kinds = [{ id: 'sealed.ready', title: 'The sealed job is ready', severity: 'ready' }]
+      const isolated = {
+        id: 'sealed',
+        version: '1.0.0',
+        root: '.',
+        entry: 'missing-entry.mjs',
+        grant: { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] },
+      }
+      yield* fs.writeFileString(
+        ws.fileOf('installation', 'sealed.plugin.ts'),
+        `export const isolated = ${JSON.stringify(isolated)}\nexport const notificationKinds = ${JSON.stringify(kinds)}\n`,
+      )
+      const { host } = yield* ws.boot({ declarations, isolation: { readyTimeout: '3 seconds', network: { allowUnenforced: true } } })
+      yield* host.reload
+      assert.deepStrictEqual(yield* accepted, [{ plugin: 'sealed', value: kinds }])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

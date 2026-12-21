@@ -19,6 +19,7 @@ import {
   PluginSummary,
 } from '@notrecode/runtime/plugin-switch-contracts'
 import { PluginPlacement, PluginScreenshot } from '@notrecode/runtime/schemas'
+import { NotificationKindData } from '@notrecode/runtime-contracts/notifications'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Record, Schema, Struct } from 'effect'
 
@@ -87,6 +88,11 @@ export const LockEntry = Schema.Struct({
   command: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The manifest's `placement` when it is not `local`. Recorded and shown; only `local` has a loader (plans/14 K6). */
   placement: Schema.optionalKey(PluginPlacement),
+  /**
+   * The notification kinds the manifest declares as data (M69): written into the shim, so a plugin whose code never runs
+   * in this process still declares the kinds it produces.
+   */
+  notifications: Schema.optionalKey(Schema.Array(NotificationKindData)),
 })
 export type LockEntry = typeof LockEntry.Type
 

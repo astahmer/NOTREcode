@@ -1,6 +1,13 @@
 import type { PluginDeclarations } from '@notrecode/plugin-host'
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
-import { inAppChannel, NotificationInstallation, NotificationSeverity, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
+import {
+  inAppChannel,
+  NotificationInstallation,
+  NotificationKindData,
+  NotificationKinds,
+  NotificationSeverity,
+  type ProducedNotificationKind,
+} from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Option, Ref, Schema } from 'effect'
 import { type BuiltinPlugin, enabledBuiltinIds } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
@@ -87,9 +94,31 @@ const isDeclaredKind = (value: unknown): value is ProducedNotificationKind => {
   )
 }
 
+/** The payload of a kind written as data: a manifest holds no schema, so any JSON object. */
+const dataPayload = Schema.Record(Schema.String, Schema.Json)
+
+/**
+ * A kind a manifest declares as data (M69), as the kind its plugin produces: the producer and the owner are the plugin's
+ * own service, so nothing in the data can name another one.
+ */
+const fromData = (plugin: string, data: NotificationKindData): ProducedNotificationKind => ({
+  kind: NotificationKinds.define({
+    id: data.id,
+    title: data.title,
+    version: data.version ?? 1,
+    producer: plugin,
+    severity: data.severity,
+    payload: dataPayload,
+  }),
+  owner: { id: plugin, kind: 'service', installation: null },
+})
+
+const isKindData = Schema.is(NotificationKindData)
+
 /**
  * Checks the kinds one plugin file declares (M65). The file is a producer like a built-in entry, with less standing: its
- * kinds are its own (published as `<plugin>`, ids under `<plugin>.`), and none takes an id a built-in declares. Anything
+ * kinds are its own (published as `<plugin>`, ids under `<plugin>.`), and none takes an id a built-in declares. A plugin
+ * whose code runs isolated or in another language declares them as data from its manifest (M69), under the same rules. Anything
  * else is refused here, so the file does not load, instead of reaching the inbox, whose setup refuses a conflicting
  * registration by failing, which would serve the generation without the center.
  */
@@ -99,11 +128,17 @@ export const acceptPluginFileKinds = (request: {
   readonly builtin: ReadonlyArray<ProducedNotificationKind>
 }): Effect.Effect<ReadonlyArray<ProducedNotificationKind>, { readonly reason: string }> => {
   const refuse = (reason: string) => Effect.fail({ reason })
-  if (!Array.isArray(request.value)) return refuse('must be an array of { kind: NotificationKinds.define(…), owner }')
+  if (!Array.isArray(request.value)) return refuse('must be an array of { kind: NotificationKinds.define(…), owner } or { id, title, severity }')
   const taken = new Map(request.builtin.map(entry => [entry.kind.id, entry.kind.producer]))
   const kept = new Map<string, ProducedNotificationKind>()
-  for (const entry of request.value as ReadonlyArray<unknown>) {
-    if (!isDeclaredKind(entry)) return refuse('each entry is { kind: NotificationKinds.define(…), owner: { id, kind, installation: null } }')
+  for (const value of request.value as ReadonlyArray<unknown>) {
+    // A kind as data is a fresh definition each time, so the same id and version twice is a second declaration of it.
+    const data = isKindData(value)
+    const entry = data ? fromData(request.plugin, value) : value
+    if (!isDeclaredKind(entry))
+      return refuse(
+        'each entry is { kind: NotificationKinds.define(…), owner: { id, kind, installation: null } }, or, from a manifest, { id, title, severity: blocking|failed|ready|info, version? }',
+      )
     const { kind, owner } = entry
     // The center lets whoever matches the owner's id and kind publish the kind: a human or agent owner would let a
     // person (or an agent) named like the plugin publish it, so the owner is the plugin's own service, as for a built-in.
@@ -116,7 +151,7 @@ export const acceptPluginFileKinds = (request: {
     if (builtin !== undefined) return refuse(`${kind.id} is already declared by the built-in ${builtin}`)
     const key = `${kind.id}@${kind.version}`
     const same = kept.get(key)
-    if (same !== undefined && same.kind.definition !== kind.definition) return refuse(`${key} is declared twice`)
+    if (same !== undefined && (data || same.kind.definition !== kind.definition)) return refuse(`${key} is declared twice`)
     kept.set(key, entry)
   }
   return Effect.succeed([...kept.values()])

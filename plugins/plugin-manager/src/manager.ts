@@ -1465,6 +1465,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         }
         if (foreign !== undefined) declared.kind = foreign
         if (foreign === 'stdio') declared.command = manifest.command ?? [manifest.entry]
+        // Kinds as data reach the shim this way; a module path is the entry's own export, which a trusted shim hands through.
+        if (Array.isArray(manifest.notifications) && manifest.notifications.length > 0) declared.notifications = manifest.notifications
         // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
         const placement = manifest.placement
         const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }

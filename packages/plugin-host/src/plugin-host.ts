@@ -91,8 +91,9 @@ export interface PluginHostOptions {
  * A plugin file's declarations, read like a built-in entry's: a file that exports `export` (`notificationKinds`) beside
  * its plugin hands it to `accept` when it is imported, and the declarations of exactly the plugins a generation is built
  * from go to `compose` before the kernel builds it, so a setup that reads them (the inbox registering kinds) sees the
- * set it serves with; a rejected generation hands the set still serving back. Only a file whose code runs in this
- * process declares: an isolated or other-language plugin's export is data the host does not evaluate.
+ * set it serves with; a rejected generation hands the set still serving back. An isolated or other-language plugin's
+ * file is a shim holding data (M69): its export is read the same way, for the id that data names, and is the data its
+ * manifest declared, since its own code never runs in this process.
  */
 export interface PluginDeclarations {
   readonly export: string
@@ -398,6 +399,20 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       return roots.filter(root => !roots.some(other => other !== root && root.startsWith(`${other}${path.sep}`)))
     }).pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `the isolation read roots could not be resolved: ${error.message}` })))
 
+  /**
+   * What one file declares beside its plugin (`PluginDeclarations`), checked for the plugin id it loads as: a refusal fails
+   * that file's load with the reason, whether its plugin runs here, isolated or in another language.
+   */
+  const declaredBy = (request: { readonly key: string; readonly plugin: string; readonly module: PluginModuleLike }) => {
+    const declarations = options.declarations
+    const value = declarations === undefined ? undefined : request.module[declarations.export]
+    return declarations === undefined || value === undefined
+      ? Effect.succeed(undefined)
+      : declarations
+          .accept({ key: request.key, plugin: request.plugin, value })
+          .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${declarations.export}: ${error.reason}` })))
+  }
+
   /** A shim exporting `isolated`: no plugin code runs here; the plugin runs in its own permission-limited child. */
   const isolatedModule = (request: {
     readonly key: string
@@ -405,6 +420,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     readonly identity: string
     readonly file: string
     readonly isolated: unknown
+    readonly module: PluginModuleLike
   }) =>
     Effect.gen(function* () {
       const spec = yield* Schema.decodeUnknownEffect(IsolatedSpec)(request.isolated).pipe(
@@ -432,7 +448,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         },
         setup,
       }
-      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+      const declared = yield* declaredBy({ key: request.key, plugin: spec.id, module: request.module })
+      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
   /** A file whose export a `ModuleLoader` claims: stamped and metered like any hot plugin. */
@@ -443,6 +460,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     readonly file: string
     readonly loader: ModuleLoader
     readonly value: unknown
+    readonly module: PluginModuleLike
   }) =>
     Effect.gen(function* () {
       const plugin = yield* request.loader
@@ -460,7 +478,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         },
         setup,
       }
-      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+      const declared = yield* declaredBy({ key: request.key, plugin: plugin.id, module: request.module })
+      return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
   const importModule = (key: string, hash: string, identity: string) =>
@@ -487,20 +506,13 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const module = yield* load
       // The file can change between hashing and importing; a module is never kept under content it did not come from.
       if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
-      if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, identity, file, isolated: module.isolated })
+      if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, identity, file, isolated: module.isolated, module })
       const loader = (options.loaders ?? []).find(each => module[each.export] !== undefined)
-      if (loader !== undefined) return yield* loadedModule({ key, hash, identity, file, loader, value: module[loader.export] })
+      if (loader !== undefined) return yield* loadedModule({ key, hash, identity, file, loader, value: module[loader.export], module })
       const plugin = module.default
       if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
       if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })
-      const declarations = options.declarations
-      const value = declarations === undefined ? undefined : module[declarations.export]
-      const declared =
-        declarations === undefined || value === undefined
-          ? undefined
-          : yield* declarations
-              .accept({ key, plugin: plugin.id, value })
-              .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${key}: ${declarations.export}: ${error.reason}` })))
+      const declared = yield* declaredBy({ key, plugin: plugin.id, module })
 
       // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
       const version = `${plugin.version}+${identity.slice(0, 12)}`

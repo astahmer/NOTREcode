@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
@@ -25,7 +26,7 @@ import {
   pluginsRemove,
   pluginsSync,
 } from '../src/contracts.ts'
-import { managerBuiltins, scratch, session, writeGreeter } from './harness.ts'
+import { managerBuiltins, scratch, session, writeFixture, writeGreeter } from './harness.ts'
 
 const registered = Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.operations, operations => operations.map(operation => operation.id)))
 const greet = (name: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('greet.say', { name }))
@@ -761,5 +762,61 @@ export default definePlugin({
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
+  )
+})
+
+const manifestKinds = [
+  { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' },
+  { id: 'chime.battery', title: 'The chime battery is low', severity: 'info', version: 2 },
+] as const
+
+const asOwner = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'manifest-kinds' })
+/** Notification rules as the Settings page reads them, by operation id: the plugin manager does not import the router. */
+const RulesKinds = Schema.Struct({ kinds: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, severity: Schema.String })) })
+const kindsListed = Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('notifications.preferences', {}).pipe(asOwner)).pipe(
+  Effect.flatMap(Schema.decodeUnknownEffect(RulesKinds)),
+  Effect.map(view => view.kinds.map(kind => ({ id: kind.id, title: kind.title, severity: kind.severity }))),
+  Effect.orDie,
+)
+
+/**
+ * M69 (D165): an untrusted install runs isolated, so its code never declares anything in this process: the kinds its
+ * manifest lists as data reach Notification rules through the shim, and go with the plugin.
+ */
+describe('an installed plugin whose manifest declares notification kinds', () => {
+  it.live(
+    'runs isolated, lists its kinds in Notification rules, and takes them away when it is removed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'chime')
+        yield* writeFixture({ directory: source, id: 'chime', manifest: { notifications: manifestKinds } })
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // Granted `net` only so the isolated child starts where no network sandbox runs; nothing here claims the denial.
+            const installed = yield* kernel.invoke(pluginsInstall, { source, grant: ['net'] })
+            assert.deepStrictEqual(installed.lock.notifications, manifestKinds, 'recorded from the manifest at install')
+            const lock = Schema.decodeUnknownSync(Lockfile)(JSON.parse(yield* fs.readFileString(path.join(dirs.home, 'plugins.lock.json'))))
+            assert.deepStrictEqual(lock.plugins['chime']?.notifications, manifestKinds)
+            assert.include(yield* fs.readFileString(path.join(dirs.home, 'plugins', 'chime', 'chime.plugin.ts')), 'export const isolated')
+
+            const listed = yield* kindsListed
+            assert.deepInclude(listed, { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' })
+            assert.deepInclude(listed, { id: 'chime.battery', title: 'The chime battery is low', severity: 'info' })
+
+            yield* kernel.invoke(pluginsRemove, { id: 'chime', confirm: true })
+            assert.isFalse(
+              (yield* kindsListed).some(kind => kind.id.startsWith('chime.')),
+              'removed, it declares nothing',
+            )
+          }),
+          profile: { onlyBuiltins: ['threads', 'runs', 'members', 'notification-routing', 'inbox', 'plugin-manager'] },
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
   )
 })
