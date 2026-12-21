@@ -42,7 +42,6 @@ export interface Frame {
   readonly regions: ReadonlyArray<FrameRegion>
 }
 
-/** Records one region the frame just painted, under the items filling it: its built-in content unless contributions do. */
 /**
  * The question an armed screen key words for its row (`ScreenAction.ask`), or `''` when it words none or the row no
  * longer reads as it expects: the footer then asks with the key alone, as it always did.
@@ -56,6 +55,7 @@ const askOf = (action: { readonly ask?: ((row: ScreenRow) => string) | undefined
   }
 }
 
+/** Records one region the frame just painted, under the items filling it: its built-in content unless contributions do. */
 const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect, items: ReadonlyArray<string> = [coreItemOf(name)]): void => {
   regions.push({ name, items, rect })
 }
