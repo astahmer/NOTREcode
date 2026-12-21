@@ -355,11 +355,7 @@ const serveDevice = (
       })
     }
     if (refusal === 'unconfirmed') {
-      yield* answer({
-        _tag: 'Refused',
-        reason:
-          'this device is waiting for its owner to compare the 8-character match code; on the installation run notre devices list, then notre devices confirm <id> --code XXXX-XXXX',
-      })
+      yield* answer({ _tag: 'Refused', reason: waitingRefusal })
       return yield* new DeviceClosed({
         code: HostCloseCodes.unconfirmed,
         reason: 'waiting for confirmation',
