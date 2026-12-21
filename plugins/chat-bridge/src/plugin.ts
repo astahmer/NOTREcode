@@ -827,6 +827,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               for (const [key, told] of refusedAt) if (at - told >= refusalEveryMs) refusedAt.delete(key)
               refusedAt.set(refusedKey, at)
               yield* on.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore)
+
               return undefined
             })
           const subject = ChatGuests.subject(on.platform, input.inbound.authorId)
@@ -886,6 +887,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 .pipe(withInvocation(owner), Effect.result)
               if (reshared._tag === 'Failure') return false
               yield* store.updateGuest({ thread, platform: on.platform, user: input.inbound.authorId, rights: input.guests.rights })
+
               return true
             }))
           const rights = followed ? input.guests.rights : ChatGuests.narrower(before ?? input.guests.rights, input.guests.rights)
@@ -1344,6 +1346,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             )
             // The relay is Discord's; whichever platform is first, its status is the one a relay reports.
             const relays = yield* Effect.forEach(adapters, each => each.relay)
+
             return {
               connection: connections[0] ?? (yield* adapter.connection),
               ...(together ? { connections } : {}),

@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { flow, Option, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { ChatGuestRights } from './contracts.ts'
 
@@ -33,13 +33,16 @@ export class ChatGuests {
   static readonly accessOperation = 'threads.access'
 
   /** A `threads.access` answer, or undefined when it is not one (another members version): the bridge then fails closed. */
-  static readonly accessOf = (encoded: unknown) => Option.getOrUndefined(decodeAccess(encoded))
+  static readonly accessOf = flow(decodeAccess, Option.getOrUndefined)
 
   /** The members operation that answers who the caller is, and whether they own this installation. */
   static readonly meOperation = 'members.me'
 
   /** Whether a `members.me` answer says the caller owns this installation; anything unreadable is no. */
-  static readonly ownsInstallation = (encoded: unknown) => Option.getOrUndefined(decodeMe(encoded))?.installationOwner === true
+  static readonly ownsInstallation = flow(
+    decodeMe,
+    Option.exists(me => me.installationOwner),
+  )
   static readonly commentOperation = 'comments.add'
 
   /**

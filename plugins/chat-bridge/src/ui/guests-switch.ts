@@ -3,7 +3,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import type { ChatGuestRights } from '../contracts.ts'
 
 /** What an admitted chat guest may do, in the words the card and Settings say it. */
-export const guestWords = { comment: 'comment', queue: 'ask the agent' } as const
+const guestWords = { comment: 'comment', queue: 'ask the agent' } as const
 
 /** The chat platform a mirrored thread lives on, as the card and Settings name it (M57). */
 export class ChatPlatform {

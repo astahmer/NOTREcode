@@ -57,6 +57,7 @@ const subjectOf = (participant: Participant): string => (participant.onBehalfOf 
 /** A tool that records whom each call is for: what a shared thread's approval policy (D48) decides on. */
 const probing = Effect.gen(function* () {
   const callers = yield* Ref.make<ReadonlyArray<string>>([])
+
   const probe = defineOperation({
     id: 'fixture.probe',
     kind: 'mutation',
