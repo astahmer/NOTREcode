@@ -131,6 +131,27 @@ export class MembershipAudience {
       .sort()
   }
 
+  /**
+   * Who may manage one thread now (M63, D152): the readers {@link MembershipAudience.thread} names, kept only while the
+   * guard gives them `manage` there. A phone's request to join a thread is theirs to answer, not only the opener's, so
+   * a sharer who stops managing it stops hearing of the next one.
+   */
+  static readonly managers = (options: {
+    readonly snapshot: Snapshot
+    readonly installationOwners: ReadonlySet<string>
+    readonly defaultVisibility: Visibility
+    readonly thread: ThreadFacts
+  }): ReadonlyArray<string> =>
+    MembershipAudience.thread({ ...options, except: undefined }).filter(subject =>
+      Policy.threadRights({
+        snapshot: options.snapshot,
+        subject,
+        installationOwners: options.installationOwners,
+        thread: options.thread,
+        defaultVisibility: options.defaultVisibility,
+      }).includes('manage'),
+    )
+
   /** The recipients of one audience, once its ids are known: people of this installation, never truncated. */
   static readonly recipients = (options: { readonly ids: ReadonlyArray<string>; readonly installation: string | null }): ReadonlyArray<NotificationRecipient> =>
     options.ids.map(id => recipientOf({ id, installation: options.installation }))

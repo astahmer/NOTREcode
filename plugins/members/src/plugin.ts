@@ -44,6 +44,7 @@ import {
   orgsRolesRemove,
   orgsRolesSet,
   orgsTeamsForget,
+  threadsManagers,
   orgsTeamsRecord,
   type Right,
   type Role,
@@ -643,6 +644,27 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 return { org: removed ?? input.org, removed: removed !== undefined }
               }),
             ),
+        }),
+        contribute(threadsManagers).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // No exposure and no peer entry: only a plugin of this kernel (invites, raising a phone's request) reaches this.
+              const facts = yield* access.factsOf(input.thread)
+              if (facts === undefined)
+                return yield* failure(
+                  'not-found',
+                  `no thread ${input.thread}`,
+                  'List threads with `notre threads list`; the id may belong to another installation.',
+                )
+              const snapshot = yield* access.current
+              // Membership off lets everyone manage, so the fail-closed answer is the installation owners, as invites does.
+              const managers = Policy.enforced(snapshot)
+                ? MembershipAudience.managers({ snapshot, installationOwners, defaultVisibility, thread: facts })
+                : [...installationOwners].sort()
+              return { thread: facts.id, managers }
+            }),
         }),
         contribute(orgsList).impl({
           name: 'sqlite',

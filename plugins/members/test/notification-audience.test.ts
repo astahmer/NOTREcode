@@ -141,6 +141,37 @@ describe('members notification audience', () => {
     assert.deepStrictEqual(MembershipAudience.deciders({ ...options, snapshot: narrowed }), ['alice'])
   })
 
+  it('a thread’s managers are its readers who hold `manage`: the creator, an admin, an owner and a `manage` share, never a reader or a guest (M63)', () => {
+    const snapshot: Snapshot = {
+      ...empty,
+      orgs: [{ id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }],
+      memberships: [
+        { org: 'acme', participant: 'alice', name: null, source: 'token', role: 'member', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'bob', name: null, source: 'token', role: 'viewer', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'carol', name: null, source: 'token', role: 'admin', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+        { org: 'acme', participant: 'sam', name: null, source: 'token', role: 'viewer', project: null, reportsTo: null, addedBy: 'root', addedAt: 1 },
+      ],
+      threads: new Map([
+        [
+          't1',
+          {
+            visibility: 'private',
+            grants: [
+              { participant: 'sam', rights: ['read', 'manage'], grantedBy: 'alice', at: 1 },
+              { participant: 'bob', rights: ['read'], grantedBy: 'alice', at: 1 },
+              { participant: 'guest:g1', rights: ['read', 'manage'], grantedBy: 'alice', at: 1 },
+            ],
+          },
+        ],
+      ]),
+    }
+    const options = { snapshot, installationOwners: new Set(['root']), defaultVisibility: 'shared' as const, thread }
+    assert.deepStrictEqual(MembershipAudience.managers(options), ['alice', 'carol', 'root', 'sam'])
+    // Unshared, `sam` stops hearing of the next request at once.
+    const unshared: Snapshot = { ...snapshot, threads: new Map([['t1', { visibility: 'private', grants: [] }]]) }
+    assert.deepStrictEqual(MembershipAudience.managers({ ...options, snapshot: unshared }), ['alice', 'carol', 'root'])
+  })
+
   it('a fan-out wider than the installation routes is refused, not truncated', () => {
     const at = (count: number) => recipients(Array.from({ length: count }, (_value, index) => `p${index}`))
     assert.isFalse(MembershipAudience.overflow(at(audienceLimit)))
