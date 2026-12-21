@@ -525,6 +525,22 @@ describe('multiplayer.revoke', () => {
     ),
   )
 
+  // M71 (D168): a phone let in to t1 by inv_1 and then to t2 by its own invitation is listed on t2 as inv_1's guest, so
+  // Remove there ends t2's invitation, the one that let that guest into t2, and never inv_1 on t1.
+  it.effect('a guest on a thread its phone was added to is removed by that thread’s invitation (M71)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const added = invite({ id: 'inv_add', thread: 't2', createdBy: 'root', joined: [{ participant: 'guest:inv_1:1', name: 'Bea', at: 90 }] })
+        const { kernel, world } = yield* scene(undefined, null, { invites: [added] })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asRoot)
+        assert.isDefined(inventory.rows.find(row => row.kind === 'guest' && row.id === 'guest:inv_1:1' && row.thread === 't2'))
+        const removed = yield* kernel.invoke(multiplayerRevoke, { kind: 'guest', id: 'guest:inv_1:1', thread: 't2', confirm: true }).pipe(asRoot)
+        assert.deepStrictEqual(removed, { kind: 'guest', id: 'guest:inv_1:1', thread: 't2' })
+        assert.deepStrictEqual(world.calls, ['invites.revoke {"id":"inv_add","confirm":true}'])
+      }),
+    ),
+  )
+
   // D86: Remove on one guest never widens to its whole link when the invitation cannot be read.
   it.effect('a guest whose invitation is not listed is refused, and nothing is revoked', () =>
     Effect.scoped(
