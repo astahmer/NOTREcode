@@ -1,5 +1,6 @@
 import type { ProfileConfig, UserProfileFile } from '@notrecode/runtime'
 import { PersonalFields as PersonalSettings, type PersonalViewer } from '@notrecode/runtime-contracts/personal-fields'
+import { Record } from 'effect'
 import type { ConfigChange, DiffEntry, EffectiveSetting, HistoryRow, LayerValue } from './contracts.ts'
 import type { ProfileDiffRow } from './profile-diff.ts'
 
@@ -70,11 +71,8 @@ export const PersonalFields = {
     ...(document.imports === undefined
       ? {}
       : {
-          imports: Object.fromEntries(
-            Object.entries(document.imports).map(([key, snapshot]) => [
-              key,
-              snapshot.config === undefined ? snapshot : { ...snapshot, config: profileConfig(snapshot.config, me) },
-            ]),
+          imports: Record.map(document.imports, snapshot =>
+            snapshot.config === undefined ? snapshot : { ...snapshot, config: profileConfig(snapshot.config, me) },
           ),
         }),
   }),

@@ -5,12 +5,16 @@ import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invo
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
 import { distributionBuiltins, layerEnvSecrets, loadConfig, makeProjectTrust } from '@notrecode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Scope } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Scope } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { configDiff, configGet, configHistory, configSchema, configSearch, configSet } from '../src/contracts.ts'
 import { profilesDiff, profilesExport, profilesGet } from '../src/profile-contracts.ts'
 import { configPlugin } from '../src/plugin.ts'
+
+/** The fields of the `inbox.email` setting these tests read, as `config.get` answers them. */
+const decodeEmailSetting = Schema.decodeUnknownSync(Schema.Struct({ recipients: Schema.Json, from: Schema.Json }))
+const decodeFederatedSetting = Schema.decodeUnknownSync(Schema.Struct({ recipients: Schema.Json, federatedRecipients: Schema.Json }))
 
 /** The distribution's built-in entries: `inbox.email` comes from the inbox entry's config Schema. */
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
@@ -93,9 +97,9 @@ describe('per-person settings (M51)', () => {
         assert.include(ownerText, 'bob@elsewhere.test')
 
         const member = yield* asMember(kernel.invoke(configGet, { key: 'inbox.email' }))
-        const setting = member.settings[0]
-        assert.deepStrictEqual((setting?.value as { recipients: unknown }).recipients, { josselin: 'josselin@home.test' })
-        assert.strictEqual((setting?.value as { from: unknown }).from, 'notre@home.test', 'the rest of the setting still reads')
+        const setting = decodeEmailSetting(member.settings[0]?.value)
+        assert.deepStrictEqual(setting.recipients, { josselin: 'josselin@home.test' })
+        assert.strictEqual(setting.from, 'notre@home.test', 'the rest of the setting still reads')
 
         const views = [
           member,
@@ -169,7 +173,7 @@ describe('per-person settings (M51)', () => {
             Effect.provideService(CallerGrant, new Set(['config.get', 'config.history'])),
           )
         const read = yield* remote(kernel.invoke(configGet, { key: 'inbox.email' }))
-        const value = read.settings[0]?.value as { recipients: unknown; federatedRecipients: unknown }
+        const value = decodeFederatedSetting(read.settings[0]?.value)
         assert.deepStrictEqual(value.recipients, {}, 'the josselin who lives here is another person')
         assert.deepStrictEqual(value.federatedRecipients, { [there]: { josselin: 'josselin@b.test' } })
         const history = JSON.stringify(yield* remote(kernel.invoke(configHistory, {})))

@@ -81,11 +81,12 @@ const grantsFrom = (handle: KernelHandleShape) =>
     return yield* decodeGrants(listed)
   }).pipe(Effect.catchCause(() => Effect.succeed(null)))
 
-/** A field of a failure's encoded body, when it is a string. */
-const textOf = (value: unknown, key: string): string | undefined =>
-  typeof value === 'object' && value !== null && key in value && typeof (value as Record<string, unknown>)[key] === 'string'
-    ? ((value as Record<string, unknown>)[key] as string)
-    : undefined
+/** `sharing.status`'s answer, as far as the way back to solo reads it: the mode the home is in. */
+const decodeSharingMode = Schema.decodeUnknownOption(Schema.Struct({ mode: Schema.String }))
+
+/** A refusal's encoded body, one field at a time: a body whose hint is missing still says why, and the other way round. */
+const decodeRefusalMessage = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
+const decodeRefusalHint = Schema.decodeUnknownOption(Schema.Struct({ hint: Schema.String }))
 
 /**
  * Back to solo through the plugin manager's `sharing.stop` before `minimal` is written (multiplayer M64, D155): a home
@@ -97,16 +98,19 @@ const backToSoloThrough = (handle: KernelHandleShape) =>
     const kernel = yield* handle.current
     const operations = yield* kernel.operations
     if (!operations.some(each => each.id === 'sharing.stop')) return
-    if (textOf(yield* kernel.invokeEncoded('sharing.status', {}), 'mode') === 'solo') return
+    const status = decodeSharingMode(yield* kernel.invokeEncoded('sharing.status', {}))
+    if (Option.getOrUndefined(status)?.mode === 'solo') return
     yield* kernel.invokeEncoded('sharing.stop', {})
   }).pipe(
     Effect.catch(error => {
       const body = error._tag === 'OperationFailed' ? error.error : error
+      const message = Option.getOrUndefined(decodeRefusalMessage(body))?.message
+      const hint = Option.getOrUndefined(decodeRefusalHint(body))?.hint
       return Effect.fail(
         new ProfileRefused({
           name: 'minimal',
-          message: `minimal is the solo set, and going back to solo failed: ${textOf(body, 'message') ?? error._tag}`,
-          hint: textOf(body, 'hint') ?? 'Switch back to solo in Settings › Sharing (`notre sharing stop`) to see what still shares.',
+          message: `minimal is the solo set, and going back to solo failed: ${message ?? error._tag}`,
+          hint: hint ?? 'Switch back to solo in Settings › Sharing (`notre sharing stop`) to see what still shares.',
         }),
       )
     }),
@@ -135,6 +139,7 @@ const changeHubOf = (store: ConfigStoreShape) =>
 const narrowedTo = Effect.gen(function* () {
   if (yield* callerRootedAtOwner) return null
   const participant = (yield* CurrentInvocation).participant
+
   // The installation too: `alice` from another installation is not the `alice` whose row lives here (PR #82 review).
   return { id: participant.id, installation: participant.installation ?? null } satisfies PersonalViewer
 })

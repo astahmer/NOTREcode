@@ -655,20 +655,20 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const after = yield* active(projectPath)
 
     const overridden = options.env('NOTRECODE_PROFILE')
+    const hint = (() => {
+      if (overridden !== undefined && overridden !== '')
+        return `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
+      if (name === null) return 'Back to the defaults (minimal).'
+      if (solo) return 'minimal is the solo set: sharing is off and minimal applies from now on; the next Share turns the people plugins back on.'
+      return `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`
+    })()
     return {
       name,
       previous: typeof previous === 'string' ? previous : null,
       key: input.thisProject === true ? 'profile.projects' : 'profile.default',
       active: after.active,
       live,
-      hint:
-        overridden !== undefined && overridden !== ''
-          ? `NOTRECODE_PROFILE=${overridden} still wins in this process; unset it to use ${name ?? 'the defaults'}.`
-          : name === null
-            ? 'Back to the defaults (minimal).'
-            : solo
-              ? 'minimal is the solo set: sharing is off and minimal applies from now on; the next Share turns the people plugins back on.'
-              : `${name} applies from now on${input.thisProject === true ? ' in this project' : ''}; \`notre profiles use --clear\` returns to the defaults.`,
+      hint,
     }
   })
 

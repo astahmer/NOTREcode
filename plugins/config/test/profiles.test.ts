@@ -77,11 +77,21 @@ const setup = (fixture: Fixture = {}) =>
     return { config, profiles, boot, home, project, store }
   })
 
+/** The part of the installation file these tests read; a key beyond it fails the read, so a whole-file comparison stays whole. */
+const InstallationFile = Schema.fromJsonString(
+  Schema.Struct({
+    sharing: Schema.optionalKey(Schema.Boolean),
+    profile: Schema.optionalKey(Schema.Struct({ default: Schema.optionalKey(Schema.String) })),
+  }),
+)
+
 /** The installation file as written. */
 const installationOf = (at: { readonly home: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    return JSON.parse(yield* fs.readFileString(`${at.home}/config.json`)) as { readonly sharing?: boolean; readonly profile?: { readonly default?: string } }
+    const text = yield* fs.readFileString(`${at.home}/config.json`)
+
+    return yield* Schema.decodeUnknownEffect(InstallationFile)(text, { onExcessProperty: 'error' })
   })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -1002,6 +1012,7 @@ describe('profiles.use minimal in a runtime', () => {
             return yield* Effect.gen(function* () {
               const kernel = yield* Kernel
               const report = yield* kernel.invoke(onboardingStatus, { plugin: 'config' }).pipe(soloOwner)
+
               return report.steps.find(step => step.id === 'profile')?.status
             }).pipe(Effect.provide(local({ project: null, builtins: () => withManager, pluginLoad: 'off' }).pipe(Layer.provide(environment))))
           })
