@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Cause, Effect, Exit } from 'effect'
+import { Cause, Effect, Exit, FileSystem } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
@@ -175,13 +175,16 @@ describe('betterui saved cards', () => {
 })
 
 describe('the betterui skill', () => {
-  it('teaches only programs that check clean', () => {
-    const skill = readFileSync(new URL('../skill/betterui/SKILL.md', import.meta.url), 'utf8')
-    const fences = [...skill.matchAll(/^```betterui\n([\s\S]*?)^```$/gmu)].map(match => match[1] ?? '')
-    assert.isAbove(fences.length, 10)
-    for (const source of fences) {
-      const result = ProgramCheck.check(source)
-      assert.deepStrictEqual({ ok: result.ok, unknown: result.unknown, diagnostics: result.diagnostics }, { ok: true, unknown: [], diagnostics: [] }, source)
-    }
-  })
+  it.effect('teaches only programs that check clean', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const skill = yield* fs.readFileString(decodeURIComponent(new URL('../skill/betterui/SKILL.md', import.meta.url).pathname))
+      const fences = [...skill.matchAll(/^```betterui\n([\s\S]*?)^```$/gmu)].map(match => match[1] ?? '')
+      assert.isAbove(fences.length, 10)
+      for (const source of fences) {
+        const result = ProgramCheck.check(source)
+        assert.deepStrictEqual({ ok: result.ok, unknown: result.unknown, diagnostics: result.diagnostics }, { ok: true, unknown: [], diagnostics: [] }, source)
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

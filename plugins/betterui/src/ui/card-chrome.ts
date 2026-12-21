@@ -6,13 +6,15 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { Record } from 'effect'
 import { Coerce } from '../lang/coerce.ts'
-import type { BindingValue, Program, Value } from '../lang/types.ts'
+import type { Program, Value } from '../lang/types.ts'
 import { parseProgram } from '../lang/parse.ts'
 import { Catalog } from './registry.ts'
+import { sha256Hex } from './sha256.ts'
 
 const { canonicalName } = Catalog
-const { isAction, isBinding, isComponent, isRecord, text } = Coerce
+const { isAction, isBinding, isComponent, isList, isOptions, isRecord, text } = Coerce
 
 /**
  * What the page draws around a card, never program syntax (upstream's host-added card actions): the row of Expand,
@@ -21,7 +23,7 @@ const { isAction, isBinding, isComponent, isRecord, text } = Coerce
  * shows the same card wider. Generic over the island's message, so the live card and the saved panel share one look.
  */
 
-export const chromeClasses = {
+const chromeClasses = {
   island: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, maxWidth: '100%', color: 'fg' }),
   body: css.class({ minWidth: 0 }),
   row: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minHeight: '28px' }),
@@ -106,7 +108,7 @@ const action = <M>(
     .children(icon(h, input.icon), input.label)
 
 /** Expand, Pin / Unpin and Copy program, and what the last of them did (`Program copied`), announced politely. */
-export const actionsRow = <M>(
+const actionsRow = <M>(
   h: Html.H<M>,
   input: {
     readonly expand: M | null
@@ -133,10 +135,7 @@ export const actionsRow = <M>(
     )
 
 /** A card answered in `once` mode: what was picked, and Change, which unlocks it for another answer. */
-export const answeredStrip = <M>(
-  h: Html.H<M>,
-  input: { readonly answered: ReadonlyArray<string>; readonly change: M | null; readonly busy: boolean },
-): Content<M> =>
+const answeredStrip = <M>(h: Html.H<M>, input: { readonly answered: ReadonlyArray<string>; readonly change: M | null; readonly busy: boolean }): Content<M> =>
   h.div
     .class(chromeClasses.strip)
     .attr('data-betterui-answered', input.answered.at(-1) ?? '')
@@ -151,7 +150,7 @@ export const answeredStrip = <M>(
     )
 
 /** The lines the program left out, folded: `2 lines left out`, each with its line number and why. */
-export const diagnosticsDisclosure = <M>(h: Html.H<M>, diagnostics: ReadonlyArray<{ readonly line: number; readonly message: string }>): Content<M> | null =>
+const diagnosticsDisclosure = <M>(h: Html.H<M>, diagnostics: ReadonlyArray<{ readonly line: number; readonly message: string }>): Content<M> | null =>
   diagnostics.length === 0
     ? null
     : h.details
@@ -163,7 +162,7 @@ export const diagnosticsDisclosure = <M>(h: Html.H<M>, diagnostics: ReadonlyArra
         )
 
 /** A program that draws nothing shows its code, so the answer is never a blank space. */
-export const codeFallback = <M>(h: Html.H<M>, source: string): Content<M> =>
+const codeFallback = <M>(h: Html.H<M>, source: string): Content<M> =>
   h.div
     .attr('data-betterui-fallback', '')
     .children(
@@ -172,11 +171,11 @@ export const codeFallback = <M>(h: Html.H<M>, source: string): Content<M> =>
     )
 
 /** An error a press or a read ended with, in the page's inline error style. */
-export const errorLine = <M>(h: Html.H<M>, message: string): Content<M> | null =>
+const errorLine = <M>(h: Html.H<M>, message: string): Content<M> | null =>
   message === '' ? null : h.p.class(inlineError).attr('role', 'alert').attr('data-betterui-error', '').children(message)
 
 /** The same card at a larger width, in a modal dialog the page's close button and Escape close. */
-export const expandDialog = <M>(
+const expandDialog = <M>(
   h: Html.H<M>,
   input: {
     readonly key: string
@@ -210,7 +209,18 @@ export const expandDialog = <M>(
               ),
           ),
       ),
-  }) as Content<M>
+  })
+
+/** The chrome as one namespace: the card island and the saved panel destructure what they draw. */
+export class CardChrome {
+  static readonly classes = chromeClasses
+  static readonly actionsRow = actionsRow
+  static readonly answeredStrip = answeredStrip
+  static readonly diagnosticsDisclosure = diagnosticsDisclosure
+  static readonly codeFallback = codeFallback
+  static readonly errorLine = errorLine
+  static readonly expandDialog = expandDialog
+}
 
 /**
  * The card island's decisions that need no I/O, apart so the island stays a state machine and the tests can read them:
@@ -221,35 +231,25 @@ export const expandDialog = <M>(
 /** Upstream's cap on the label a locked card shows for its answer. */
 const answeredLimit = 140
 
-const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
-
 /** The fields whose `type` makes them secret: what a password field types is never stored or pinned. */
 const secretTypes = new Set(['password'])
 
 /** Whether a component's trailing options map marks it secret (`Input("PIN", $pin, "", {type: "password"})`). */
-const isSecretField = (args: ReadonlyArray<Value>): boolean =>
-  args.some(
-    arg =>
-      isRecord(arg) &&
-      !isAction(arg) &&
-      !isBinding(arg) &&
-      !isComponent(arg) &&
-      secretTypes.has(text((arg as { readonly type?: Value }).type ?? '').toLowerCase()),
-  )
+const isSecretField = (args: ReadonlyArray<Value>): boolean => args.some(arg => isOptions(arg) && secretTypes.has(text(arg['type'] ?? '').toLowerCase()))
 
 const collectSecrets = (value: Value | undefined, into: Set<string>): void => {
   if (value === undefined || value === null || typeof value !== 'object') return
-  if (Array.isArray(value)) {
-    for (const item of value as ReadonlyArray<Value>) collectSecrets(item, into)
+  if (isList(value)) {
+    for (const item of value) collectSecrets(item, into)
     return
   }
   if (isAction(value) || isBinding(value)) return
   if (isComponent(value)) {
-    if (isSecretField(value.args)) for (const arg of value.args) if (isBinding(arg)) into.add((arg as BindingValue).name)
+    if (isSecretField(value.args)) for (const arg of value.args) if (isBinding(arg)) into.add(arg.name)
     for (const arg of value.args) collectSecrets(arg, into)
     return
   }
-  if (isRecord(value)) for (const item of Object.values(value)) collectSecrets(item as Value, into)
+  if (isRecord(value)) for (const item of Object.values(value)) collectSecrets(item, into)
 }
 
 let lastSource: string | null = null
@@ -260,8 +260,9 @@ export class CardState {
   static readonly key = async (source: string): Promise<string> => {
     const cardId = CardState.program(source).cardId
     if (cardId !== null && cardId.trim() !== '') return `id:${cardId.trim().slice(0, 190)}`
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
-    return `hash:${hex(digest).slice(0, 16)}`
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page over plain HTTP has no `crypto.subtle` and `sha256Hex` hashes in pure TypeScript to the same hex
+    const digest = await sha256Hex(source, globalThis.crypto?.subtle)
+    return `hash:${digest.slice(0, 16)}`
   }
 
   /** The parsed program, parsed once per source: the view and every press evaluate the same program again. */
@@ -282,7 +283,7 @@ export class CardState {
 
   /** `vars` without the secret names. */
   static readonly withoutSecrets = <V>(vars: { readonly [name: string]: V }, secrets: ReadonlyArray<string>): { readonly [name: string]: V } =>
-    secrets.length === 0 ? vars : Object.fromEntries(Object.entries(vars).filter(([name]) => !secrets.includes(name)))
+    secrets.length === 0 ? vars : Record.filter(vars, (_, name) => !secrets.includes(name))
 
   /** What Copy program writes: the program in its fence, ready to paste into another thread. */
   static readonly fence = (source: string): string => {
@@ -302,7 +303,7 @@ export class CardState {
   /** Whether a root draws a catalog component: a program that draws nothing shows its code instead. */
   static readonly draws = (value: Value): boolean => {
     if (value === null || typeof value !== 'object') return false
-    if (Array.isArray(value)) return (value as ReadonlyArray<Value>).some(CardState.draws)
+    if (isList(value)) return value.some(CardState.draws)
     return isComponent(value) && canonicalName(value.name) !== null
   }
 
