@@ -151,6 +151,25 @@ describe('Settings › Notification rules', () => {
     }),
   )
 
+  it.effect('scene: with desktop notifications off it says they are an opt-in plugin and how to turn them on (M62)', () =>
+    Effect.gen(function* () {
+      const inboxOnly = yield* opened(view({ channels: ['in-app'] }))
+      inboxOnly.expect(Locator.attr('data-notification-desktop', 'off')).toHaveText(/OS notifications.*notre plugins enable notification-os/u)
+      // Push is on but the desktop popup is not: the grid draws, and the way to the popup is still named below it.
+      const pushOnly = yield* opened(view({ channels: ['push', 'in-app'] }))
+      pushOnly
+        .expect(Locator.attr('data-notification-grid', ''))
+        .toExist()
+        .expect(Locator.attr('data-notification-desktop', 'off'))
+        .toHaveText(/notre plugins enable notification-os/u)
+        .click(Locator.attr('data-notification-open-channels', ''))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'notification-os' } }))
+      // On: no hint.
+      const desktop = yield* opened(view())
+      desktop.expect(Locator.attr('data-notification-desktop', 'off')).toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a refused read shows its reason alone, with no controls over a view nobody read', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(NotificationRulesNoDeps, {})

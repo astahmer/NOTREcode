@@ -2,6 +2,7 @@ import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
@@ -118,6 +119,32 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
         message: error.message,
         hint: typeof error.hint === 'string' ? error.hint : 'Check the NOTREcode home directory (NOTRECODE_HOME) and its permissions, then retry.',
       })
+
+/**
+ * `notre sharing status` / `notre sharing start`: the first Share from a terminal, saying what it loads before it does,
+ * and (M62) an opt-in plugin this machine would use that is off, with the command that turns it on.
+ */
+export const sharingStatusRender: RenderSpec = {
+  _tag: 'Text',
+  lines: [
+    '{summary}',
+    { each: 'adds', lines: ['  + {name} ({id})'] },
+    { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer'] },
+    { each: 'holds', lines: ['  still shared: {label}'] },
+    { each: 'optional', lines: ['  {name} ({id}) is off: {note}. Turn it on: `{command}`'] },
+    // Each mode's set (M55), with the switches the person wrote themselves, which neither mode overrides.
+    {
+      each: 'sets',
+      where: { field: 'profile', equals: 'solo' },
+      lines: ['solo leaves off:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:on= stays on by your own switch}'] }],
+    },
+    {
+      each: 'sets',
+      where: { field: 'profile', equals: 'team' },
+      lines: ['team turns on:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:off= stays off by your own switch}'] }],
+    },
+  ],
+}
 
 /** Offered as tools to agents and MCP callers; the destructive ones carry the MCP warning and require `confirm: true`. */
 const exposures = exposeTools({
@@ -252,31 +279,7 @@ const exposures = exposeTools({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
-    // `notre sharing status` / `notre sharing start`: the first Share from a terminal, saying what it loads before it does.
-    {
-      _tag: 'Tool' as const,
-      operation: sharingStatus.id,
-      render: {
-        _tag: 'Text' as const,
-        lines: [
-          '{summary}',
-          { each: 'adds', lines: ['  + {name} ({id})'] },
-          { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer'] },
-          { each: 'holds', lines: ['  still shared: {label}'] },
-          // Each mode's set (M55), with the switches the person wrote themselves, which neither mode overrides.
-          {
-            each: 'sets',
-            where: { field: 'profile', equals: 'solo' },
-            lines: ['solo leaves off:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:on= stays on by your own switch}'] }],
-          },
-          {
-            each: 'sets',
-            where: { field: 'profile', equals: 'team' },
-            lines: ['team turns on:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:off= stays off by your own switch}'] }],
-          },
-        ],
-      },
-    },
+    { _tag: 'Tool' as const, operation: sharingStatus.id, render: sharingStatusRender },
     {
       _tag: 'Tool' as const,
       operation: sharingStart.id,
