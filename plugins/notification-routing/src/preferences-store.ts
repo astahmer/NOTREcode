@@ -200,15 +200,17 @@ export class PreferenceRules {
      */
     readonly optIn?: boolean | undefined
   }): PreferenceDecisionResult => {
-    const applicable = input.rules.filter(rule => covers({ rule, ...input }))
-    if (applicable.some(rule => rule.decision === 'unavailable')) return { decision: 'unavailable', reason: 'permission' }
+    const covering = input.rules.filter(rule => covers({ rule, ...input }))
+    if (covering.some(rule => rule.decision === 'unavailable')) return { decision: 'unavailable', reason: 'permission' }
+    // Only a rule that names the opt-in channel itself turns it on: an "every channel" rule was written before it existed,
+    // so an "every channel on" never decides it at all, and email a person turned on explicitly for a wider kind stays on
+    // under a narrower "every channel on" (M51, D128). An "every channel" mute still silences it.
+    const applicable = input.optIn === true ? covering.filter(rule => !(rule.channel === '*' && rule.decision === 'enabled')) : covering
     const winner = applicable.reduce<RuleRecord | undefined>(
       (best, rule) => (best === undefined || compareSpecificity(specificity(rule), specificity(best)) > 0 ? rule : best),
       undefined,
     )
-    // Only a rule that names the opt-in channel itself turns it on: an "every channel" rule was written before it existed.
-    const optedOut = input.optIn === true && (winner === undefined || (winner.channel === '*' && winner.decision === 'enabled'))
-    if (optedOut) return { decision: 'muted', reason: 'default' }
+    if (input.optIn === true && winner === undefined) return { decision: 'muted', reason: 'default' }
     if (winner === undefined) return { decision: 'enabled', reason: 'default' }
     return winner.decision === 'muted' ? { decision: 'muted', reason: 'mute' } : { decision: 'enabled', reason: 'preference' }
   }

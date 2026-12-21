@@ -1,0 +1,80 @@
+import { defineOperation } from '@notrecode/kernel/operation'
+import { Schema } from 'effect'
+
+/**
+ * The email plugin's own operations (M51): a test mail a person sends themselves from Settings › Notifications › Email
+ * or `notre inbox email test`, and the state of their mail, so a relay's permanent refusal reads in Settings instead of
+ * in a log nobody opens. Both answer for the caller only: nobody reads another person's address or failed mail.
+ */
+
+/** The caller has no address in `inbox.email.recipients`: the router may say yes, but there is nowhere to mail. */
+export class EmailAddressMissing extends Schema.TaggedError<EmailAddressMissing>()('EmailAddressMissing', {
+  participant: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class EmailStorageFailure extends Schema.TaggedError<EmailStorageFailure>()('EmailStorageFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** What the router answered for the caller's email channel: `deliver`, or `suppress` and why (left off, muted, quiet hours). */
+const RoutedEmail = Schema.NullOr(Schema.Struct({ decision: Schema.String, reason: Schema.String }))
+
+export const EmailTestResult = Schema.Struct({
+  /** The address the test went to: the caller's own entry in `inbox.email.recipients`. */
+  to: Schema.String,
+  /** `sent` when the relay took it, `failed` when it refused (the reason says what it answered). */
+  state: Schema.Literals(['sent', 'failed']),
+  reason: Schema.NullOr(Schema.String),
+  /**
+   * The router's answer for this kind on email now. The test mails whatever it says (a test checks the relay, and a
+   * person tests before turning email on), and names the answer so nobody mistakes a working relay for a rule that
+   * sends.
+   */
+  routed: RoutedEmail,
+})
+export type EmailTestResult = typeof EmailTestResult.Type
+
+export const emailTest = defineOperation({
+  id: 'inbox.email.test',
+  kind: 'mutation',
+  description:
+    'Mail one clearly labelled test to the calling person’s own address through the configured SMTP relay, after asking the notification router what it would do with email for that kind (or every kind) now; report whether the relay took it, what it answered if it refused, and the router’s answer. Never mails anyone else. Runs only when the user asked to test email.',
+  input: Schema.Struct({
+    kind: Schema.optionalKey(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120)).annotate({
+        description: 'The notification kind the router is asked about, as Settings › Notification rules lists it; omitted asks about every kind.',
+      }),
+    ),
+  }),
+  output: EmailTestResult,
+  error: Schema.Union([EmailAddressMissing, EmailStorageFailure]),
+  /** Like the inbox's own operations: each person tests mail to their own address, so a member may call it remotely. */
+  exposure: ['default'],
+})
+
+/** One mail the relay refused for good: it is not retried, and stays listed until the outbox forgets settled rows. */
+export const FailedMail = Schema.Struct({
+  title: Schema.String,
+  kind: Schema.String,
+  reason: Schema.String,
+  at: Schema.Int,
+})
+
+export const emailStatus = defineOperation({
+  id: 'inbox.email.status',
+  kind: 'query',
+  description:
+    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), and the most recent mails the relay refused for good with what it answered. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    address: Schema.NullOr(Schema.String),
+    mode: Schema.Literals(['each', 'digest']),
+    failed: Schema.Array(FailedMail),
+  }),
+  error: EmailStorageFailure,
+  exposure: ['default'],
+})
+
+export const emailOperations = [emailTest, emailStatus] as const

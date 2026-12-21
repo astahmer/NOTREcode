@@ -308,6 +308,70 @@
           "kind": "unit",
           "file": "plugins/inbox/test/email.test.ts",
           "test": "a mail names the link and how to stop it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a mail the relay refuses for good (5xx) is marked failed with its answer and never tried again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a refusal for now (4xx) is tried again and sent once the relay takes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a digest the relay refuses for good fails every mail in it, once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a held mail is asked about again under the installation its first answer came from"
+        }
+      ]
+    },
+    {
+      "id": "email-settings",
+      "title": "Set up email and send a test from Settings",
+      "summary": "Settings › Notifications › Email names the SMTP relay (host, port, security), the sender, the login and its password picked from the secret store (written as a `secret:ALIAS` reference, never a raw password), each person’s own address, and one mail per notification or a digest. Send test (`inbox.email.test`, `notre inbox email test`) mails one labelled test to the caller alone through the saved relay and says what the router would do with email now; a relay that refuses for good reads as an alert in its own words, and the mail it refused is listed with that reason (`inbox.email.status`).",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["inbox.email.test", "inbox.email.status"],
+      "settings": ["inbox.email"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "the test mail goes to the caller alone, through the relay, and names the router answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui.effect.test.ts",
+          "test": "writes the password as a secret reference, keeps the others, and checks a field before any write"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui.effect.test.ts",
+          "test": "Send test names where it went; a refusal is an alert, and the refused mail is listed with its reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui-reads.effect.test.ts",
+          "test": "before email is set up it draws the off form, reaching the email plugin by id only"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/inbox/artifacts/email-settings-desktop-01-sent.png",
+          "phone": "plugins/inbox/artifacts/email-settings-phone-01-form.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/inbox/artifacts/email-settings-desktop-02-refused.png",
+          "phone": "plugins/inbox/artifacts/email-settings-phone-02-refused.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/inbox/artifacts/email-settings-desktop-03-rules-test.png"
         }
       ]
     },

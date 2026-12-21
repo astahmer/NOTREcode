@@ -90,6 +90,28 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{delivered}\tdelivered\t{gone}\tgone\t{failed}\tfailed'] },
   },
 
+  // M51: the email form's Send test and its refused-mail list, as `notre inbox email test` and `notre inbox email status`.
+  {
+    _tag: 'Tool',
+    operation: 'inbox.email.test',
+    render: {
+      _tag: 'Text',
+      lines: ['test mail to {to}: {state}', '[[the relay answered: {reason}]]', '[[your rules for email now: {routed.decision} ({routed.reason})]]'],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'inbox.email.status',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'address {address|default:none: add yours under Settings › Notifications › Email}\tmode {mode}',
+        { each: 'failed', empty: 'no mail refused', lines: ['{at|time}\t{title}\t{reason}'] },
+      ],
+    },
+  },
+
   { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
 
   {

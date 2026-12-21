@@ -16,7 +16,7 @@ import {
   type RouteOutcome,
   type UrgencyAdvice,
 } from '@notrecode/runtime-contracts/notifications'
-import { Clock, Effect, Option, Ref, Result, Schema } from 'effect'
+import { Cause, Clock, Effect, Option, Ref, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   NotificationSelectors,
@@ -97,6 +97,10 @@ const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 
 /** The channels a device row narrows: a push reaches one subscription, while desktop and email belong to the account. */
 const deviceChannels: ReadonlySet<string> = new Set(['push'])
+
+/** The email plugin's test mail, reached by id like `push.list`: present only while `inbox.email` is configured. */
+const emailTestOperation = 'inbox.email.test'
+const decodeMailAnswer = Schema.decodeUnknownOption(Schema.Struct({ to: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) }))
 
 /** The web-push plugin's subscription list, reached by id so routing imports no inbox package. */
 const pushListOperation = 'push.list'
@@ -437,6 +441,23 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           return { _tag: 'Routed', recipients } satisfies RouteOutcome
         }).pipe(Effect.withSpan('notification routing route', { attributes: { kind: input.kind, audience: input.audience._tag } }))
 
+      /**
+       * The test mail, through the email plugin's `inbox.email.test` (reached by id: this plugin imports no inbox). A
+       * refusal (no address for this person, the relay saying no) is the answer's `failed` line, never the test's failure:
+       * the inbox row and the desktop notice already went.
+       */
+      const mailTest = (kind: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation(emailTestOperation)))) return undefined
+          return yield* kernel.invokeEncoded(emailTestOperation, kind === '*' ? {} : { kind }).pipe(
+            Effect.map(answer => Option.getOrUndefined(decodeMailAnswer(answer))),
+            Effect.catchCause(cause =>
+              Effect.succeed({ to: '', state: 'failed', reason: Cause.pretty(cause).split('\n')[0]?.slice(0, 300) ?? 'the test mail was refused' }),
+            ),
+          )
+        })
+
       /** A selector a rule stores, refused when it could never match. */
       const kindSelector = (kind: string): Effect.Effect<string, NotificationSettingInvalid> =>
         NotificationSelectors.kind(kind)
@@ -576,9 +597,12 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             }),
         }),
         /**
-         * The settings surface's test notice: the channels one row has switched on decide its route, and it goes through
-         * `notifications.send`, so it lands in the inbox (marked as a test by its source) and a desktop notice fires
-         * through the real delivery plugins.
+         * The settings surface's test notice, answered by the router as a real notification of that kind would be (M51):
+         * the person's rules, their quiet hours and the channels this installation dispatches all decide it, so a test
+         * never claims a channel that would stay silent. It goes through `notifications.send`, so it lands in the inbox
+         * (marked as a test by its source) and the desktop and push fire through the real delivery plugins; email the
+         * router lets through is mailed by `inbox.email.test`, the email plugin's own path to the relay. The route is
+         * asked in-process for the caller alone, so a paired browser learns only its own person's answer.
          */
         contribute(notificationsSendTest).impl({
           name: 'sqlite',
@@ -586,14 +610,21 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           run: (input): Effect.Effect<SentTest, RoutingStorageFailure, Kernel> =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              const principal = callerPrincipal(invocation)
-              const rules = yield* store.rules(principal)
               const kind = input.kind ?? '*'
-              const enabled = channels.filter(
-                channel =>
-                  PreferenceRules.decide({ rules, kind, subject: undefined, channel, device: undefined, optIn: optIn.has(channel) }).decision === 'enabled',
-              )
-              const inboxChannels = enabled.flatMap(channel =>
+              const now = yield* Clock.currentTimeMillis
+              const outcome = yield* route({
+                audience: { _tag: 'Caller' },
+                kind,
+                severity: kinds.find(each => each.id === kind)?.severity ?? 'info',
+                subject: { kind: 'test', id: `${kind}:${String(now)}` },
+                channels,
+              }).pipe(Effect.provideService(CallerGrant, undefined))
+              const decided = outcome._tag === 'Routed' ? (outcome.recipients[0]?.channels ?? []) : []
+              const delivered = decided.filter(decision => decision.decision === 'deliver').map(decision => decision.channel)
+              const held = decided
+                .filter(decision => decision.decision === 'suppress')
+                .map(decision => ({ channel: decision.channel, reason: decision.reason }))
+              const inboxChannels = delivered.flatMap(channel =>
                 channel === inAppChannel ? ['inApp'] : channel === 'desktop' || channel === 'push' ? [channel] : [],
               )
               const title = kind === '*' ? 'Test notification: every kind' : `Test notification: ${kinds.find(each => each.id === kind)?.title ?? kind}`
@@ -607,7 +638,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   },
                   title,
                   body: 'This is a test notice from Settings › Notification rules. Nothing else happened.',
-                  source: { kind: 'test', id: `${kind}:${yield* Clock.currentTimeMillis}` },
+                  source: { kind: 'test', id: `${kind}:${String(now)}` },
                   route: { category: 'test', channels: inboxChannels.length === 0 ? ['inApp'] : inboxChannels, sound: null },
                 })
                 .pipe(
@@ -620,8 +651,9 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                       }),
                   ),
                 )
-
-              return { kind, title, channels: enabled }
+              const mail = delivered.includes('email') ? yield* mailTest(kind) : undefined
+              const sentTo = mail === undefined || mail.state === 'failed' ? delivered.filter(channel => channel !== 'email') : delivered
+              return { kind, title, channels: sentTo, held, ...(mail === undefined ? {} : { mail }) }
             }),
         }),
         contributeUi({ plugin: 'notification-routing', entries: [notificationRulesSection] }),
@@ -646,7 +678,13 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                 operation: notificationsSendTest.id,
                 render: {
                   _tag: 'Text',
-                  lines: ['test notice sent for {kind}', '{title}', 'channels {channels|join:,|default:in-app only: every channel is off for that row}'],
+                  lines: [
+                    'test notice sent for {kind}',
+                    '{title}',
+                    'channels {channels|join:,|default:in-app only: every channel is off for that row}',
+                    { each: 'held', lines: ['held {channel}: {reason}'] },
+                    { when: '{mail.to|default:}', lines: ['mail to {mail.to}: {mail.state} {mail.reason|default:}'] },
+                  ],
                 },
               },
             ],

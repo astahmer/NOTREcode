@@ -85,10 +85,11 @@ const defaultPorts = { starttls: 587, tls: 465, none: 25 } as const
 
 /** The `email` plugin from its config: the Node connector, and the password resolved per send from the secret store. */
 const loadEmail = async (config: EmailConfig) => {
-  const [{ emailPlugin }, { nodeSmtpConnect }, { drainObserversOnClose }] = await Promise.all([
+  const [{ emailPlugin }, { nodeSmtpConnect }, { drainObserversOnClose }, { emailOperations }] = await Promise.all([
     import('./email/plugin.ts'),
     import('./email/node.ts'),
     import('./drain-observers.ts'),
+    import('./email/contracts.ts'),
   ])
   const security = config.smtp.security ?? 'starttls'
   const passwordRef = config.smtp.password
@@ -105,6 +106,7 @@ const loadEmail = async (config: EmailConfig) => {
     definePlugin({
       id: 'email',
       version: '0.1.0',
+      operations: emailOperations,
       setup: Effect.gen(function* () {
         const secrets = yield* Secrets
         const password = passwordRef === undefined ? undefined : secrets.resolve(passwordRef)

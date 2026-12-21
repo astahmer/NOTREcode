@@ -540,3 +540,79 @@ describe('notification test notices', () => {
     }).pipe(Effect.scoped, Effect.provide(database))
   })
 })
+
+/** `inbox.email.test` as the email plugin serves it, recorded: the router's Send test reaches the relay through it. */
+const emailTestStub = defineOperation({
+  id: 'inbox.email.test',
+  kind: 'mutation',
+  input: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ to: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) }),
+})
+
+describe('Send test asks the router (M51)', () => {
+  it.effect('a quiet window holds the test’s desktop notice as it would a real one, and says so', () => {
+    const sent: Array<typeof sendStub.input.Type> = []
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub],
+      setup: Effect.succeed([contribute(sendStub).impl({ name: 'stub', strength: 'default', run: input => Effect.sync(() => (sent.push(input), {})) })]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: installationChannels }), stub])
+      // The test clock reads Thursday 1970-01-01 00:00 UTC: inside this window, which no severity breaks.
+      yield* kernel
+        .invoke(notificationsSetQuietHours, {
+          quiet: { zone: 'UTC', days: ['thursday'], start: '00:00', end: '23:00', breakthrough: false },
+        })
+        .pipe(withInvocation(alice))
+      const test = yield* kernel.invoke(notificationsSendTest, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(sent.at(-1)?.route, { category: 'test', channels: ['inApp'], sound: null }, 'quiet hours hold the desktop notice')
+      assert.deepStrictEqual(test.channels, ['in-app'])
+      assert.deepStrictEqual(test.held, [{ channel: 'desktop', reason: 'quiet-hours' }])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+
+  it.effect('a test from a paired browser is still answered by the router, for that person only', () => {
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub],
+      setup: Effect.succeed([contribute(sendStub).impl({ name: 'stub', strength: 'default', run: () => Effect.succeed({}) })]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: installationChannels }), stub])
+      const test = yield* kernel
+        .invoke(notificationsSendTest, {})
+        .pipe(withInvocation(phone), Effect.provideService(CallerGrant, new Set([notificationsSendTest.id])))
+      assert.deepStrictEqual(test.channels, ['in-app', 'desktop'])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+
+  it.effect('email the router lets through is mailed by inbox.email.test; email left off is named, not mailed', () => {
+    const mailed: Array<typeof emailTestStub.input.Type> = []
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub, emailTestStub],
+      setup: Effect.succeed([
+        contribute(sendStub).impl({ name: 'stub', strength: 'default', run: () => Effect.succeed({}) }),
+        contribute(emailTestStub).impl({
+          name: 'stub',
+          strength: 'default',
+          run: input => Effect.sync(() => (mailed.push(input), { to: 'alice@example.test', state: 'sent', reason: null })),
+        }),
+      ]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: ['in-app', 'email'] }), stub])
+      const off = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(off.held, [{ channel: 'email', reason: 'default' }])
+      assert.lengthOf(mailed, 0, 'email is opt-in: the test does not mail a person who never turned it on')
+      yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'email', decision: 'enabled' }).pipe(withInvocation(alice))
+      const on = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(on.channels, ['in-app', 'email'])
+      assert.deepStrictEqual(mailed, [{ kind: 'runs.failed' }])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+})

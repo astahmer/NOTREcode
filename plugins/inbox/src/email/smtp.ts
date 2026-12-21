@@ -35,10 +35,15 @@ export interface SmtpMessage {
   readonly text: string
 }
 
-/** The relay refused a step or the connection broke; `step` names the command so the log says where it stopped. */
+/**
+ * The relay refused a step or the connection broke; `step` names the command so the log says where it stopped. `code`
+ * is the relay's reply code when it answered one: a 5xx is its final word on this mail (RFC 5321 §4.2.1), so the outbox
+ * stops retrying it, while a 4xx or a broken connection is worth another pass.
+ */
 export class SmtpFailure extends Schema.TaggedError<SmtpFailure>()('SmtpFailure', {
   step: Schema.String,
   message: Schema.String,
+  code: Schema.optionalKey(Schema.Int),
 }) {}
 
 const decoder = new TextDecoder()
@@ -58,6 +63,10 @@ const encodeSubject = (subject: string) =>
 const loopback = (host: string) => host === 'localhost' || host === '::1' || /^127\./.test(host)
 
 export class Smtp {
+  /** Whether trying the same mail again can only get the same answer: a 5xx reply, or an address that is not one. */
+  static readonly permanent = (failure: SmtpFailure): boolean =>
+    (failure.code !== undefined && failure.code >= 500 && failure.code < 600) || failure.step === 'address'
+
   /** The message as DATA carries it: headers, a blank line, the body with CRLF endings and every leading dot doubled. */
   static readonly render = (message: SmtpMessage & { readonly date: Date; readonly messageId: string }): string => {
     const body = message.text
@@ -140,7 +149,11 @@ export class Smtp {
             if (line !== undefined) yield* writer.write(`${line}\r\n`).pipe(Effect.mapError(fail(step)))
             const answer = yield* reply(step)
             if (!accept.includes(answer.code))
-              return yield* new SmtpFailure({ step, message: `the relay answered ${answer.lines.at(-1)?.slice(0, 200) ?? String(answer.code)}` })
+              return yield* new SmtpFailure({
+                step,
+                code: answer.code,
+                message: `the relay answered ${answer.lines.at(-1)?.slice(0, 200) ?? String(answer.code)}`,
+              })
             return answer
           })
 

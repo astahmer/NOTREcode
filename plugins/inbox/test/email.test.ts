@@ -14,6 +14,7 @@ import { routedDeliveryPolicy } from '../src/delivery-policy.ts'
 import { drainObserversOnClose } from '../src/drain-observers.ts'
 import { EmailText, emailPlugin } from '../src/email/plugin.ts'
 import { nodeSmtpConnect } from '../src/email/node.ts'
+import { emailStatus, emailTest } from '../src/email/contracts.ts'
 import { Smtp } from '../src/email/smtp.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, createThread, database } from './harness.ts'
@@ -55,7 +56,15 @@ const accessEvent = (eventId: string, title = 'A browser asks to sign in') =>
  * `quiet` (their quiet hours hold it) or `off` (email is opt-in and they never turned it on). Every other channel
  * delivers, so the inbox row lands as usual.
  */
-const fakeRouter = (state: { email: 'deliver' | 'quiet' | 'off'; readonly asked: Array<RouteRequest>; readonly people: ReadonlyArray<string> }) =>
+const fakeRouter = (state: {
+  email: 'deliver' | 'quiet' | 'off'
+  readonly asked: Array<RouteRequest>
+  readonly people: ReadonlyArray<string>
+  /** The installation each question was asked under, as the real router reads a Participant audience's installation from it. */
+  readonly installations: Array<string | undefined>
+  /** The installation recipients resolve to, as an audience resolver names one; unset reads the caller's, as for a Participant. */
+  recipientInstallation?: string
+}) =>
   definePlugin({
     id: 'fake-router',
     version: '0.0.0',
@@ -65,20 +74,22 @@ const fakeRouter = (state: { email: 'deliver' | 'quiet' | 'off'; readonly asked:
         name: 'fake',
         strength: 'default',
         run: request =>
-          Effect.sync((): RouteOutcome => {
+          Effect.gen(function* () {
+            const installation = (yield* CurrentInvocation).participant.installation
             state.asked.push(request)
+            state.installations.push(installation)
             const channels = request.channels ?? ['in-app', 'email']
             return {
               _tag: 'Routed',
               recipients: state.people.map(id => ({
-                participant: { id, kind: 'human', installation: null },
+                participant: { id, kind: 'human', installation: state.recipientInstallation ?? installation ?? null },
                 channels: channels.map(channel =>
                   channel !== 'email' || state.email === 'deliver'
                     ? { channel, decision: 'deliver', reason: 'preference' }
                     : { channel, decision: 'suppress', reason: state.email === 'quiet' ? 'quiet-hours' : 'default' },
                 ),
               })),
-            }
+            } satisfies RouteOutcome
           }),
       }),
     ]),
@@ -92,7 +103,12 @@ const setup = (input: {
 }) =>
   Effect.gen(function* () {
     const relay = yield* makeSmtpStub
-    const router = { email: input.email, asked: [] as Array<RouteRequest>, people: input.people ?? ['alice'] }
+    const router: Parameters<typeof fakeRouter>[0] = {
+      email: input.email,
+      asked: [],
+      people: input.people ?? ['alice'],
+      installations: [],
+    }
     /** Who may not read which thread: the membership check the real installation runs on `threads.get`. */
     const hidden = { from: new Map<string, ReadonlySet<string>>() }
     const threadAccess = definePlugin({
@@ -241,6 +257,109 @@ describe('email delivery (VISION §6.5)', () => {
         assert.include(mail.data, '- Second request (K7Q2)')
         yield* Effect.sleep('200 millis')
         assert.lengthOf(fixture.relay.received, 1)
+      }),
+    ),
+  )
+})
+
+describe('email delivery follow-ups (M51)', () => {
+  it.live('a mail the relay refuses for good (5xx) is marked failed with its answer and never tried again', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        fixture.relay.refuse.rcpt = '550 5.1.1 <alice@example.test>: mailbox unavailable'
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('400 millis')
+        assert.strictEqual(fixture.relay.attempts.count, 1, 'one submission; the 40 ms passes after it leave the row alone')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.strictEqual(status.address, 'alice@example.test')
+        assert.lengthOf(status.failed, 1)
+        assert.strictEqual(status.failed[0]?.title, 'A browser asks to sign in')
+        assert.include(status.failed[0]?.reason ?? '', '550 5.1.1')
+        // The relay taking mail again does not resurrect a mail it refused for good.
+        fixture.relay.refuse.rcpt = undefined
+        yield* Effect.sleep('200 millis')
+        assert.lengthOf(fixture.relay.received, 0)
+      }),
+    ),
+  )
+
+  it.live('a refusal for now (4xx) is tried again and sent once the relay takes it', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        fixture.relay.refuse.rcpt = '451 4.3.0 try again later'
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('200 millis')
+        assert.isAbove(fixture.relay.attempts.count, 1, 'retried')
+        fixture.relay.refuse.rcpt = undefined
+        const mail = yield* fixture.relay.next
+        assert.include(mail.data, 'Subject: A browser asks to sign in')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.lengthOf(status.failed, 0)
+      }),
+    ),
+  )
+
+  it.live('a digest the relay refuses for good fails every mail in it, once', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'digest', email: 'deliver', digestMillis: 100 })
+        fixture.relay.refuse.rcpt = '554 5.7.1 relaying denied'
+        yield* fixture.publish(accessEvent('e1', 'First request'))
+        yield* fixture.publish(accessEvent('e2', 'Second request'))
+        yield* Effect.sleep('500 millis')
+        assert.strictEqual(fixture.relay.attempts.count, 1)
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.sameMembers(
+          status.failed.map(mail => mail.title),
+          ['First request', 'Second request'],
+        )
+      }),
+    ),
+  )
+
+  it.live('a held mail is asked about again under the installation its first answer came from', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'quiet' })
+        // The first answer names alice on her laptop (as an audience resolver would); the release must be asked as that.
+        fixture.router.recipientInstallation = 'laptop'
+        yield* fixture.publish(accessEvent('e1'))
+        yield* Effect.sleep('200 millis')
+        fixture.router.email = 'deliver'
+        yield* fixture.relay.next
+        const emailAsks = fixture.router.asked.flatMap((request, index) => (request.channels?.join() === 'email' ? [fixture.router.installations[index]] : []))
+        assert.isAbove(emailAsks.length, 1, 'asked when published, and again for the held row')
+        const reasks = emailAsks.slice(1)
+        assert.deepStrictEqual(new Set(reasks), new Set(['laptop']), 'the same rules and quiet hours decide the release')
+      }),
+    ),
+  )
+
+  it.live('the test mail goes to the caller alone, through the relay, and names the router answer', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'digest', email: 'off', digestMillis: 60_000 })
+        const sent = yield* fixture.kernel.invoke(emailTest, { kind: 'fixture.access' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(sent, { to: 'alice@example.test', state: 'sent', reason: null, routed: { decision: 'suppress', reason: 'default' } })
+        const mail = yield* fixture.relay.next
+        assert.deepStrictEqual(mail.to, ['alice@example.test'])
+        assert.include(mail.data, 'Subject: Test notification')
+        assert.isTrue(
+          fixture.router.asked.some(request => request.kind === 'fixture.access' && request.channels?.join() === 'email'),
+          'the router was asked about email for that kind',
+        )
+
+        fixture.relay.refuse.rcpt = '550 5.1.1 mailbox unavailable'
+        const refused = yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))
+        assert.strictEqual(refused.state, 'failed')
+        assert.include(refused.reason ?? '', '550 5.1.1')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.include(status.failed[0]?.reason ?? '', '550 5.1.1', 'the refusal reads in Settings too')
+
+        const nobody = yield* Effect.flip(fixture.kernel.invoke(emailTest, {}).pipe(withInvocation({ ...alice, participant: { id: 'carol', kind: 'human' } })))
+        assert.strictEqual(nobody._tag, 'EmailAddressMissing')
       }),
     ),
   )

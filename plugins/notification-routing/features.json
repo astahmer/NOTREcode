@@ -52,6 +52,16 @@
           "kind": "unit",
           "file": "plugins/notification-routing/test/devices.test.ts",
           "test": "with no rule email reads off and routes suppressed; a rule turns it on for that kind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "a test from a paired browser is still answered by the router, for that person only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "email the router lets through is mailed by inbox.email.test; email left off is named, not mailed"
         }
       ]
     },
@@ -120,6 +130,16 @@
           "kind": "unit",
           "file": "plugins/notification-routing/test/routing.test.ts",
           "test": "lets a paired device narrow its own row and refuses to rewrite the account row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/devices.test.ts",
+          "test": "an every-channel rule that turns a kind on never switches off the email the person turned on for it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/devices.test.ts",
+          "test": "an every-channel mute still silences email, and an every-channel rule alone never turns it on"
         }
       ]
     },

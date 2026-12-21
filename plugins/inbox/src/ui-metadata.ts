@@ -38,6 +38,23 @@ export const pushSettingsSection = {
 } satisfies PushSettingsSectionKind
 
 /**
+ * Settings › Notifications › Email (M51): the relay notification mail goes through, edited as a form, its Send test and
+ * the mail the relay refused for good (`./ui/email.ts`). The inbox center contributes it, so it is there before email is
+ * set up: it is how email gets set up. Its `plugin` is `email` rather than `inbox`, so it never takes over the inbox's
+ * own settings form (a plugin's first section owns that form).
+ */
+export const emailSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'email',
+  id: 'inbox.email',
+  title: 'Email',
+  group: 'plugins',
+  icon: 'bell',
+  keywords: 'notifications email mail smtp relay digest test',
+  source: { _tag: 'Island', module: '@notrecode/inbox/ui/email' },
+} satisfies PushSettingsSectionKind
+
+/**
  * The Notifications panel (`./ui/notifications.ts`): every notice and question that waits for a person, with its
  * actions. The bell's "open as a tab" opens it; one per installation, so opening it again focuses the open one. Its
  * pill counts the unread For you and Needs action rows as the bell does, read again on each `inbox.watch` change.

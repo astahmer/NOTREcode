@@ -6,10 +6,11 @@ import { NotificationRoutes, notifyPublish, type RouteOutcome } from '@notrecode
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Effect, type Redacted, Semaphore } from 'effect'
+import { Clock, Effect, Result, type Redacted, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
-import { Smtp, type SmtpConnect, type SmtpMessage, type SmtpSecurity } from './smtp.ts'
+import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity } from './smtp.ts'
+import { EmailAddressMissing, emailOperations, emailStatus, EmailStorageFailure, emailTest } from './contracts.ts'
 
 /** The channel id the router decides and Settings › Notification rules draws a column for. */
 export const emailChannel = 'email'
@@ -58,6 +59,14 @@ export class EmailText {
     text: [...entries.map(entry => `- ${entry.title}${entry.label === null ? '' : ` (${entry.label})`}`), '', ...EmailText.footer(link)].join('\n'),
   })
 
+  /** The test a person sends themselves: labelled as one, so nobody reads it as a notification that happened. */
+  static readonly test = (link: string | undefined): Pick<SmtpMessage, 'subject' | 'text'> => ({
+    subject: 'Test notification from notrecode',
+    text: ['This is a test mail from Settings › Notifications › Email. Nothing else happened.', '', ...(link === undefined ? [] : [`notrecode: ${link}`])].join(
+      '\n',
+    ),
+  })
+
   private static readonly footer = (link: string | undefined) => [
     ...(link === undefined ? ['Open notrecode to see the details.'] : [`Open notrecode to see the details: ${link}`]),
     'You get this mail because your Notification rules send these notifications to email; change that in Settings › Notification rules.',
@@ -66,6 +75,24 @@ export class EmailText {
 
 /** The background reader's identity when it asks the router again: an in-process service, never a caller's grant. */
 const outboxInvocation: Invocation = { participant: { id: 'email', kind: 'service' }, scope: {}, correlationId: 'email-outbox' }
+
+/**
+ * The same reader, under the installation the router named the person with when the event arrived (M51): the router
+ * reads a Participant audience's installation from the invocation, so asking without it would weigh another set of
+ * rules and quiet hours than the ones that held the mail. A row from before M51 has none and is asked as before.
+ */
+const reaskInvocation = (installation: string | null): Invocation =>
+  installation === null ? outboxInvocation : { ...outboxInvocation, participant: { ...outboxInvocation.participant, installation } }
+
+/** How many refused mails Settings lists: enough to see a pattern, never a scroll of the same answer. */
+const failedShown = 20
+
+/** The relay's answer as Settings shows it, bounded so a chatty relay cannot fill the row. */
+const refusalOf = (failure: unknown): string =>
+  (failure instanceof SmtpFailure ? failure.message : failure instanceof Error ? failure.message : String(failure)).slice(0, 300)
+
+/** A 5xx (or an address that is not one) is final: trying the same mail again can only get the same answer. */
+const permanent = (failure: unknown): boolean => failure instanceof SmtpFailure && Smtp.permanent(failure)
 
 /**
  * Whether one person may read the thread an event is about, asked as that person, the same check the inbox makes before
@@ -93,6 +120,7 @@ export const emailPlugin = (options: EmailOptions) =>
   definePlugin({
     id: 'email',
     version: '0.1.0',
+    operations: emailOperations,
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'email', migrations })
@@ -125,8 +153,37 @@ export const emailPlugin = (options: EmailOptions) =>
         }).pipe(
           Effect.map(outcome => emailDecisionOf(outcome, entry.participant)),
           Effect.provideService(CallerGrant, undefined),
-          withInvocation(outboxInvocation),
+          withInvocation(reaskInvocation(entry.installation)),
         )
+
+      /**
+       * One submission's outcome on its rows: `sent`; `failed` with the relay's answer when it refused for good (M51: a
+       * 5xx is retried forever otherwise, the same refusal every minute and nothing in Settings to say why); left queued
+       * for the next pass when the refusal is for now (a 4xx, a dropped connection).
+       */
+      const settleSent = (input: {
+        readonly participant: string
+        readonly eventKeys: ReadonlyArray<string>
+        readonly sent: Result.Result<void, unknown>
+        readonly at: number
+      }) =>
+        Result.isSuccess(input.sent)
+          ? outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'sent', at: input.at })
+          : permanent(input.sent.failure)
+            ? Effect.andThen(
+                outbox.settle({
+                  participant: input.participant,
+                  eventKeys: input.eventKeys,
+                  state: 'failed',
+                  reason: refusalOf(input.sent.failure),
+                  at: input.at,
+                }),
+                Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', {
+                  participant: input.participant,
+                  reason: refusalOf(input.sent.failure),
+                }),
+              )
+            : Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.participant, reason: refusalOf(input.sent.failure) })
 
       /** One pass: release or drop what quiet hours held, then send what is due. Never two passes at once. */
       const flush = lock.withPermits(1)(
@@ -163,16 +220,11 @@ export const emailPlugin = (options: EmailOptions) =>
             if (options.mode === 'digest') {
               const oldest = Math.min(...entries.map(entry => entry.createdAt))
               if (oldest + options.digestMillis > now) continue
-              const sent = yield* Effect.exit(send(to, EmailText.digest(entries, options.link)))
-              if (sent._tag === 'Success') yield* outbox.settle({ participant, eventKeys: keys, state: 'sent', at: now })
-              else yield* Effect.logWarning('email: a digest was not sent; the next pass retries', { participant, cause: String(sent.cause) })
+              yield* settleSent({ participant, eventKeys: keys, sent: yield* Effect.result(send(to, EmailText.digest(entries, options.link))), at: now })
               continue
             }
-            for (const entry of entries) {
-              const sent = yield* Effect.exit(send(to, EmailText.one(entry, options.link)))
-              if (sent._tag === 'Success') yield* outbox.settle({ participant, eventKeys: [entry.eventKey], state: 'sent', at: now })
-              else yield* Effect.logWarning('email: a mail was not sent; the next pass retries', { participant, cause: String(sent.cause) })
-            }
+            for (const entry of entries)
+              yield* settleSent({ participant, eventKeys: [entry.eventKey], sent: yield* Effect.result(send(to, EmailText.one(entry, options.link))), at: now })
           }
           yield* outbox.prune(now)
         }),
@@ -181,7 +233,89 @@ export const emailPlugin = (options: EmailOptions) =>
       const pass = flush.pipe(Effect.catchCause(cause => Effect.logWarning('email: an outbox pass failed; the next one retries', { cause: String(cause) })))
       yield* Effect.forkScoped(Effect.forever(Effect.delay(pass, tickMillis)))
 
+      const storageFailure = (error: unknown) =>
+        new EmailStorageFailure({
+          message: `the email outbox could not be read or written: ${refusalOf(error)}`,
+          hint: 'Check that the installation database is writable (`notre doctor`), then try again.',
+        })
+
       return [
+        /**
+         * The test a person sends themselves (M51), from Settings › Notifications › Email or `notre inbox email test`:
+         * the router is asked what it would do with email for that kind now, the mail goes through the same relay and
+         * password a notification uses, and the answer names both. It mails whatever the router says: a person tests
+         * the relay before turning email on, and a refusal is kept with the others so Settings shows it.
+         */
+        contribute(emailTest).impl({
+          name: 'smtp',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const participant = invocation.participant.id
+              const to = options.recipients[participant]
+              if (to === undefined)
+                return yield* new EmailAddressMissing({
+                  participant,
+                  hint: `Add your address for "${participant}" under Settings › Notifications › Email (inbox.email.recipients), then send the test again.`,
+                })
+              const now = yield* Clock.currentTimeMillis
+              const testId = `${String(now)}-${WallClock.randomId()}`
+              const outcome = yield* NotificationRoutes.route({
+                audience: { _tag: 'Caller' },
+                kind: input.kind ?? '*',
+                severity: 'info',
+                subject: { kind: 'test', id: testId },
+                channels: [emailChannel],
+              }).pipe(Effect.provideService(CallerGrant, undefined))
+              const decision = emailDecisionOf(outcome, participant)
+              const content = EmailText.test(options.link)
+              const sent = yield* Effect.result(send(to, content))
+              const reason = Result.isSuccess(sent) ? null : refusalOf(sent.failure)
+              yield* outbox
+                .add({
+                  participant,
+                  eventKey: JSON.stringify(['email', 'test', testId]),
+                  kind: input.kind ?? 'email.test',
+                  severity: 'info',
+                  subject: { kind: 'test', id: testId },
+                  thread: null,
+                  installation: invocation.participant.installation ?? null,
+                  label: null,
+                  title: content.subject,
+                  state: reason === null ? 'sent' : 'failed',
+                  reason,
+                  at: now,
+                })
+                .pipe(Effect.mapError(storageFailure))
+              return {
+                to,
+                state: reason === null ? ('sent' as const) : ('failed' as const),
+                reason,
+                routed: decision === undefined ? null : { decision: decision.decision, reason: decision.reason },
+              }
+            }),
+        }),
+        /** The caller's own mail state: their address, the mode, and what the relay refused for good and why. */
+        contribute(emailStatus).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const participant = (yield* CurrentInvocation).participant.id
+              const failed = yield* outbox.failedFor(participant, failedShown).pipe(Effect.mapError(storageFailure))
+              return {
+                address: options.recipients[participant] ?? null,
+                mode: options.mode,
+                failed: failed.map(entry => ({
+                  title: entry.title,
+                  kind: entry.kind,
+                  reason: entry.reason ?? 'the relay refused it',
+                  at: entry.settledAt ?? entry.createdAt,
+                })),
+              }
+            }),
+        }),
         contribute(notifyPublish).observe({
           name: 'email',
           tap: observed => {
@@ -216,6 +350,7 @@ export const emailPlugin = (options: EmailOptions) =>
                     severity: event.severity,
                     subject: { kind: event.subject.kind, id: event.subject.id },
                     thread,
+                    installation: recipient.participant.installation,
                     label: event.subject.label ?? null,
                     title: event.title,
                     state,
