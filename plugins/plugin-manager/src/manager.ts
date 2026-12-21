@@ -126,7 +126,9 @@ const stopHint = (holds: ReadonlyArray<SharingHold>) => {
       ? 'Comments other people wrote are never deleted, so they keep a home shared; your own comments do not hold it.'
       : null,
     kinds.has('token') ? 'Take the other people’s tokens out of server.tokens in config.json.' : null,
-    kinds.has('switch') ? 'Turn the listed switches off where they are written (`notre plugins disable <id> --scope project`), or pick another profile.' : null,
+    kinds.has('switch')
+      ? 'The listed plugins are switched on by the active profile: pick another one (`notre profiles use <name>`), or take them out of it.'
+      : null,
     kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,
     'Then `notre sharing stop` again. `sharing: false` in config.json hides them without deleting anything.',
   ]
@@ -1042,16 +1044,27 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       return { id: known.id, files: result.files, generation: changeOf(result.info), config: input.config }
     })
 
-  /** The people switches (`plugins.builtin.<id>.enabled: true`) one config file holds. */
-  const peopleSwitchesIn = (file: JsonObject) =>
-    control.catalog.filter(entry => entry.people === true && Store.pluginSettings(file, 'builtin', entry.id)['enabled'] === true).map(entry => entry.id)
-
   /** The `enabled` a person wrote for one built-in in the installation or the project file, the project's winning. */
   const ownSwitch = (files: ReadonlyArray<JsonObject>, id: string): boolean | undefined =>
     files.reduce<boolean | undefined>((decided, file) => {
       const enabled = Store.pluginSettings(file, 'builtin', id)['enabled']
       return typeof enabled === 'boolean' ? enabled : decided
     }, undefined)
+
+  /**
+   * The people built-ins the person switched on themselves (D136), which `sharing.stop` leaves on: each with the file that
+   * decides it, the project's winning as in the merged configuration, so a project that switches one off keeps nothing.
+   */
+  const keptSwitches = Effect.gen(function* () {
+    const installation = yield* readFile(control.files.installation)
+    const project = yield* readFile(control.files.project)
+    return control.catalog
+      .filter(entry => entry.people === true && ownSwitch([installation, project], entry.id) === true)
+      .map(entry => ({
+        id: entry.id,
+        label: `${entry.id} stays on: you switched it on in ${ownSwitch([project], entry.id) === true ? 'the project config' : 'config.json'}`,
+      }))
+  })
 
   /**
    * Each mode's plugin set as the runtime declares it (`profileSets`, M55): what solo leaves off and what the team profile
@@ -1092,21 +1105,22 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
 
   /**
    * What switching back to solo would strand, in words (multiplayer M42): the runtime's probe (people rows, other people's
-   * tokens, an unreadable database), then each people switch that `sharing.stop` does not own. Stop writes the installation
-   * file and drops the `team` default it selects; a switch in the project file or in another profile would keep its
-   * built-in loaded after `sharing: false`, so the way back would not be solo.
+   * tokens, an unreadable database), then each people switch a profile holds that `sharing.stop` does not own. Stop drops
+   * the `team` default it selects; another profile would keep its built-ins loaded after `sharing: false`, so the way back
+   * would not be solo. A switch the person wrote in a config file is theirs (D136, M55 review): stop keeps it and lists it
+   * in `kept`, wherever they wrote it, so it holds nothing.
    */
   const sharingHolds = (config: Effect.Success<PluginControlShape['read']>) =>
     Effect.gen(function* () {
       const probed = yield* control.sharingHolds
-      const project = yield* readFile(control.files.project)
       const installation = yield* readFile(control.files.installation)
+      const files = [installation, yield* readFile(control.files.project)]
       const profile = config.profile
       const dropsProfile = profile?.name === 'team' && profile.selectedBy === 'installation' && defaultProfileOf(installation) === 'team'
       const switches = control.catalog
         .filter(entry => entry.people === true && config.plugins.builtin[entry.id]?.enabled === true)
         .flatMap((entry): ReadonlyArray<SharingHold> => {
-          if (peopleSwitchesIn(project).includes(entry.id)) return [{ kind: 'switch', id: entry.id, label: `${entry.id} is switched on in the project config` }]
+          if (ownSwitch(files, entry.id) === true) return []
           if (profile !== undefined && profile.builtinIds.includes(entry.id) && !dropsProfile)
             return [{ kind: 'switch', id: entry.id, label: `${entry.id} is switched on by the ${profile.name} profile` }]
           return []
@@ -1214,7 +1228,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         ? [{ file, change: 'profile.default removed', update: (config: JsonObject) => withDefaultProfile(config, undefined) }]
         : []),
     ]
-    const kept = peopleSwitchesIn(installation).map(id => ({ id, label: `${id} stays on: you switched it on in config.json` }))
+    const kept = yield* keptSwitches
     if (edits.length === 0) return { files: [], generation: null, status: before, kept }
     const result = yield* transact({ edits })
     return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus, kept }

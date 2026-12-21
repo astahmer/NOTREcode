@@ -493,8 +493,10 @@ describe('sharing: the team profile and back to solo', () => {
     boots,
   )
 
+  // M55 review: D136 makes a switch the person wrote theirs wherever they wrote it, the project file included (Settings
+  // marks it "stays on: you switched it on"), so the way back keeps it and says where, instead of refusing as M42 did.
   it.live(
-    'a people switch the installation file does not hold (the project’s) is a reason to refuse, since stop would leave it on',
+    'a people switch in the project file is the person’s own: stop goes back to solo, keeps it and says where it is written',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -503,24 +505,31 @@ describe('sharing: the team profile and back to solo', () => {
         yield* fs.makeDirectory(dirs.home, { recursive: true })
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sharing: true, trust: { default: 'trusted' } }))
         yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
-        yield* fs.writeFileString(
-          path.join(dirs.project, '.notrecode', 'config.json'),
-          JSON.stringify({ plugins: { builtin: { comments: { enabled: true } } } }),
-        )
+        const project = JSON.stringify({ plugins: { builtin: { comments: { enabled: true } } } })
+        yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'config.json'), project)
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const refused = yield* Effect.flip(kernel.invoke(sharingStop, {}))
-            assert.strictEqual(refused._tag, 'SharingStopRefused')
-            if (refused._tag !== 'SharingStopRefused') return
+            const before = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual(before.holds, [], 'the person’s own switch strands nobody')
+            const solo = (before.sets ?? []).find(set => set.profile === 'solo')
+            assert.strictEqual(solo?.plugins.find(each => each.id === 'comments')?.yours, 'on')
+
+            const stopped = yield* kernel.invoke(sharingStop, {})
             assert.deepStrictEqual(
-              refused.holds.map(each => [each.kind, each.id]),
-              [['switch', 'comments']],
+              stopped.files.map(each => each.change),
+              ['sharing = false'],
             )
+            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in the project config' }])
+            assert.deepStrictEqual([stopped.status.on, stopped.status.mode], [false, 'solo'])
+            const now = yield* loaded
+            assert.include(now, 'comments')
+            assert.notInclude(now, 'invites')
           }),
         })
+        assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, '.notrecode', 'config.json')), project, 'the project file is not stop’s to write')
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )
