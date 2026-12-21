@@ -110,7 +110,7 @@ const arcPath = (cx: number, cy: number, r: number, from: number, to: number): s
 
 // ---------------------------------------------------------------- tones
 
-/** The series inks in order, then the muted one an "Other" slice takes. */
+/** The series inks in order; an "Other" entry takes the neutral tone. */
 const seriesTones = [
   css.class({ color: 'graph-1' }),
   css.class({ color: 'graph-2' }),
@@ -197,18 +197,43 @@ const toneAliases: ReadonlyMap<string, Tone> = new Map(Object.entries(toneWords)
 /** A tone the program named (`"done"`, `"error"`), or `null` when the value names none. */
 const toneNamed = (value: Value | undefined): Tone | null => toneAliases.get(text(unbind(value)).trim().toLowerCase()) ?? null
 
-/**
- * The ink a series draws with: a requested tone (`"success"`) or graph ink (`"graph-3"`, `3`), otherwise the next graph
- * ink by position. A hex colour is not honoured: the card only paints with the theme's tokens.
- */
-const seriesTone = (color: Value | undefined, index: number): string => {
-  const name = text(unbind(color)).trim().toLowerCase()
-  const graph = /^(?:graph-?)?([1-6])$/.exec(name)
-  if (graph !== null) return seriesTones[Number(graph[1]) - 1] ?? seriesTones[0]
-  const tone = toneNamed(name)
-  if (tone !== null) return markTones[tone]
-  return seriesTones[index % seriesTones.length] ?? seriesTones[0]
+/** The graph ink a colour names (`"graph-3"`, `"3"`, `3`) as an index from 0, or `null`. */
+const graphNamed = (color: Value | undefined): number | null => {
+  const graph = /^(?:graph-?)?([1-6])$/.exec(text(unbind(color)).trim().toLowerCase())
+  return graph === null ? null : Number(graph[1]) - 1
 }
+
+/**
+ * The inks a chart's series or slices draw with, in order: a requested graph ink (`"graph-3"`, `3`) or tone
+ * (`"success"`), otherwise the next graph ink no series named, so an automatic ink never repeats one the program chose.
+ * Past the free inks they repeat (the checker warns about a line or area chart with more than six series). A hex colour
+ * is not honoured: the card only paints with the theme's tokens.
+ */
+const inksOf = (colors: ReadonlyArray<Value | undefined>): ReadonlyArray<string> => {
+  const named = new Set(colors.map(graphNamed))
+  const free = seriesTones.flatMap((ink, i) => (named.has(i) ? [] : [ink]))
+  const pool = free.length > 0 ? free : seriesTones
+  let next = 0
+  return colors.map(color => {
+    const graph = graphNamed(color)
+    if (graph !== null) return seriesTones[graph] ?? seriesTones[0]
+    const tone = toneNamed(color)
+    if (tone !== null) return markTones[tone]
+    const ink = pool[next % pool.length] ?? seriesTones[0]
+    next += 1
+    return ink
+  })
+}
+
+/** How many series or slices get an ink of their own; the rest fold into a neutral "Other". */
+const MAX_INKS = seriesTones.length
+
+/**
+ * Bar and donut entries past six fold into one neutral entry, so no two entries share an ink: a seventh entry alone
+ * keeps its name, more become "Other" with their sum.
+ */
+const foldPast = <A>(items: ReadonlyArray<A>, merge: (rest: ReadonlyArray<A>) => A): ReadonlyArray<A> =>
+  items.length <= MAX_INKS ? items : [...items.slice(0, MAX_INKS), merge(items.slice(MAX_INKS))]
 
 // ---------------------------------------------------------------- reading data
 
@@ -219,6 +244,8 @@ export interface Pair {
   readonly raw: Value
   /** A third field: a colour, tone or note. */
   readonly extra: Value
+  /** The entries an "Other" entry stands for. */
+  readonly members?: ReadonlyArray<string>
 }
 
 const field = (record: Record_, ...names: ReadonlyArray<string>): Value | undefined => {
@@ -256,6 +283,23 @@ interface SeriesData {
   readonly labels: ReadonlyArray<string>
   readonly series: ReadonlyArray<Series>
   readonly opts: Record_
+}
+
+/** The series past six as one: alone it keeps its name, several sum into "Other"; either way it draws neutral. */
+const foldSeries = (rest: ReadonlyArray<Series>): Series => {
+  const only = rest.length === 1 ? rest[0] : undefined
+  if (only !== undefined) return { ...only, color: 'neutral' }
+  const count = Math.max(0, ...rest.map(s => s.values.length))
+  const values = Array.from({ length: count }, (_, i) => rest.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))
+  return { name: `Other (${rest.length})`, values, color: 'neutral' }
+}
+
+/** The slices past six as one: alone it keeps its name, several sum into "Other"; either way it draws neutral. */
+const foldPairs = (rest: ReadonlyArray<Pair>): Pair => {
+  const only = rest.length === 1 ? rest[0] : undefined
+  if (only !== undefined) return { ...only, extra: 'neutral' }
+  const value = rest.reduce((sum, item) => sum + item.value, 0)
+  return { label: `Other (${rest.length})`, value, raw: value, extra: 'neutral', members: rest.map(item => item.label) }
 }
 
 const optionsOf = (value: Value | undefined): Record_ => {
@@ -369,6 +413,7 @@ const styles = {
   legend: css.class({ display: 'flex', flexWrap: 'wrap', columnGap: 1.75, rowGap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
   legendItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   dot: css.class({ flex: 'none', width: '8px', height: '8px', borderRadius: 'full', backgroundColor: 'currentColor' }),
+  legendLine: css.class({ flex: 'none', width: '16px', height: '10px', overflow: 'visible' }),
   legendLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   legendValue: css.class({ color: 'fg', fontSize: 'xs', fontWeight: 'medium', fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' }),
   // Donut and funnel: the shape and a list of rows, side by side when there is room.
@@ -387,8 +432,17 @@ const styles = {
   ringCaption: css.class({ color: 'fg-muted', fontSize: '2xs' }),
   rows: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, flex: '1 1 160px', minWidth: 0, margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  rowMembers: css.class({ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-subtle', fontSize: 'xs' }),
   rowLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', fontSize: 'md' }),
-  rowValue: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' }),
+  rowValue: css.class({
+    flex: 'none',
+    whiteSpace: 'nowrap',
+    color: 'fg',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    fontFamily: 'mono',
+    fontVariantNumeric: 'tabular-nums',
+  }),
   rowShare: css.class({ minWidth: '36px', textAlign: 'end', color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' }),
   scale: css.class({
     display: 'flex',
@@ -453,7 +507,29 @@ const gridLines = <M>(h: Html.H<M>, width: number, ys: ReadonlyArray<number>) =>
       ),
     )
 
-const legendOf = <M>(h: Html.H<M>, items: ReadonlyArray<{ readonly label: string; readonly tone: string }>) =>
+/** How a legend key draws its series: a dot (points, bars), a line, a dashed line, or a line over its fill (area). */
+type LegendMark = 'dot' | 'line' | 'dash' | 'area'
+
+interface LegendItem {
+  readonly label: string
+  readonly tone: string
+  readonly mark?: LegendMark
+}
+
+/** A legend key that looks like the series it names, so a dashed or filled series is told apart without its colour. */
+const legendKey = <M>(h: Html.H<M>, mark: LegendMark) =>
+  mark === 'dot'
+    ? h.span.class(styles.dot).attr('aria-hidden', 'true')
+    : h
+        .el('svg')
+        .attr('class', styles.legendLine)
+        .attrs({ viewBox: '0 0 16 10', 'aria-hidden': 'true', 'data-notreui-key': mark })
+        .children(
+          mark === 'area' && h.el('rect').attrs({ x: '0', y: '5', width: '16', height: '5', fill: 'currentColor', 'fill-opacity': '0.3' }),
+          h.el('line').attrs({ x1: '1', y1: '5', x2: '15', y2: '5', ...strokeAttrs(2), ...(mark === 'dash' ? { 'stroke-dasharray': '4 3' } : {}) }),
+        )
+
+const legendOf = <M>(h: Html.H<M>, items: ReadonlyArray<LegendItem>) =>
   h.ul
     .class(styles.legend)
     .attr('data-notreui-legend', '')
@@ -462,7 +538,7 @@ const legendOf = <M>(h: Html.H<M>, items: ReadonlyArray<{ readonly label: string
         h.li
           .key(String(index))
           .class(styles.legendItem, item.tone)
-          .children(h.span.class(styles.dot).attr('aria-hidden', 'true'), h.span.class(styles.legendLabel).children(item.label)),
+          .children(legendKey(h, item.mark ?? 'dot'), h.span.class(styles.legendLabel).children(item.label)),
       ),
     )
 
@@ -534,6 +610,7 @@ const lineChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>, area: boolean) =
   const data = seriesOf(rest)
   const count = Math.max(0, ...data.series.map(s => s.values.length))
   if (data.series.length === 0 || count === 0) return null
+  const inks = inksOf(data.series.map(s => s.color))
   const smooth = data.opts['smooth'] !== false
   const range = bounds(
     data.series.flatMap(s => s.values),
@@ -551,20 +628,23 @@ const lineChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>, area: boolean) =
     return h
       .el('g')
       .key(String(s))
-      .attr('class', seriesTone(series.color, s))
+      .attr('class', inks[s] ?? seriesTones[0])
       .children(
+        // Only the first series is filled: overlapping fills would mix into a colour no series has.
         area &&
+          s === 0 &&
           points.length > 1 &&
           h.el('path').attrs({
             d: `${d} L${round2(last?.[0] ?? 0)} ${round2(base)} L${round2(points[0]?.[0] ?? 0)} ${round2(base)} Z`,
             fill: 'currentColor',
-            'fill-opacity': '0.12',
+            'fill-opacity': '0.22',
             stroke: 'none',
           }),
         h
           .el('path')
           .attr('data-notreui-mark', 'line')
-          .attrs({ d, ...strokeAttrs(2) }),
+          // The unfilled series of an area chart are dashed, so they do not read as the fill's edge.
+          .attrs({ d, ...strokeAttrs(2), ...(area && s > 0 ? { 'stroke-dasharray': '6 4' } : {}) }),
         ...dots.map(([cx, cy], i) =>
           h
             .el('circle')
@@ -580,7 +660,11 @@ const lineChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>, area: boolean) =
     data.series.length > 1 || data.series[0]?.name !== ''
       ? legendOf(
           h,
-          data.series.map((s, i) => ({ label: seriesName(s, i), tone: seriesTone(s.color, i) })),
+          data.series.map((s, i): LegendItem => ({
+            label: seriesName(s, i),
+            tone: inks[i] ?? seriesTones[0],
+            mark: area ? (i === 0 ? 'area' : 'dash') : 'line',
+          })),
         )
       : null,
     plotOf(h, range, svg, xAxisOf(h, data.labels, false)),
@@ -594,9 +678,11 @@ const BAR = { w: 640, h: 200, top: 8, bottom: 2 } as const
 
 const barChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
   const { title, rest } = titled(args)
-  const data = seriesOf(rest)
+  const read = seriesOf(rest)
+  const data = { ...read, series: foldPast(read.series, foldSeries) }
   const count = Math.max(0, ...data.series.map(s => s.values.length))
   if (data.series.length === 0 || count === 0) return null
+  const inks = inksOf(data.series.map(s => s.color))
   const range = bounds(
     data.series.flatMap(s => s.values),
     true,
@@ -615,7 +701,7 @@ const barChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     h
       .el('g')
       .key(String(s))
-      .attr('class', seriesTone(series.color, s))
+      .attr('class', inks[s] ?? seriesTones[0])
       .children(
         series.values.map((v, i) => {
           const x = i * slot + (slot - groupW) / 2 + s * (barW + gap)
@@ -643,7 +729,7 @@ const barChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     n > 1
       ? legendOf(
           h,
-          data.series.map((s, i) => ({ label: seriesName(s, i), tone: seriesTone(s.color, i) })),
+          data.series.map((s, i) => ({ label: seriesName(s, i), tone: inks[i] ?? seriesTones[0] })),
         )
       : null,
     plotOf(h, range, svg, xAxisOf(h, data.labels, true)),
@@ -653,9 +739,11 @@ const barChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
 
 const stackedBarChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
   const { title, rest } = titled(args)
-  const data = seriesOf(rest)
+  const read = seriesOf(rest)
+  const data = { ...read, series: foldPast(read.series, foldSeries) }
   const count = Math.max(0, ...data.series.map(s => s.values.length))
   if (data.series.length === 0 || count === 0) return null
+  const inks = inksOf(data.series.map(s => s.color))
   const totals = Array.from({ length: count }, (_, i) => {
     const values = data.series.map(s => s.values[i] ?? 0)
     return { up: values.filter(v => v > 0).reduce((a, b) => a + b, 0), down: values.filter(v => v < 0).reduce((a, b) => a + b, 0) }
@@ -676,7 +764,7 @@ const stackedBarChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     h
       .el('g')
       .key(String(s))
-      .attr('class', seriesTone(series.color, s))
+      .attr('class', inks[s] ?? seriesTones[0])
       .children(
         series.values.map((v, i) => {
           if (v === 0) return null
@@ -706,7 +794,7 @@ const stackedBarChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     data.series.length > 1 || data.series[0]?.name !== ''
       ? legendOf(
           h,
-          data.series.map((s, i) => ({ label: seriesName(s, i), tone: seriesTone(s.color, i) })),
+          data.series.map((s, i) => ({ label: seriesName(s, i), tone: inks[i] ?? seriesTones[0] })),
         )
       : null,
     plotOf(h, range, svg, xAxisOf(h, data.labels, true)),
@@ -718,17 +806,29 @@ const stackedBarChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
 
 const pairText = (pair: Pair): string => (typeof pair.raw === 'string' && pair.raw.trim() !== '' ? pair.raw : grouped(pair.value))
 
+/** Whole percentages of the total that add up to exactly 100 (largest remainder), so a ring's rows never claim 101%. */
+const sharesOf = (values: ReadonlyArray<number>): ReadonlyArray<number> => {
+  const total = values.reduce((a, b) => a + b, 0)
+  if (total <= 0) return values.map(() => 0)
+  const exact = values.map(v => (v / total) * 100)
+  const shares = exact.map(Math.floor)
+  const order = exact.map((e, i) => ({ i, rest: e - Math.floor(e) })).sort((a, b) => b.rest - a.rest)
+  for (const { i } of order.slice(0, 100 - shares.reduce((a, b) => a + b, 0))) shares[i] = (shares[i] ?? 0) + 1
+  return shares
+}
+
+/** What an "Other" entry holds, for its tooltip and the values table (`Other (2): Podcast, Print`). */
+const membersText = (pair: Pair): string => `${pair.label}: ${(pair.members ?? []).join(', ')}`
+
 const donutChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
   const { title, rest } = titled(args)
-  const items = pairsOf(rest[0])
+  const items = foldPast(pairsOf(rest[0]), foldPairs)
   // Words with no figure in them (`"no data"`) are no slices: a ring of nothing would claim a total of 0.
   if (items.every(item => item.value === 0 && typeof item.raw !== 'number')) return null
   const centerRaw = unbind(rest[1])
   const total = items.reduce((sum, item) => sum + Math.max(0, item.value), 0)
-  const tones = items.map((item, i) => {
-    const named = toneNamed(item.extra)
-    return named === null ? seriesTone(item.extra, i) : markTones[named]
-  })
+  const shares = sharesOf(items.map(item => Math.max(0, item.value)))
+  const tones = inksOf(items.map(item => item.extra))
   const stroke = 22
   const r = 100 - stroke / 2 - 2
   const gapAngle = items.filter(item => item.value > 0).length > 1 ? 0.045 : 0
@@ -747,7 +847,12 @@ const donutChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
       .el('g')
       .key(String(i))
       .attr('class', tones[i] ?? seriesTones[0])
-      .children(shape.attr('data-notreui-mark', 'segment').attrs({ fill: 'none', stroke: 'currentColor', 'stroke-width': String(stroke) }))
+      .children(
+        shape
+          .attr('data-notreui-mark', 'segment')
+          .attrs({ fill: 'none', stroke: 'currentColor', 'stroke-width': String(stroke) })
+          .children(item.members !== undefined && h.el('title').children(membersText(item))),
+      )
   })
   const label = title ?? 'Donut chart'
   const svg = svgOf(h, { w: 200, h: 200 }, label, [
@@ -775,11 +880,15 @@ const donutChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
             h.li
               .key(String(i))
               .class(styles.row, tones[i] ?? seriesTones[0])
+              .attr('title', item.members === undefined ? undefined : membersText(item))
               .children(
                 h.span.class(styles.dot),
-                h.span.class(styles.rowLabel).children(item.label),
+                h.span
+                  .class(styles.rowLabel)
+                  // What "Other" holds is written out, not only in a tooltip a phone cannot hover.
+                  .children(item.label, item.members !== undefined && h.span.class(styles.rowMembers).children(item.members.join(', '))),
                 h.span.class(styles.rowValue).children(pairText(item)),
-                h.span.class(styles.rowShare).children(total > 0 ? `${Math.round((Math.max(0, item.value) / total) * 100)}%` : ''),
+                h.span.class(styles.rowShare).children(total > 0 ? `${shares[i] ?? 0}%` : ''),
               ),
           ),
         ),
@@ -788,7 +897,7 @@ const donutChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
       h,
       label,
       ['', 'Value', 'Share'],
-      items.map(item => [item.label, pairText(item), total > 0 ? `${Math.round((Math.max(0, item.value) / total) * 100)}%` : '']),
+      items.map((item, i) => [item.members === undefined ? item.label : membersText(item), pairText(item), total > 0 ? `${shares[i] ?? 0}%` : '']),
     ),
   ])
 }
@@ -846,13 +955,14 @@ const scatterChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
   const x = (v: number) => pad + ((v - xs.lo) / (xs.hi - xs.lo)) * plotW
   const y = (v: number) => pad + ((ys.hi - v) / (ys.hi - ys.lo)) * plotH
   const label = title ?? 'Scatter chart'
+  const inks = inksOf(series.map(s => s.color))
   const svg = svgOf(h, LINE, label, [
     gridLines(h, LINE.w, [pad, pad + plotH / 2, pad + plotH]),
     ...series.map((s, i) =>
       h
         .el('g')
         .key(String(i))
-        .attr('class', seriesTone(s.color, i))
+        .attr('class', inks[i] ?? seriesTones[0])
         .children(
           s.points.map(([px, py], j) =>
             h
@@ -869,7 +979,7 @@ const scatterChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
     series.length > 1 || series[0]?.name !== ''
       ? legendOf(
           h,
-          named.map((s, i) => ({ label: s.name, tone: seriesTone(s.color, i) })),
+          named.map((s, i) => ({ label: s.name, tone: inks[i] ?? seriesTones[0] })),
         )
       : null,
     plotOf(
@@ -900,10 +1010,7 @@ const funnelChart = <M>(h: Html.H<M>, args: ReadonlyArray<Value>) => {
   const { title, rest } = titled(args)
   const items = pairsOf(rest[0])
   if (items.length === 0) return null
-  const tones = items.map((item, i) => {
-    const named = toneNamed(item.extra)
-    return named === null ? seriesTone(item.extra, i) : markTones[named]
-  })
+  const tones = inksOf(items.map(item => item.extra))
   const W = 640
   const stageH = 40
   const gap = 4
@@ -1255,4 +1362,6 @@ export class Chart {
   static readonly valueTable = valueTable
   static readonly sparklineSvg = sparklineSvg
   static readonly levelOf = levelOf
+  /** How many series a line, area or bar chart's arguments carry. */
+  static readonly seriesCount = (args: ReadonlyArray<Value>): number => seriesOf(titled(args).rest).series.length
 }

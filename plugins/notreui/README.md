@@ -93,7 +93,10 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
 
 ## Not ported
 
-- Palettes, per-card themes and the style stores: the design tokens replace them.
+- Palettes, per-card themes and the style stores. A megacook with three seats (2026-12-21) agreed: a card is part of
+  the thread, so it inherits the app theme, and authors choose meaning, not colour, with status tones and the chart
+  inks `graph-1` … `graph-6`. A per-card palette would clash with the reader's theme and with the cards around it.
+  `notreui.check` warns about a `theme` option or a hex colour.
 - Upstream's Spanish locale: the chrome is in English, the card's own text is whatever the program says.
 
 ## Proof

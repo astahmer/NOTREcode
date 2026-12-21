@@ -108,6 +108,92 @@ describe('notreui data components', () => {
     }),
   )
 
+  it.effect('chart inks: automatic inks skip a graph ink the program named, only the first area series is filled', () =>
+    Effect.gen(function* () {
+      const labels = ['Mon', 'Tue', 'Wed']
+      const s = yield* mount([
+        C('LineChart', labels, [C('Series', 'Web', [1, 2, 3], 'graph-2'), C('Series', 'App', [3, 2, 1])]),
+        C('AreaChart', labels, [C('Series', 'This week', [1, 2, 3]), C('Series', 'Last week', [2, 2, 2])]),
+        C('AreaChart', labels, [4, 5, 6]),
+      ])
+      const groups = s.all(Locator.inside(Locator.attr('data-notreui-chart', 'line'), Locator.tag('g'))).map(node => node.attrs?.['class'] ?? '')
+      const [web, app] = groups.filter(c => c !== '')
+      assert.notStrictEqual(app, web, 'App took the ink Web named')
+      const fills = s
+        .all(Locator.inside(Locator.attr('data-notreui-chart', 'area'), Locator.tag('path')))
+        .map(node => node.attrs?.['fill-opacity'])
+        .filter(v => v !== undefined)
+      assert.deepStrictEqual(fills, ['0.22', '0.22'], 'one fill per area chart, so fills never overlap')
+      const dashes = s.all(Locator.inside(Locator.attr('data-notreui-chart', 'area'), mark('line'))).map(node => node.attrs?.['stroke-dasharray'])
+      assert.deepStrictEqual(dashes, [undefined, '6 4', undefined], 'the unfilled series is dashed')
+      const keys = s.all(Locator.attr('data-notreui-key')).map(node => node.attrs?.['data-notreui-key'])
+      assert.deepStrictEqual(keys, ['line', 'line', 'area', 'dash'], 'each legend key looks like its series')
+    }),
+  )
+
+  it.effect('past six entries, bar and donut charts fold the rest into one neutral entry', () =>
+    Effect.gen(function* () {
+      const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+      const s = yield* mount([
+        C(
+          'DonutChart',
+          'Share',
+          names.map((n, i) => [n, i + 1]),
+        ),
+        C(
+          'BarChart',
+          ['Q1'],
+          names.map((n, i) => C('Series', n, [i + 1])),
+        ),
+        C(
+          'StackedBarChart',
+          ['Q1'],
+          names.slice(0, 7).map((n, i) => C('Series', n, [i + 1])),
+        ),
+      ])
+      s.expect(Locator.inside(Locator.attr('data-notreui-chart', 'donut'), mark('segment')))
+        .toHaveCount(7)
+        .expect(Locator.inside(Locator.attr('data-notreui-chart', 'bar'), mark('bar')))
+        .toHaveCount(7)
+        .expect(Locator.inside(Locator.attr('data-notreui-chart', 'stacked'), mark('bar')))
+        .toHaveCount(7)
+      const donut = textOf(s, Locator.attr('data-notreui-chart', 'donut'))
+      assert.include(donut, 'Other (2)G, H', 'the folded entries are named on screen, under the row')
+      assert.include(textOf(s, Locator.inside(Locator.attr('data-notreui-chart', 'donut'), Locator.attr('data-notreui-values'))), 'Other (2): G, H')
+      const titled = s.all(Locator.inside(Locator.attr('data-notreui-chart', 'donut'), Locator.tag('li'))).map(row => row.attrs?.['title'])
+      assert.deepStrictEqual(
+        titled.filter(t => t !== undefined),
+        ['Other (2): G, H'],
+        'only the Other row has a tooltip',
+      )
+      assert.include(donut, '15', 'G and H sum to 15')
+      assert.include(textOf(s, Locator.attr('data-notreui-chart', 'bar')), 'Other (2)')
+      const stacked = textOf(s, Locator.attr('data-notreui-chart', 'stacked'))
+      assert.include(stacked, 'G', 'a seventh series alone keeps its name')
+      assert.notInclude(stacked, 'Other')
+    }),
+  )
+
+  it.effect('DonutChart: the shares it prints add up to 100%', () =>
+    Effect.gen(function* () {
+      const s = yield* mount(
+        C('DonutChart', [
+          ['A', 1],
+          ['B', 1],
+          ['C', 1],
+        ]),
+      )
+      const shares = s
+        .all(Locator.inside(Locator.attr('data-notreui-chart', 'donut'), Locator.tag('li')))
+        .map(row => Number(/(\d{1,2})%$/u.exec(Locator.textOf(row))?.[1]))
+      assert.strictEqual(
+        shares.reduce((a, b) => a + b, 0),
+        100,
+        `shares ${shares.join(', ')}`,
+      )
+    }),
+  )
+
   it.effect('DonutChart, FunnelChart, ScatterChart, Heatmap: their marks and their numbers as text', () =>
     Effect.gen(function* () {
       const s = yield* mount([

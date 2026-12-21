@@ -87,7 +87,9 @@ The goal: the user understands the answer in a few seconds. Text is short; the v
 - `@state` reads like `$state`: `set`, `toggle`, `push`, `reset` and bound fields (`Input("x", @nombre)`) work on it the same way, shared across the thread's cards.
 - A `$var`/`@var` passed to an input binds it: the input reads and writes that state.
 - `Card(..., {id: "viaje"})` gives the card a stable id: a later program with the same id in the same thread is the same card and continues its state, instead of starting over by code hash.
-- No loops, functions or HTML. For color use tone names (`success`, `info`…), not hex. Unknown or broken parts are left out; `notreui.check` lists each one.
+- No loops, functions or HTML. Unknown or broken parts are left out; `notreui.check` lists each one.
+- Colour: cards follow the app theme, so there is no hex and no `theme` (`notreui.check` warns about both). A tone (`success`, `warning`, `danger`, `info`, `accent`, `neutral`) says what a value means, such as a status. `graph-1` … `graph-6` only tell categories apart. When the same thing (a team, a service, a plan) appears in several cards of a thread, give it the same `graph-N` every time. Series without a colour take the graph inks the others left free.
+- At most six series or slices: a `BarChart`, `StackedBarChart` or `DonutChart` folds the rest into a grey "Other", and a `LineChart` or `AreaChart` with more draws repeated inks (the check warns). Keep the six that matter and put the rest in a `Table`.
 
 ## Catalog
 

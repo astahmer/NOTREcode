@@ -43,6 +43,8 @@ export const CheckResult = Schema.Struct({
   /** Names outside the catalog (they draw nothing). */
   unknown: Schema.Array(Schema.String),
   diagnostics: Schema.Array(Schema.Struct({ line: Schema.Int, message: Schema.String })),
+  /** What draws but not as written: a `theme` or hex colour the card ignores, a chart that runs out of inks. They do not make `ok` false. */
+  warnings: Schema.Array(Schema.String),
 })
 export type CheckResult = typeof CheckResult.Type
 
@@ -50,7 +52,7 @@ export const notreuiCheck = defineOperation({
   id: 'notreui.check',
   kind: 'query',
   description:
-    'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog and every line left out with why. Read-only; spends nothing.',
+    'Validate a NOTREui program (the body of a `<!--notreui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog, every line left out with why, and warnings for colours the card ignores. Read-only; spends nothing.',
   input: Schema.Struct({ source: Source }),
   output: CheckResult,
 })

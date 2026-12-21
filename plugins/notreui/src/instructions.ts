@@ -19,6 +19,7 @@ export const instructionsText = (): string =>
     'Use one when the answer is structured data (tables, metrics, charts), when you ask the person to choose between options or fill a small form, or when a dashboard summarises state better than prose. A button can send its label back as the next message, so a choice card replaces "reply with 1, 2 or 3".',
     'Do not use one for ordinary explanations, code, short answers, or anything the person must copy as text; never ask for passwords or secrets in a card.',
     'Read the `notreui` skill for the language and the catalog before writing your first card, and validate a program with the `notreui.check` tool before sending it: it lists unknown components and every line left out.',
+    'Cards follow the app theme, so use no hex colour or `theme`: a tone (`success`, `danger`…) marks a status, and `graph-1` … `graph-6` tell categories apart. Give the same thing the same `graph-N` in every card of the thread.',
     `Components: ${catalogNames().join(', ')}.`,
   ].join('\n')
 

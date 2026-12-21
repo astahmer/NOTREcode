@@ -38,12 +38,22 @@ describe('notreui.check', () => {
       const good = yield* kernel.invoke(notreuiCheck, {
         source: 'root = Card("Trip", [Text("hi"), Button("Go", reply("go")), Text("again")])',
       })
-      assert.deepStrictEqual(good, { ok: true, cardId: null, components: ['Card', 'Text', 'Button'], unknown: [], diagnostics: [] })
+      assert.deepStrictEqual(good, { ok: true, cardId: null, components: ['Card', 'Text', 'Button'], unknown: [], diagnostics: [], warnings: [] })
 
       const bad = yield* kernel.invoke(notreuiCheck, { source: 'root = Card("T", [Sparkle("x")])\nthis is not a statement' })
       assert.strictEqual(bad.ok, false)
       assert.deepStrictEqual(bad.unknown, ['Sparkle'])
       assert.isAbove(bad.diagnostics.length, 0)
+
+      const ignored = yield* kernel.invoke(notreuiCheck, {
+        source:
+          'root = Card("T", [Badge("Live", "#22c55e"), LineChart(["a"], [Series("1", [1]), Series("2", [1]), Series("3", [1]), Series("4", [1]), Series("5", [1]), Series("6", [1]), Series("7", [1])])], {theme: "ocean"})',
+      })
+      assert.strictEqual(ignored.ok, true, 'warnings do not fail a program')
+      assert.strictEqual(ignored.warnings.length, 3)
+      assert.match(ignored.warnings.join('\n'), /#22c55e.*graph-1/u)
+      assert.match(ignored.warnings.join('\n'), /theme option is ignored/u)
+      assert.match(ignored.warnings.join('\n'), /LineChart has more than 6 series/u)
 
       const nothing = yield* kernel.invoke(notreuiCheck, { source: 'x = 1' })
       assert.strictEqual(nothing.ok, false, 'a program without a drawing root is not ok')
