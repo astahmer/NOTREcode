@@ -136,6 +136,17 @@ const Judge = Schema.Struct({
   ),
 })
 
+/** Where one agent of a match runs: a model, a preset or agent, and a subscription account, as the plan's own fields say. */
+const AgentRoute = Schema.Struct({
+  model: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({ description: 'The model this agent runs on (`notre models list`, or its CLI’s model on an account).' }),
+  ),
+  preset: Schema.optionalKey(Schema.NonEmptyString),
+  agent: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent it runs with; omitted: the default agent, or the account’s CLI.' })),
+  price: Schema.optionalKey(Price),
+  account: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'A `claude`, `codex` or `opencode` account of `evals.accounts`.' })),
+})
+
 const Plan = {
   a: Side.annotate({ description: 'The skill under test: `{ "skill": "<name>" }`, `{ "dir": "/abs/path" }`.' }),
   b: Schema.optionalKey(
@@ -158,6 +169,12 @@ const Plan = {
     Schema.NonEmptyString.annotate({
       description:
         'A `claude`, `codex` or `opencode` account of `evals.accounts`: both sides run that CLI on the subscription, `model` being its model. No price needed; the CLI reads its own skills folder, so use mode `inline`.',
+    }),
+  ),
+  agents: Schema.optionalKey(
+    Schema.Array(AgentRoute).check(Schema.isMinLength(1), Schema.isMaxLength(4)).annotate({
+      description:
+        'Several agents instead of `model`/`account`/`agent`/`preset`/`price`: each plays both sides of every task, so the match says whether the skill helps on each agent and over all of them. Runs multiply by the count.',
     }),
   ),
   repeats: Schema.optionalKey(
@@ -228,6 +245,8 @@ const Vote = Schema.Struct({
 const JudgeSeat = Schema.Struct({ model: Schema.String, account: Schema.optionalKey(Schema.String) })
 
 export const PairVerdict = Schema.Struct({
+  /** The agent both runs ran on, as `agentLabel` names it. Absent on older matches: their one agent is the match's `model` and `account`. */
+  agent: Schema.optionalKey(Schema.String),
   task: Schema.String,
   attempt: Count,
   aScore: Schema.Number,
@@ -243,6 +262,24 @@ export const PairVerdict = Schema.Struct({
 })
 export type PairVerdict = typeof PairVerdict.Type
 
+/** One agent's own result in a match of several: both sides on it alone, its score difference, win rate and verdict. */
+const AgentResult = Schema.Struct({
+  label: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  account: Schema.optionalKey(Schema.String),
+  agent: Schema.optionalKey(Schema.String),
+  a: Schema.Struct({ runs: Count, passed: Count, score: Schema.Number }),
+  b: Schema.Struct({ runs: Count, passed: Count, score: Schema.Number }),
+  scoreDelta: Schema.Number,
+  scoreDeltaLow: Schema.Number,
+  scoreDeltaHigh: Schema.Number,
+  winRate: Schema.NullOr(Schema.Number),
+  winRateLow: Schema.NullOr(Schema.Number),
+  winRateHigh: Schema.NullOr(Schema.Number),
+  verdict: Schema.Literals(['a', 'b', 'unclear']),
+})
+export type AgentResult = typeof AgentResult.Type
+
 export const Match = Schema.Struct({
   id: Schema.String,
   at: Count,
@@ -257,6 +294,8 @@ export const Match = Schema.Struct({
   judgeAccount: Schema.optionalKey(Schema.String),
   /** Every judge that compared pairs, the first also grading rubric scorers: one, or a council. Absent on older matches. */
   judges: Schema.optionalKey(Schema.Array(JudgeSeat)),
+  /** Each agent's own result when several played (the sides, pairs and verdict above pool them). Absent with one agent. */
+  agents: Schema.optionalKey(Schema.Array(AgentResult)),
   a: SideSummary,
   b: SideSummary,
   triggers: Schema.Struct({ a: TriggerSummary, b: TriggerSummary }),
@@ -312,6 +351,8 @@ const MatchRow = Schema.Struct({
   judgeOpen: Schema.Boolean,
   runs: Count,
   dry: Schema.Boolean,
+  /** The agents it was played on, as pairs name them. */
+  agents: Schema.Array(Schema.String),
 })
 
 export const skillbenchMatches = defineOperation({
@@ -366,7 +407,12 @@ export const skillbenchLeaderboard = defineOperation({
   kind: 'query',
   description:
     'Every skill version that played a judged match, ranked by Elo over its pairwise verdicts (start 1000, K 32, a tie half a win), with wins, losses and ties. A skill’s version is its name and content hash. Read-only.',
-  input: Schema.Struct({ includeDry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Count dry matches too. Default false.' })) }),
+  input: Schema.Struct({
+    includeDry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Count dry matches too. Default false.' })),
+    agent: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Rank only the pairs played on this agent (as skillbench.matches names it). Default: every agent, pooled.' }),
+    ),
+  }),
   output: Schema.Array(Standing),
   error: SkillBenchFailure,
 })

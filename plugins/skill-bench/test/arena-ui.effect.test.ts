@@ -77,6 +77,7 @@ const rows: typeof skillbenchMatches.output.Type = [won, unjudged].map(match => 
   judgeOpen: false,
   runs: 12,
   dry: match.dry,
+  agents: [match.model ?? 'default model'],
 }))
 const standings: typeof skillbenchLeaderboard.output.Type = [
   { player: 'release-notes@aaaaaaaa', skill: 'release-notes', rating: 1029.13, wins: 1, losses: 0, ties: 1, matches: 1 },

@@ -9,7 +9,16 @@ const matchLines = [
   'B {b.player}\tscore {b.score|fixed:2}\t{b.passed}/{b.runs} passed\tloaded {b.loaded}/{b.runs}\t{b.costMicros} µ$\t{b.inputTokens} in\t{b.outputTokens} out\t{b.millis} ms',
   'score delta {scoreDelta|fixed:2} [{scoreDeltaLow|fixed:2}, {scoreDeltaHigh|fixed:2}]\twin rate {winRate|fixed:2}{winRate|missing:—}[[ [{winRateLow|fixed:2}, {winRateHigh|fixed:2}] ]]\tjudge {judgeCostMicros} µ$',
   'triggers A recall {triggers.a.recall|fixed:2}{triggers.a.recall|missing:—} specificity {triggers.a.specificity|fixed:2}{triggers.a.specificity|missing:—} · B recall {triggers.b.recall|fixed:2}{triggers.b.recall|missing:—} specificity {triggers.b.specificity|fixed:2}{triggers.b.specificity|missing:—}',
-  { each: 'pairs', lines: ['{task}#{attempt}\tA {aScore|fixed:2}\tB {bScore|fixed:2}\t{winner|default:not judged}\t{reason|brief:100}'] },
+  {
+    each: 'agents',
+    lines: [
+      'on {label}\tA {a.score|fixed:2} ({a.passed}/{a.runs})\tB {b.score|fixed:2} ({b.passed}/{b.runs})\tdelta {scoreDelta|fixed:2}\twin {winRate|fixed:2}{winRate|missing:—}\t{verdict|map:a=A wins,b=B wins,unclear=unclear}',
+    ],
+  },
+  {
+    each: 'pairs',
+    lines: ['{agent|default:}{agent|yes: · }{task}#{attempt}\tA {aScore|fixed:2}\tB {bScore|fixed:2}\t{winner|default:not judged}\t{reason|brief:100}'],
+  },
 ]
 
 /** Skill bench on every channel: agent tools, MCP tools and `notre skill-bench lint|draft|estimate|run|matches|match|leaderboard`. */

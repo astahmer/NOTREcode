@@ -52,6 +52,27 @@ const judgeLabel = (judge: { readonly model: string; readonly account?: string |
  * A council's pick of a pair: the side more than half the judges that answered picked, else a tie. One judge decides
  * alone, as before; three split one each, or two ties against one side, call it a tie.
  */
+type AgentRoute = NonNullable<Plan['agents']>[number]
+
+/**
+ * An agent as a reader and the leaderboard name it: its model (or its CLI's default) and the account it runs on, else
+ * the agent it runs with. A match stored before agents were named is read through the same name from its `model` and
+ * `account`.
+ */
+const agentLabel = (route: { readonly model?: string | null | undefined; readonly account?: string | undefined; readonly agent?: string | undefined }) => {
+  const model = route.model ?? (route.account === undefined ? 'default model' : 'CLI default')
+  return route.account !== undefined ? `${model} on ${route.account}` : route.agent === undefined ? model : `${model} · ${route.agent}`
+}
+
+/** The one agent of a match stored before pairs named theirs. */
+const matchAgent = (match: Match) => agentLabel({ model: match.model, account: match.account })
+
+/** The agent a pair was played on. */
+const pairAgent = (match: Match, pair: PairVerdict) => pair.agent ?? matchAgent(match)
+
+/** The agents a match was played on, in plan order. */
+const agentsOf = (match: Match) => match.agents?.map(each => each.label) ?? [matchAgent(match)]
+
 /** The judge that also grades rubric scorers: the plan's one judge, or its council's first. */
 const chairOf = (plan: Plan) => plan.judges?.[0] ?? plan.judge
 
@@ -228,20 +249,41 @@ export const makeBench = (services: BenchServices) => {
       // The first judge (the chair) also grades rubric scorers inside the eval; every judge compares pairs.
       const judges: ReadonlyArray<Judge> = input.judges ?? (input.judge === undefined ? [] : [input.judge])
       const chair = judges[0]
+      const single = [input.model, input.preset, input.agent, input.price, input.account].some(field => field !== undefined)
+      if (input.agents !== undefined && single)
+        return yield* new SkillBenchRefused({
+          message: 'the plan names both `agents` and a single agent’s `model`, `account`, `agent`, `preset` or `price`',
+          hint: 'Put every agent in `agents`, or play one agent with the single fields.',
+        })
+      const routes: ReadonlyArray<AgentRoute> = input.agents ?? [
+        {
+          ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.preset === undefined ? {} : { preset: input.preset }),
+          ...(input.agent === undefined ? {} : { agent: input.agent }),
+          ...(input.price === undefined ? {} : { price: input.price }),
+          ...(input.account === undefined ? {} : { account: input.account }),
+        },
+      ]
+      const labels = routes.map(agentLabel)
+      const twice = labels.find((label, index) => labels.indexOf(label) !== index)
+      if (twice !== undefined)
+        return yield* new SkillBenchRefused({ message: `${twice} is in the plan twice`, hint: 'Give each agent once; repeats play it more.' })
+      // One agent keeps the configurations `a` and `b`; several number theirs, `a-1`, `b-1`, `a-2` …
+      const lineup = routes.map((route, index) => ({
+        route,
+        label: labels[index] ?? '',
+        config: (side: 'a' | 'b') => (routes.length === 1 ? side : `${side}-${index + 1}`),
+      }))
       const mode = input.mode ?? 'installed'
-      const configOf = (label: 'a' | 'b', player: Player): EvalConfig => ({
-        label,
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(input.preset === undefined ? {} : { preset: input.preset }),
-        ...(input.agent === undefined ? {} : { agent: input.agent }),
-        ...(input.price === undefined ? {} : { price: input.price }),
-        ...(input.account === undefined ? {} : { account: input.account }),
+      const configOf = (side: 'a' | 'b', player: Player, agent: (typeof lineup)[number]): EvalConfig => ({
+        label: agent.config(side),
+        ...agent.route,
         skill: player.kind === 'none' ? 'none' : { name: seat, files: player.files, mode },
       })
       const repeats = input.repeats ?? 3
       const evalPlan = {
         tasks: chosen.map(task => task.id),
-        configs: [configOf('a', a), configOf('b', b)],
+        configs: lineup.flatMap(agent => [configOf('a', a, agent), configOf('b', b, agent)]),
         repeats,
         budgetMicros: input.budgetMicros,
         keep: true,
@@ -252,12 +294,12 @@ export const makeBench = (services: BenchServices) => {
       const estimate = yield* kernel.invoke(evalsEstimate, evalPlan).pipe(Effect.mapError(fromEval))
 
       const judged = chosen.filter(task => !isTrigger(task))
-      const comparisons = judges.length === 0 ? 0 : judged.length * repeats * 2
+      const comparisons = judges.length === 0 ? 0 : judged.length * repeats * 2 * lineup.length
       const priceOf = yield* listedPrices
       // Accounts a judge names must be ones evals can sign in as a judge: a typo refuses here, not mid-match.
-      const routes = yield* kernel.invoke(evalsRoutes, {}).pipe(Effect.option)
+      const accountRoutes = yield* kernel.invoke(evalsRoutes, {}).pipe(Effect.option)
       const judging = (account: string) =>
-        Option.match(routes, { onNone: () => true, onSome: read => read.accounts.some(each => each.id === account && each.judges) })
+        Option.match(accountRoutes, { onNone: () => true, onSome: read => read.accounts.some(each => each.id === account && each.judges) })
       // A subscription judge bills no tokens: priced at zero, as evals prices it.
       const seats = judges.map(judge => ({
         judge,
@@ -288,6 +330,7 @@ export const makeBench = (services: BenchServices) => {
         chosen,
         evalPlan,
         seats,
+        lineup,
         estimate: {
           tasks: chosen.map(task => task.id),
           runs: estimate.runs.length,
@@ -317,9 +360,7 @@ export const makeBench = (services: BenchServices) => {
       })
 
     const ran = yield* kernel.invoke(evalsRun, { ...prepared.evalPlan, acceptTotalMicros: shown.evalMicros }).pipe(Effect.mapError(fromEval))
-    const byCell = (label: 'a' | 'b') => new Map(ran.results.filter(row => row.config === label).map(row => [`${row.task}#${row.attempt}`, row] as const))
-    const aRows = byCell('a')
-    const bRows = byCell('b')
+    const byCell = (label: string) => new Map(ran.results.filter(row => row.config === label).map(row => [`${row.task}#${row.attempt}`, row] as const))
     const tasks = new Map(prepared.chosen.map(task => [task.id, task] as const))
 
     // One pairwise judge per seat that has a price (a priceless one was refused above).
@@ -343,14 +384,18 @@ export const makeBench = (services: BenchServices) => {
 
       return pick.winner === '1' ? first : other[first]
     }
-    const paired = [...aRows.entries()].flatMap(([key, aRow]) => {
-      const bRow = bRows.get(key)
-      const task = tasks.get(aRow.task)
-      return bRow === undefined || task === undefined || isTrigger(task) ? [] : [{ task, aRow, bRow }]
+    // A pair is one task and attempt on one agent: both sides' runs there, never one agent's run against another's.
+    const paired = prepared.lineup.flatMap(agent => {
+      const bRows = byCell(agent.config('b'))
+      return [...byCell(agent.config('a')).entries()].flatMap(([key, aRow]) => {
+        const bRow = bRows.get(key)
+        const task = tasks.get(aRow.task)
+        return bRow === undefined || task === undefined || isTrigger(task) ? [] : [{ agent: agent.label, task, aRow, bRow }]
+      })
     })
-    const pairs = yield* Effect.forEach(paired, ({ task, aRow, bRow }) =>
+    const pairs = yield* Effect.forEach(paired, ({ agent, task, aRow, bRow }) =>
       Effect.gen(function* () {
-        const base = { task: task.id, attempt: aRow.attempt, aScore: aRow.score, bScore: bRow.score }
+        const base = { agent, task: task.id, attempt: aRow.attempt, aScore: aRow.score, bScore: bRow.score }
         if (panel.length === 0 || aRow.submission === null || bRow.submission === null)
           return { ...base, firstOrder: null, secondOrder: null, winner: null, reason: 'not judged' } satisfies PairVerdict
         const prompt = task.prompt
@@ -422,34 +467,50 @@ export const makeBench = (services: BenchServices) => {
       }),
     )
 
-    const deltas = pairs.map(pair => pair.aScore - pair.bScore)
-    const delta = Stats.pairedDelta(deltas)
-    const judgedPairs = pairs.filter(pair => pair.winner !== null)
-    const aPoints = judgedPairs.reduce((total, pair) => total + (pair.winner === 'a' ? 1 : pair.winner === 'tie' ? 0.5 : 0), 0)
-    const win = Stats.wilson(aPoints, judgedPairs.length)
-    const verdict = Stats.verdict({ delta, win })
+    // The score difference, the win rate and the verdict of some pairs: every pair, or one agent's.
+    const resultOf = (some: ReadonlyArray<PairVerdict>) => {
+      const deltas = some.map(pair => pair.aScore - pair.bScore)
+      const delta = Stats.pairedDelta(deltas)
+      const judgedPairs = some.filter(pair => pair.winner !== null)
+      const aPoints = judgedPairs.reduce((total, pair) => total + (pair.winner === 'a' ? 1 : pair.winner === 'tie' ? 0.5 : 0), 0)
+      const win = Stats.wilson(aPoints, judgedPairs.length)
+      return { deltas, delta, judgedPairs, win, verdict: Stats.verdict({ delta, win }) }
+    }
+    const { deltas, delta, judgedPairs, win, verdict } = resultOf(pairs)
 
-    const summaryOf = (label: 'a' | 'b', player: Player, side: Side) => {
-      const rows = ran.results.filter(row => row.config === label)
-      const line = ran.summary.find(each => each.config === label)
+    const configsOf = (side: 'a' | 'b') => new Set(prepared.lineup.map(agent => agent.config(side)))
+    /** A side's runs and summary lines over every agent: counts add up, the score is the mean over all its runs. */
+    const pooled = (labels: ReadonlySet<string>) => {
+      const lines = ran.summary.filter(each => labels.has(each.config))
+      const sum = (pick: (line: (typeof lines)[number]) => number) => lines.reduce((total, line) => total + pick(line), 0)
+      const runs = sum(line => line.runs)
+      return {
+        runs,
+        passed: sum(line => line.passed),
+        score: runs === 0 ? 0 : sum(line => line.score * line.runs) / runs,
+        costMicros: sum(line => line.costMicros),
+        inputTokens: sum(line => line.inputTokens),
+        outputTokens: sum(line => line.outputTokens),
+        millis: sum(line => line.millis),
+      }
+    }
+    const summaryOf = (side: 'a' | 'b', player: Player, from: Side) => {
+      const labels = configsOf(side)
+      const rows = ran.results.filter(row => labels.has(row.config))
+      const line = pooled(labels)
       return {
         player: playerId(player),
         skill: player.kind === 'none' ? null : player.name,
         hash: player.kind === 'none' ? null : player.hash,
         // Kept so a rematch can play the same sides again.
-        ...(side === 'none' ? {} : { source: 'skill' in side ? side.skill : side.dir }),
-        runs: line?.runs ?? 0,
-        passed: line?.passed ?? 0,
-        score: line?.score ?? 0,
-        costMicros: line?.costMicros ?? 0,
-        inputTokens: line?.inputTokens ?? 0,
-        outputTokens: line?.outputTokens ?? 0,
-        millis: line?.millis ?? 0,
+        ...(from === 'none' ? {} : { source: 'skill' in from ? from.skill : from.dir }),
+        ...line,
         loaded: rows.filter(row => row.skillsLoaded.includes(prepared.seat)).length,
       }
     }
-    const triggersOf = (label: 'a' | 'b', player: Player) => {
-      const rows = ran.results.filter(row => row.config === label)
+    const triggersOf = (side: 'a' | 'b', player: Player) => {
+      const labels = configsOf(side)
+      const rows = ran.results.filter(row => labels.has(row.config))
       const cases = rows.flatMap(row => {
         const want = Option.fromNullishOr(tasks.get(row.task)).pipe(Option.flatMapNullishOr(task => shouldLoad(task, prepared.seat)))
         return Option.toArray(Option.map(want, load => ({ load, loaded: row.skillsLoaded.includes(prepared.seat) })))
@@ -481,8 +542,34 @@ export const makeBench = (services: BenchServices) => {
       evalId: ran.evalId,
       dry: input.dry === true,
       mode: prepared.mode,
-      model: input.model ?? null,
+      model: input.agents === undefined ? (input.model ?? null) : null,
       ...(input.account === undefined ? {} : { account: input.account }),
+      ...(prepared.lineup.length < 2
+        ? {}
+        : {
+            agents: prepared.lineup.map(agent => {
+              const own = resultOf(pairs.filter(pair => pair.agent === agent.label))
+              const sideOf = (side: 'a' | 'b') => {
+                const line = pooled(new Set([agent.config(side)]))
+                return { runs: line.runs, passed: line.passed, score: line.score }
+              }
+              return {
+                label: agent.label,
+                model: agent.route.model ?? null,
+                ...(agent.route.account === undefined ? {} : { account: agent.route.account }),
+                ...(agent.route.agent === undefined ? {} : { agent: agent.route.agent }),
+                a: sideOf('a'),
+                b: sideOf('b'),
+                scoreDelta: own.delta.mean,
+                scoreDeltaLow: own.delta.low,
+                scoreDeltaHigh: own.delta.high,
+                winRate: own.win?.rate ?? null,
+                winRateLow: own.win?.low ?? null,
+                winRateHigh: own.win?.high ?? null,
+                verdict: own.verdict,
+              }
+            }),
+          }),
       ...(chair?.account === undefined ? {} : { judgeAccount: chair.account }),
       judgeModel: chair === undefined ? null : judgeLabel(chair),
       ...(prepared.seats.length === 0
@@ -527,6 +614,7 @@ export const makeBench = (services: BenchServices) => {
       judgeOpen: match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5,
       runs: match.a.runs + match.b.runs,
       dry: match.dry,
+      agents: agentsOf(match),
     }))
   })
 
@@ -538,7 +626,25 @@ export const makeBench = (services: BenchServices) => {
    */
   const leaderboard = Effect.fn('skillbench leaderboard')(function* (input: typeof skillbenchLeaderboard.input.Type) {
     const all = yield* store.list({ skill: null, limit: 100_000, includeDry: input.includeDry === true })
-    const played = all.toReversed()
+    const everyMatch = all.toReversed()
+    // On one agent: each match cut to the pairs played there, with that agent's own verdict; a match it sat out drops.
+    const played =
+      input.agent === undefined
+        ? everyMatch
+        : everyMatch.flatMap(each => {
+            const own = each.pairs.filter(pair => pairAgent(each, pair) === input.agent)
+            const result = each.agents?.find(agent => agent.label === input.agent)
+            if (own.length === 0) return []
+            return [
+              {
+                ...each,
+                pairs: own,
+                ...(result === undefined
+                  ? {}
+                  : { verdict: result.verdict, winRate: result.winRate, winRateLow: result.winRateLow, winRateHigh: result.winRateHigh }),
+              },
+            ]
+          })
     const games = played.map(each => ({
       id: each.id,
       outcomes: each.pairs.map(pair => ({
@@ -555,7 +661,8 @@ export const makeBench = (services: BenchServices) => {
     // A skill's versions numbered by the first match each played, oldest first: `release-notes v2` reads better than a hash.
     const versions = new Map<string, number>()
     const seen = new Map<string, number>()
-    for (const each of played)
+    // Numbered over every match, so a version reads the same on every agent's board.
+    for (const each of everyMatch)
       for (const side of [each.a, each.b])
         if (side.skill !== null && !versions.has(side.player)) {
           const next = (seen.get(side.skill) ?? 0) + 1
