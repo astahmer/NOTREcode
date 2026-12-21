@@ -66,19 +66,18 @@ describe('notre join <invite link>', () => {
       const { caller, calls } = recording({
         'runtime.info': runtime(['threads', 'plugin-manager']),
         'sharing.status': { on: false },
-        'sharing.start': { files: [], generation },
-        'plugins.enable': { id: 'team', files: [], generation },
+        // M61: one Share for the join turns federation and the team plugin on, recorded so back to solo turns them off.
+        'sharing.start': { files: [], generation, joined: ['federation', 'team'] },
         'team.join': joined,
         'team.pick': {},
       })
       yield* join(caller, `  ${invite} `)
       assert.deepStrictEqual(
         calls.map(call => call.operation),
-        ['runtime.info', 'sharing.status', 'sharing.start', 'plugins.enable', 'plugins.enable', 'team.join', 'team.pick'],
+        ['runtime.info', 'sharing.status', 'sharing.start', 'team.join', 'team.pick'],
       )
-      assert.deepStrictEqual(calls[3]?.input, { id: 'federation' })
-      assert.deepStrictEqual(calls[4]?.input, { id: 'team' })
-      assert.deepStrictEqual(calls[5]?.input, { url: 'https://owner.example:7777', code: 'mt_abc123' })
+      assert.deepStrictEqual(calls[2]?.input, { join: true })
+      assert.deepStrictEqual(calls[3]?.input, { url: 'https://owner.example:7777', code: 'mt_abc123' })
       assert.deepStrictEqual(lines, [
         `${joined.roster.team}\tAlpha`,
         '! Joined Alpha. Sharing is on. Federation and the Team plugin are on. `notre team list` shows it.',

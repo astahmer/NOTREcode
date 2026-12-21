@@ -20,7 +20,7 @@ const solo: SharingStatus = {
     { id: 'invites', name: 'Invitations', description: 'Invite a person to a thread.' },
   ],
   mode: 'solo',
-  profile: null,
+  profile: 'minimal',
   holds: [],
 }
 
@@ -98,7 +98,11 @@ describe('Settings › Sharing', () => {
       const s = yield* HtmlScene.make(sharingSettingsComponent, {})
       s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: team }))
         .expect(part('solo-note'))
-        .toHaveText('Back to solo turns off what sharing turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.')
+        .toHaveText(
+          'Back to solo turns off what sharing, the team profile and a team join turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.',
+        )
+        .expect(part('profile'))
+        .toHaveText('Profile: team')
         .click(part('stop'))
         .expectExact(SwitchToSolo.make())
         .expect(part('stop'))
@@ -109,6 +113,9 @@ describe('Settings › Sharing', () => {
         )
         .expect(part('summary'))
         .toHaveText('Solo: sharing is turned off for this installation')
+        // M61: the way back returns to the solo set, which has a name.
+        .expect(part('profile'))
+        .toHaveText('Profile: minimal')
         .expect(part('stop'))
         .toBeAbsent()
         .expect(part('start'))
@@ -179,7 +186,7 @@ describe('Settings › Sharing', () => {
         .expect(Locator.inside(Locator.attr('data-sharing-set', 'solo'), Locator.tag('li')))
         .toHaveCount(2)
         .expect(Locator.attr('id', 'sharing-set-solo'))
-        .toHaveText('Solo leaves off')
+        .toHaveText('Solo (minimal) leaves off')
         .expect(Locator.inside(Locator.attr('data-sharing-set', 'solo'), Locator.attr('data-yours', 'on')))
         .toHaveText('Comments, stays on: you switched it on')
         .expect(Locator.attr('id', 'sharing-set-team'))

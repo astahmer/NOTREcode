@@ -259,7 +259,8 @@ describe('sharing: the team profile and back to solo', () => {
             )
             assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in config.json' }])
             assert.includeMembers([...(stopped.generation?.removed ?? [])], ['members', 'invites', 'presence', 'multiplayer'])
-            assert.deepStrictEqual([stopped.status.on, stopped.status.mode, stopped.status.profile], [false, 'solo', null])
+            // M61: the solo set has a name, `minimal`, so the way back says which profile it returns to.
+            assert.deepStrictEqual([stopped.status.on, stopped.status.mode, stopped.status.profile], [false, 'solo', 'minimal'])
             assert.strictEqual(stopped.status.summary, 'Solo: sharing is turned off for this installation')
             const now = yield* loaded
             for (const id of ['members', 'invites', 'presence', 'multiplayer']) assert.notInclude(now, id, `${id} unloads live`)
@@ -274,6 +275,96 @@ describe('sharing: the team profile and back to solo', () => {
         })
         const written = yield* readConfig(path.join(dirs.home, 'config.json'))
         assert.deepStrictEqual(written, { sharing: false, plugins: { builtin: { comments: { enabled: true } } } }, 'what --team wrote is undone, and only that')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  // M61 (D148): Join turns on federation and the team plugin as well as sharing, and records them beside the team profile's
+  // set, so the way back turns them off like what the profile turned on, while a switch the person wrote stays theirs.
+  it.live(
+    'sharing.start with join turns on sharing, federation and the team plugin, recorded as the join’s; sharing.stop turns them off and keeps the person’s own',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const solo = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual([solo.mode, solo.profile], ['solo', 'minimal'], 'a home that never set a profile is on minimal')
+            yield* kernel.invokeEncoded('plugins.enable', { id: 'comments' }).pipe(owner)
+
+            const started = yield* kernel.invoke(sharingStart, { join: true })
+            assert.deepStrictEqual(
+              started.files.map(each => each.change),
+              ['sharing = true', 'plugins.builtin.federation.enabled = true (for the join)', 'plugins.builtin.team.enabled = true (for the join)'],
+            )
+            assert.deepStrictEqual(started.joined, ['federation', 'team'])
+            assert.includeMembers([...(yield* loaded)], ['federation', 'team', 'members', 'comments'])
+            const soloSet = (started.status.sets ?? []).find(each => each.profile === 'solo')
+            assert.strictEqual(soloSet?.plugins.find(each => each.id === 'team')?.yours, undefined, 'a join switch is not the person’s own')
+            assert.strictEqual(soloSet?.plugins.find(each => each.id === 'comments')?.yours, 'on')
+
+            const again = yield* kernel.invoke(sharingStart, { join: true })
+            assert.deepStrictEqual([again.files, again.generation, again.joined], [[], null, []], 'a second join writes and reloads nothing')
+          }),
+        })
+        assert.deepStrictEqual(yield* readConfig(installation), {
+          plugins: { builtin: { comments: { enabled: true }, federation: { enabled: true }, team: { enabled: true } } },
+          sharing: true,
+          profile: { joined: ['federation', 'team'] },
+        })
+
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual(
+              stopped.files.map(each => each.change),
+              [
+                'sharing = false',
+                'plugins.builtin.federation.enabled removed (the join turned it on)',
+                'plugins.builtin.team.enabled removed (the join turned it on)',
+              ],
+            )
+            assert.deepStrictEqual(stopped.kept, [{ id: 'comments', label: 'comments stays on: you switched it on in config.json' }])
+            assert.deepStrictEqual([stopped.status.mode, stopped.status.profile], ['solo', 'minimal'])
+            const now = yield* loaded
+            for (const id of ['federation', 'team', 'members']) assert.notInclude(now, id, `${id} unloads live`)
+            assert.include(now, 'comments', 'the switch the person turned on stays on')
+          }),
+        })
+        assert.deepStrictEqual(yield* readConfig(installation), { plugins: { builtin: { comments: { enabled: true } } }, sharing: false })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'a join switch the person later sets with plugins.enable becomes theirs, and the way back keeps it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const installation = path.join(dirs.home, 'config.json')
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(sharingStart, { join: true })
+            yield* kernel.invokeEncoded('plugins.enable', { id: 'federation' }).pipe(owner)
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual(
+              stopped.files.map(each => each.change),
+              ['sharing = false', 'plugins.builtin.team.enabled removed (the join turned it on)'],
+            )
+            assert.include(yield* loaded, 'federation')
+            assert.notInclude(yield* loaded, 'team')
+          }),
+        })
+        assert.deepStrictEqual(yield* readConfig(installation), { sharing: false, plugins: { builtin: { federation: { enabled: true } } } })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

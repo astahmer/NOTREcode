@@ -15,6 +15,14 @@ import type { BuiltinPlugin } from './builtins.ts'
 export const teamBuiltins = ['web-auth', 'members', 'invites', 'comments', 'presence', 'multiplayer'] as const
 
 /**
+ * What joining a teammate's team turns on beyond sharing (multiplayer M61, D148): federation, which signs with the
+ * installation key, and the team plugin, which requires it. Join writes these as switches, since a profile cannot be
+ * layered over a default the person chose, and records them in the installation file's `profile.joined` beside the team
+ * profile's default, so the way back to solo turns them off like the profile's set and never a switch the person wrote.
+ */
+export const joinBuiltins = ['federation', 'team'] as const
+
+/**
  * Each sharing mode's plugin set, declared here once (multiplayer M55, D136): `team` is what the team profile turns on
  * that a fresh solo home does not already load, `solo` what a solo home leaves off, every built-in the catalog flags
  * `people` (D95). Sign-in (`web-auth`) and agent mail serve one person too, so they are in neither (D137): the team

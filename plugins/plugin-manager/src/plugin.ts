@@ -260,6 +260,8 @@ const exposures = exposeTools({
         _tag: 'Text' as const,
         lines: [
           '{summary}',
+          // The profile by name (M61): a solo home that selected none is on `minimal`, the solo set's name.
+          { when: '{profile}', lines: ['profile: {profile}'] },
           { each: 'adds', lines: ['  + {name} ({id})'] },
           { when: '{adds|join:, }', lines: ['`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer'] },
           { each: 'holds', lines: ['  still shared: {label}'] },
@@ -267,7 +269,7 @@ const exposures = exposeTools({
           {
             each: 'sets',
             where: { field: 'profile', equals: 'solo' },
-            lines: ['solo leaves off:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:on= stays on by your own switch}'] }],
+            lines: ['solo (minimal) leaves off:', { each: 'plugins', lines: ['  {name} ({id}){yours|map:on= stays on by your own switch}'] }],
           },
           {
             each: 'sets',
@@ -282,7 +284,11 @@ const exposures = exposeTools({
       operation: sharingStart.id,
       render: {
         _tag: 'Text' as const,
-        lines: [{ each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] }, '{status.summary}'],
+        lines: [
+          { each: 'files', empty: 'Sharing was already on: nothing written', lines: ['wrote {file}: {change}'] },
+          '{status.summary}',
+          { when: '{status.profile}', lines: ['profile: {status.profile}'] },
+        ],
       },
     },
     // `notre sharing stop`: back to solo, or the refusal with each thing still shared (the error's message and hint).
@@ -295,6 +301,8 @@ const exposures = exposeTools({
           { each: 'files', empty: 'Already solo: nothing written', lines: ['wrote {file}: {change}'] },
           { each: 'kept', lines: ['kept: {label}'] },
           '{status.summary}',
+          // Back to the solo set, by its name (M61): `minimal` unless the person selected another profile.
+          { when: '{status.profile}', lines: ['profile: {status.profile}'] },
         ],
       },
     },

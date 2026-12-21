@@ -5,7 +5,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Sharing · this installation · 15 ─────────────────────────────────────────────────────┐              │
-│              │ › ○ Solo            Solo: only you use this installation                               │              │
+│              │ › ○ Solo            Solo: only you use this installation · profile minimal             │              │
 │              │   Share             Sign-in links, presence and comments for the people you invite     │              │
 │              │   Share with a team The team profile: members, invitations, comments, presence and mu… │              │
 │              │   Share links       solo leaves it off                                                 │              │

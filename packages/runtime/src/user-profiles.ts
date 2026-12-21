@@ -73,7 +73,11 @@ export class ProfileOverlayIncomplete extends Schema.TaggedError<ProfileOverlayI
 export const UserProfileFailure = Schema.Union([UserProfileProblem, ProfileCycle, ProfileMissing, ProfileVersionUnsupported, ProfileOverlayIncomplete])
 export type UserProfileFailure = typeof UserProfileFailure.Type
 
-/** Built-in profiles every installation has; their names are reserved. */
+/**
+ * Built-in profiles every installation has; their names are reserved. `minimal` is also the solo set's name (multiplayer
+ * M61): `sharing.status` says it for a solo home that selected no profile, and `sharing.stop` returns there, without
+ * writing it, so an installation that never chose a profile reads the same file as before.
+ */
 const minimal: UserProfileFile = {
   format: 'notrecode.profile',
   version: 1,
