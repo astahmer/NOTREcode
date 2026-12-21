@@ -22,6 +22,7 @@ import {
   type InviteTarget,
   invitesAdmit,
   invitesApprove,
+  invitesAskLink,
   invitesAudit,
   invitesCode,
   invitesPhoneLink,
@@ -32,6 +33,7 @@ import {
   invitesLink,
   invitesList,
   invitesPending,
+  invitesRelayAsked,
   invitesRelayGuest,
   invitesRemoveGuest,
   invitesReset,
@@ -219,6 +221,37 @@ const decodeRefusal = Schema.decodeUnknownOption(
   ]),
 )
 const decodePairingLink = Schema.decodeUnknownOption(Schema.Struct({ link: Schema.String, expiresAt: Schema.Number }))
+/**
+ * M58: what `devices.asks` answers about the phones asking for a thread through the relay with no invitation: the
+ * fields Share's waiting row and the decision need, nothing of the phone's key.
+ */
+const RelayAsks = Schema.Struct({
+  asks: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      thread: Schema.String,
+      role: Schema.Literals(['viewer', 'commenter']),
+      name: Schema.String,
+      code: Schema.String,
+      status: Schema.String,
+      createdAt: Schema.Number,
+      expiresAt: Schema.Number,
+    }),
+  ),
+})
+const decodeRelayAsks = Schema.decodeUnknownOption(RelayAsks)
+type RelayAsk = (typeof RelayAsks.Type.asks)[number]
+const decodeAskThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String, open: Schema.Boolean, link: Schema.NullOr(Schema.String) }))
+const decodeAskDecided = Schema.decodeUnknownOption(Schema.Struct({ ask: Schema.NullOr(Schema.Struct({ id: Schema.String })) }))
+/** The verb a phone's request names, as the sign-in page's request reads ("asks to view"). */
+const askVerbOf = (role: 'viewer' | 'commenter') => (role === 'viewer' ? 'view' : 'comment on')
+/** How Share and the inbox name a phone asking through the relay: no browser summary exists for it. */
+const askDeviceOf = (ask: RelayAsk) => `Phone · relay · asks to ${ask.role === 'viewer' ? 'view' : 'comment'}`
+/**
+ * How long the phone an approved request binds lasts (D122): the guest phone's 7 days, and the one-person invitation it
+ * joins as ends with it, so Share lists it exactly as long as it can reach the thread.
+ */
+const askGuestDays = 7
 const isUnknownOperation = (error: unknown) =>
   Option.match(decodeResolution(error), { onNone: () => false, onSome: value => value.kind === 'UnknownOperation' })
 
@@ -394,14 +427,14 @@ const exposures = exposeTools({
       operation: invitesApprove.id,
       title: 'Let a waiting guest in',
       cli: { path: ['invites', 'approve'], positional: ['code'] },
-      render: { _tag: 'Text', lines: ['let in {matchCode} on thread {thread} ({invite})'] },
+      render: { _tag: 'Text', lines: ['let in {matchCode} on thread {thread}[[ ({invite})]]'] },
     },
     {
       _tag: 'Tool',
       operation: invitesDeny.id,
       title: 'Turn a waiting guest away',
       cli: { path: ['invites', 'deny'], positional: ['code'] },
-      render: { _tag: 'Text', lines: ['turned away {matchCode} on thread {thread} ({invite})'] },
+      render: { _tag: 'Text', lines: ['turned away {matchCode} on thread {thread}[[ ({invite})]]'] },
     },
     {
       _tag: 'Tool',
@@ -430,6 +463,25 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: invitesRelayGuest.id,
       reason: 'invite plumbing: the relay asks which guest a phone paired from a named invitation speaks for; in-process only, never a tool',
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesAskLink.id,
+      title: 'Let phones ask for a thread',
+      cli: { positional: ['thread'] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '[[{link}]]',
+          '[[{open|no:closed: phones asking for this thread are refused}]]',
+          '[[{link|present:Phones that open it ask to view or comment; compare their two words, then approve in the inbox or with notre invites approve <words>.}]]',
+        ],
+      },
+    },
+    {
+      _tag: 'Internal',
+      operation: invitesRelayAsked.id,
+      reason: 'invite plumbing: the relay raises a phone asking for a thread to whoever opened it to requests; in-process only, never a tool',
     },
     {
       _tag: 'Internal',
@@ -707,6 +759,21 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (Option.isNone(decoded)) return yield* storage('devices.invited returned an unexpected answer')
 
           return decoded.value.devices
+        })
+
+      /** M58: the phones asking through the relay, waiting on these threads (or the one by `id`); none while the relay is not loaded. */
+      const relayAsks = (input: { readonly threads?: ReadonlyArray<string>; readonly id?: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('devices.asks', input).pipe(
+            Effect.map(Option.some),
+            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+          )
+          if (Option.isNone(output)) return []
+          const decoded = decodeRelayAsks(output.value)
+          if (Option.isNone(decoded)) return yield* storage('devices.asks returned an unexpected answer')
+
+          return decoded.value.asks
         })
 
       /** A relay device the sharer let in counts as its guest having joined, like a browser session on the link. */
@@ -1223,7 +1290,18 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             return [request]
           })
 
-          return { thread: input.thread, pending: [...waiting, ...phones] }
+          // M58: a phone asking for this thread from its relay link, with no invitation yet: it gets one when approved.
+          const asks = (yield* relayAsks({ threads: [input.thread] })).map((ask): JoinRequest => ({
+            id: ask.id,
+            invite: '',
+            name: ask.name,
+            matchCode: ask.code,
+            device: askDeviceOf(ask),
+            createdAt: ask.createdAt,
+            expiresAt: ask.expiresAt,
+          }))
+
+          return { thread: input.thread, pending: [...waiting, ...phones, ...asks] }
         })
 
       /** In-process, as the kind's registered producer: the center accepts `invites.join-request` from nobody else. */
@@ -1278,6 +1356,132 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return { invite: row.id, thread: row.thread, matchCode: device.sas, decision: input.decision }
         })
 
+      /**
+       * M58: the same decision for a phone asking through the relay, matched by its request id (Share's button and the
+       * inbox's) or its two words as typed. Approving admits it as the one guest of a new invitation to that thread for the
+       * role it asked (as the sign-in page's request is, D92), then binds the phone to that guest; denying turns it down.
+       * `undefined` when no such phone waits, so the browsers on the links are tried next.
+       */
+      const decideAsk = (input: { readonly decision: 'approve' | 'deny'; readonly code: string }) =>
+        Effect.gen(function* () {
+          const ask = (yield* relayAsks({})).find(each => each.id === input.code || each.code === input.code.toLowerCase())
+          if (ask === undefined) return undefined
+          yield* requireManage(ask.thread).pipe(Effect.catch(() => notWaiting(input.code)))
+          const kernel = yield* Kernel
+          const at = yield* now
+          const relayFailed = (error: unknown) =>
+            storage(`the phone asking with ${ask.code} was not ${input.decision === 'approve' ? 'let in' : 'turned away'}: ${messageOf(error)}`)
+          if (input.decision === 'deny') {
+            yield* kernel.invokeEncoded('devices.askDecide', { _tag: 'Deny', id: ask.id }).pipe(Effect.mapError(relayFailed))
+            yield* closeJoin(ask.id, at)
+            return { invite: '', thread: ask.thread, matchCode: ask.code, decision: input.decision }
+          }
+          const expiresAt = at + askGuestDays * 86_400_000
+          const admitted = yield* admit({ thread: ask.thread, role: ask.role, name: ask.name, expiresAt })
+          const bound = yield* kernel
+            .invokeEncoded('devices.askDecide', {
+              _tag: 'Approve',
+              id: ask.id,
+              guest: admitted.participant,
+              invite: admitted.invite,
+              label: ask.name,
+              expiresBy: expiresAt,
+            })
+            .pipe(
+              Effect.map(output => Option.exists(decodeAskDecided(output), each => each.ask !== null)),
+              Effect.orElseSucceed(() => false),
+            )
+          if (!bound) {
+            // The phone left or ran out between the read and the approval: the invitation made for it must not stay behind.
+            yield* revoke({ id: admitted.invite, confirm: true }).pipe(
+              Effect.catchCause(cause => Effect.logWarning('invites: an invitation made for a phone that left stays until revoked', { cause: String(cause) })),
+            )
+            yield* closeJoin(ask.id, at)
+            return yield* notWaiting(input.code)
+          }
+          yield* closeJoin(ask.id, at)
+
+          return { invite: admitted.invite, thread: ask.thread, matchCode: ask.code, decision: input.decision }
+        })
+
+      /** M58: opens or closes one thread to phones asking through the relay, for a caller who may manage it. */
+      const askLink = (input: typeof invitesAskLink.input.Type) =>
+        Effect.gen(function* () {
+          yield* requireManage(input.thread)
+          const invocation = yield* CurrentInvocation
+          const kernel = yield* Kernel
+          const output = yield* kernel
+            .invokeEncoded('devices.askThread', { thread: input.thread, by: invocation.participant.id, open: input.close !== true })
+            .pipe(
+              Effect.catch(error => {
+                if (isUnknownOperation(error))
+                  return Effect.fail(
+                    invalid(
+                      'phones ask through the relay, which is not loaded here',
+                      'Enable it with `notre plugins enable relay` and set relay.url and relay.appUrl, or invite the person from Share instead.',
+                    ),
+                  )
+                const refusal = decodeRefusal(error)
+                if (Option.isNone(refusal)) return Effect.fail(storage(messageOf(error)))
+                const reason = 'error' in refusal.value ? refusal.value.error : refusal.value
+                return Effect.fail(invalid(reason.message, reason.hint))
+              }),
+            )
+          const decoded = decodeAskThread(output)
+          if (Option.isNone(decoded)) return yield* storage('devices.askThread returned an unexpected answer')
+
+          return decoded.value
+        })
+
+      /**
+       * M58: a phone asks through the relay for a thread someone opened to requests; they hear of it like a browser on
+       * their link (D66, D133), one Needs action row naming the thread by its title, the two words, Approve and Deny.
+       */
+      const relayAsked = (input: typeof invitesRelayAsked.input.Type) =>
+        Effect.gen(function* () {
+          // The thread stays open after its opener lost manage on it (unshared, or sharing turned off): a request raised to
+          // them would leak the phone's name and words to someone who can no longer decide it, and wait for nobody. Refused
+          // here, the relay ends it and the phone reads the same closed link as a thread nobody opened.
+          yield* requireManage(input.thread).pipe(
+            withInvocation({
+              participant: { id: input.openedBy, kind: 'human' },
+              scope: { thread: input.thread },
+              correlationId: inviteJoinDedupeKey(input.id),
+            }),
+            Effect.provideService(CallerGrant, undefined),
+          )
+          const at = yield* now
+          const title = yield* titleAs(input.openedBy, input.thread, input.id)
+          // A notification title holds 200 characters: a long thread title gives way, the two words never do.
+          const thread = title === null ? `thread ${input.thread}` : `“${title.length > 100 ? `${title.slice(0, 99)}…` : title}”`
+          const verb = askVerbOf(input.role)
+          const decideBy = `Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`.`
+          const receipt = yield* asProducer(
+            NotificationKinds.publish({
+              kind: inviteJoinRequestKind,
+              payload: { name: input.name, matchCode: input.matchCode, device: 'Phone · relay', thread: input.thread },
+              audience: { _tag: 'Participant', participant: input.openedBy },
+              eventId: inviteJoinDedupeKey(input.id),
+              dedupeKey: inviteJoinDedupeKey(input.id),
+              subject: { kind: inviteJoinRequestKind.id, id: input.id, label: input.matchCode },
+              title: `${input.name} asks to ${verb} ${thread} · ${input.matchCode}`,
+              body: `${input.name} opened the thread’s phone link and asks to ${verb} ${thread}. Check the phone shows ${input.matchCode}. ${decideBy} The request expires in five minutes.`,
+              actions: inviteJoinActions,
+              occurredAt: at,
+              expiresAt: input.expiresAt,
+            }),
+            input.id,
+          )
+          if (receipt._tag === 'Failed') {
+            yield* Effect.logDebug('invites: the asking phone was not raised; it still shows in Share and `notre invites pending`', {
+              message: receipt.message,
+            })
+            return { notified: false }
+          }
+
+          return { notified: true }
+        })
+
       /** D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks. */
       const relayGuest = (input: typeof invitesRelayGuest.input.Type) =>
         Effect.gen(function* () {
@@ -1322,6 +1526,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const rows = yield* store.livePeople(at)
           const phone = yield* decideRelay({ decision, code, rows })
           if (phone !== undefined) return phone
+          const asking = yield* decideAsk({ decision, code })
+          if (asking !== undefined) return asking
           const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
           const requests = yield* guestRequests([...byPrefix.keys()])
           const match = requests.find(request => request.id === code.toUpperCase() || request.matchCode === code.toLowerCase())
@@ -1366,13 +1572,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
        * as the sharer, since the caller is the waiting guest or the relay, who may not read it yet. Null when the thread is
        * gone, unreadable, or threads is off; the row then names the id.
        */
-      const sharerTitleOf = (row: StoredInvite) =>
-        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('threads.get', { thread: row.thread })).pipe(
+      const sharerTitleOf = (row: StoredInvite) => titleAs(row.created_by, row.thread, row.id)
+
+      /** A thread's title as `reader` reads it (D133, M58); null when gone, unreadable or threads is off. */
+      const titleAs = (reader: string, thread: string, about: string) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('threads.get', { thread })).pipe(
           Effect.map(output => Option.getOrNull(Option.map(decodeThreadTitle(output), found => found.title))),
           withInvocation({
-            participant: { id: row.created_by, kind: 'human' },
-            scope: { thread: row.thread },
-            correlationId: `invite-title:${row.id}`.slice(0, 200),
+            participant: { id: reader, kind: 'human' },
+            scope: { thread },
+            correlationId: `invite-title:${about}`.slice(0, 200),
           }),
           Effect.provideService(CallerGrant, undefined),
           Effect.orElseSucceed(() => null),
@@ -1495,6 +1704,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         }),
         contribute(invitesAdmit).impl({ name: 'invites', strength: 'default', run: admit }),
         contribute(invitesRelayGuest).impl({ name: 'invites', strength: 'default', run: relayGuest }),
+        contribute(invitesAskLink).impl({ name: 'invites', strength: 'default', run: askLink }),
+        contribute(invitesRelayAsked).impl({ name: 'invites', strength: 'default', run: relayAsked }),
         whenLoaded(contribute(threadsShare).admit({ name: 'guest-role-caps', guard: guardShare })),
         whenLoaded(exposures),
       ]

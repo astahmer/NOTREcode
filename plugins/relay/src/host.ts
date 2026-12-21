@@ -8,7 +8,7 @@ import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
 import { type Carrier, CarrierClosed, type CarrierPath, CarrierMalformed, CarrierWriteFailed, type DirectCarrier, type DirectReach } from './carrier.ts'
-import { acceptClient, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession, sasOf } from './channel.ts'
+import { acceptClient, askCodeOf, Bytes, channelError, ClientAuth, ChannelMessages, HostAuth, type SecureSession, sasOf } from './channel.ts'
 import { PortalRecordTooLarge, portalRecordBytes, RelayPortals, type PortalChannel } from './config.ts'
 import type { Device, RelayEvent } from './contracts.ts'
 import { type PeerApp, serveHttpTunnel } from './peer.ts'
@@ -16,7 +16,7 @@ import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendez
 import { defaultLinkPacing, defaultPortalPacing, makeRelayPacer, type RelayPacer, type RelayPacing } from './pace.ts'
 import type { DeviceStore } from './store.ts'
 import { deviceGuest, deviceRefusal } from './store.ts'
-import { waitingRefusal } from './refusals.ts'
+import { askRefusals, waitingRefusal } from './refusals.ts'
 
 /** Close codes the installation sends a device through the relay. */
 export const HostCloseCodes = {
@@ -78,6 +78,24 @@ export interface RelayHostOptions {
   readonly portalPacing?: RelayPacing | undefined
   /** The portal pacer this connection holds; created per relay connection, absent over a direct carrier. */
   readonly portalPacer?: RelayPacer | undefined
+  /** Where a phone asking for a thread (M58) is raised and let go; absent refuses every such phone as a closed thread. */
+  readonly asks?: AskDoor | undefined
+}
+
+/**
+ * M58: the installation's side of a phone asking to view or comment on one thread. `raise` parks the request and tells
+ * whoever opened the thread to requests, or answers why not; `ended` closes what `raise` told them once the request ends
+ * without an approval (turned down, out of time, or the phone hung up). The plugin owns both; the host only waits.
+ */
+export interface AskDoor {
+  readonly raise: (ask: {
+    readonly thread: string
+    readonly role: 'viewer' | 'commenter'
+    readonly name: string
+    readonly did: string
+    readonly code: string
+  }) => Effect.Effect<{ readonly _tag: 'Parked'; readonly id: string } | { readonly _tag: 'Refused'; readonly reason: string }>
+  readonly ended: (id: string) => Effect.Effect<void>
 }
 
 /** The relay socket answered something other than the handshake the installation sent; `attempt` retries it. */
@@ -331,6 +349,61 @@ const serveDevice = (
         code: HostCloseCodes.paired,
         reason: 'paired; reconnect with the device credentials',
         hint: 'Nothing to do: the device reconnects in resume mode with the token it just received.',
+      })
+    }
+
+    if (auth._tag === 'Ask') {
+      // M58: no door and no secret, like a `code` joiner; the thread came inside the channel. Nothing exists for this phone
+      // until the person who shares the thread approves, and the approval is what creates its device.
+      if (accepted.mode !== 'request' || accepted.pairing !== undefined) return yield* refused('an Ask needs a request-mode handshake with no door')
+      const turnedAway = (reason: string) =>
+        Effect.andThen(
+          answer({ _tag: 'Refused', reason }),
+          new DeviceClosed({
+            code: HostCloseCodes.refused,
+            reason: 'request not approved',
+            hint: 'Ask the person who shares the thread for a new link, or ask again from the same one.',
+          }),
+        )
+      const door = options.asks
+      if (door === undefined) return yield* turnedAway(askRefusals.closed)
+      const raised = yield* door.raise({
+        thread: auth.thread,
+        role: auth.role,
+        name: auth.name,
+        did: auth.device,
+        code: yield* askCodeOf(session.transcriptHash),
+      })
+      if (raised._tag === 'Refused') return yield* turnedAway(raised.reason)
+      const decided = options.store.ask(raised.id).pipe(
+        Effect.repeat({
+          until: row => row === undefined || row.status !== 'pending',
+          schedule: Schedule.spaced(options.requestDecisionCheck ?? Duration.seconds(1)),
+        }),
+        Effect.mapError(error => refused(error.message)),
+      )
+      // The phone reading nothing until the answer, any record or a close means it left: its request stops waiting.
+      const hungUp = Effect.forever(next).pipe(Effect.catch(() => Effect.succeed('gone' as const)))
+      const outcome = yield* Effect.raceFirst(decided, hungUp).pipe(
+        Effect.onInterrupt(() => options.store.endAsk(raised.id, 'gone').pipe(Effect.andThen(door.ended(raised.id)), Effect.ignore)),
+      )
+      if (outcome === 'gone' || outcome === undefined || outcome.status !== 'allowed') {
+        const status = outcome === 'gone' ? 'gone' : outcome?.status === 'refused' ? 'refused' : 'expired'
+        yield* options.store.endAsk(raised.id, status).pipe(Effect.ignore({ log: 'Debug' }))
+        yield* door.ended(raised.id)
+        if (status === 'gone')
+          return yield* new DeviceClosed({ code: 1000, reason: 'request left', hint: 'Nothing to do: the phone closed its page before an answer.' })
+        return yield* turnedAway(status === 'refused' ? askRefusals.denied : askRefusals.expired)
+      }
+      const handed = yield* options.store.handOverAskToken(raised.id).pipe(Effect.mapError(error => refused(error.message)))
+      if (handed === undefined) return yield* turnedAway(askRefusals.denied)
+      yield* answer({ _tag: 'Paired', deviceId: handed.deviceId, token: handed.token, installation: options.identity.did, sas })
+      const device = yield* options.store.byId(handed.deviceId)
+      if (options.paired !== undefined && device !== undefined) yield* options.paired(device, options.carrier.path)
+      return yield* new DeviceClosed({
+        code: HostCloseCodes.paired,
+        reason: 'paired; reconnect with the device credentials',
+        hint: 'Nothing to do: the phone reconnects in resume mode with the token it just received.',
       })
     }
 

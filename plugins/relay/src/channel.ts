@@ -1,4 +1,5 @@
 import { canonicalJson, KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
+import { wordCodeOf } from '@notrecode/web-auth/match-words'
 import { Effect, Layer, Result, Schema, Semaphore } from 'effect'
 import { Aead, Digest, Kdf, KeyAgreement, SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -50,6 +51,18 @@ export const sasOf = Effect.fn('relay match code')(function* (transcriptHash: st
   const raw = yield* Effect.orDie(digest.digest(Digest.sha256, utf8.encode(`${protocolId} sas${transcriptHash}`)))
 
   return `${base32Of(raw, 0)}-${base32Of(raw, 4)}`
+})
+
+/**
+ * M58: the two words a phone asking for a thread and the person deciding compare, the same kind of code the served
+ * sign-in page shows (`wordCodeOf`). Derived from this session's transcript like the 8-character match code, under its
+ * own label, so a hub that terminates two handshakes makes the two screens read two different pairs of words. Never sent.
+ */
+export const askCodeOf = Effect.fn('relay ask code')(function* (transcriptHash: string) {
+  const digest = yield* Digest.Digest
+  const raw = yield* Effect.orDie(digest.digest(Digest.sha256, utf8.encode(`${protocolId} ask${transcriptHash}`)))
+
+  return wordCodeOf(raw)
 })
 
 /** The crypto every side of the channel needs, all on WebCrypto, so the same code runs in Node, workerd and a browser. */
@@ -377,6 +390,17 @@ export const ClientAuth = Schema.Union([
   Schema.TaggedStruct('Pair', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
   /** Request mode: the device asks at a door, shows the code its handshake fixed, and waits for the owner's decision. */
   Schema.TaggedStruct('Request', { device: Schema.String, name: Schema.String.check(Schema.isMaxLength(80)), sig: Schema.String }),
+  /**
+   * M58, request mode with no door: a phone with no invitation asks to view or comment on one thread. The thread rides
+   * here, inside the encrypted channel, so the hub never learns it; the person who shares the thread decides.
+   */
+  Schema.TaggedStruct('Ask', {
+    device: Schema.String,
+    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+    sig: Schema.String,
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+    role: Schema.Literals(['viewer', 'commenter']),
+  }),
   /** `channel: 'http'` asks for the peer app (an installation peer) instead of transport frames; `'portal'` asks for one
    * portal's raw records, served by the portals plugin's multiplexer. */
   Schema.TaggedStruct('Resume', {

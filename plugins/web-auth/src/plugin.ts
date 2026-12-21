@@ -44,7 +44,7 @@ import {
 } from './contracts.ts'
 import { resolveWebAuthOptions, WebAuthOptions, type WebAuthOptions as WebAuthSettings } from './settings.ts'
 import { WebSessions } from './resolver.ts'
-import { matchWords } from './match-words.ts'
+import { wordCodeOf as wordCode } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
 import { deviceOf } from './device.ts'
 import { makeGuestJoinStore } from './guest-joins.ts'
@@ -107,15 +107,6 @@ const failure = (message: string, hint: string) => new WebFailure({ message, hin
 /** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
 const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-/**
- * The two words the owner and the browser compare before approving. Not a secret: approval is the owner's explicit act,
- * the browser's request id never leaves that browser, and a code two pending requests share is refused as ambiguous.
- * Three random bytes give 24 bits; the top 22 pick two of the 2048 words without modulo bias.
- */
-const wordCode = (bytes: Uint8Array): string => {
-  const bits = ((bytes[0] ?? 0) << 16) | ((bytes[1] ?? 0) << 8) | (bytes[2] ?? 0)
-  return [matchWords[(bits >>> 13) & 0x7ff], matchWords[(bits >>> 2) & 0x7ff]].join('-')
-}
 const accessCode = (bytes: Uint8Array): string => {
   const chars = [...bytes].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0')
   return `${chars.slice(0, 5).join('')}-${chars.slice(5).join('')}`

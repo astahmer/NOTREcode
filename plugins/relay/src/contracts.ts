@@ -299,6 +299,64 @@ export const devicesRevokeInvited = defineOperation({
   error: RelayFailure,
 })
 
+/**
+ * M58: one phone's request for a thread, asked from that thread's relay link with no invitation. The two words are the
+ * code both screens show; the request id is never sent to the phone.
+ */
+export const RelayAsk = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  role: Schema.Literals(['viewer', 'commenter']),
+  /** The name the person typed on the phone. */
+  name: Schema.String,
+  code: Schema.String,
+  status: Schema.Literals(['pending', 'allowed', 'refused', 'expired', 'gone']),
+  createdAt: Schema.Number,
+  expiresAt: Schema.Number,
+})
+export type RelayAsk = typeof RelayAsk.Type
+
+/**
+ * M58: opens one thread to phones asking through the relay, or closes it, for the invites plugin's `invites.askLink`
+ * (which checks the caller may manage the thread). Opening answers the thread's relay link. In-process only.
+ */
+export const devicesAskThread = defineOperation({
+  id: 'devices.askThread',
+  kind: 'mutation',
+  description:
+    'Internal: opens this thread to phones asking through the relay (remembering who opened it) and returns its relay link, or closes it again. Closing is idempotent.',
+  input: Schema.Struct({ thread: Schema.String, by: Schema.String, open: Schema.Boolean }),
+  output: Schema.Struct({ thread: Schema.String, open: Schema.Boolean, link: Schema.NullOr(Schema.String) }),
+  error: RelayFailure,
+})
+
+/** M58: the phone requests still waiting, on these threads or everywhere, for Share and the decision. In-process only. */
+export const devicesAsks = defineOperation({
+  id: 'devices.asks',
+  kind: 'query',
+  description: 'Internal: the relay phone requests still waiting, oldest first, on these threads or everywhere; one by id whatever its state. Read-only.',
+  input: Schema.Struct({ threads: Schema.optionalKey(Schema.Array(Schema.String)), id: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({ asks: Schema.Array(RelayAsk) }),
+  error: RelayFailure,
+})
+
+/**
+ * M58: the decision on one waiting phone request, for the invites plugin once it checked the caller may manage the
+ * thread. Approve binds the phone to the invitation guest the invites plugin just admitted, under the guest ceiling and
+ * ending with that invitation (D122); deny turns it down. `ask` is null when the request no longer waits.
+ */
+export const devicesAskDecide = defineOperation({
+  id: 'devices.askDecide',
+  kind: 'mutation',
+  description: 'Internal: approves a waiting relay phone request as an invitation guest, or denies it. Returns the request as it ends.',
+  input: Schema.Union([
+    Schema.TaggedStruct('Approve', { id: Schema.String, guest: Schema.String, invite: Schema.String, label: Schema.String, expiresBy: Schema.Number }),
+    Schema.TaggedStruct('Deny', { id: Schema.String }),
+  ]),
+  output: Schema.Struct({ ask: Schema.NullOr(RelayAsk), device: Schema.NullOr(Device) }),
+  error: RelayFailure,
+})
+
 export const operations = [
   devicesPair,
   devicesList,
@@ -308,6 +366,9 @@ export const operations = [
   devicesSelf,
   devicesInvited,
   devicesRevokeInvited,
+  devicesAskThread,
+  devicesAsks,
+  devicesAskDecide,
   relayStatus,
   relayServe,
   relayPair,
