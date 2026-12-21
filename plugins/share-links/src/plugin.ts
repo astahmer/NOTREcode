@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { participantsGet } from '@notrecode/participants/contracts'
-import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
@@ -100,54 +100,57 @@ const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
   if (!oldest.done) map.delete(oldest.value)
 }
 
-const exposures = exposeTools({
-  name: 'share-links',
-  entries: [
-    {
-      _tag: 'Tool',
-      operation: shareLinksCreate.id,
-      cli: { positional: ['thread'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{path}', 'this link is shown once: copy it now.'] },
+/** How each share-links operation reaches the CLI and tools; exported so its renders are tested as data. */
+export const shareLinksExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: shareLinksCreate.id,
+    cli: { positional: ['thread'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['{path}', 'this link is shown once: copy it now.'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: shareLinksList.id,
+    cli: { flags: { includeInactive: 'all' }, capabilities: [] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'id', value: '{id}' },
+        { label: 'mode', value: '{mode}' },
+        { label: 'views', value: '{views}' },
+        { label: 'expires', value: '{expiresAt|time}' },
+      ],
+      empty: 'no share link.',
     },
-    {
-      _tag: 'Tool',
-      operation: shareLinksList.id,
-      cli: { flags: { includeInactive: 'all' }, capabilities: [] },
-      render: {
-        _tag: 'Table',
-        columns: [
-          { label: 'id', value: '{id}' },
-          { label: 'mode', value: '{mode}' },
-          { label: 'views', value: '{views}' },
-          { label: 'expires', value: '{expiresAt|time}' },
-        ],
-        empty: 'no share link.',
-      },
+  },
+  { _tag: 'Tool', operation: shareLinksRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
+  // `notre share-links reset <id> --yes` (M61): the old link stops at once, so it asks like revoke does.
+  {
+    _tag: 'Tool',
+    operation: shareLinksReset.id,
+    destructive: true,
+    cli: { positional: ['id'], capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: ['{path}', 'expires: {share.expiresAt|time|default:never}', 'the old link no longer opens; this one is shown once: copy it now.'],
     },
-    { _tag: 'Tool', operation: shareLinksRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
-    // `notre share-links reset <id> --yes` (M61): the old link stops at once, so it asks like revoke does.
-    {
-      _tag: 'Tool',
-      operation: shareLinksReset.id,
-      destructive: true,
-      cli: { positional: ['id'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{path}', 'expires: {share.expiresAt|time}', 'the old link no longer opens; this one is shown once: copy it now.'] },
-    },
-    {
-      _tag: 'Tool',
-      operation: shareLinksPreview.id,
-      cli: { positional: ['thread'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{secrets} secrets, {paths} paths hidden', 'publish: {policy.publish}'] },
-    },
-    { _tag: 'Tool', operation: shareLinksSummarize.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{text}'] } },
-    { _tag: 'Tool', operation: shareLinksDownload.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{filename}'] } },
-    {
-      _tag: 'Internal',
-      operation: shareLinksOpen.id,
-      reason: "the /share/ route's seam; the token is the credential, so it is not offered as a tool",
-    },
-  ],
-})
+  },
+  {
+    _tag: 'Tool',
+    operation: shareLinksPreview.id,
+    cli: { positional: ['thread'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['{secrets} secrets, {paths} paths hidden', 'publish: {policy.publish}'] },
+  },
+  { _tag: 'Tool', operation: shareLinksSummarize.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{text}'] } },
+  { _tag: 'Tool', operation: shareLinksDownload.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{filename}'] } },
+  {
+    _tag: 'Internal',
+    operation: shareLinksOpen.id,
+    reason: "the /share/ route's seam; the token is the credential, so it is not offered as a tool",
+  },
+]
+
+const exposures = exposeTools({ name: 'share-links', entries: shareLinksExposures })
 
 /**
  * Read-only public links to a thread (VISION §5.13). Off by default: publishing a thread is opt-in. A link stores only a
