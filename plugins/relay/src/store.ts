@@ -159,6 +159,13 @@ const maxAsksPerThread = 3
 /** Phones the whole installation holds waiting at once (M58), across every thread opened to requests. */
 const maxAsks = 20
 
+/**
+ * Requests one thread takes within one request lifetime (M58), whatever became of them. A phone that hangs up frees its
+ * waiting slot at once, so without this count a link held by a stranger could ask and hang up in a loop, and each turn
+ * would ring the sharer's bell, push and email again.
+ */
+const maxAsksStartedPerThread = 10
+
 /** How long a decided or abandoned request is kept for the phone still reading it, before the next request sweeps it. */
 const askKeptMs = 60 * 60 * 1_000
 
@@ -749,7 +756,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   /**
    * Parks one phone's request, or says why not: `closed` when the thread takes no requests (or does not exist: the store
    * cannot tell, and the phone must not either), `busy` when this phone already waits on it, the thread holds
-   * `maxAsksPerThread` waiting phones, or the installation `maxAsks`. With the request, who opened the thread.
+   * `maxAsksPerThread` waiting phones, the installation `maxAsks`, or the thread took `maxAsksStartedPerThread` requests
+   * within the last request lifetime. With the request, who opened the thread.
    */
   const createAsk = Effect.fn('relay ask create')(function* (options: {
     readonly thread: string
@@ -769,6 +777,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         const pending = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending'`.pipe(Effect.flatMap(decodeAsks))
         const onThread = pending.filter(row => row.thread === options.thread)
         if (onThread.some(row => row.did === options.did) || onThread.length >= maxAsksPerThread || pending.length >= maxAsks) return { _tag: 'Busy' } as const
+        const started = yield* sql`SELECT id FROM relay_asks WHERE thread = ${options.thread} AND created_at > ${now - options.ttlMs}`
+        if (started.length >= maxAsksStartedPerThread) return { _tag: 'Busy' } as const
         const id = yield* randomId('ask_', 9)
         const expiresAt = now + options.ttlMs
         yield* sql`INSERT INTO relay_asks (id, thread, role, did, name, code, status, created_at, expires_at) VALUES (${id}, ${options.thread}, ${options.role}, ${options.did}, ${options.name}, ${options.code}, 'pending', ${now}, ${expiresAt})`

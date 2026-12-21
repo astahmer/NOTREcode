@@ -335,4 +335,33 @@ describe('asking for a thread through the relay (M58)', () => {
       ),
     30_000,
   )
+
+  it.live(
+    'a link that keeps asking and hanging up stops raising rows once ten requests started on the thread within its five minutes',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+          // Each hang-up frees its slot, so without a count of the requests started the sharer's bell (and push) rang without end.
+          yield* Effect.forEach(
+            Array.from({ length: 10 }, (_, index) => index),
+            index =>
+              Effect.gen(function* () {
+                const phone = yield* ask({ link, role: 'viewer', name: `Spam ${String(index)}` })
+                yield* waitingIn(kernel, thread.id, 1)
+                yield* Fiber.interrupt(phone.fiber)
+                yield* waitingIn(kernel, thread.id, 0)
+              }),
+            { discard: true },
+          )
+          const raised = (yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length
+          const eleventh = yield* ask({ link, role: 'viewer', name: 'Spam 10' })
+          assert.strictEqual(yield* refusalOf(eleventh.fiber), askRefusals.busy)
+          assert.strictEqual((yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length, raised, 'nothing more is raised')
+        }),
+      ),
+    60_000,
+  )
 })
