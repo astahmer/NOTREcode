@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runAction } from '../src/lang/actions.ts'
 import { Coerce } from '../src/lang/coerce.ts'
 import { evaluateProgram } from '../src/lang/evaluate.ts'
-import { parseProgram } from '../src/lang/parse.ts'
+import { maxProgramLength, parseProgram } from '../src/lang/parse.ts'
 import { type ActionValue, type ComponentValue, emptyScope, type Program, type ProgramState, type Value } from '../src/lang/types.ts'
 
 const { isAction, isBinding, isComponent, isRecord, list } = Coerce
@@ -149,6 +149,17 @@ const actionsOf = (source: string) => {
   }
   return { program, start: evaluateProgram(program, empty).state, press }
 }
+
+describe('program size', () => {
+  it('refuses a program over the limit with one diagnostic, and runs one at it', () => {
+    const line = 'root = Text("hi")\n'
+    const atLimit = line + ' '.repeat(maxProgramLength - line.length)
+    assert.strictEqual(parseProgram(atLimit).statements.length, 1)
+    const over = parseProgram(atLimit + 'x')
+    assert.strictEqual(over.statements.length, 0)
+    assert.match(over.diagnostics[0]?.message ?? '', /over the 40000 limit/u)
+  })
+})
 
 describe('helpers', () => {
   it('formats money, compact numbers and percentages like upstream', () => {
@@ -329,7 +340,9 @@ describe('state', () => {
   })
 
   it('starts an undeclared Stepper value at its minimum, so the reply sends what the card shows', () => {
-    const { program, start, press } = actionsOf('root = {go: Stepper("Seats", $n, 1, 8), send: reply("Seats: " + $n), opts: Stepper("Kids", $k, {min: 2}), free: Stepper("Any", $a)}')
+    const { program, start, press } = actionsOf(
+      'root = {go: Stepper("Seats", $n, 1, 8), send: reply("Seats: " + $n), opts: Stepper("Kids", $k, {min: 2}), free: Stepper("Any", $a)}',
+    )
     const root = record(evaluateProgram(program, start).root)
     assert.deepStrictEqual(component(root['go']).args[1], { _tag: 'Binding', name: 'n', scope: 'card', value: 1 })
     assert.deepStrictEqual(component(root['opts']).args[1], { _tag: 'Binding', name: 'k', scope: 'card', value: 2 })

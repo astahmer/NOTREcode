@@ -231,10 +231,22 @@ const cardIdOf = (statements: ReadonlyArray<Statement>): string | null => {
 
 const errorMessage = (error: unknown): string => (error instanceof ScanError || error instanceof ParseError ? error.message : 'unreadable expression')
 
+/**
+ * The longest program a card runs, in characters. A real card is a few thousand; past this one is a runaway answer, and
+ * every press and every draw would evaluate it again.
+ */
+export const maxProgramLength = 40_000
+
 /** Parses a program: one statement per line (a statement spans lines while a bracket is open). Never throws. */
 export const parseProgram = (source: string): Program => {
   const statements: Array<Statement> = []
   const diagnostics: Array<Diagnostic> = []
+  if (source.length > maxProgramLength)
+    return {
+      statements,
+      cardId: null,
+      diagnostics: [{ line: 1, message: `program is ${source.length} characters, over the ${maxProgramLength} limit: split it into smaller cards` }],
+    }
   const lines = String(source).split('\n')
   let buffer = ''
   let start = 1
