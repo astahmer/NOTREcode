@@ -474,7 +474,7 @@ export const ReadingMarksNoDeps = Def.make({
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     FacesChanged: $ => {
       const people = markedPeople($.model)
-      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: AvatarPictures.idsOf(people) }))
     },
     FollowingChanged: ($, { participant }) => $.evolve({ following: participant }),
     Hidden: $ => $.evolve({ hidden: true, open: false }),

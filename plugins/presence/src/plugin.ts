@@ -13,13 +13,13 @@ import { Agents } from './agents.ts'
 import { type Board, type Boards, makeBoards, Reader, readerTrustMillis, type RowsAnswer } from './board.ts'
 import {
   type AgentFace,
-  peerOfPresenceId,
   PresenceDenied,
   PresenceInputInvalid,
   presenceLeave,
   presenceIdOf,
   presenceList,
   type PresenceView,
+  profileIdOf,
   presenceWatch,
   type Watcher,
   type WatcherKind,
@@ -222,16 +222,6 @@ const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Sche
 
 /** The person a caller acts for: itself, or the person whose turn it runs, however many hops away (`presenceIdOf`). */
 const personOf = (who: Participant): string => (who.onBehalfOf === undefined ? presenceIdOf(who) : personOf(who.onBehalfOf))
-
-/**
- * The id `participants.resolve` names a watcher by: its own, or another installation's person's key (a `did:`), which is
- * the same person everywhere. Another installation's other ids name nobody here: its `alice` is not ours.
- */
-const resolvableOf = (participant: string): string | undefined => {
-  const peer = peerOfPresenceId(participant)
-  if (peer === undefined) return participant
-  return peer.id.startsWith('did:') ? peer.id : undefined
-}
 
 /** What an agent's origin needs before its owner can be named: the machine, and the person's participant id. */
 interface OriginFacts {
@@ -510,9 +500,9 @@ const makePresence = (options: {
   const withNames = (watchers: ReadonlyArray<Watcher>, people: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const asked = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
-      const resolved = yield* profilesOf([...new Set(asked.flatMap(id => resolvableOf(id) ?? []))])
+      const resolved = yield* profilesOf([...new Set(asked.flatMap(id => profileIdOf(id) ?? []))])
       const names = new Map(
-        asked.flatMap(id => Option.toArray(Option.map(Option.fromNullishOr(resolved.get(resolvableOf(id) ?? '')), name => [id, name] as const))),
+        asked.flatMap(id => Option.toArray(Option.map(Option.fromNullishOr(resolved.get(profileIdOf(id) ?? '')), name => [id, name] as const))),
       )
 
       return {

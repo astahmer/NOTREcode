@@ -825,7 +825,7 @@ export const HereNowNoDeps = Def.make({
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     FacesChanged: $ => {
       const people = herePeople($.model)
-      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: AvatarPictures.idsOf(people) }))
     },
     Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberHereNowFolded.make({ folded: !$.model.collapsed })),
     ToggledMore: $ => $.evolve({ more: !$.model.more }),

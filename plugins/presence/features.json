@@ -635,6 +635,11 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "another installation’s person keeps its key in every face, and is resolved and followed by its did"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
           "test": "a thread row draws the picture once it is read, over the initial that stays until then; an agent keeps its square"
         },
         {

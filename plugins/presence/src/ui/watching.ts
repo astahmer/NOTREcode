@@ -786,7 +786,7 @@ export const WatchingNoDeps = WatchingDef.make({
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     FacesChanged: $ => {
       const people = othersHere($.model)
-      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: AvatarPictures.idsOf(people) }))
     },
     // A hidden tab left the thread: it announces nothing until it is shown again.
     FollowingChanged: ($, { participant }) =>

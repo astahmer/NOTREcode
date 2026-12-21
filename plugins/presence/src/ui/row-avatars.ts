@@ -154,7 +154,7 @@ export const RowAvatarsNoDeps = Def.make({
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     FacesChanged: $ => {
       const people = AvatarPictures.people($.model.presence?.watchers ?? [])
-      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: AvatarPictures.idsOf(people) }))
     },
   },
   view: (h, model) => {

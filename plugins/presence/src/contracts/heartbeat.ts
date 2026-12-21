@@ -30,6 +30,16 @@ export const peerOfPresenceId = (participant: string): { readonly installation: 
   const decoded = decodePeerKey(participant)
   return decoded._tag === 'Some' ? { installation: decoded.value[0], id: decoded.value[1] } : undefined
 }
+
+/**
+ * The id `participants.resolve` names a watcher by: its own, or another installation's person's id when it is a `did:`,
+ * the same person everywhere. Another installation's other ids name nobody here: its `alice` is not ours.
+ */
+export const profileIdOf = (participant: string): string | undefined => {
+  const peer = peerOfPresenceId(participant)
+  if (peer === undefined) return participant
+  return peer.id.startsWith('did:') ? peer.id : undefined
+}
 /** Shared with `views.ts`; the `contracts` barrel does not re-export it. */
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 

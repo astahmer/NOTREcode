@@ -2,6 +2,7 @@ import { participantsAvatar, participantsResolve } from '@notrecode/participants
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Deferred, Effect, Record, Stream } from 'effect'
+import { profileIdOf } from '../contracts/heartbeat.ts'
 import { Avatar, type Face } from './avatar.ts'
 
 /**
@@ -12,6 +13,9 @@ import { Avatar, type Face } from './avatar.ts'
  * is a new hash and is fetched again; a failed fetch is forgotten, so a face drawn later may try again.
  *
  * The bytes become a `data:` URL, as the participants plugin's own profile settings draw them (`ui/profile.ts`).
+ *
+ * A face is keyed by presence's id for it, another installation's person `["<installation>","<id>"]` (D186), and is
+ * resolved and followed by `profileIdOf`, their did: their colour and picture are the same person's on every surface.
  */
 
 type Client = KernelClient['Service']
@@ -28,6 +32,12 @@ export interface Pictured {
   readonly pictures: Record.ReadonlyRecord<string, string>
 }
 
+/** The id a face is resolved and followed by: `profileIdOf`, or its own key for a person who names nobody here (a colour only). */
+const askedAs = (participant: string) => profileIdOf(participant) ?? participant
+
+/** Separates the ids `people` names: a comma is part of another installation's person's key. */
+const separator = '\n'
+
 /** The page's pictures by hash, each one read's answer; a read that failed answers `''` and is dropped. */
 const pictures = new Map<string, Deferred.Deferred<string>>()
 
@@ -35,11 +45,20 @@ const pictures = new Map<string, Deferred.Deferred<string>>()
 export class AvatarPictures {
   /** One `participants.resolve`: each face's colour and, for a face with a picture, its hash. A refused read names none. */
   static readonly resolve = (client: Client, ids: ReadonlyArray<string>): Effect.Effect<Resolved> =>
-    client.invoke(participantsResolve, { ids }).pipe(
-      Effect.map(answer => ({
-        colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])),
-        avatars: Object.fromEntries(answer.profiles.flatMap(profile => (profile.avatar === null ? [] : [[profile.participant, profile.avatar.hash]]))),
-      })),
+    client.invoke(participantsResolve, { ids: [...new Set(ids.map(askedAs))] }).pipe(
+      Effect.map(answer => {
+        // Each face asked by another id (a peer's key, by its did) reads that id's answer, under its own key only.
+        const aliased = ids.filter(id => askedAs(id) !== id)
+        const borrowed = new Set(aliased.map(askedAs).filter(id => !ids.includes(id)))
+        const byFace = (found: Record.ReadonlyRecord<string, string>) => ({
+          ...Record.filter(found, (_, id) => !borrowed.has(id)),
+          ...Object.fromEntries(aliased.flatMap(id => (found[askedAs(id)] === undefined ? [] : [[id, found[askedAs(id)]]]))),
+        })
+        return {
+          colors: byFace(Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color]))),
+          avatars: byFace(Object.fromEntries(answer.profiles.flatMap(profile => (profile.avatar === null ? [] : [[profile.participant, profile.avatar.hash]])))),
+        }
+      }),
       Effect.orElseSucceed(() => ({ colors: {}, avatars: {} })),
     )
 
@@ -80,15 +99,19 @@ export class AvatarPictures {
     }
   }
 
-  /** The people among `faces`, each once and sorted: the ids a live island follows (an agent keeps its square). */
+  /** The people among `faces`, each once and sorted: the ids a live island follows (an agent keeps its square); `''` for none. */
   static readonly people = (faces: ReadonlyArray<Face>) =>
-    [...new Set(faces.filter(face => !Avatar.isAgent(face)).map(face => face.participant))].toSorted().join(',')
+    [...new Set(faces.filter(face => !Avatar.isAgent(face)).map(face => face.participant))].toSorted().join(separator)
+
+  /** The face ids `people` joined, back as a list. */
+  static readonly idsOf = (people: string): ReadonlyArray<string> => (people === '' ? [] : people.split(separator))
 
   /**
-   * When a picture of the people `ids` names (comma-joined, `people`) may have changed (`ProfilePictures.changes`, M44):
-   * an island resolves them again, so a face redraws a new picture with no reload.
+   * When a picture of the people `ids` names (`people`) may have changed (`ProfilePictures.changes`, M44): an island
+   * resolves them again, so a face redraws a new picture with no reload. Each is followed by the id it is resolved by.
    */
-  static readonly changes = <Msg>(ids: string, message: Msg) => ProfilePictures.changes(ids === '' ? [] : ids.split(',')).pipe(Stream.as(message))
+  static readonly changes = <Msg>(ids: string, message: Msg) =>
+    ProfilePictures.changes([...new Set(AvatarPictures.idsOf(ids).map(askedAs))]).pipe(Stream.as(message))
 
   /** A face's picture URL: `''` for an agent, a face without a picture, one still loading or one that failed. */
   static readonly urlOf = (model: Pictured, face: Face) => {
