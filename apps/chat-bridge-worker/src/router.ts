@@ -50,6 +50,7 @@ const decodeServers = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ serv
 const decodeCount = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ count: Schema.Number })))
 const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ server: Schema.String })))
 const decodeStale = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ place: Schema.String, server: Schema.String, guild: Schema.String })))
+const decodePlaceNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ place: Schema.String })))
 const decodeHeld = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ seq: Schema.Number, key: Schema.String, body: Schema.String })))
 
 const count = (sql: RouterSql, query: string, ...bindings: Array<SqlValue>) => decodeCount(sql.exec(query, ...bindings).toArray())[0]?.count ?? 0
@@ -66,6 +67,8 @@ const migrate = (sql: RouterSql) => {
   sql.exec('CREATE TABLE IF NOT EXISTS routed_waiting (place TEXT PRIMARY KEY, server TEXT NOT NULL, posted_at INTEGER NOT NULL)')
   // M50: a conversation moved by failover, until its new server mirrors it. Added beside the M45 tables, none altered.
   sql.exec('CREATE TABLE IF NOT EXISTS routed_moved (place TEXT PRIMARY KEY, from_server TEXT NOT NULL, to_server TEXT NOT NULL, moved_at INTEGER NOT NULL)')
+  // M50: the server a failover took a conversation from, until it stops listing it, so it learns when it is back.
+  sql.exec('CREATE TABLE IF NOT EXISTS routed_released (place TEXT NOT NULL, server TEXT NOT NULL, released_at INTEGER NOT NULL, PRIMARY KEY (place, server))')
 }
 
 /** The unnamed server of the single-listener path: its watch list is kept so the polled places are everyone's together. */
@@ -126,6 +129,9 @@ const watch = (
   for (const row of held) if (!mirrors.has(row.server)) sql.exec('DELETE FROM routed_owners WHERE place = ?', row.server)
   for (const place of mirrors) claim(sql, { place, server: input.server, firm: true, now: input.now })
   for (const place of mirrors) sql.exec('DELETE FROM routed_moved WHERE place = ? AND to_server = ?', place, input.server)
+  // A conversation it lost and no longer lists: it was told and let go, so the record goes.
+  for (const row of decodePlaceNames(sql.exec('SELECT place FROM routed_released WHERE server = ?', input.server).toArray()))
+    if (!mirrors.has(row.place)) sql.exec('DELETE FROM routed_released WHERE place = ? AND server = ?', row.place, input.server)
 }
 
 /** Takes a place for a server unless another server holds it; a firm claim settles a provisional one the same server holds. */
@@ -232,6 +238,7 @@ const failover = (sql: RouterSql, input: { readonly online: ReadonlySet<string>;
     sql.exec('UPDATE routed_owners SET server = ?, firm = 1, claimed_at = ? WHERE place = ?', to, input.now, each.place)
     sql.exec('DELETE FROM routed_waiting WHERE place = ?', each.place)
     sql.exec('INSERT OR REPLACE INTO routed_moved (place, from_server, to_server, moved_at) VALUES (?, ?, ?, ?)', each.place, each.server, to, input.now)
+    sql.exec('INSERT OR REPLACE INTO routed_released (place, server, released_at) VALUES (?, ?, ?)', each.place, each.server, input.now)
     moves.push({ place: each.place, guild: each.guild, from: each.server, to })
   }
   return moves
@@ -258,6 +265,22 @@ const transfer = (
 
 /** Whether `place` was moved by failover and its new server has not mirrored it yet: its messages carry the hand-over. */
 const moved = (sql: RouterSql, place: string) => count(sql, 'SELECT COUNT(*) AS count FROM routed_moved WHERE place = ?', place) > 0
+
+/**
+ * The conversations failover took from `server` that another server owns now, for its `Welcome` and its HTTP pulls: it
+ * was away when they moved, and without this it would read their Discord history again and answer beside the new owner.
+ * Kept while `server` still lists them (its `Watch` goes out before it is told), dropped once it does not.
+ */
+const released = (sql: RouterSql, server: string) =>
+  decodePlaceNames(
+    sql
+      .exec(
+        `SELECT r.place AS place FROM routed_released r JOIN routed_owners o ON o.place = r.place
+         WHERE r.server = ? AND o.server <> r.server ORDER BY r.place`,
+        server,
+      )
+      .toArray(),
+  ).map(row => row.place)
 
 const events = (sql: RouterSql, input: { readonly server: string; readonly after: number }) =>
   decodeEvents(sql.exec('SELECT seq, body FROM routed_outbox WHERE server = ? AND seq > ? ORDER BY seq', input.server, input.after).toArray())
@@ -303,4 +326,5 @@ export class Router {
   static readonly failover = failover
   static readonly transfer = transfer
   static readonly moved = moved
+  static readonly released = released
 }

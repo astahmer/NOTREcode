@@ -802,6 +802,33 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.catch(error => Effect.logWarning(error.message)),
         )
 
+      /**
+       * The conversations a routed relay's failover handed to another server while this one was away (M50, D127
+       * PROPOSED), told before `recoverAll`: each binding is dropped here, so its Discord history is not read again and
+       * nothing is answered beside the new owner, and the next watch list leaves it out. The notrecode thread stays, its
+       * history intact; binding it again is the owner's choice. A place this server does not mirror is ignored.
+       */
+      const movedAway = (places: ReadonlyArray<string>) =>
+        Effect.forEach(
+          places,
+          place =>
+            Effect.gen(function* () {
+              const binding = yield* store.byPlace(place)
+              if (binding === undefined) return
+              yield* store.remove(binding.thread)
+              historyGaps.delete(place)
+              yield* Effect.logWarning('a mirrored conversation moved to another NOTREcode server while this one was away', {
+                thread: binding.thread,
+                place,
+                hint: 'The relay gave it to a server that was online; this thread keeps its history. Bind it again with `notre chat-bridge bind` to take it back.',
+              })
+            }).pipe(
+              intake.withPermit,
+              Effect.catch(error => Effect.logWarning(error.message)),
+            ),
+          { discard: true },
+        )
+
       /** Each mirror after its last seen message, and each listened channel: what a polling listener reads. */
       const watchedPlaces = Effect.gen(function* () {
         const mirrors = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => ({
@@ -1703,7 +1730,15 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               const mirrored = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild)
               const listed = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => channel.guild)
               const guilds = [...new Set([...mirrored, ...listed])]
-              yield* adapter.listen({ guilds, places: watchedPlaces, ready: recoverAll, message: relayIn, command: answerCommand, press: answerPress })
+              yield* adapter.listen({
+                guilds,
+                places: watchedPlaces,
+                ready: recoverAll,
+                movedAway,
+                message: relayIn,
+                command: answerCommand,
+                press: answerPress,
+              })
               yield* Effect.forkScoped(pauseTimer)
 
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)

@@ -133,6 +133,12 @@ export interface ChatHandlers {
   >
   /** Called on every connection before live messages are handed over. */
   readonly ready: () => Effect.Effect<void>
+  /**
+   * The places a routed relay handed to another server while this one was away (M50, D127 PROPOSED), told on
+   * connecting, before `ready`: this server lets them go instead of reading their history and answering beside the new
+   * owner. Optional, so a listener that never routes, or a bridge built before it, leaves it out.
+   */
+  readonly movedAway?: (places: ReadonlyArray<string>) => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
   readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
   readonly press: (press: ChatPress) => Effect.Effect<ChatPressAnswer>

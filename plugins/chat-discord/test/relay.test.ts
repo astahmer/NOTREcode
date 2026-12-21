@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ChatConnection, ChatInbound } from '@notrecode/chat-bridge/contracts'
-import { Deferred, Effect, Option, Queue, Redacted, Scope, Stream } from 'effect'
+import { Deferred, Effect, Option, Queue, Redacted, Schedule, Scope, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
 import { fakeRelay } from './fake-relay.ts'
@@ -34,12 +34,15 @@ const server = (options: {
       relay: { url: 'http://relay.invalid', token: Redacted.make('relay-secret'), socket: relay.socket, routed: options.routed },
     }).pipe(Effect.provide(FetchHttpClient.layer))
     const inbound = yield* Queue.unbounded<ChatInbound>()
+    /** The connection handlers in the order the listener called them. */
+    const calls: Array<string> = []
     const release = yield* Deferred.make<void>()
     yield* adapter
       .listen({
         guilds: [],
         places: Effect.succeed(options.places ?? [{ place: 'thread-1', guild: 'guild-1', after: '500' }]),
-        ready: () => Effect.void,
+        ready: () => Effect.sync(() => calls.push('ready')),
+        movedAway: places => Effect.sync(() => calls.push(`movedAway:${places.join(',')}`)),
         message: message => Queue.offer(inbound, message).pipe(Effect.andThen(Deferred.await(release))),
         command: command =>
           Effect.succeed(
@@ -54,8 +57,15 @@ const server = (options: {
 
     const reaches = (matches: (connection: ChatConnection) => boolean) =>
       adapter.connectionChanges.pipe(Stream.filter(matches), Stream.runHead, Effect.timeout('4 seconds'), Effect.map(Option.getOrThrow))
-    return { adapter, relay, discord, reaches, release, nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')) }
+    return { adapter, relay, discord, reaches, release, calls, nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')) }
   }).pipe(Effect.provideService(Scope.Scope, options.scope))
+
+/** Waits for the listener to call `ready`: the connection reads ready a moment before the handler runs. */
+const readyCalled = (calls: ReadonlyArray<string>) =>
+  Effect.suspend(() => (calls.includes('ready') ? Effect.void : Effect.fail('not yet'))).pipe(
+    Effect.retry(Schedule.spaced('10 millis')),
+    Effect.timeout('4 seconds'),
+  )
 
 describe('discord adapter over the Cloudflare relay', () => {
   it.live('holds the lock, watches the bridge places, acks each event only after its handler, answers commands and touches after a post', () =>
@@ -144,6 +154,35 @@ describe('discord adapter over the Cloudflare relay', () => {
         const refused = yield* reaches(connection => connection.state === 'refused')
         assert.include(refused.hint ?? '', 'notre secrets set CHAT_BRIDGE_RELAY_TOKEN')
         assert.strictEqual(relay.dials.count, 1)
+      }),
+    ),
+  )
+
+  it.live('routed: a server back after failover moved its conversations is told which, before it recovers anything (M50, D127)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, calls } = yield* server({
+          channel: fakeChannel(),
+          home: '/scratch/a',
+          scope: yield* Effect.scope,
+          routed: { id: 'host:/scratch/a', priority: 0 },
+        })
+        yield* relay.next
+        yield* relay.welcomeMoved(['thread-1'])
+        yield* readyCalled(calls)
+        assert.deepStrictEqual(calls, ['movedAway:thread-1', 'ready'], 'it lets go of the moved thread before reading Discord history')
+      }),
+    ),
+  )
+
+  it.live('a welcome without moved conversations, as an older relay sends it, calls only ready', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { relay, calls } = yield* server({ channel: fakeChannel(), home: '/scratch/a', scope: yield* Effect.scope, routed: { id: 'a', priority: 0 } })
+        yield* relay.next
+        yield* relay.welcome
+        yield* readyCalled(calls)
+        assert.deepStrictEqual(calls, ['ready'])
       }),
     ),
   )

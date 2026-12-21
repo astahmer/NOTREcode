@@ -135,8 +135,9 @@ Failover (multiplayer M50, D127, proposed; off unless `ROUTED_FAILOVER_MS` is se
 messages have waited that long for its offline server, the object moves it to the online routed server with the highest
 priority that listens in a channel of the same Discord server, hands it the held messages, and posts one line in the
 thread saying it moved. The new server files the Discord thread under its channel there and answers from then on; the
-old one, when it is back, no longer gets it. Only servers on M50 or later adopt a moved thread: keep it off while an
-older one is routed.
+old one, when it is back, no longer gets it, and its `Welcome` (or its HTTP pull) lists the conversations that moved, so
+it drops those mirrors before it reads any Discord history and stays silent in them. Only servers on M50 or later adopt
+a moved thread or drop one: keep it off while an older one is routed.
 
 Roll back, in this order:
 

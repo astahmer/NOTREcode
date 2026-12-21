@@ -246,6 +246,21 @@ describe('the multi-server router', () => {
         'c',
       )
     })
+
+    it('the old server coming back is told which conversations moved away, until it stops mirroring them', () => {
+      const sql = outage()
+      assert.deepStrictEqual(Router.released(sql, 'a'), [], 'nothing moved yet')
+      Router.failover(sql, { online: online('c'), now: now + hour, afterMs: hour })
+      Router.watch(sql, { server: 'c', priority: 5, places: [channel('channel-1'), thread('thread-a')], now: now + hour })
+      assert.deepStrictEqual(Router.released(sql, 'a'), ['thread-a'], 'though c adopted it and the hand-over record is gone')
+      assert.deepStrictEqual(Router.released(sql, 'c'), [], 'only the server it left')
+      // a reconnects and still lists the thread (its Watch goes out before it learns): it stays moved.
+      Router.watch(sql, { server: 'a', priority: 0, places: [thread('thread-a'), channel('channel-1')], now: now + 2 * hour })
+      assert.deepStrictEqual(Router.released(sql, 'a'), ['thread-a'])
+      // a dropped the binding: its next watch list leaves the thread out, and the record goes.
+      Router.watch(sql, { server: 'a', priority: 0, places: [channel('channel-1')], now: now + 2 * hour })
+      assert.deepStrictEqual(Router.released(sql, 'a'), [])
+    })
   })
 
   it('the single-listener path and routed servers on one bot: each place keeps its own path, and a failover never touches the lock path', () => {

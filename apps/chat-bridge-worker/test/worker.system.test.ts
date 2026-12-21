@@ -206,6 +206,7 @@ const relayServer = (input: {
       guilds: [],
       places: Effect.succeed((input.places ?? ['thread-1']).map(place => ({ place, guild: 'guild-1' }))),
       ready: () => Effect.void,
+      movedAway: places => Queue.offer(received, `moved away:${places.join(',')}`).pipe(Effect.asVoid),
       message: message =>
         Queue.offer(received, `message:${message.id}:${message.text}${message.moved === undefined ? '' : ` moved ${message.moved.url}`}`).pipe(Effect.asVoid),
       command: command =>
@@ -498,6 +499,10 @@ describe('chat-bridge Worker in workerd', () => {
             ],
             'nothing left waiting for a',
           )
+          // a comes back still mirroring thread-a: before anything else it is told the conversation moved away, so it
+          // lets go instead of reading the thread's history and answering beside b.
+          const backA = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a', routed: { id: 'a', priority: 9 }, places: ['thread-a'] })
+          assert.strictEqual(yield* Queue.take(backA.received).pipe(Effect.timeout('10 seconds')), 'moved away:thread-a')
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
     60_000,

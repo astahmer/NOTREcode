@@ -48,8 +48,14 @@ export const RelayEvent = Schema.Union([
 ])
 export type RelayEvent = typeof RelayEvent.Type
 
+/**
+ * The conversations failover took from a routed server while it was away (M50, D127 PROPOSED): it lets them go before it
+ * reads any history. Optional and extra, so either side built before it reads the frame as before.
+ */
+const MovedAway = Schema.optionalKey(Schema.Array(Schema.String))
+
 /** Object → server, the first frame after an accepted `Hello` (never queued): the server is connected from here on. */
-const RelayWelcome = Schema.TaggedStruct('Welcome', { pending: Schema.Int })
+const RelayWelcome = Schema.TaggedStruct('Welcome', { pending: Schema.Int, moved: MovedAway })
 
 /** What a relay socket carries from the object: the welcome, then outbox events. */
 const RelayFrame = Schema.Union([RelayWelcome, RelayEvent])
@@ -103,7 +109,7 @@ export const encodeRelayWelcome = Schema.encodeSync(Schema.fromJsonString(RelayW
 export const encodeRelayRequest = Schema.encodeSync(Schema.fromJsonString(RelayRequest))
 
 /** `GET /relay/events?after=<seq>`: the HTTP pull, for servers that cannot hold a socket. */
-export const RelayEvents = Schema.Struct({ events: Schema.Array(RelayEvent) })
+export const RelayEvents = Schema.Struct({ events: Schema.Array(RelayEvent), moved: MovedAway })
 export const decodeRelayEvents = Schema.decodeUnknownEffect(RelayEvents)
 
 /** One place the server wants read, as `Watch` lists it. */

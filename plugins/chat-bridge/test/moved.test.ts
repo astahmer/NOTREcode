@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsList } from '@notrecode/runs/contracts'
 import { Effect } from 'effect'
-import { chatBridgeBindings } from '../src/index.ts'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { chatBridgeBind, chatBridgeBindings } from '../src/index.ts'
 import { messagesOf, serving, session, textOf } from './harness.ts'
 
 /**
@@ -63,6 +64,52 @@ describe('a conversation moved here by failover', () => {
             (yield* kernel.invoke(chatBridgeBindings, {})).bindings.map(binding => binding.place),
             ['place-1'],
           )
+        }),
+      ),
+    timeout,
+  )
+})
+
+describe('a conversation failover moved away from this server while it was off', () => {
+  it.live(
+    'is let go before recovery: no history read, nothing recorded or answered here, and it leaves the watch list',
+    () =>
+      session({}, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = (yield* kernel.invoke(threadsCreate, { title: 'held here' })).id
+          const bound = yield* kernel.invoke(chatBridgeBind, { thread })
+          yield* chat.nextPost
+          const place = bound.binding.place
+          // While this server was off, the relay moved the conversation and its new owner answered in it.
+          yield* chat.offline({ id: 'm9', place, guild: 'guild-1', authorId: owner, authorName: owner, text: 'answered by the new server' })
+          yield* chat.movedWhileAway([place])
+          const posted = chat.posts.length
+          yield* serving(kernel)
+          assert.deepStrictEqual((yield* kernel.invoke(chatBridgeBindings, {})).bindings, [], 'the binding is gone')
+          assert.deepStrictEqual(chat.historyReads, [], 'its Discord history was not read again')
+          assert.notInclude((yield* messagesOf(kernel, thread)).map(textOf).join('\n'), 'answered by the new server')
+          assert.lengthOf(chat.posts, posted, 'nothing answered beside the new owner')
+          assert.notInclude(
+            (yield* chat.places).map(each => each.place),
+            place,
+            'the relay is no longer asked to read it',
+          )
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'a moved place this server does not mirror changes nothing',
+    () =>
+      session({}, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = (yield* kernel.invoke(threadsCreate, { title: 'kept' })).id
+          yield* kernel.invoke(chatBridgeBind, { thread })
+          yield* chat.nextPost
+          yield* chat.movedWhileAway(['someone-elses'])
+          yield* serving(kernel)
+          assert.lengthOf((yield* kernel.invoke(chatBridgeBindings, {})).bindings, 1)
         }),
       ),
     timeout,

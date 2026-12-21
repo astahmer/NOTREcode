@@ -493,8 +493,12 @@ export class ChatBridgeObject {
       const after = Number.isFinite(read) ? read : 0
       const server = url.searchParams.get('server')
       if (server !== null && server !== '') Router.seen(this.#state.storage.sql, { server, now: currentTimeMillis() })
-      const events = server === null || server === '' ? this.#events(after) : this.#routedEvents(server, after)
-      return new Response(`{"events":[${events.join(',')}]}`, { headers: { 'content-type': 'application/json' } })
+      const routed = server !== null && server !== ''
+      const events = routed ? this.#routedEvents(server, after) : this.#events(after)
+      // A routed server also reads which conversations failover took from it (M50); a lock-path pull is as before.
+      const moved = routed ? Router.released(this.#state.storage.sql, server) : []
+      const tail = moved.length === 0 ? '' : `,"moved":${JSON.stringify(moved)}`
+      return new Response(`{"events":[${events.join(',')}]${tail}}`, { headers: { 'content-type': 'application/json' } })
     }
     if (url.pathname === '/relay' && request.method === 'POST') {
       const decoded = decodeRelayRequest(await request.text())
@@ -565,7 +569,13 @@ export class ChatBridgeObject {
         socket.serializeAttachment(server === undefined ? { authed: true } : { authed: true, server })
         if (server !== undefined) Router.join(this.#state.storage.sql, { server, priority: decoded.value.priority ?? 0 })
         const pending = server === undefined ? this.#events(0) : this.#routedEvents(server, 0)
-        quietly(() => socket.send(encodeRelayWelcome({ _tag: 'Welcome', pending: pending.length })))
+        // A routed server back from an outage reads which conversations failover took from it meanwhile (M50).
+        const moved = server === undefined ? [] : Router.released(this.#state.storage.sql, server)
+        quietly(() =>
+          socket.send(
+            encodeRelayWelcome(moved.length === 0 ? { _tag: 'Welcome', pending: pending.length } : { _tag: 'Welcome', pending: pending.length, moved }),
+          ),
+        )
         for (const event of pending) quietly(() => socket.send(event))
         return
       }
