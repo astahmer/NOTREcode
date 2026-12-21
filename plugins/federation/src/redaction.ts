@@ -151,11 +151,13 @@ export const walkStrings = (value: Json, text: (input: string) => string): Json 
 export const withVerbatim = (redacted: Json, raw: Json, paths: ReadonlyArray<ReadonlyArray<string>>): Json =>
   paths.reduce<Json>((current, path) => restorePath(current, raw, path), redacted)
 
+/** A JSON object, as opposed to an array or a scalar: `Array.isArray` does not narrow a readonly array away. */
+const isJsonObject = (value: Json): value is { readonly [key: string]: Json } => value !== null && typeof value === 'object' && !Array.isArray(value)
+
 const restorePath = (redacted: Json, raw: Json, path: ReadonlyArray<string>): Json => {
   const [key, ...rest] = path
   if (key === undefined) return raw
-  if (redacted === null || typeof redacted !== 'object' || Array.isArray(redacted)) return redacted
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return redacted
+  if (!isJsonObject(redacted) || !isJsonObject(raw)) return redacted
   const inner = redacted[key]
   const source = raw[key]
   if (inner === undefined || source === undefined) return redacted
