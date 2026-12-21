@@ -1163,6 +1163,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../packages/web-testing
