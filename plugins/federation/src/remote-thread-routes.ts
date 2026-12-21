@@ -121,7 +121,7 @@ const shareRightOf: ReadonlyArray<readonly [string, string]> = [
  * installation takes it, a retry still signs the old capability and is refused again, so the hint says how to take it.
  * A refusal that names none is left as it came.
  */
-export const namedRefusal = (error: OperationDenied): OperationDenied => {
+const namedRefusal = (error: OperationDenied): OperationDenied => {
   const missing = shareRightOf.find(([operation]) => error.reason.includes(operation))
   if (missing === undefined) return error
   const [operation, right] = missing
@@ -268,6 +268,16 @@ const asThreadFailure =
           hint: 'check that the owner installation is running and shares this thread with you (`notre threads remote list`), then retry',
         }))
 
+/** What `remoteThreadRoutes` hands the plugin: its own contributions and the routes of each multiplayer surface. */
+interface ThreadRoutes {
+  readonly contributions: ReadonlyArray<Contribution>
+  readonly drafts: ReadonlyArray<EachContribution>
+  readonly presence: ReadonlyArray<EachContribution>
+  readonly marks: ReadonlyArray<EachContribution>
+  readonly agents: ReadonlyArray<Contribution>
+  readonly agentsById: ReadonlyArray<EachContribution>
+}
+
 /**
  * Runs, approvals, steering, managing (rename, archive, restore), agent events and the composer draft (M49) of a shared
  * thread, answered by the installation that hosts it: the caller forwards each call to the owner's internal
@@ -275,18 +285,7 @@ const asThreadFailure =
  * owner, so its membership, budget and approval guards decide. `drafts` are selected by operation id (federation does
  * not depend on the drafts plugin); `contributions` name operations of packages it depends on.
  */
-export const remoteThreadRoutes = (options: {
-  readonly self: KeyIdentity
-  readonly store: FederationStore
-  readonly deps: FederationDeps
-}): {
-  readonly contributions: ReadonlyArray<Contribution>
-  readonly drafts: ReadonlyArray<EachContribution>
-  readonly presence: ReadonlyArray<EachContribution>
-  readonly marks: ReadonlyArray<EachContribution>
-  readonly agents: ReadonlyArray<Contribution>
-  readonly agentsById: ReadonlyArray<EachContribution>
-} => {
+export const remoteThreadRoutes = (options: { readonly self: KeyIdentity; readonly store: FederationStore; readonly deps: FederationDeps }): ThreadRoutes => {
   const { self, store, deps } = options
 
   /** An inner failure keeps its kernel shape (a denial stays a denial); a domain one travels as the peer's typed error. */
@@ -427,6 +426,7 @@ export const remoteThreadRoutes = (options: {
       // As this installation's own work: the peer participant stays (its membership applies), the peer envelope does not.
       const answer = yield* OwnWork.of(kernel.invokeEncoded(ready.operation, ready.input)).pipe(Effect.mapError(failedWire(ready.operation)))
       const json = yield* asJson(answer)
+
       return ready.answer === undefined ? json : ready.answer(json)
     })
 
@@ -862,6 +862,7 @@ export const remoteThreadRoutes = (options: {
       const signer = yield* PeerClient.resolveSigner(deps, invocation.value.participant).pipe(Effect.orElseSucceed(() => undefined))
       if (signer === undefined) return false
       const held = yield* store.heldCapability({ resource, grantee: signer.key.did }).pipe(Effect.orElseSucceed(() => undefined))
+
       return held !== undefined && coEditingOperations.every(operation => held.capability.operations.includes(operation))
     })
 
@@ -869,6 +870,7 @@ export const remoteThreadRoutes = (options: {
   const hostOf = (resource: string): Effect.Effect<string> =>
     Effect.gen(function* () {
       const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+
       return known?.record.installation ?? ResourceIds.ownerOf(resource) ?? resource
     })
 
@@ -891,6 +893,7 @@ export const remoteThreadRoutes = (options: {
         if (ResourceIds.parse(capability.resource) === undefined || (yield* hostOf(capability.resource)) !== did) continue
         return capability.resource
       }
+
       return undefined
     })
 
@@ -905,6 +908,7 @@ export const remoteThreadRoutes = (options: {
       const signer = yield* PeerClient.resolveSigner(deps, invocation.value.participant).pipe(Effect.orElseSucceed(() => undefined))
       if (signer === undefined) return false
       const held = yield* store.heldCapability({ resource, grantee: signer.key.did }).pipe(Effect.orElseSucceed(() => undefined))
+
       return held !== undefined && held.capability.expiresAt > (yield* Clock.currentTimeMillis)
     })
 
@@ -917,11 +921,13 @@ export const remoteThreadRoutes = (options: {
       band: 'outermost',
       wrap: next => input =>
         Effect.gen(function* () {
+          // SAFETY: every personal mark operation is unary, so the kernel hands its around an effect; `Next` covers both kinds.
+          const local = () => next(input) as Effect.Effect<unknown, unknown, Kernel>
           const thread = Option.getOrUndefined(decodeMarkedThread(input))?.thread
           if (thread === undefined || (yield* routeOf(thread)) !== 'remote' || !(yield* shareHeld(thread))) {
-            return yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
+            return yield* local()
           }
-          return yield* (next(input) as Effect.Effect<unknown, unknown, Kernel>).pipe(Effect.provideService(ForeignThread, thread))
+          return yield* local().pipe(Effect.provideService(ForeignThread, thread))
         }),
     }),
   })

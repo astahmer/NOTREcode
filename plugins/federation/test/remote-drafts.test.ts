@@ -51,6 +51,7 @@ const lyingHost = (forged: Ref.Ref<string | undefined>) =>
               Effect.gen(function* () {
                 const answer = yield* next(input)
                 const id = yield* Ref.get(forged)
+
                 return id === undefined ? answer : { ...answer, draft: { ...answer.draft, id } }
               }),
           }),
@@ -90,6 +91,7 @@ const typed = (document: { readonly state: string; readonly text: string }, afte
     const crdt = yield* DraftDocuments.load()
     const delta = crdt.textDelta({ state: document.state, current: document.text, after })
     if (Result.isFailure(delta)) return yield* Effect.die(delta.failure)
+
     return Option.getOrThrow(delta.success)
   })
 

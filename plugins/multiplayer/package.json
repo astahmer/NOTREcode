@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
@@ -24,8 +23,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/ui-scenes": "workspace:*",
-    "happy-dom": "catalog:"
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "multiplayer"

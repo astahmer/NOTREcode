@@ -354,6 +354,7 @@ const makeParticipants = (options: {
         const asked = new Map<string, Array<string>>()
         for (const lookup of input.ids.map(id => lookupOf(id, localDid))) asked.set(lookup.id, [...(asked.get(lookup.id) ?? []), lookup.asked])
         const subscription = yield* PubSub.subscribe(changes)
+
         const heard = Stream.fromSubscription(subscription).pipe(
           Stream.filter(change => change.viewer === null || change.viewer === viewer.id),
           Stream.filterMap(change => {
@@ -361,7 +362,8 @@ const makeParticipants = (options: {
             return ids === undefined ? Result.failVoid : Result.succeed({ changed: ids })
           }),
         )
-        return Stream.concat(Stream.make({ changed: [] as ReadonlyArray<string> }), heard)
+        const nothingYet: ReadonlyArray<string> = []
+        return Stream.concat(Stream.make({ changed: nothingYet }), heard)
       }),
     )
 
@@ -602,6 +604,7 @@ export const makeParticipantsPlugin = (options: ParticipantsOptions = {}) =>
       )
 
       const changes = yield* PubSub.unbounded<ProfileChange>()
+
       const participants = makeParticipants({
         settings,
         store,

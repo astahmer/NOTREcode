@@ -46,8 +46,7 @@ export const ExposureRow = Schema.Struct({
 export type ExposureRow = typeof ExposureRow.Type
 
 /** Where a row comes from: an absent source is reported, never shown as nothing exposed. */
-export const ExposureSource = Schema.Literals(['share-links', 'invites', 'members', 'rules', 'tunnel'])
-export type ExposureSource = typeof ExposureSource.Type
+const ExposureSource = Schema.Literals(['share-links', 'invites', 'members', 'rules', 'tunnel'])
 
 export const Unavailable = Schema.Struct({ source: ExposureSource, reason: Schema.String })
 export type Unavailable = typeof Unavailable.Type
@@ -127,8 +126,7 @@ export const RevokeAllResult = Schema.Struct({
 export type RevokeAllResult = typeof RevokeAllResult.Type
 
 /** How far a thread reaches, from the least to the most open. */
-export const Reach = Schema.Literals(['private', 'organization', 'shared', 'internet'])
-export type Reach = typeof Reach.Type
+const Reach = Schema.Literals(['private', 'organization', 'shared', 'internet'])
 
 export const ThreadSummary = Schema.Struct({
   thread: Schema.String,

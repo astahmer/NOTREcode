@@ -5,7 +5,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { timelineItems } from '@notrecode/threads/timeline'
-import { Effect, Queue, Schedule, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schedule, Schema, Stream } from 'effect'
 // The participants and presence plugins, by path: federation routes their operations by id and takes no package dependency on them.
 import { participantsResolve, participantsSet } from '../../participants/src/contracts.ts'
 import { presenceWhereabouts, type Whereabouts } from '../../presence/src/contracts.ts'
@@ -13,6 +13,7 @@ import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure, peersCall } from '../src/contracts.ts'
 import { sharesAudit } from '../src/sharing-contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
+import type { Json } from '../src/redaction.ts'
 import { RemoteRunIds } from '../src/remote-run-ids.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { startAgentInstallation } from './agent-installation.ts'
@@ -26,6 +27,10 @@ import { as, invocationOf, overTheWire, text } from './harness.ts'
  */
 
 const coEditing = ['messages.list', 'messages.watch', 'messages.send'] as const
+
+/** The `id` of each row of a roster answer; a value that is no row reads as no id. */
+const decodeRow = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.optionalKey(Schema.Json) }))
+const rowIds = (rows: ReadonlyArray<Json>) => rows.map(row => Option.getOrUndefined(decodeRow(row))?.id)
 const readOnly = ['messages.list', 'messages.watch'] as const
 
 const presenceBuiltin = builtin({
@@ -178,7 +183,7 @@ describe("federation: another installation's agent, written to and followed by i
               input: { thread: shared.resource, operation: 'agents.list', input },
             })
             .pipe(as(shared.bob))
-        const ids = (json: unknown): Array<unknown> => (Array.isArray(json) ? json.map(row => (row as { readonly id?: unknown }).id) : [json])
+        const ids = (json: Json) => (Array.isArray(json) ? rowIds(json) : [json])
         // Asked straight, past B's own composer check: the host decides what a read share learns, not the caller's page.
         assert.deepStrictEqual(ids(yield* directory({})), [], 'no roster for a share that cannot write to the agents')
         assert.deepStrictEqual(ids(yield* directory({ agents: [`scout@${shared.a.did}`, 'ghost'] })), ['scout'], 'only the agents it names')
@@ -251,7 +256,7 @@ describe("federation: another installation's agent, written to and followed by i
             input: { thread: shared.resource, operation: 'agents.list', input: {} },
           })
           .pipe(as(shared.bob))
-        const ids = Array.isArray(roster) ? roster.map(row => (row as { readonly id?: unknown }).id) : []
+        const ids = Array.isArray(roster) ? rowIds(roster) : []
         assert.includeMembers(ids, ['default', 'scout', 'keeper'])
         assert.notInclude(ids, 'retired', 'the roster A offers a co-editor, asked straight, has no agent that is off')
 

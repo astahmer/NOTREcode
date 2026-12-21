@@ -22,8 +22,8 @@ import { ResourceIds } from './resources.ts'
  */
 
 /** The operations a host answers about its own agents, beside the thread routes (`peers.thread.*`). */
-export const agentDirectoryOperation = agentsList.id
-export const agentProfilesOperation = 'participants.resolve'
+const agentDirectoryOperation = agentsList.id
+const agentProfilesOperation = 'participants.resolve'
 export const agentRunOperation = agentRun.id
 export const agentFollowOperation = 'presence.whereabouts'
 
@@ -34,7 +34,7 @@ const agentPrefix = 'agent:'
  * `undefined` for anything else (a bare handle is the reader's own agent). A handle has no `@` and a did no `@`, so
  * the split is unambiguous (`AgentIdentity` in the participants plugin).
  */
-export const peerAgentOf = (id: string): { readonly handle: string; readonly did: string } | undefined => {
+const peerAgentOf = (id: string): { readonly handle: string; readonly did: string } | undefined => {
   const rest = id.startsWith(agentPrefix) ? id.slice(agentPrefix.length) : id
   const at = rest.indexOf('@')
   if (at <= 0) return undefined
@@ -59,20 +59,19 @@ const decodePeerAgents = Schema.decodeUnknownOption(Schema.Array(PeerAgent))
  * The host's agents list as it leaves: each agent's identity fields only. The model, system prompt, tools, accounts
  * and routes are the host's own business, and a co-editor writing to an agent needs none of them.
  */
-export const agentDirectoryAnswer = (json: Json): Json =>
+const agentDirectoryAnswer = (json: Json): Json =>
   Option.match(decodePeerAgents(json), {
     onNone: () => [],
     onSome: agents =>
-      agents.map(agent => {
-        const row: Record<string, Json> = { id: agent.id }
-        if (agent.name !== undefined) row['name'] = agent.name
-        if (agent.glyph !== undefined) row['glyph'] = agent.glyph
-        if (agent.tone !== undefined) row['tone'] = agent.tone
-        if (agent.description !== undefined) row['description'] = agent.description
-        if (agent.enabled !== undefined) row['enabled'] = agent.enabled
-        if (agent.available !== undefined) row['available'] = agent.available
-        return row
-      }),
+      agents.map(agent => ({
+        id: agent.id,
+        ...(agent.name === undefined ? {} : { name: agent.name }),
+        ...(agent.glyph === undefined ? {} : { glyph: agent.glyph }),
+        ...(agent.tone === undefined ? {} : { tone: agent.tone }),
+        ...(agent.description === undefined ? {} : { description: agent.description }),
+        ...(agent.enabled === undefined ? {} : { enabled: agent.enabled }),
+        ...(agent.available === undefined ? {} : { available: agent.available }),
+      })),
   })
 
 /** A host's agent as a row of this installation's `agents.list`: its id is its identity's `<handle>@<did>`, so a pick writes the identity. */
@@ -121,7 +120,7 @@ const offered = (agent: PeerAgent): boolean => agent.enabled !== false && agent.
  * id) and decoded the input: `undefined` for any other operation. An identity of another installation is refused here:
  * a host answers for its own agents only, so a peer cannot make it vouch for, or run, anyone else's.
  */
-export const hostAgentCall = <R>(options: {
+export const hostAgentCall = Effect.fn('host agent call')(function* <R>(options: {
   readonly self: string
   readonly operation: string
   readonly thread: string
@@ -131,103 +130,102 @@ export const hostAgentCall = <R>(options: {
   readonly writes: boolean
   /** The host's own `agents.list` answer, read only for a run: the run must name an agent the roster offers. */
   readonly ownAgents: Effect.Effect<Json, PeerError | InvokeError, R>
-}): Effect.Effect<PreparedAgentCall | undefined, PeerError | InvokeError, R> =>
-  Effect.gen(function* () {
-    const own = (id: string): string | undefined => {
-      const peer = peerAgentOf(id)
-      if (peer !== undefined) return peer.did === options.self ? peer.handle : undefined
-      const bare = id.startsWith(agentPrefix) ? id.slice(agentPrefix.length) : id
-      return bare === '' || bare.includes('@') ? undefined : bare
-    }
-    switch (options.operation) {
-      case agentDirectoryOperation: {
-        // The roster is offered to write to, so a co-editor (the share sends in the thread) reads the agents the host
-        // offers (`offered`). A chip's read names its agents: any share that reads learns those and nothing more, even
-        // one turned off since, since the thread already shows its name, never the host's other agents. Decided here, on
-        // the host: the caller's own composer check is not a guard.
-        const asked = options.input['agents']
-        if (!Array.isArray(asked))
-          return {
-            operation: options.operation,
-            input: {},
-            answer: json => (options.writes ? agentDirectoryAnswer(Option.getOrElse(decodePeerAgents(json), () => []).filter(offered)) : []),
-          }
-        const named = new Set(asked.flatMap(id => (typeof id === 'string' ? [own(id)] : [])))
+}): Effect.fn.Return<PreparedAgentCall | undefined, PeerError | InvokeError, R> {
+  const own = (id: string): string | undefined => {
+    const peer = peerAgentOf(id)
+    if (peer !== undefined) return peer.did === options.self ? peer.handle : undefined
+    const bare = id.startsWith(agentPrefix) ? id.slice(agentPrefix.length) : id
+    return bare === '' || bare.includes('@') ? undefined : bare
+  }
+  switch (options.operation) {
+    case agentDirectoryOperation: {
+      // The roster is offered to write to, so a co-editor (the share sends in the thread) reads the agents the host
+      // offers (`offered`). A chip's read names its agents: any share that reads learns those and nothing more, even
+      // one turned off since, since the thread already shows its name, never the host's other agents. Decided here, on
+      // the host: the caller's own composer check is not a guard.
+      const asked = options.input['agents']
+      if (!Array.isArray(asked))
         return {
           operation: options.operation,
           input: {},
-          answer: json => {
-            const rows = agentDirectoryAnswer(json)
-            return Array.isArray(rows) ? rows.filter(row => typeof row === 'object' && row !== null && !Array.isArray(row) && named.has(String(row['id']))) : []
-          },
+          answer: json => (options.writes ? agentDirectoryAnswer(Option.getOrElse(decodePeerAgents(json), () => []).filter(offered)) : []),
         }
+      const named = new Set(asked.flatMap(id => (typeof id === 'string' ? [own(id)] : [])))
+      return {
+        operation: options.operation,
+        input: {},
+        answer: json => {
+          const rows = agentDirectoryAnswer(json)
+          return Array.isArray(rows) ? rows.filter(row => typeof row === 'object' && row !== null && !Array.isArray(row) && named.has(String(row['id']))) : []
+        },
       }
-      case agentProfilesOperation: {
-        const ids = Option.getOrUndefined(decodeResolveInput(options.input))?.ids ?? []
-        const handles = ids.flatMap(id => {
-          const handle = own(id)
-          return handle === undefined || !id.startsWith(agentPrefix) ? [] : [handle]
-        })
-        if (handles.length === 0 || handles.length !== ids.length)
-          return yield* denied(
-            options.operation,
-            "a peer reads the profiles of this installation's own agents here, and nobody else's",
-            "ask for agent identities of the installation hosting the thread (agent:<handle>@<its did>); ask each person's own installation for theirs",
-          )
-        return { operation: options.operation, input: { ids: handles.map(handle => `${agentPrefix}${handle}`) } }
-      }
-      case agentRunOperation: {
-        const named = typeof options.input['agent'] === 'string' ? own(options.input['agent']) : undefined
-        if (named === undefined)
-          return yield* denied(
-            options.operation,
-            "a peer runs this installation's own agents on the shared thread, named by handle or identity",
-            'name one of the agents agents.list answers for the shared thread',
-          )
-        // Only an agent the roster offers runs for a peer (D134): one turned off here, or one this installation never
-        // had, is refused before any turn starts, whatever the peer's own page offered. An agent an external CLI runtime
-        // serves runs when listed: the owner chose to keep it on.
-        const roster = Option.getOrElse(decodePeerAgents(yield* options.ownAgents), () => [])
-        if (!roster.some(agent => agent.id === named && offered(agent)))
-          return yield* denied(
-            options.operation,
-            `agent ${named} is not one this installation offers to co-editors of the shared thread: it is turned off here, or there is no such agent`,
-            'name one of the agents agents.list answers for the shared thread; the owner turns an agent on in their Agents panel',
-          )
-        // The agent and the message only: the model, account, route and spend are the host's, never the caller's.
-        const message = options.input['message']
-        const key = options.input['idempotencyKey']
-        return {
-          operation: options.operation,
-          input: {
-            threadId: options.thread,
-            agent: named,
-            ...(message === undefined ? {} : { message }),
-            ...(typeof key === 'string' ? { idempotencyKey: key } : {}),
-          },
-          answer: json => withoutBusOffset(json),
-        }
-      }
-      case agentFollowOperation: {
-        const participant = Option.getOrUndefined(decodeFollowInput(options.input))?.participant
-        const handle = participant === undefined || !participant.startsWith(agentPrefix) ? undefined : own(participant)
-        if (participant === undefined || handle === undefined)
-          return yield* denied(
-            options.operation,
-            "a peer follows this installation's own agents in the shared thread, and nobody else",
-            'follow an agent identity of the installation hosting the thread (agent:<handle>@<its did>)',
-          )
-        // Scoped to the shared thread: following from a peer never reveals the agent's work in another thread here.
-        return {
-          operation: options.operation,
-          input: { participant: `${agentPrefix}${handle}`, thread: options.thread },
-          answer: json => followedInResourceTerms(json, { resource: options.resource, thread: options.thread, participant }),
-        }
-      }
-      default:
-        return undefined
     }
-  })
+    case agentProfilesOperation: {
+      const ids = Option.getOrUndefined(decodeResolveInput(options.input))?.ids ?? []
+      const handles = ids.flatMap(id => {
+        const handle = own(id)
+        return handle === undefined || !id.startsWith(agentPrefix) ? [] : [handle]
+      })
+      if (handles.length === 0 || handles.length !== ids.length)
+        return yield* denied(
+          options.operation,
+          "a peer reads the profiles of this installation's own agents here, and nobody else's",
+          "ask for agent identities of the installation hosting the thread (agent:<handle>@<its did>); ask each person's own installation for theirs",
+        )
+      return { operation: options.operation, input: { ids: handles.map(handle => `${agentPrefix}${handle}`) } }
+    }
+    case agentRunOperation: {
+      const named = typeof options.input['agent'] === 'string' ? own(options.input['agent']) : undefined
+      if (named === undefined)
+        return yield* denied(
+          options.operation,
+          "a peer runs this installation's own agents on the shared thread, named by handle or identity",
+          'name one of the agents agents.list answers for the shared thread',
+        )
+      // Only an agent the roster offers runs for a peer (D134): one turned off here, or one this installation never
+      // had, is refused before any turn starts, whatever the peer's own page offered. An agent an external CLI runtime
+      // serves runs when listed: the owner chose to keep it on.
+      const roster = Option.getOrElse(decodePeerAgents(yield* options.ownAgents), () => [])
+      if (!roster.some(agent => agent.id === named && offered(agent)))
+        return yield* denied(
+          options.operation,
+          `agent ${named} is not one this installation offers to co-editors of the shared thread: it is turned off here, or there is no such agent`,
+          'name one of the agents agents.list answers for the shared thread; the owner turns an agent on in their Agents panel',
+        )
+      // The agent and the message only: the model, account, route and spend are the host's, never the caller's.
+      const message = options.input['message']
+      const key = options.input['idempotencyKey']
+      return {
+        operation: options.operation,
+        input: {
+          threadId: options.thread,
+          agent: named,
+          ...(message === undefined ? {} : { message }),
+          ...(typeof key === 'string' ? { idempotencyKey: key } : {}),
+        },
+        answer: json => withoutBusOffset(json),
+      }
+    }
+    case agentFollowOperation: {
+      const participant = Option.getOrUndefined(decodeFollowInput(options.input))?.participant
+      const handle = participant === undefined || !participant.startsWith(agentPrefix) ? undefined : own(participant)
+      if (participant === undefined || handle === undefined)
+        return yield* denied(
+          options.operation,
+          "a peer follows this installation's own agents in the shared thread, and nobody else",
+          'follow an agent identity of the installation hosting the thread (agent:<handle>@<its did>)',
+        )
+      // Scoped to the shared thread: following from a peer never reveals the agent's work in another thread here.
+      return {
+        operation: options.operation,
+        input: { participant: `${agentPrefix}${handle}`, thread: options.thread },
+        answer: json => followedInResourceTerms(json, { resource: options.resource, thread: options.thread, participant }),
+      }
+    }
+    default:
+      return undefined
+  }
+})
 
 /** The host's bus offset means nothing to a peer: its `agent.events` read goes through the host's route, from now. */
 const withoutBusOffset = (json: Json): Json =>
@@ -281,10 +279,14 @@ const hostRosterWaitMs = 3_000
 /** Rosters kept at once; past it they are all dropped and read again, rather than grown without end. */
 const hostRosterLimit = 256
 
+/** The routes about other installations' agents: on operations federation depends on, and on ones selected by id. */
+interface AgentRoutes {
+  readonly contributions: ReadonlyArray<Contribution>
+  readonly byId: ReadonlyArray<EachContribution>
+}
+
 /** The calls a person here makes about another installation's agents, routed to the installation that runs them. */
-export const remoteAgentContributions = (
-  options: AgentRouteOptions,
-): { readonly contributions: ReadonlyArray<Contribution>; readonly byId: ReadonlyArray<EachContribution> } => {
+export const remoteAgentContributions = (options: AgentRouteOptions): AgentRoutes => {
   /**
    * Another installation's agent runs only on a thread that installation hosts and shares with the caller to write in:
    * anywhere else nothing can deliver the message to it, so the run is refused rather than started on a local agent.
@@ -314,7 +316,7 @@ export const remoteAgentContributions = (
             agent: agent.handle,
             ...(input.message === undefined ? {} : { message: input.message }),
             ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-          }) as Json,
+          }),
         })
         .pipe(
           Effect.mapError(error =>
@@ -362,6 +364,7 @@ export const remoteAgentContributions = (
         yield* Effect.logWarning("a shared thread's composer lists no agents of its host; the host did not answer", {
           cause: Result.isFailure(answer) ? answer.failure : `no answer within ${hostRosterWaitMs}ms`,
         })
+
       const rows =
         Result.isFailure(answer) || Option.isNone(answer.success)
           ? []
@@ -398,12 +401,14 @@ export const remoteAgentContributions = (
               yield* Effect.logWarning("another installation's agents named here were not read; their installation did not answer", { cause: answer.failure })
               return []
             }
+
             return Option.getOrElse(decodePeerAgents(answer.success), () => [])
               .filter(agent => handles.has(agent.id))
               .map(agent => asListed(agent, did))
           }),
         { concurrency: 4 },
       )
+
       return read.flat()
     })
 
@@ -411,18 +416,17 @@ export const remoteAgentContributions = (
    * Profiles of other installations' agents, read from each one through a thread it shares with the caller and merged
    * into the answer this installation gave: the name, initials and agent face are the host's; the caller's own nickname
    * for the agent still wins. A host that cannot answer leaves the local answer (the handle, no glyph), as before.
+   * `undefined` when no asked id names another installation's agent: the local answer stands as it came.
    */
-  const withPeerProfiles = (ids: ReadonlyArray<string>, answer: unknown) =>
+  const withPeerProfiles = (ids: ReadonlyArray<string>, local: typeof ResolveAnswer.Type) =>
     Effect.gen(function* () {
-      const local = Option.getOrUndefined(decodeResolveAnswer(answer))
-      if (local === undefined) return answer
       const byDid = new Map<string, Array<string>>()
       for (const id of ids) {
         const peer = id.startsWith(agentPrefix) ? peerAgentOf(id) : undefined
         if (peer === undefined || peer.did === options.self) continue
         byDid.set(peer.did, [...(byDid.get(peer.did) ?? []), id])
       }
-      if (byDid.size === 0) return answer
+      if (byDid.size === 0) return undefined
       const learned = new Map<string, Record<string, Json>>()
       yield* Effect.forEach(
         byDid,
@@ -441,6 +445,7 @@ export const remoteAgentContributions = (
           }),
         { concurrency: 4, discard: true },
       )
+
       const profiles = local.profiles.map(profile => {
         const participant = typeof profile['participant'] === 'string' ? profile['participant'] : ''
         const remote = learned.get(participant)
@@ -482,6 +487,7 @@ export const remoteAgentContributions = (
             const offered = input.thread === undefined || input.thread === '' ? [] : yield* hostAgents(input.thread)
             const offeredIds = new Set(offered.map(agent => agent.id))
             const named = yield* namedAgents((input.agents ?? []).filter(id => !offeredIds.has(id)))
+
             const peers = [...offered, ...named]
             return peers.length === 0 ? own : [...own, ...peers]
           }),
@@ -508,11 +514,16 @@ export const remoteAgentContributions = (
           band: 'outermost',
           wrap: next => input =>
             Effect.gen(function* () {
+              // SAFETY: `participants.resolve` is a query, so the kernel hands its around an effect; `Next` covers both kinds.
               const answer = yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
               // A peer's own request is answered here: asking another peer back would loop.
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return answer
               const ids = Option.getOrUndefined(decodeResolveInput(input))?.ids ?? []
-              return yield* withPeerProfiles(ids, answer)
+              const local = Option.getOrUndefined(decodeResolveAnswer(answer))
+              if (local === undefined) return answer
+              const merged = yield* withPeerProfiles(ids, local)
+
+              return merged ?? answer
             }),
         }),
       }),
@@ -525,6 +536,7 @@ export const remoteAgentContributions = (
           wrap: next => input =>
             Stream.unwrap(
               Effect.gen(function* () {
+                // SAFETY: `presence.whereabouts` is a subscription, so the kernel hands its around a stream; `Next` covers both kinds.
                 const local = () => next(input) as Stream.Stream<unknown, unknown, Kernel>
                 if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return local()
                 const followed = Option.getOrUndefined(decodeFollowInput(input))
@@ -541,6 +553,7 @@ export const remoteAgentContributions = (
                       : undefined
                 if (thread === undefined) return local()
                 const stream = yield* options.watchPeer({ thread, operation: operation.id, input: { participant: followed.participant } })
+
                 return stream.pipe(
                   Stream.catchIf(
                     (error): error is PeerError => error._tag !== 'OperationDenied',
