@@ -17,8 +17,10 @@ import { ResourceIds } from './resources.ts'
  * operation id: federation takes no dependency on the presence plugin, and an installation without it routes nothing.
  */
 
+/** The heartbeat a tab keeps its lease with; on the host it never presents nor takes over (a peer only edits). */
+export const presenceWatchOperation = 'presence.watch'
 /** The lease a tab keeps and ends (`peers.thread.act`, the send grant) and the view it follows (`peers.thread.watch`). */
-export const presenceLeaseOperations: ReadonlySet<string> = new Set(['presence.watch', 'presence.leave'])
+export const presenceLeaseOperations: ReadonlySet<string> = new Set([presenceWatchOperation, 'presence.leave'])
 export const presenceFollowOperation = 'presence.changed'
 export const presenceThreadOperations: ReadonlySet<string> = new Set([...presenceLeaseOperations, presenceFollowOperation])
 

@@ -27,7 +27,13 @@ import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
 import { draftKeyedOperations, draftThreadOperation, remoteDraftContributions } from './remote-drafts.ts'
-import { presenceFollowOperation, presenceLeaseOperations, presenceThreadOperations, remotePresenceContributions } from './remote-presence.ts'
+import {
+  presenceFollowOperation,
+  presenceLeaseOperations,
+  presenceThreadOperations,
+  presenceWatchOperation,
+  remotePresenceContributions,
+} from './remote-presence.ts'
 import { RemoteRunIds } from './remote-run-ids.ts'
 import {
   type ForwardedThreadCall,
@@ -263,6 +269,13 @@ export const remoteThreadRoutes = (options: {
         })
       }
       if (threadKeyedOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, threadId: parsed.thread } }
+      if (call.operation === presenceWatchOperation) {
+        // A person from another installation keeps a lease here to co-edit, nothing more: presenting would offer everyone
+        // on the host to follow a page it cannot see, and a take over would end a host person's presentation. The lease
+        // reads as not presenting, the answer a guest gets, so the peer's page stops presenting by itself.
+        const { takeOver: _takeOver, ...lease } = fields.value
+        return { operation: call.operation, input: { ...lease, thread: parsed.thread, presenting: false } }
+      }
       if (threadFieldOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, thread: parsed.thread } }
       const kernel = yield* Kernel
       if (draftKeyedOperations.has(call.operation)) {

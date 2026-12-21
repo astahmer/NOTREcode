@@ -78,6 +78,34 @@ describe('federation: people co-editing a shared thread see each other on its ho
   )
 
   it.live(
+    'a co-editor from another installation only edits on the host: his Present and Take over are refused',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch', 'messages.send'])
+        const alone = yield* shared.b.kernel
+          .invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab', presenting: true })
+          .pipe(as(shared.bob))
+        assert.isFalse(alone.self.presenting, 'nobody presents, yet bob cannot start presenting on the host')
+
+        const presenting = yield* shared.a.kernel
+          .invoke(presenceWatch, { thread: shared.thread.id, via: 'web', session: 'alice-tab', presenting: true })
+          .pipe(as(shared.alice))
+        assert.isTrue(presenting.self.presenting, 'alice, on her own installation, presents')
+        const takeOver = yield* shared.b.kernel
+          .invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab', presenting: true, takeOver: true })
+          .pipe(as(shared.bob))
+        assert.isFalse(takeOver.self.presenting, 'bob cannot take over')
+        const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.deepStrictEqual(
+          onHost.watchers.filter(watcher => watcher.presenting).map(watcher => watcher.participant),
+          [shared.alice.id],
+          "alice's presentation goes on",
+        )
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
     "a share that cannot write keeps bob's lease on B, as before: the host never hears of it",
     () =>
       Effect.gen(function* () {
