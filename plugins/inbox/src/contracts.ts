@@ -387,6 +387,9 @@ export const inboxChanges = defineOperation({
   input: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
   output: Schema.Struct({}),
   error: InboxStorageFailure,
+  // The rail bell follows it: without an audience a web session bound to `server.expose` is refused it and the shell
+  // takes the bell off the rail (M68). `ui`, not `default`: only the web views follow it, the same rows `inbox.counts` gives.
+  exposure: ['ui'],
   onGenerationChange: 'restart',
 })
 
@@ -410,6 +413,8 @@ export const inboxThreadBadges = defineOperation({
   input: Schema.Struct({}),
   output: Schema.Struct({ threads: Schema.Array(ThreadBadge) }),
   error: InboxStorageFailure,
+  // The thread rows' badges read it on every `inbox.changes`: refused, they stay blank for a web session (M68).
+  exposure: ['ui'],
 })
 
 export class ThreadBadges {

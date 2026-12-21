@@ -376,6 +376,8 @@
     "fs.watch",
     "handoff.list",
     "improve.proposals",
+    "inbox.changes",
+    "inbox.threadBadges",
     "inspect.hide",
     "installation.updates",
     "installation.version",
