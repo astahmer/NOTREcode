@@ -151,7 +151,10 @@ const view = (
     .children(
       options.known(kinds.threads) &&
         item(h, { id: 'phone-nav-threads', label: 'Threads', icon: 'threads', onClick: openPanel(kinds.threads), current: shown === kinds.threads }),
-      options.known(kinds.inbox) &&
+      // The bell's place on a phone (M68), so only for a person who may read notifications: a guest's `@guest` ceiling
+      // holds no `inbox.*` read, and its panel would only answer a refusal, as its rail draws no bell.
+      !viewer.guest() &&
+        options.known(kinds.inbox) &&
         item(h, {
           id: 'phone-nav-inbox',
           label: 'Inbox',

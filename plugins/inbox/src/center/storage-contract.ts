@@ -24,7 +24,11 @@ export const CenterFields = {
 const inboxTabIds = ['for-you', 'needs-action', 'agents'] as const
 export type InboxTab = (typeof inboxTabIds)[number]
 
-export const InboxView = Schema.Literals(['needs-you', 'all', 'unread', 'snoozed', 'archived', ...inboxTabIds])
+/**
+ * `answered` (M68, D162): the Needs action rows a producer closed after rewriting them into their outcome, with nothing
+ * left to decide (a phone's request: `… · approved by sam`), so every person who heard of it reads who answered it.
+ */
+export const InboxView = Schema.Literals(['needs-you', 'all', 'unread', 'snoozed', 'archived', 'answered', ...inboxTabIds])
 export type InboxView = typeof InboxView.Type
 
 /**

@@ -341,6 +341,60 @@ describe('the Notifications panel', () => {
     }),
   )
 
+  /** A phone's request another manager answered (M63): closed, rewritten to say who answered, nothing left to decide. */
+  const answeredAsk: InboxItem = {
+    id: 'row-answered',
+    participant: ask.participant,
+    thread: 'thread-1',
+    runId: null,
+    kind: 'needsApproval',
+    needsYou: true,
+    title: 'Cleo asked to view “Docs style” · depend-dash · approved by sam',
+    body: 'Cleo asked from a phone to view “Docs style”, showing depend-dash. sam approved it; the phone reads the thread now.',
+    url: null,
+    source: null,
+    status: 'unread',
+    createdAt: 0,
+    updatedAt: 5,
+    notification: {
+      producer: 'invites',
+      kind: 'invites.join-request',
+      kindVersion: 1,
+      eventId: 'ask-1-answered',
+      severity: 'blocking',
+      subject: { kind: 'invites.join-request', id: 'ask_1', label: 'depend-dash' },
+      actions: [],
+      groupKey: 'invites',
+    },
+    seenAt: null,
+    archivedAt: null,
+    snooze: null,
+    expiresAt: 5,
+    resolvedAt: 5,
+    resolution: 'resolved',
+    threadTitle: 'Docs style',
+  }
+
+  // M68 (D162): the panel says who answered a request, as `notre inbox list --view all` does, for every manager who heard of it.
+  it.effect('Needs action lists the requests someone answered under Answered, each saying who, uncounted and with nothing to press', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.click(Locator.attr('data-inbox-view', 'needs-action'))
+      s.expectHas(Load.make({ view: 'needs-action' }))
+      s.resolve(Load, InboxMessage.Loaded({ items: [], answered: [answeredAsk] }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.expect(Locator.text('Nothing needs you.')).toExist()
+      s.expect(Locator.attr('data-inbox-day', 'Answered')).toHaveText('Answered')
+      const row = Locator.attr('data-inbox-item', 'row-answered')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'title'))).toHaveText('Cleo asked to view “Docs style” · depend-dash · approved by sam')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'state'))).toHaveText('Answered')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'unread'))).toHaveAttribute('data-dot', 'read')
+      s.expect(Locator.inside(row, Locator.attr('data-decision'))).toBeAbsent()
+      s.expect(Locator.attr('data-panel-count')).toHaveAttribute('data-panel-count', '0')
+    }),
+  )
+
   it.effect('repeated failures are one row with a count that lists each run, linked to its thread and run', () =>
     Effect.gen(function* () {
       const items = [

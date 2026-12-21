@@ -24,12 +24,23 @@ import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
 
+/** The answered requests Needs action lists under its open rows: the newest, enough to see who answered today's. */
+const answeredShown = 20
+
 export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
   /** A tab pressed: the rows of that view, read again. */
   Viewed: { view: InboxFilter },
-  /** `titles`: each row's thread title, by thread; `counts`: the tabs' counts, read with the rows. */
-  Loaded: { items: Schema.Array(InboxItem), titles: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)), counts: Schema.optionalKey(TabCounts) },
+  /**
+   * `titles`: each row's thread title, by thread; `counts`: the tabs' counts, read with the rows; `answered`: Needs
+   * action's closed requests that say who answered them (M68), drawn under the open rows.
+   */
+  Loaded: {
+    items: Schema.Array(InboxItem),
+    titles: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    counts: Schema.optionalKey(TabCounts),
+    answered: Schema.optionalKey(Schema.Array(InboxItem)),
+  },
   LoadFailed: { message: Schema.String },
   Chose: { item: Schema.String, action: Schema.String },
   /** One of the answers a row waiting on a tool declares (`answers`), by its place in the row. */
@@ -59,11 +70,21 @@ export class Load extends Command.Service<Load>()('notification-inbox/Load', { a
       KernelClient,
       client =>
         ({ view }) =>
-          // The tab counts are a nicety beside the rows: a kernel that cannot count still lists.
-          Effect.all([client.invoke(inboxList, { status: 'all', view, limit: 100 }), Effect.option(client.invoke(inboxCounts, {}))]).pipe(
-            Effect.flatMap(([page, counts]) =>
+          // The tab counts are a nicety beside the rows: a kernel that cannot count still lists. So are the answered
+          // requests under Needs action (M68): an older inbox without that view still lists what waits.
+          Effect.all([
+            client.invoke(inboxList, { status: 'all', view, limit: 100 }),
+            Effect.option(client.invoke(inboxCounts, {})),
+            view === 'needs-action'
+              ? Effect.orElseSucceed(
+                  Effect.map(client.invoke(inboxList, { status: 'all', view: 'answered', limit: answeredShown }), answered => answered.items),
+                  () => [],
+                )
+              : Effect.succeed([]),
+          ]).pipe(
+            Effect.flatMap(([page, counts, answered]) =>
               Effect.forEach(
-                [...new Set(page.items.flatMap(item => (item.thread === null || item.threadTitle !== undefined ? [] : [item.thread])))],
+                [...new Set([...page.items, ...answered].flatMap(item => (item.thread === null || item.threadTitle !== undefined ? [] : [item.thread])))],
                 thread =>
                   client.invoke(threadsGet, { thread }).pipe(
                     Effect.map(found => (found.title === null ? [] : [[thread, found.title] as const])),
@@ -74,6 +95,7 @@ export class Load extends Command.Service<Load>()('notification-inbox/Load', { a
                 Effect.map(titles =>
                   InboxMessage.Loaded({
                     items: page.items,
+                    answered,
                     titles: Object.fromEntries(titles.flat()),
                     ...Option.match(counts, {
                       onNone: () => ({}),
@@ -292,6 +314,9 @@ const decisionButtons = {
   danger: buttonClasses.danger,
 } satisfies Record<'primary' | 'secondary' | 'danger', string>
 
+/** An answered request's word: done, so the quiet ink, never the waiting colour. */
+const answeredTone = css.class({ color: 'fg-muted', fontWeight: 'medium' })
+
 /** The word's ink: the state's colour, so the two cues agree. */
 const stateTones = {
   needsApproval: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
@@ -369,6 +394,8 @@ const Definition = Html.component({
     view: InboxFilter,
     /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its mark. */
     faces: Schema.Record(Schema.String, Schema.String),
+    /** Under Needs action, the requests someone already answered, each titled with who did (M68, D162). */
+    answered: Schema.Array(InboxItem),
   }),
   message: InboxMessage,
   events: IslandEvents,
@@ -400,13 +427,15 @@ export const NotificationInboxNoDeps = Definition.make({
       unfolded: [],
       view: 'for-you',
       faces: {},
+      answered: [],
     }).run(Load.make({ view: 'for-you' })),
   update: {
     Changed: $ => $.run(Load.make({ view: $.model.view })),
-    Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], loaded: false, error: '' }).run(Load.make({ view }))),
-    Loaded: ($, { items, titles, counts }) =>
+    Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], answered: [], loaded: false, error: '' }).run(Load.make({ view }))),
+    Loaded: ($, { items, titles, counts, answered }) =>
       $.evolve({
         items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }),
+        answered: answered ?? [],
         titles: titles ?? $.model.titles,
         counts: counts ?? $.model.counts,
         loaded: true,
@@ -600,7 +629,9 @@ export const NotificationInboxNoDeps = Definition.make({
       const actions = status === undefined ? InboxActions.oneClick(item, now) : []
       const answers = status === undefined ? (item.answers ?? []) : []
       const waits = status === undefined && item.kind === 'needsApproval' && item.resolvedAt === null
-      const unread = item.status === 'unread' && status === undefined
+      // An answered request (M68) is history: no dot and no Mark read, whatever its read state.
+      const closed = item.resolvedAt !== null
+      const unread = item.status === 'unread' && status === undefined && !closed
       const unreadIds = unreadOf(members)
       const threadTitle = threadTitleOf(item)
       const body = bodyFor(item, [...actions, ...answers])
@@ -662,7 +693,7 @@ export const NotificationInboxNoDeps = Definition.make({
               InboxRows.rowActions(h, {
                 id: item.id,
                 title: item.title,
-                unread: unreadIds.length > 0 && status === undefined,
+                unread: unreadIds.length > 0 && status === undefined && !closed,
                 read: InboxMessage.PressedRead({ ids: unreadIds }),
                 archive: InboxMessage.PressedArchive({ ids: members.map(member => member.id) }),
               }),
@@ -672,9 +703,11 @@ export const NotificationInboxNoDeps = Definition.make({
                 .children(
                   // Where it happened, then what it asks or who asks, then its run and age: "Docs style · codex asked you · 2m".
                   threadTitle === undefined ? [] : [h.span.attr('data-part', 'thread').children(threadTitle), separator(h)],
-                  item.reason === undefined
-                    ? h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind])
-                    : h.span.attr('data-part', 'reason').class(styles.reason).children(item.reason),
+                  closed
+                    ? h.span.attr('data-part', 'state').class(answeredTone).children('Answered')
+                    : item.reason === undefined
+                      ? h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind])
+                      : h.span.attr('data-part', 'reason').class(styles.reason).children(item.reason),
                   separator(h),
                   ...runLink(item.runId),
                   h.span
@@ -780,6 +813,21 @@ export const NotificationInboxNoDeps = Definition.make({
             ]
           }),
         )
+    /** Needs action's answered requests, under their own heading below what still waits: read, never decided again. */
+    const answered = () =>
+      model.answered.length === 0 || model.error !== '' || !model.loaded
+        ? []
+        : h.div
+            .attr('data-part', 'answered')
+            .class(styles.days)
+            .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+            .children(
+              InboxRows.dayHeading(h, { label: 'Answered', unread: false, read: InboxMessage.PressedRead({ ids: [] }) }),
+              h.ul
+                .key('rows:answered')
+                .class(panelClasses.list)
+                .children(model.answered.map(item => row({ item, members: [item], firstAt: item.createdAt }))),
+            )
     const anyUnread = model.counts.unread > 0 || model.items.some(item => item.status === 'unread')
     return h.section
       .attr('id', 'notification-inbox')
@@ -808,6 +856,7 @@ export const NotificationInboxNoDeps = Definition.make({
         // A decision the kernel refused leaves the rows in place: it is not a read that failed.
         model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),
         failedRead() ?? waitingForRows() ?? noRows() ?? rows(),
+        answered(),
       )
   },
 })
