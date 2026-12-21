@@ -214,6 +214,7 @@ export class ProfilePictures {
         Stream.unwrap(
           Effect.gen(function* () {
             const client = yield* KernelClient
+
             const pairs: Array<Person> = []
             for (let index = 0; index + 1 < deps.length; index += 2) {
               const id = deps[index]
@@ -251,6 +252,7 @@ export class ProfilePictures {
       : Stream.unwrap(
           Effect.gen(function* () {
             const client = yield* KernelClient
+
             return Stream.merge(again, changedThere(client, ids))
           }),
         )

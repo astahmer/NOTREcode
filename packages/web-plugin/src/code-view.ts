@@ -15,11 +15,11 @@ import type { CodeHandle } from './code-view-cm.ts'
  * frame's, so docking the tree cannot flip the answer back and redraw the code in a loop.
  */
 
-export const narrowWidth = 700
+const narrowWidth = 700
 
 const Side = Schema.Literals(['base', 'head'])
 
-export const CodeArgs = {
+const CodeArgs = {
   path: Schema.String,
   base: Schema.NullOr(Schema.String),
   head: Schema.NullOr(Schema.String),

@@ -27,7 +27,7 @@ export interface HighlightAnswer {
 }
 
 /** Coloured lines from line `from` (1-based) on: a visible slice first, then the whole file from line 1. */
-export interface ToneBatch {
+interface ToneBatch {
   readonly from: number
   readonly lines: Lines
 }
