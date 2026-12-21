@@ -139,9 +139,9 @@ const hubServer = (slack: FakeSlack, scope: Scope.Scope) =>
   }).pipe(Effect.provideService(Scope.Scope, scope))
 
 /** The peer: Discord and Slack both reach it through the hub, in one pull loop; higher priority, so new posts go to it. */
-const peerServer = (slack: FakeSlack, relayUrl: string, scope: Scope.Scope) =>
+const peerServer = (slack: FakeSlack, relayUrl: string, scope: Scope.Scope, token = relayToken) =>
   Effect.gen(function* () {
-    const relay = { url: relayUrl, token: Redacted.make(relayToken), routed: { id: 'peer', priority: 5 }, pullIntervalMs: 50 }
+    const relay = { url: relayUrl, token: Redacted.make(token), routed: { id: 'peer', priority: 5 }, pullIntervalMs: 50 }
     const peer = yield* makeRelayPeer({ ...relay, platforms: ['discord', 'slack'] })
     const discord = yield* fakeDiscord([], fakeDiscordChannel())
     const discordSide = yield* discordAdapter({
@@ -159,7 +159,7 @@ const peerServer = (slack: FakeSlack, relayUrl: string, scope: Scope.Scope) =>
     yield* discordSide.listen(onDiscord.handlers).pipe(Scope.provide(scope))
     yield* slackSide.listen(onSlack.handlers).pipe(Scope.provide(scope))
 
-    return { onDiscord, onSlack }
+    return { onDiscord, onSlack, discordSide, slackSide }
   })
 
 /** The router's claims and watch list for one server, as stored. */
@@ -247,6 +247,52 @@ describe('Slack routed beside Discord on one installation (M70)', () => {
         assert.include(held, 'for the peer')
         assert.include(held, '"platform":"slack"')
         assert.isTrue(yield* onHub.idle, 'the hub kept it for the peer that owns the conversation')
+      }),
+    ),
+  )
+
+  it.live('a token the hub refuses stops both platforms on the peer, after one refused watch', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const slack = yield* fakeSlack
+        const hub = yield* hubServer(slack, yield* Effect.scope)
+
+        // Both adapters sharing one peer report the refusal, so `notre chat-bridge status` names it on each platform.
+        const peer = yield* peerServer(slack, hub.relayUrl, yield* Effect.scope, 'not-the-relay-token')
+        const [discord, slackState] = yield* Effect.all([peer.discordSide.connection, peer.slackSide.connection]).pipe(
+          Effect.flatMap(states => (states.every(state => state.state === 'refused') ? Effect.succeed(states) : Effect.fail('not yet'))),
+          Effect.retry(Schedule.spaced('25 millis')),
+          Effect.timeout('6 seconds'),
+        )
+        assert.include(discord.problem ?? '', 'refused the relay token')
+        assert.include(slackState.problem ?? '', 'refused the relay token')
+
+        // One session for both: the listener that waited for the loop is told and stops, rather than sending its own watch.
+        const watchesBefore = hub.seen.filter(each => each.method === 'POST' && each.body.includes('"Watch"')).length
+        const alone = yield* makeRelayPeer({
+          url: hub.relayUrl,
+          token: Redacted.make('not-the-relay-token'),
+          routed: { id: 'peer-2', priority: 5 },
+          platforms: ['discord', 'slack'],
+          pullIntervalMs: 50,
+        })
+        const told: Array<string> = []
+        const port = (platform: 'discord' | 'slack') => ({
+          platform,
+          handlers: peer.onDiscord.handlers,
+          bot: Effect.succeed('bot-1'),
+          places: Effect.succeed([{ place: `${platform}-place`, guild: 'guild-1', kind: 'mirror' as const }]),
+          choices: Effect.succeed([]),
+          connected: () => Effect.void,
+          refused: () => Effect.sync(() => void told.push(platform)),
+        })
+        yield* Effect.all([alone.run(port('discord')), alone.run(port('slack'))], { concurrency: 'unbounded' }).pipe(
+          Effect.timeout('6 seconds'),
+          Effect.provide(FetchHttpClient.layer),
+        )
+        assert.sameMembers(told, ['discord', 'slack'])
+        const watches = hub.seen.filter(each => each.method === 'POST' && each.body.includes('"Watch"')).length - watchesBefore
+        assert.strictEqual(watches, 1, 'one refused watch for both platforms, not one per platform')
       }),
     ),
   )

@@ -109,11 +109,10 @@ export const makeRelayPeer = Effect.fn('chat-bridge relay peer make')(function* 
         socketRetryMs: input.socketRetryMs ?? relayDefaults.socketRetryMs,
         server: input.routed,
       }).pipe(
+        // Only this listener is told here: every other one is waiting for the loop and reads the refusal when it gets it,
+        // so each platform says it stopped once.
         Effect.catchTag('RelayRefused', error =>
-          Effect.andThen(
-            Ref.set(refusedWith, Option.some({ message: error.message, hint: error.hint })),
-            Effect.flatMap(ports, listening => Effect.forEach(listening, each => each.refused(error), { discard: true })),
-          ),
+          Effect.andThen(Ref.set(refusedWith, Option.some({ message: error.message, hint: error.hint })), port.refused(error)),
         ),
       )
     }).pipe(Effect.ensuring(Ref.update(state, current => ({ ...current, session: Option.none() }))))
