@@ -6,7 +6,7 @@ import { NotificationRoutes, notifyPublish, type RouteOutcome } from '@notrecode
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Cause, Clock, Effect, Option, Result, type Redacted, Semaphore } from 'effect'
+import { Cause, Clock, Effect, Exit, Option, Result, type Redacted, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
 import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity } from './smtp.ts'
@@ -159,31 +159,26 @@ export const emailPlugin = (options: EmailOptions) =>
       /**
        * One submission's outcome on its rows: `sent`; `failed` with the relay's answer when it refused for good (M51: a
        * 5xx is retried forever otherwise, the same refusal every minute and nothing in Settings to say why); left queued
-       * for the next pass when the refusal is for now (a 4xx, a dropped connection).
+       * for the next pass when the refusal is for now (a 4xx, a dropped connection). Taken as an `Exit`, so a send that
+       * dies (a connector bug, a password lookup that throws) is this one mail's problem, retried like a refusal for now,
+       * and the pass goes on to everyone else's mail.
        */
       const settleSent = (input: {
         readonly participant: string
         readonly eventKeys: ReadonlyArray<string>
-        readonly sent: Result.Result<void, unknown>
+        readonly sent: Exit.Exit<void, unknown>
         readonly at: number
-      }) =>
-        Result.isSuccess(input.sent)
-          ? outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'sent', at: input.at })
-          : permanent(input.sent.failure)
-            ? Effect.andThen(
-                outbox.settle({
-                  participant: input.participant,
-                  eventKeys: input.eventKeys,
-                  state: 'failed',
-                  reason: refusalOf(input.sent.failure),
-                  at: input.at,
-                }),
-                Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', {
-                  participant: input.participant,
-                  reason: refusalOf(input.sent.failure),
-                }),
-              )
-            : Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.participant, reason: refusalOf(input.sent.failure) })
+      }) => {
+        if (Exit.isSuccess(input.sent)) return outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'sent', at: input.at })
+        const failure = Cause.findErrorOption(input.sent.cause)
+        const reason = refusalOf(Option.isSome(failure) ? failure.value : Cause.squash(input.sent.cause))
+        if (Option.isSome(failure) && permanent(failure.value))
+          return Effect.andThen(
+            outbox.settle({ participant: input.participant, eventKeys: input.eventKeys, state: 'failed', reason, at: input.at }),
+            Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', { participant: input.participant, reason }),
+          )
+        return Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.participant, reason })
+      }
 
       /** One pass: release or drop what quiet hours held, then send what is due. Never two passes at once. */
       const flush = lock.withPermits(1)(
@@ -220,11 +215,11 @@ export const emailPlugin = (options: EmailOptions) =>
             if (options.mode === 'digest') {
               const oldest = Math.min(...entries.map(entry => entry.createdAt))
               if (oldest + options.digestMillis > now) continue
-              yield* settleSent({ participant, eventKeys: keys, sent: yield* Effect.result(send(to, EmailText.digest(entries, options.link))), at: now })
+              yield* settleSent({ participant, eventKeys: keys, sent: yield* Effect.exit(send(to, EmailText.digest(entries, options.link))), at: now })
               continue
             }
             for (const entry of entries)
-              yield* settleSent({ participant, eventKeys: [entry.eventKey], sent: yield* Effect.result(send(to, EmailText.one(entry, options.link))), at: now })
+              yield* settleSent({ participant, eventKeys: [entry.eventKey], sent: yield* Effect.exit(send(to, EmailText.one(entry, options.link))), at: now })
           }
           yield* outbox.prune(now)
         }),

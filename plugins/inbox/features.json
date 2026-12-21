@@ -328,6 +328,11 @@
           "kind": "unit",
           "file": "plugins/inbox/test/email.test.ts",
           "test": "a held mail is asked about again under the installation its first answer came from"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a send that dies is one mail retried later, never the end of the pass for the others"
         }
       ]
     },

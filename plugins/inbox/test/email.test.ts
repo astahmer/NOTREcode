@@ -16,7 +16,7 @@ import { drainObserversOnClose } from '../src/drain-observers.ts'
 import { EmailText, emailPlugin } from '../src/email/plugin.ts'
 import { nodeSmtpConnect } from '../src/email/node.ts'
 import { emailSetAddress, emailStatus, emailTest } from '../src/email/contracts.ts'
-import { Smtp } from '../src/email/smtp.ts'
+import { Smtp, type SmtpConnect } from '../src/email/smtp.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, createThread, database } from './harness.ts'
 import { makeSmtpStub } from './smtp-stub.ts'
@@ -138,6 +138,8 @@ const setup = (input: {
   readonly email: 'deliver' | 'quiet' | 'off'
   readonly digestMillis?: number
   readonly people?: ReadonlyArray<string>
+  /** The connector the plugin dials the relay with; the Node one unless a test breaks it on purpose. */
+  readonly connect?: SmtpConnect
 }) =>
   Effect.gen(function* () {
     const relay = yield* makeSmtpStub
@@ -181,7 +183,7 @@ const setup = (input: {
           mode: input.mode,
           digestMillis: input.digestMillis ?? 0,
           link: 'https://notre.example.test/',
-          connect: nodeSmtpConnect,
+          connect: input.connect ?? nodeSmtpConnect,
           tickMillis: 40,
         }),
         { timeout: '2 seconds' },
@@ -355,6 +357,32 @@ describe('email delivery follow-ups (M51)', () => {
           status.failed.map(mail => mail.title),
           ['First request', 'Second request'],
         )
+      }),
+    ),
+  )
+
+  it.live('a send that dies is one mail retried later, never the end of the pass for the others', () =>
+    live(
+      Effect.gen(function* () {
+        // The next dial dies (a bug in a connector, not a relay answer) while the switch is set.
+        const breaks = { next: false }
+        const fixture = yield* setup({
+          mode: 'each',
+          email: 'quiet',
+          connect: options => (breaks.next ? Effect.suspend(() => ((breaks.next = false), Effect.die(new Error('connector bug')))) : nodeSmtpConnect(options)),
+        })
+        // Both held through quiet hours, so one pass releases and sends them in order.
+        yield* fixture.publish(accessEvent('e1', 'First request'))
+        yield* fixture.publish(accessEvent('e2', 'Second request'))
+        yield* Effect.sleep('150 millis')
+        breaks.next = true
+        fixture.router.email = 'deliver'
+        const first = yield* fixture.relay.next
+        assert.include(first.data, 'Subject: Second request', 'the pass went on past the mail whose send died')
+        const second = yield* fixture.relay.next
+        assert.include(second.data, 'Subject: First request', 'and the one that died is sent by a later pass')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.lengthOf(status.failed, 0, 'a defect is never a refusal for good')
       }),
     ),
   )
