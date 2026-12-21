@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import {
   invitesApprove,
+  invitesCode,
   invitesCreate,
   invitesDeny,
   invitesList,
@@ -314,6 +315,83 @@ describe('a relay device paired from an invitation (D122)', () => {
           yield* kernel.invoke(invitesDeny, { code: browser.matchCode }).pipe(asRoot)
           const paired = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
           assert.strictEqual(paired.guest, `guest:${invite.id}:1`, 'a denied browser frees the invitation')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'one guest, one holder: once a phone holds it, no browser is approved and no in-person code is minted (PR #82 review)',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invite, pairGuest, openInBrowser } = yield* installation
+          const phone = yield* pairGuest
+          const browser = yield* Effect.flip(openInBrowser)
+          if (browser._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${browser._tag}`)
+
+          // The phone still waits for its match code: it holds the guest already, so the browser is not let in beside it.
+          const whileWaiting = yield* Effect.flip(kernel.invoke(invitesApprove, { code: browser.matchCode }).pipe(asRoot))
+          assert.strictEqual(whileWaiting.reason, 'invalid')
+          assert.include(whileWaiting.message, 'from a phone')
+          yield* kernel.invoke(invitesApprove, { code: phone.credentials.sas.toLowerCase() }).pipe(asRoot)
+          const afterConfirm = yield* Effect.flip(kernel.invoke(invitesApprove, { code: browser.matchCode }).pipe(asRoot))
+          assert.include(afterConfirm.message, 'from a phone')
+          assert.include(afterConfirm.hint, `notre invites deny ${browser.matchCode}`)
+          assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: browser.requestId }))._tag, 'Pending', 'the browser was not let in')
+
+          const code = yield* Effect.flip(kernel.invoke(invitesCode, { id: invite.id }).pipe(asRoot))
+          assert.include(code.message, 'from a phone', 'a code signs a browser in with no approval, so none is minted')
+
+          yield* kernel.invoke(invitesDeny, { code: browser.matchCode }).pipe(asRoot)
+          assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: browser.requestId }))._tag, 'Denied')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'one guest, one holder: a browser in first, or an in-person code still live, keeps a phone from being let in (PR #82 review)',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, invite, pairGuest, openInBrowser } = yield* installation
+          // A pairing link handed out before the browser opened the person link, not opened yet.
+          const early = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
+          const earlyLink = PairingLinks.parse(early.link)
+          if (Option.isNone(earlyLink)) throw new Error(`unparseable pairing link ${early.link}`)
+          const browser = yield* Effect.flip(openInBrowser)
+          if (browser._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${browser._tag}`)
+
+          // From the sharer's approval on, the browser holds the guest, before its page even claims the session.
+          yield* kernel.invoke(invitesApprove, { code: browser.matchCode }).pipe(asRoot)
+          const late = yield* pairGuest.pipe(
+            Effect.flip,
+            Effect.map(error => error.message),
+          )
+          assert.include(late, 'from a browser', 'no new link: the invitation is the browser’s now')
+          // The link handed out earlier still binds a phone on the relay, and the sharer cannot let that phone in.
+          const secondPhone = yield* pairDevice({ link: earlyLink.value, name: 'second phone' })
+          const refusedPhone = yield* Effect.flip(kernel.invoke(invitesApprove, { code: secondPhone.sas.toLowerCase() }).pipe(asRoot))
+          assert.strictEqual(refusedPhone.reason, 'invalid')
+          assert.include(refusedPhone.message, 'from a browser')
+          assert.include(refusedPhone.hint, `notre invites deny ${secondPhone.sas}`)
+
+          // An in-person code minted before the phone was paired: the phone waits it out, then nothing else holds the guest.
+          const { invite: second } = yield* kernel
+            .invoke(invitesCreate, { thread: invited.id, role: 'commenter', target: 'person', name: 'Cy', origin: 'https://mates.tail1234.ts.net:7340' })
+            .pipe(asRoot)
+          const pairing = yield* kernel.invoke(devicesPair, { invite: second.id, confirm: true }).pipe(asRoot)
+          const link = PairingLinks.parse(pairing.link)
+          if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
+          yield* kernel.invoke(invitesCode, { id: second.id }).pipe(asRoot)
+          const refusedLink = yield* Effect.flip(kernel.invoke(devicesPair, { invite: second.id, confirm: true }).pipe(asRoot))
+          assert.include(refusedLink.message, 'in-person code')
+          const credentials = yield* pairDevice({ link: link.value, name: 'Cy phone' })
+          const approve = yield* Effect.flip(kernel.invoke(invitesApprove, { code: credentials.sas.toLowerCase() }).pipe(asRoot))
+          assert.strictEqual(approve.reason, 'invalid')
+          assert.include(approve.message, 'in-person code')
+          assert.include(approve.hint, `notre invites reset ${second.id} --yes`)
         }),
       ),
     20_000,

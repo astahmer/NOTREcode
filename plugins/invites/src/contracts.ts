@@ -297,7 +297,7 @@ export const invitesApprove = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Let in the browser waiting on a named person’s link, after comparing the two words it shows: it signs in with the invitation’s role, on that thread only. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
+    'Let in the browser waiting on a named person’s link, after comparing the two words it shows: it signs in with the invitation’s role, on that thread only. One invitation is one guest: a browser is refused while a relay phone holds it, and a phone while a browser was let in or an in-person code is live. Two words several requests show are refused; give the request id instead. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner. Runs only when the user asked.',
   input: Schema.Struct({ code: MatchCodeRef }),
   output: Decided,
   error: InviteFailure,
@@ -319,7 +319,7 @@ export const invitesCode = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'A six-character code for one unused invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate approval. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner.',
+    'A six-character code for one unused invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate approval. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Refused while a relay phone holds the invitation. Send the code by a different channel than the link. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough) or the installation owner.',
   input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
   output: Schema.Struct({
     id: Schema.String,

@@ -53,6 +53,18 @@ const migrations: ReadonlyArray<Migration> = [
     id: '003-invite-guest-m71',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE invites ADD COLUMN guest TEXT`)),
   },
+  {
+    // PR #82 review, one holder per guest id: until when the last in-person code minted for this invitation signs a
+    // browser in with no approval (D68), and when its sharer let a browser in, which may claim its session minutes later.
+    // Either keeps a relay phone from being let in as the same guest; both null on every row made before.
+    id: '004-invite-holder-pr82',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE invites ADD COLUMN code_expires_at INTEGER`
+        yield* sql`ALTER TABLE invites ADD COLUMN browser_approved_at INTEGER`
+      }),
+    ),
+  },
 ]
 
 const RawInvite = Schema.Struct({
@@ -102,6 +114,9 @@ type StoredEvent = typeof StoredEvent.Type
 const decodeRawInvites = Schema.decodeUnknownEffect(Schema.Array(RawInvite))
 const decodeRawEvents = Schema.decodeUnknownEffect(Schema.Array(StoredEvent))
 const decodeLinks = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ link: Schema.NullOr(Schema.String) })))
+const decodeHolds = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ code_expires_at: Schema.NullOr(Schema.Number), browser_approved_at: Schema.NullOr(Schema.Number) })),
+)
 const decodeRights = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(InviteRight)))
 
 const storageFailure = (message: string) =>
@@ -247,6 +262,27 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
   const linkOf = (id: string) =>
     run(Effect.flatMap(sql`SELECT link FROM invites WHERE id = ${id}`, rows => Effect.map(decodeLinks(rows), decoded => decoded[0]?.link ?? null)))
 
+  /**
+   * What may still put a browser on this invitation's guest (PR #82 review): until when the in-person code last minted
+   * signs one in, and when the sharer let one in. web-auth keeps the code and the session; these are only what a relay
+   * phone's pairing and approval check, so one guest never has a browser and a phone at once. Null when neither happened.
+   */
+  const browserHold = (id: string) =>
+    run(
+      Effect.flatMap(sql`SELECT code_expires_at, browser_approved_at FROM invites WHERE id = ${id}`, rows =>
+        Effect.map(decodeHolds(rows), decoded => ({
+          codeExpiresAt: decoded[0]?.code_expires_at ?? null,
+          browserApprovedAt: decoded[0]?.browser_approved_at ?? null,
+        })),
+      ),
+    )
+
+  const setCodeExpiresAt = (options: { readonly id: string; readonly expiresAt: number }) =>
+    run(Effect.asVoid(sql`UPDATE invites SET code_expires_at = ${options.expiresAt} WHERE id = ${options.id}`))
+
+  const setBrowserApproved = (options: { readonly id: string; readonly at: number }) =>
+    run(Effect.asVoid(sql`UPDATE invites SET browser_approved_at = COALESCE(browser_approved_at, ${options.at}) WHERE id = ${options.id}`))
+
   const revoke = (options: { readonly id: string; readonly at: number }) =>
     run(Effect.asVoid(sql`UPDATE invites SET revoked_at = ${options.at} WHERE id = ${options.id} AND revoked_at IS NULL`))
 
@@ -269,5 +305,5 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       ),
     )
 
-  return { create, byId, linkOf, listByThread, livePeople, listLive, revoke, event, events }
+  return { create, byId, linkOf, browserHold, setCodeExpiresAt, setBrowserApproved, listByThread, livePeople, listLive, revoke, event, events }
 })

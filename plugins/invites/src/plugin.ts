@@ -793,6 +793,38 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return decoded.value.sessions
         })
 
+      /**
+       * One holder per guest id (D122, PR #82 review): a named person's invitation is one guest, `guest:<inv>:1`, which one
+       * browser or one relay phone holds, never both. The decisions that would add a second holder (approving a browser
+       * or a phone, minting an in-person code, pairing a phone) read who holds it first and refuse; deny never does.
+       */
+      const phoneOn = (id: string) => Effect.map(relayDevices([id]), devices => devices.find(device => device.invite === id && device.revokedAt === null))
+      /** A browser holds it once signed in, and from the sharer's approval on: the page claims its session at its next poll. */
+      const browserOn = (id: string) =>
+        Effect.gen(function* () {
+          const hold = yield* store.browserHold(id)
+          if (hold.browserApprovedAt !== null) return true
+          return (yield* guestSessions(id)).some(session => session.removedAt === undefined || session.removedAt === null)
+        })
+      /** Minutes an in-person code minted for this invitation still signs a browser in with no approval (D68); 0 once none does. */
+      const codeMinutesLeft = (id: string, at: number) =>
+        Effect.map(store.browserHold(id), hold => (hold.codeExpiresAt === null || hold.codeExpiresAt <= at ? 0 : Math.ceil((hold.codeExpiresAt - at) / 60_000)))
+      const heldByPhone = (row: StoredInvite, device: RelayDevice, what: string, first = '') =>
+        invalid(
+          `${row.name ?? 'the person'} joins invitation ${row.id} from a phone (${device.name}), and one invitation is one guest, so ${what}`,
+          `${first}To move them to a browser, revoke this invitation (\`notre invites revoke ${row.id} --yes\`) and invite them again.`,
+        )
+      const heldByBrowser = (row: StoredInvite, sas: string) =>
+        invalid(
+          `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser, and one invitation is one guest, so this phone is not let in`,
+          `Deny the phone (\`notre invites deny ${sas}\`); to move them to a phone, revoke this invitation and invite them again.`,
+        )
+      const codeOutstanding = (row: StoredInvite, minutes: number, what: string) =>
+        invalid(
+          `an in-person code for invitation ${row.id} still signs a browser in for ${minutes} min, so ${what}`,
+          `Wait until it expires, or reset the invitation (\`notre invites reset ${row.id} --yes\`) and pair the phone with the new one.`,
+        )
+
       const namesOf = (ids: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           if (ids.length === 0) return new Map<string, string>()
@@ -1443,6 +1475,11 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const decideRelay = (input: { readonly decision: 'approve' | 'deny'; readonly device: RelayDevice; readonly sas: string; readonly row: StoredInvite }) =>
         Effect.gen(function* () {
           const { device, row } = input
+          if (input.decision === 'approve') {
+            if (yield* browserOn(row.id)) return yield* heldByBrowser(row, input.sas)
+            const minutes = yield* codeMinutesLeft(row.id, yield* now)
+            if (minutes > 0) return yield* codeOutstanding(row, minutes, 'the phone waits until no browser can join as the same guest')
+          }
           const kernel = yield* Kernel
           yield* (
             input.decision === 'approve'
@@ -1659,8 +1696,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               `invitation ${row.id} is no longer live (revoked or expired)`,
               'Create a new invitation for this person, then pair with it.',
             )
-          const browsers = (yield* guestSessions(row.id)).filter(session => session.removedAt === undefined || session.removedAt === null)
-          if (browsers.length > 0)
+          if (yield* browserOn(row.id))
             return yield* invalid(
               `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser`,
               'They are in already; to move them to a phone, revoke this invitation and invite them again.',
@@ -1672,6 +1708,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               `a browser is waiting on invitation ${row.id} with the code ${waiting[0]?.matchCode ?? ''}`,
               `Approve or deny it first (\`notre invites deny ${waiting[0]?.matchCode ?? '<code>'}\`), then pair the phone.`,
             )
+          const minutes = yield* codeMinutesLeft(row.id, yield* now)
+          if (minutes > 0) return yield* codeOutstanding(row, minutes, 'no phone pairs as the same guest yet')
           return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at, label: row.name ?? row.id }
         })
 
@@ -1734,10 +1772,17 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (only._tag === 'Phone') return yield* decideRelay({ decision, device: only.device, sas: only.sas, row: only.row })
           if (only._tag === 'Ask') return yield* decideAsk({ decision, code, ask: only.ask })
           const { request, row } = only
+          if (decision === 'approve') {
+            const phone = yield* phoneOn(row.id)
+            if (phone !== undefined)
+              return yield* heldByPhone(row, phone, 'this browser is not let in', `Deny it (\`notre invites deny ${request.matchCode}\`). `)
+          }
           const kernel = yield* Kernel
           yield* kernel
             .invokeEncoded('web.guestDecide', { prefix: request.prefix, id: request.id, decision })
             .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(notWaiting(code)))))
+          // The page claims its session at its next poll: from here on the browser holds the guest (PR #82 review).
+          if (decision === 'approve') yield* store.setBrowserApproved({ id: row.id, at })
           yield* closeJoin(request.id, at)
 
           return { invite: row.id, thread: row.thread, matchCode: request.matchCode, decision }
@@ -1754,6 +1799,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           yield* requireManage(row.thread)
           const at = yield* now
           if (!live(row, at)) return yield* noCode(row.id)
+          // D68's code signs a browser in with no approval, so it is never minted for a guest a phone already holds.
+          const phone = yield* phoneOn(row.id)
+          if (phone !== undefined) return yield* heldByPhone(row, phone, 'no in-person code is minted for it')
           const kept = yield* store.linkOf(row.id)
           const keptOrigin = kept === null ? undefined : urlOf(kept)?.origin
           const origin = reachableOrigin(yield* publicOrigin.pipe(Effect.orElseSucceed(() => undefined))) ?? keptOrigin ?? (yield* originOf(undefined))
@@ -1763,6 +1811,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(mintFailure(error)) : Effect.fail(noCode(row.id)))))
           const decoded = decodeGuestCode(output)
           if (Option.isNone(decoded)) return yield* storage('web.guestCode returned an unexpected answer')
+          // Kept so a relay phone is not let in as the same guest while this code can still sign a browser in.
+          yield* store.setCodeExpiresAt({ id: row.id, expiresAt: decoded.value.expiresAt })
 
           return { id: row.id, code: decoded.value.code, joinUrl: `${origin.replace(/\/+$/u, '')}/join`, expiresAt: decoded.value.expiresAt }
         })
