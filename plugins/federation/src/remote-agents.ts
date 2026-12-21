@@ -1,8 +1,9 @@
 import { AgentLoopFailure, agentRun, agentsList, type AgentInfo } from '@notrecode/agent-loop/contracts'
 import { type Contribution, contribute, contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, Option, Result, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
@@ -248,6 +249,13 @@ const runError = agentRun.error
 /** A host's typed refusal of a run, carried back as itself; the contract always declares one, the guard only satisfies its optional type. */
 const decodeRunError = (error: unknown) => (runError === undefined ? Option.none() : Schema.decodeUnknownOption(Schema.toCodecJson(runError))(error))
 
+/** How long a host's roster stands for the `@` list: long enough to span typing a name, short enough to see a new agent soon. */
+const hostRosterFreshMs = 15_000
+/** How long the `@` list waits on a host before it shows this installation's own agents without the host's. */
+const hostRosterWaitMs = 3_000
+/** Rosters kept at once; past it they are all dropped and read again, rather than grown without end. */
+const hostRosterLimit = 256
+
 /** The calls a person here makes about another installation's agents, routed to the installation that runs them. */
 export const remoteAgentContributions = (
   options: AgentRouteOptions,
@@ -305,19 +313,39 @@ export const remoteAgentContributions = (
       )
     })
 
+  /**
+   * The host's roster as last read, per caller and thread. The `@` list reads `agents.list` again on every key, and
+   * this installation's own agents wait on the host's answer: without it each key would be a round trip to the host,
+   * and a slow host would hold back the local rows every time rather than once in a while.
+   */
+  const hostRosters = new Map<string, { readonly at: number; readonly rows: ReadonlyArray<AgentInfo> }>()
+
   /** The host's agents for a composer in its shared thread, as rows of this list; a host that cannot answer adds none. */
   const hostAgents = (thread: string) =>
     Effect.gen(function* () {
       if ((yield* options.routeOf(thread)) !== 'remote' || !(yield* options.coEditor(thread))) return []
+      const key = `${(yield* CurrentInvocation).participant.id}\u0000${thread}`
+      const now = yield* Clock.currentTimeMillis
+      const kept = hostRosters.get(key)
+      if (kept !== undefined && now - kept.at < hostRosterFreshMs) return kept.rows
       const did = yield* options.hostOf(thread)
-      const answer = yield* Effect.result(options.callPeer({ thread, operation: agentDirectoryOperation, input: {} }))
-      if (Result.isFailure(answer)) {
-        yield* Effect.logWarning("a shared thread's composer lists no agents of its host; the host did not answer", { cause: answer.failure })
-        return []
-      }
-      return Option.getOrElse(decodePeerAgents(answer.success), () => [])
-        .filter(agent => agent.enabled !== false && agent.available !== false)
-        .map(agent => asListed(agent, did))
+      const answer = yield* Effect.result(
+        options.callPeer({ thread, operation: agentDirectoryOperation, input: {} }).pipe(Effect.timeoutOption(hostRosterWaitMs)),
+      )
+      // A host that does not answer is remembered as answering none, so the next keys do not wait on it again.
+      if (Result.isFailure(answer) || Option.isNone(answer.success))
+        yield* Effect.logWarning("a shared thread's composer lists no agents of its host; the host did not answer", {
+          cause: Result.isFailure(answer) ? answer.failure : `no answer within ${hostRosterWaitMs}ms`,
+        })
+      const rows =
+        Result.isFailure(answer) || Option.isNone(answer.success)
+          ? []
+          : Option.getOrElse(decodePeerAgents(answer.success.value), () => [])
+              .filter(agent => agent.enabled !== false && agent.available !== false)
+              .map(agent => asListed(agent, did))
+      if (hostRosters.size >= hostRosterLimit) hostRosters.clear()
+      hostRosters.set(key, { at: now, rows })
+      return rows
     })
 
   /**

@@ -10,6 +10,7 @@ import { participantsResolve } from '../../participants/src/contracts.ts'
 import { presenceWhereabouts, type Whereabouts } from '../../presence/src/contracts.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
+import { sharesAudit } from '../src/sharing-contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { RemoteRunIds } from '../src/remote-run-ids.ts'
 import { ResourceIds } from '../src/resources.ts'
@@ -188,6 +189,25 @@ describe("federation: another installation's agent, written to and followed by i
           })
           .pipe(as(coEditor.bob))
         assert.includeMembers(ids(listed), ['default', 'scout', 'keeper'], 'a co-editor is offered the roster')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+
+  it.live(
+    "bob's composer asks A for its agents once while he types, not once per key",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(coEditing)
+        const reads = Effect.map(shared.a.kernel.invoke(sharesAudit, { resource: shared.resource, limit: 500 }).pipe(as(shared.alice)), entries =>
+          entries.filter(entry => entry.operation === 'peers.thread.read' && entry.outcome === 'allowed'),
+        )
+        const before = (yield* reads).length
+        // The `@` list reads `agents.list` again for each key pressed after `@`.
+        for (let key = 0; key < 4; key++) {
+          const listed = yield* shared.b.kernel.invoke(agentsList, { thread: shared.resource }).pipe(as(shared.bob))
+          assert.isTrue(listed.some(agent => agent.id === `scout@${shared.a.did}`))
+        }
+        assert.strictEqual((yield* reads).length - before, 1, 'one read of A for four keys')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     60_000,
   )
