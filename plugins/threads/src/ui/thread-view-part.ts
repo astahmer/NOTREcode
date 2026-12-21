@@ -19,7 +19,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
+import { Clock, Duration, Effect, Fiber, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -77,23 +77,61 @@ class ThreadRouteUnconfirmed extends Schema.TaggedError<ThreadRouteUnconfirmed>(
   hint: Schema.String,
 }) {}
 
+/** How long a route write may stay unanswered before the saved setting is read instead, and how long that read may take. */
+const routePatience = '5 seconds'
+/** Reads of the saved setting before the send gives up on a write that never answers: 15 to 30 seconds while connected. */
+const routeChecks = 3
+
 // A thread setting can reach disk before the client receives its acknowledgement.
-// Confirm the exact choice once, without replaying the write or the user's message.
+// Confirm the exact choice without replaying the write or the user's message.
 export class ThreadRouteSave {
-  static readonly beforeSend = Effect.fn('thread confirm route')(function* <R>(
-    route: ThreadModelRoute,
-    write: Effect.Effect<void, unknown, R>,
-    read: Effect.Effect<unknown, unknown, R>,
-  ) {
-    const saved = yield* write.pipe(Effect.timeoutOption('5 seconds'))
-    if (Option.isSome(saved)) return
-    const reply = yield* read.pipe(Effect.timeoutOption('5 seconds'))
-    const found = Option.flatMap(reply, Schema.decodeUnknownOption(ThreadModelRoute))
-    if (Option.isSome(found) && found.value.model === route.model && found.value.account === route.account && found.value.effort === route.effort) return
+  /**
+   * Saves `route` before the first turn. The write is never cut by a timer: interrupting a call cancels it on the
+   * server, so a slow write would never land. While it runs unanswered, the saved setting is read every
+   * `routePatience` of connected time; the send continues when the write answers or the setting matches the choice.
+   * Time spent reconnecting does not count: a call waits for the connection, as the send did before.
+   */
+  static readonly beforeSend = Effect.fn('thread confirm route')(function* <R>(options: {
+    readonly route: ThreadModelRoute
+    readonly write: Effect.Effect<void, unknown, R>
+    readonly read: Effect.Effect<unknown, unknown, R>
+    /** Ends once the client is connected (at once when it already is). */
+    readonly connected: Effect.Effect<void, never, R>
+    /** The message is already in the thread: only the turn is missing. */
+    readonly posted: boolean
+  }) {
+    const { route, write, read, connected } = options
+    const saving = yield* Effect.forkDetach(write)
+    const matches = (reply: Option.Option<unknown>) =>
+      Option.exists(
+        Option.flatMap(reply, Schema.decodeUnknownOption(ThreadModelRoute)),
+        found => found.model === route.model && found.account === route.account && found.effort === route.effort,
+      )
+    const confirmed = Effect.gen(function* () {
+      for (let check = 0; check < routeChecks; check++) {
+        yield* connected
+        yield* Effect.sleep(routePatience)
+        yield* connected
+        // A failed read is one more unconfirmed check: the write may still answer.
+        const reply = yield* read.pipe(
+          Effect.timeoutOption(routePatience),
+          Effect.catch(() => Effect.succeed(Option.none())),
+        )
+        if (matches(reply)) return true
+      }
+
+      return false
+    })
+    // The write answering (or refusing) settles it; so does the setting read back. Interrupting the join leaves the write running.
+    const settled = yield* Effect.raceFirst(Fiber.join(saving).pipe(Effect.as(true)), confirmed).pipe(Effect.onInterrupt(() => Fiber.interrupt(saving)))
+    if (settled) return
+    // Given up: a write landing later would set a route the person was told did not save.
+    yield* Fiber.interrupt(saving)
+
     return yield* Effect.fail(
       new ThreadRouteUnconfirmed({
         message: 'Could not confirm the model, account and effort for this thread.',
-        hint: 'Check the selection and retry.',
+        hint: options.posted ? 'Your message is in the thread; check the model, then send a follow-up to start the turn.' : 'Check the model, then send again.',
       }),
     )
   })
@@ -1421,11 +1459,17 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
           if (route !== null && keepRoute) {
             const settingsView = pageSettings.of()
             const target = { thread: threadId, key: routeSetting }
-            yield* ThreadRouteSave.beforeSend(
+            yield* ThreadRouteSave.beforeSend({
               route,
-              settingsView.setThread({ ...target, value: route }),
-              Effect.suspend(() => settingsView.thread(target)),
-            ).pipe(Effect.provideService(KernelClient, client))
+              write: settingsView.setThread({ ...target, value: route }),
+              read: Effect.suspend(() => settingsView.thread(target)),
+              connected: client.status.pipe(
+                Stream.filter(status => status === 'connected'),
+                Stream.runHead,
+                Effect.asVoid,
+              ),
+              posted: messagePosted,
+            }).pipe(Effect.provideService(KernelClient, client))
           }
           // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
           if (!messagePosted) {
