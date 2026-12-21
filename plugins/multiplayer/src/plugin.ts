@@ -67,13 +67,20 @@ const isUnknownOperation = (error: unknown) =>
   Option.match(decodeResolution(error), { onNone: () => false, onSome: value => value.kind === 'UnknownOperation' })
 const Tagged = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 const decodeTagged = Schema.decodeUnknownOption(Tagged)
+const Wrapped = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Unknown })
+const decodeWrapped = Schema.decodeUnknownOption(Wrapped)
+/**
+ * The owning plugin's own failure: a call between plugins hands its declared error back inside `OperationFailed`, whose
+ * own message is empty, so a refusal read at the wrapper would lose the plugin's words and its `forbidden` (M56).
+ */
+const ownFailure = (error: unknown): unknown => Option.match(decodeWrapped(error), { onNone: () => error, onSome: wrapped => wrapped.error })
 const messageOf = (error: unknown) =>
-  Option.match(decodeTagged(error), {
-    onNone: () => (error instanceof Error ? error.message : 'unexpected answer'),
-    onSome: value => value.message ?? value.reason ?? value._tag,
+  Option.match(decodeTagged(ownFailure(error)), {
+    onNone: () => (error instanceof Error && error.message !== '' ? error.message : 'unexpected answer'),
+    onSome: value => (value.message !== undefined && value.message !== '' ? value.message : (value.reason ?? value._tag)),
   })
 const reasonOf = (error: unknown): MultiplayerFailure['reason'] =>
-  Option.match(decodeTagged(error), {
+  Option.match(decodeTagged(ownFailure(error)), {
     onNone: () => 'failed',
     onSome: value => {
       if (value._tag === 'OperationDenied' || value.reason === 'forbidden') return 'forbidden'
@@ -341,20 +348,24 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           })
           if (membersOff) unavailable.push({ source: 'members', reason: offReason('members', 'members') })
 
-          // Project rules are team policy an owner sets: listed for the owner, absent until members has `orgs.rules.*`.
-          if (caller.admin && thread === undefined) {
+          // Project rules are team policy an owner or admin of the organization sets (members' `orgs.rules.*`). They follow
+          // the list's one rule (M56): the installation owner reads every rule, an admin the rules they set themselves, a
+          // member who set none nothing; members answers only the rules of the caller's organizations to begin with.
+          if (thread === undefined) {
             const rules = yield* read('orgs.rules.list', {}, decodeRules)
-            if (rules._tag === 'Absent') unavailable.push({ source: 'rules', reason: 'project rules are not available on this installation yet' })
+            if (rules._tag === 'Absent') unavailable.push({ source: 'rules', reason: offReason('project rules', 'members') })
             else if (rules._tag === 'Refused') unavailable.push({ source: 'rules', reason: rules.message })
             else
-              for (const rule of 'rules' in rules.value ? rules.value.rules : rules.value)
+              for (const rule of 'rules' in rules.value ? rules.value.rules : rules.value) {
+                const setBy = rule.setBy ?? rule.addedBy ?? rule.createdBy ?? null
+                if (!mine(setBy)) continue
                 rows.push({
                   kind: 'rule',
                   id: rule.project,
                   thread: null,
                   title: null,
                   org: rule.org,
-                  sharedBy: rule.setBy ?? rule.addedBy ?? rule.createdBy ?? null,
+                  sharedBy: setBy,
                   sharedByName: null,
                   audience: `Organization ${rule.org} · every new thread of ${rule.project}`,
                   role: rule.role,
@@ -362,6 +373,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
                   expiresAt: null,
                   lastOpenedAt: null,
                 })
+              }
           }
 
           // The public URL: tunnel.status probes Tailscale, so only the full inventory reads it, never the summary.

@@ -1,4 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { mkdir } from 'node:fs/promises'
+import * as path from 'node:path'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
@@ -196,4 +198,65 @@ describe('notre inbox prints a row’s declared answers as commands to copy', ()
       ['codex asked you: Which style?', 'Approval needed: codex'],
     )
   })
+})
+
+/**
+ * `notre inbox email …` exists only once `inbox.email` names a relay (the email plugin loads from it). Before that the
+ * words fell to `notre inbox`'s own positional and read "Unexpected positional argument" (M51 leftover, M56): a person
+ * who typed the command they read in Settings learns email is not set up here, and how to set it up.
+ */
+describe('notre inbox email on an installation without email', () => {
+  it.live(
+    'says email is not set up and where to set it up, for every verb',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        for (const args of [
+          ['inbox', 'email', 'test'],
+          ['inbox', 'email', 'status'],
+          ['inbox', 'email', 'set-address', 'me@home.test'],
+          ['inbox', 'email'],
+        ]) {
+          const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+          assert.isFalse(refused.success, refused.output)
+          assert.notInclude(refused.output, 'Unexpected positional', `notre ${args.join(' ')}`)
+          assert.include(refused.failure?.message ?? '', 'email is not set up on this installation')
+          assert.include(refused.failure?.hint ?? '', 'Settings › Notifications › Email')
+          assert.include(refused.failure?.hint ?? '', 'notre config set inbox.email')
+        }
+        // The inbox's own command still reads its positional: only the email words are refused.
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'all'] })
+        assert.isTrue(listed.success, listed.output)
+
+        // Once the relay is saved the boot answers the line, as before.
+        const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
+        const saved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'inbox.email', JSON.stringify(relay)] })
+        assert.isTrue(saved.success, saved.output)
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'email', 'status'] })
+        assert.isTrue(status.success, status.output)
+        assert.include(status.stdout, 'address me@home.test')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+
+  it.live(
+    'leaves the line to the boot when the relay sits in a profile the chosen one extends',
+    () =>
+      Effect.gen(function* () {
+        // The relay lives in a profile the chosen one only names (`extends`): the boot composes it and loads email, so the
+        // refusal, which reads the files instead of booting, must not stop the command before the boot gets to answer.
+        const dirs = yield* scratch
+        const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
+        const profiles = path.join(dirs.home, 'profiles')
+        yield* Effect.promise(() => mkdir(profiles, { recursive: true }))
+        const profile = (name: string, rest: object) => JSON.stringify({ format: 'notrecode.profile', version: 1, name, ...rest })
+        yield* dirs.writeFile(path.join(profiles, 'mail.json'), profile('mail', { config: { plugins: { builtin: { inbox: { config: { email: relay } } } } } }))
+        yield* dirs.writeFile(path.join(profiles, 'daily.json'), profile('daily', { extends: 'mail' }))
+        yield* dirs.writeFile(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'daily' } }))
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'email', 'status'] })
+        assert.isTrue(status.success, status.failure?.message ?? status.output)
+        assert.include(status.stdout, 'address me@home.test')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
+  )
 })

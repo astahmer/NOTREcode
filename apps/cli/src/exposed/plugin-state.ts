@@ -327,3 +327,87 @@ export const configNamesPlugins = Effect.gen(function* () {
     })
   )
 }).pipe(Effect.orElseSucceed(() => false))
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The `config.<field>` a built-in's entry holds in one document: its own `plugins.builtin`, or an embedded snapshot's. */
+const namesField = (document: unknown, id: string, field: string): boolean => {
+  if (!isObject(document)) return false
+  const settings = (config: unknown) => {
+    if (!isObject(config) || !isObject(config['plugins']) || !isObject(config['plugins']['builtin'])) return false
+    const entry = config['plugins']['builtin'][id]
+    return isObject(entry) && isObject(entry['config']) && entry['config'][field] !== undefined && entry['config'][field] !== null
+  }
+  // A config file holds `plugins` at its root, a profile under `config`, and a profile's imports under each snapshot's.
+  return (
+    settings(document) ||
+    settings(document['config']) ||
+    (isObject(document['imports']) && Object.values(document['imports']).some(snapshot => isObject(snapshot) && settings(snapshot['config'])))
+  )
+}
+
+/** The profile names a document picks: a config file's `profile.default` and `profile.projects`. */
+const picksOf = (document: unknown): ReadonlyArray<unknown> =>
+  isObject(document) && isObject(document['profile'])
+    ? [document['profile']['default'], ...(isObject(document['profile']['projects']) ? Object.values(document['profile']['projects']) : [])]
+    : []
+
+/**
+ * The profiles a profile document composes: its `extends`, and its `use` entries without a `[part]` suffix. A
+ * `<origin>/<name>` entry names one of its own embedded snapshots, which `namesField` already reads.
+ */
+const composedOf = (document: unknown): ReadonlyArray<unknown> =>
+  isObject(document)
+    ? [
+        document['extends'],
+        ...(Array.isArray(document['use']) ? document['use'].map(entry => (typeof entry === 'string' ? entry.replace(/\[.*\]$/u, '') : entry)) : []),
+      ]
+    : []
+
+/** A name a profile file may carry (`ProfileName`): anything else is never a file this read opens. */
+const profileName = (name: unknown): name is string => typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/u.test(name)
+
+/**
+ * Whether any config layer this installation could boot with names `plugins.builtin.<id>.config.<field>`: the home and
+ * project files, the profile `NOTRECODE_PROFILE` asks for, the ones `profile.default` / `profile.projects` pick, and
+ * every profile those compose (`extends`, `use`), each as raw JSON so a value the boot would refuse still counts. Asked
+ * for a line a built-in serves only once its settings name it (`notre inbox email …`, M56): a `true` lets the boot
+ * answer, so the refusal is only ever for an installation where nothing could have loaded it. A relay kept in a profile
+ * the chosen one only extends loads at boot as well, so the walk follows the composition rather than refuse it. Read,
+ * never booted.
+ */
+export const builtinConfigNames = (options: {
+  readonly id: string
+  readonly field: string
+}): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const where = yield* locate
+    const path = yield* Path.Path
+    const parse = (file: string) =>
+      Effect.map(readJson(file), text =>
+        Option.isNone(text) ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text.value)),
+      )
+    const installation = yield* parse(path.join(where.home, 'config.json'))
+    const project = yield* parse(path.join(where.project, '.notrecode', 'config.json'))
+    const documents: Array<unknown> = [installation, project]
+    const seen = new Set<string>()
+    let next = [
+      ...(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>()))).pipe(Option.toArray),
+      ...picksOf(installation),
+      ...picksOf(project),
+    ].filter(profileName)
+    // Bounded: a composition is a few names deep, and a cycle or a long chain stops here and lets the boot answer.
+    while (next.length > 0 && seen.size < 32) {
+      const names = next.filter(name => !seen.has(name))
+      names.forEach(name => seen.add(name))
+      const read = yield* Effect.forEach(names, name =>
+        Effect.all([parse(path.join(where.home, 'profiles', `${name}.json`)), parse(path.join(where.project, '.notrecode', 'profiles', `${name}.json`))]),
+      )
+      const profiles = read.flat()
+      documents.push(...profiles)
+      next = profiles.flatMap(composedOf).filter(profileName)
+    }
+    if (next.some(name => !seen.has(name))) return true
+
+    return documents.some(document => namesField(document, options.id, options.field))
+  }).pipe(Effect.orElseSucceed(() => true))

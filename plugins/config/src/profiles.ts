@@ -665,11 +665,18 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     ...SecretReferences.aliases([JSON.stringify(document)]).map(alias => `secret:${alias}`),
   ]
 
-  const exportProfile = Effect.fn('profiles export')(function* (input: {
-    readonly name: string
-    readonly resolved?: boolean | undefined
-    readonly project?: string | null | undefined
-  }) {
+  /**
+   * `narrow` is what this caller may read of a document before it is scrubbed and packed: a member's export leaves out
+   * other people's rows of a per-person setting, the share string included (M56). Identity for the owner.
+   */
+  const exportProfile = Effect.fn('profiles export')(function* (
+    input: {
+      readonly name: string
+      readonly resolved?: boolean | undefined
+      readonly project?: string | null | undefined
+    },
+    narrow: (document: UserProfileFile) => UserProfileFile = document => document,
+  ) {
     const project = yield* loadedProject(projectOf(input))
     const resolved = yield* resolveNamed(input.name, project)
     const own = resolved.document
@@ -691,7 +698,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     // The same scrub as `config.export`: a profile holds references by Schema, and this is the backstop for a value that
     // slipped through (an installed plugin's untyped config).
     const redacted: Array<string> = []
-    const scrubbed = SecretReferences.redact(yield* toJson(input.resolved === true ? flattened : own), `profile:${own.name}`, redacted)
+    const scrubbed = SecretReferences.redact(yield* toJson(narrow(input.resolved === true ? flattened : own)), `profile:${own.name}`, redacted)
     const document = yield* decodeProfile(scrubbed).pipe(Effect.orDie)
     const result: ProfileExport = { document, share: yield* ConfigShare.pack(sharePrefix, document), references: references(document), redacted }
 

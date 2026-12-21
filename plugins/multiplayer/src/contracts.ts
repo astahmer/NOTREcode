@@ -6,6 +6,8 @@ import { Schema } from 'effect'
  * now (public pages, invitations and their guests, people a thread was shared with, project rules, the public URL), one
  * Revoke per row, a Revoke all, and a one-line summary per thread for the header chip. It owns no row and no policy: every
  * row is read from the plugin that owns it and every revoke is that plugin's own operation, which checks its own rights.
+ * They call those plugins by id, so each operation here is `callsOthersById`: a boot narrowed to this plugin would list
+ * every source as not loaded.
  */
 
 const Millis = Schema.Int
@@ -150,6 +152,7 @@ export const multiplayerStatus = defineOperation({
   id: 'multiplayer.status',
   kind: 'query',
   exposure: ['ui'],
+  callsOthersById: true,
   description:
     'How this installation is shared: which sharing plugins are on, the value of each sharing option (public pages, link expiry, invitation lifetime and sign-in cap, new-thread visibility and approvals) and the plugin that owns it, how many public pages, invitations, guests, person shares, project rules and public URLs are active, and the public address. The installation owner counts everyone’s; anyone else counts their own. Read-only.',
   input: Schema.Struct({}),
@@ -161,6 +164,7 @@ export const multiplayerExposure = defineOperation({
   id: 'multiplayer.exposure',
   kind: 'query',
   exposure: ['ui'],
+  callsOthersById: true,
   description:
     'Everything shared right now, one row each: public pages, invitations and the guests signed in through them, people a thread was shared with by name, project rules and the public URL, with the thread, who shared it, who it reaches, their role, and when it was created, expires and was last opened. The installation owner sees everyone’s rows; anyone else sees only what they shared. A source that is off is listed as unavailable, never as nothing shared. Never a code, token or address of a guest. Read-only.',
   input: Schema.Struct({
@@ -174,6 +178,7 @@ export const multiplayerRevoke = defineOperation({
   id: 'multiplayer.revoke',
   kind: 'mutation',
   exposure: ['ui'],
+  callsOthersById: true,
   description:
     'Revoke one row of multiplayer.exposure through the plugin that owns it: a public page (shareLinks.revoke), an invitation (invites.revoke), one guest of a link for anyone (invites.removeGuest: that guest alone, the link stays live), one guest of a named invitation (invites.revoke: the whole invitation), a person share (threads.unshare), a project rule (orgs.rules.remove) or the public URL (tunnel.stop, its starter or the installation owner only). Each checks its own rights. Runs only when the user asked.',
   input: Schema.Struct({
@@ -191,6 +196,7 @@ export const multiplayerRevokeAll = defineOperation({
   id: 'multiplayer.revokeAll',
   kind: 'mutation',
   exposure: ['ui'],
+  callsOthersById: true,
   description:
     'Revoke every public page, invitation (with its guests), person share and public URL: `mine` (default) what the caller shared, `everything` what anyone shared (the installation owner only). Without `confirm` it only lists what it would revoke; with `confirm: true` it revokes each through its owning plugin and returns what it revoked and what failed. Project rules are team policy and stay; remove one with multiplayer.revoke. Runs only when the user asked.',
   input: Schema.Struct({
@@ -209,6 +215,7 @@ export const multiplayerSummary = defineOperation({
   id: 'multiplayer.summary',
   kind: 'query',
   exposure: ['ui'],
+  callsOthersById: true,
   description:
     'One line saying who can reach a thread, for its header chip: `Private`, `Organization`, `2 guests · 1 public page`, or `Reachable from the internet` when a public page or invitation is served on a running public URL (a tunnel; the address set in web-auth.publicUrl only says where links open). Cheap: reads the thread’s access, invitations, public pages, public address and that setting, never probes a tunnel. Read-only.',
   input: Schema.Struct({ thread: threadRef }),

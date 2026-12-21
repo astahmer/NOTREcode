@@ -9,6 +9,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path, Scope } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { configDiff, configGet, configHistory, configSchema, configSearch, configSet } from '../src/contracts.ts'
+import { profilesDiff, profilesExport, profilesGet } from '../src/profile-contracts.ts'
 import { configPlugin } from '../src/plugin.ts'
 
 /** The distribution's built-in entries: `inbox.email` comes from the inbox entry's config Schema. */
@@ -20,9 +21,40 @@ const email = {
   recipients: { owner: 'owner@home.test', josselin: 'josselin@home.test', bob: 'bob@home.test' },
 }
 
+/** A home profile written before M51, holding the relay and everyone's address in its own document and in an import. */
+const beforeM51 = {
+  format: 'notrecode.profile',
+  version: 1,
+  name: 'before',
+  use: ['team/old'],
+  imports: {
+    'team/old': {
+      format: 'notrecode.profile',
+      version: 1,
+      name: 'old',
+      config: {
+        plugins: { builtin: { inbox: { config: { email: { ...email, recipients: { bob: 'bob@imported.test', josselin: 'josselin@imported.test' } } } } } },
+      },
+    },
+  },
+  config: {
+    plugins: {
+      builtin: {
+        inbox: { config: { email: { ...email, recipients: { owner: 'owner@profile.test', josselin: 'josselin@profile.test', bob: 'bob@profile.test' } } } },
+      },
+    },
+  },
+}
+
 /** A remote member reaching the kernel through a server: a granted credential, never the owner's. */
 const asMember = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(withInvocation(human('josselin')), Effect.provideService(CallerGrant, new Set(['config.get', 'config.search', 'config.diff', 'config.history'])))
+  effect.pipe(
+    withInvocation(human('josselin')),
+    Effect.provideService(
+      CallerGrant,
+      new Set(['config.get', 'config.search', 'config.diff', 'config.history', 'profiles.get', 'profiles.diff', 'profiles.export']),
+    ),
+  )
 
 const asOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInvocation(human('owner')), Effect.provideService(CallerOwner, true))
 
@@ -40,6 +72,9 @@ const withConfig = <A, E>(use: (kernel: Effect.Success<ReturnType<typeof makeKer
         const kernel = yield* makeKernel([configPlugin({ builtins: withConfigBuiltin(builtinPlugins) })])
         yield* asOwner(kernel.invoke(configSet, { key: 'inbox.email', value: email, scope: 'installation' }))
         yield* asOwner(kernel.invoke(configSet, { key: 'inbox.email.recipients.bob', value: 'bob@elsewhere.test', scope: 'installation' }))
+        // A profile saved before M51 moved the relay to the installation: its addresses still sit in the document.
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(path.join(home, 'profiles', 'before.json'), JSON.stringify(beforeM51))
         return yield* use(kernel)
       }).pipe(Effect.provide(services))
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))))
@@ -78,6 +113,39 @@ describe('per-person settings (M51)', () => {
 
         const schema = yield* asOwner(kernel.invoke(configSchema, { key: 'inbox.email' }))
         assert.strictEqual(schema.plugins[0]?.settings[0]?.saves, 'installation', 'never in a profile, whose reads do not narrow')
+      }),
+    ),
+  )
+
+  live('a profile saved before M51 shows a member their own address only, in every profile read; the owner reads every one', () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const owner = [yield* asOwner(kernel.invoke(profilesGet, { name: 'before' })), yield* asOwner(kernel.invoke(profilesDiff, { name: 'before' }))]
+        for (const view of owner) {
+          const text = JSON.stringify(view)
+          assert.include(text, 'owner@profile.test')
+          assert.include(text, 'bob@profile.test')
+        }
+        assert.include(JSON.stringify(owner[0]), 'bob@imported.test', 'the owner reads the embedded snapshot whole')
+
+        const member = yield* asMember(kernel.invoke(profilesGet, { name: 'before' }))
+        const views = [
+          member,
+          yield* asMember(kernel.invoke(profilesDiff, { name: 'before' })),
+          yield* asMember(kernel.invoke(profilesExport, { name: 'before' })),
+        ]
+        for (const view of views) {
+          const text = JSON.stringify(view)
+          assert.notInclude(text, 'owner@profile.test')
+          assert.notInclude(text, 'bob@profile.test')
+          assert.notInclude(text, 'bob@imported.test')
+          assert.notInclude(text, 'bob@elsewhere.test')
+        }
+        assert.include(JSON.stringify(member.document), 'josselin@profile.test', 'their own address stays in the document')
+        assert.include(JSON.stringify(member.effective), 'josselin@profile.test', 'and in the effective settings')
+        assert.strictEqual(member.document.config?.plugins?.builtin?.inbox?.config !== undefined, true, 'the rest of the profile still reads')
+        const exported = views[2]
+        assert.isTrue(exported !== undefined && 'share' in exported)
       }),
     ),
   )

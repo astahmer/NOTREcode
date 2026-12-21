@@ -352,6 +352,9 @@ const fitWidths = (table: RenderedTable, natural: ReadonlyArray<number>, availab
   return widths
 }
 
+/** A prose column cut below this many columns reads as nothing (`R…`): a pipe prints such a table as blocks instead. */
+const readable = 8
+
 /**
  * A rendered table laid out for a channel's width: the cells are padded to their column's width, the prose columns shrink
  * (their cells cut with `…`) until the row fits, and the framing lines follow it.
@@ -371,6 +374,31 @@ export class TableLayout {
         .join('  ')
         .trimEnd()
     return [{ status: false, text: row(options.table.columns) }, ...options.table.rows.map(cells => ({ status: false, text: row(cells) })), ...options.after]
+  }
+
+  /**
+   * A table for a channel that has no width of its own (stdout piped into a file, `less` or a log): the `lines` layout
+   * while its prose still reads at `width`, else one block per row, each cell whole on a `label  value` line and a blank
+   * line between rows. A pipe keeps every cell a terminal would show; a table whose prose was squeezed to a letter or two
+   * (`notre multiplayer exposure`: five prose columns beside an untouchable timestamp and id) printed nothing usable.
+   */
+  static readonly piped = (options: {
+    readonly table: RenderedTable
+    readonly after: ReadonlyArray<RenderedLine>
+    readonly width: number
+  }): ReadonlyArray<RenderedLine> => {
+    const natural = naturalWidths(options.table)
+    const available = Math.max(options.table.columns.length, options.width - ColumnGap * (options.table.columns.length - 1))
+    const widths = fitWidths(options.table, natural, available)
+    const squeezed = widths.some((width, column) => width < Math.min(natural[column] ?? 0, readable))
+    if (!squeezed) return TableLayout.lines(options)
+    const labelWidth = Math.max(...options.table.columns.map(widthOf))
+    const label = (text: string) => text + ' '.repeat(labelWidth - widthOf(text) + ColumnGap)
+    const blocks = options.table.rows.flatMap(cells => [
+      ...options.table.columns.map((column, index) => ({ status: false, text: `${label(column)}${cells[index] ?? ''}`.trimEnd() })),
+      { status: false, text: '' },
+    ])
+    return [...(options.after.length === 0 ? blocks.slice(0, -1) : blocks), ...options.after]
   }
 }
 

@@ -254,11 +254,39 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             ),
         }),
         contribute(profilesList).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.list(input)) }),
-        contribute(profilesGet).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.get(input)) }),
-        contribute(profilesDiff).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.diff(input)) }),
+        // A profile saved before M51 may still hold everyone's mail address: its reads narrow like `config.get` (M56).
+        contribute(profilesGet).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.get(input)),
+              (detail, me) => ({
+                ...detail,
+                document: PersonalFields.profileDocument(detail.document, me),
+                effective: PersonalFields.profileConfig(detail.effective, me),
+                diff: detail.diff.map(row => PersonalFields.profileDiff(row, me)),
+              }),
+            ),
+        }),
+        contribute(profilesDiff).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.diff(input)),
+              (answer, me) => ({ ...answer, rows: answer.rows.map(row => PersonalFields.profileDiff(row, me)) }),
+            ),
+        }),
         contribute(profilesCreate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.create(input)) }),
         contribute(profilesUse).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.use(input)) }),
-        contribute(profilesExport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.export(input)) }),
+        contribute(profilesExport).impl({
+          name: 'store',
+          run: input =>
+            Effect.flatMap(narrowedTo, me =>
+              Effect.flatMap(profiles, each =>
+                me === null ? each.export(input) : each.export(input, document => PersonalFields.profileDocument(document, me)),
+              ),
+            ),
+        }),
         contribute(profilesImport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.import(input)) }),
         contribute(profilesRemove).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.remove(input)) }),
         contribute(profilesUpdate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.update(input)) }),
