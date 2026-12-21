@@ -163,7 +163,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const path = yield* Path.Path
       const intake = yield* Semaphore.make(1)
       const historyGaps = new Set<string>()
-      /** When each refused guest (thread, platform, user) was last told so: one line per `refusalEvery`, in memory. */
+      /**
+       * When each refused guest (thread, platform, user) was last told each reason: one line per reason per
+       * `refusalEvery`, in memory. A new reason is news (the owner revoked them since), so it is told at once; entries past
+       * the period are dropped as refusals come, so strangers posting once cannot grow it for the life of the process.
+       */
       const refusedAt = new Map<string, number>()
       const refusalEveryMs = Duration.toMillis(Duration.fromInputUnsafe(options.refusalEvery ?? '1 hour'))
       const handle = yield* KernelHandle
@@ -655,13 +659,14 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             scope: { thread },
             correlationId: `chat:${input.inbound.id}`,
           }
-          const refusedKey = `${thread}\u0000${adapter.platform}\u0000${input.inbound.authorId}`
           const refuse = (why: string) =>
             Effect.gen(function* () {
               yield* advance
               const at = yield* Clock.currentTimeMillis
+              const refusedKey = `${thread}\u0000${adapter.platform}\u0000${input.inbound.authorId}\u0000${why}`
               const last = refusedAt.get(refusedKey)
               if (last !== undefined && at - last < refusalEveryMs) return undefined
+              for (const [key, told] of refusedAt) if (at - told >= refusalEveryMs) refusedAt.delete(key)
               refusedAt.set(refusedKey, at)
               yield* adapter.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore)
               return undefined

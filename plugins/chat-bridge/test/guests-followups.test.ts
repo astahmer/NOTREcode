@@ -252,6 +252,28 @@ describe('Discord guests, the M50 follow-ups', () => {
   )
 
   it.live(
+    'a refusal for another reason is told even within the period: the throttle holds one reason, not every refusal',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'comment' })
+          yield* say(chat, { id: 'm1', author: stranger, text: 'first' })
+          assert.include((yield* chat.nextPost).text, 'no message to comment on')
+          yield* say(chat, { id: 'm2', author: owner, text: 'owner asks' })
+          yield* chat.nextPost
+          yield* say(chat, { id: 'm3', author: stranger, text: 'a comment' })
+          yield* eventually(commentsOf(kernel, thread), list => list.length > 0)
+          yield* kernel.invokeEncoded('threads.unshare', { thread, with: guest })
+          yield* say(chat, { id: 'm4', author: stranger, text: 'after the revoke' })
+          assert.include((yield* chat.nextPost).text, 'took this thread’s share back', 'the revoke is news to them')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
     'the thread state says who may flip the guests switch: the sharer and an org admin yes; a viewer, a member on a thread not theirs, and a home with sharing off, no',
     () =>
       Effect.gen(function* () {
