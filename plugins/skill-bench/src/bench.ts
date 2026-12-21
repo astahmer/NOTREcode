@@ -1,4 +1,4 @@
-import { type EvalConfig, type EvalResult, evalsAsk, evalsEstimate, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
+import { type EvalConfig, type EvalResult, evalsAsk, evalsEstimate, evalsRoutes, evalsRun, evalsTasks, type EvalTask } from '@notrecode/evals/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsList } from '@notrecode/models/contracts'
 import { skillsGet } from '@notrecode/skills/contracts'
@@ -41,6 +41,27 @@ const ignored = ['.git/', '.jj/', 'node_modules/']
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 const playerId = (player: Player) => (player.kind === 'none' ? 'none' : `${player.name}@${player.hash.slice(0, 8)}`)
+
+type Judge = NonNullable<Plan['judge']>
+
+/** A judge as a reader names it: the API model, or `model on account`. */
+const judgeLabel = (judge: { readonly model: string; readonly account?: string | undefined }) =>
+  judge.account === undefined ? judge.model : `${judge.model} on ${judge.account}`
+
+/**
+ * A council's pick of a pair: the side more than half the judges that answered picked, else a tie. One judge decides
+ * alone, as before; three split one each, or two ties against one side, call it a tie.
+ */
+/** The judge that also grades rubric scorers: the plan's one judge, or its council's first. */
+const chairOf = (plan: Plan) => plan.judges?.[0] ?? plan.judge
+
+const majorityOf = (picks: ReadonlyArray<'a' | 'b' | 'tie' | null>) => {
+  const cast = picks.filter(pick => pick !== null)
+  if (cast.length === 0) return null
+  const count = (side: 'a' | 'b') => cast.filter(pick => pick === side).length
+
+  return count('a') * 2 > cast.length ? 'a' : count('b') * 2 > cast.length ? 'b' : 'tie'
+}
 
 /** A task only `skill-loaded` scorers grade asks whether the skill was picked, not how good the work was: no pair to judge. */
 const isTrigger = (task: EvalTask) => task.scorers.every(scorer => scorer.type === 'skill-loaded')
@@ -202,6 +223,11 @@ export const makeBench = (services: BenchServices) => {
           hint: `Draft some for review: \`notre skill-bench draft --source '{"skill":"${seat}"}' …\`, or pass \`tasks\`.`,
         })
 
+      if (input.judge !== undefined && input.judges !== undefined)
+        return yield* new SkillBenchRefused({ message: 'the plan names both `judge` and `judges`', hint: 'Give one judge, or a council in `judges`.' })
+      // The first judge (the chair) also grades rubric scorers inside the eval; every judge compares pairs.
+      const judges: ReadonlyArray<Judge> = input.judges ?? (input.judge === undefined ? [] : [input.judge])
+      const chair = judges[0]
       const mode = input.mode ?? 'installed'
       const configOf = (label: 'a' | 'b', player: Player): EvalConfig => ({
         label,
@@ -220,30 +246,39 @@ export const makeBench = (services: BenchServices) => {
         budgetMicros: input.budgetMicros,
         keep: true,
         ...(input.dry === undefined ? {} : { dry: input.dry }),
-        ...(input.judge === undefined ? {} : { judge: input.judge }),
+        ...(chair === undefined ? {} : { judge: chair }),
         ...(input.timeoutSeconds === undefined ? {} : { timeoutSeconds: input.timeoutSeconds }),
       }
       const estimate = yield* kernel.invoke(evalsEstimate, evalPlan).pipe(Effect.mapError(fromEval))
 
       const judged = chosen.filter(task => !isTrigger(task))
-      const comparisons = input.judge === undefined ? 0 : judged.length * repeats * 2
+      const comparisons = judges.length === 0 ? 0 : judged.length * repeats * 2
       const priceOf = yield* listedPrices
+      // Accounts a judge names must be ones evals can sign in as a judge: a typo refuses here, not mid-match.
+      const routes = yield* kernel.invoke(evalsRoutes, {}).pipe(Effect.option)
+      const judging = (account: string) =>
+        Option.match(routes, { onNone: () => true, onSome: read => read.accounts.some(each => each.id === account && each.judges) })
       // A subscription judge bills no tokens: priced at zero, as evals prices it.
-      const judgePrice =
-        input.judge === undefined
-          ? null
-          : input.judge.account !== undefined
-            ? { inputPerMillion: 0, outputPerMillion: 0 }
-            : (input.judge.price ?? priceOf(input.judge.model))
-      const perCall = judgePrice === null ? 0 : pairwiseGuessMicros(judgePrice)
+      const seats = judges.map(judge => ({
+        judge,
+        price: judge.account !== undefined ? { inputPerMillion: 0, outputPerMillion: 0 } : (judge.price ?? priceOf(judge.model)),
+      }))
       const refusals = [...estimate.refusals]
-      if (input.judge !== undefined && judgePrice === null && comparisons > 0)
-        refusals.push(`the judge ${input.judge.model} has no known price, so its pairwise budget cannot be held: give the judge a \`price\``)
-      if (input.judge !== undefined && comparisons > 0 && perCall * comparisons > input.judge.budgetMicros)
-        refusals.push(
-          `${comparisons} pairwise comparisons are estimated at ${perCall * comparisons} µ$, over the judge budget of ${input.judge.budgetMicros} µ$: raise judge.budgetMicros or run fewer repeats`,
-        )
-      const pairwiseMicros = perCall * comparisons
+      for (const seat of seats) {
+        const label = judgeLabel(seat.judge)
+        const perCall = seat.price === null ? 0 : pairwiseGuessMicros(seat.price)
+        if (seat.judge.account !== undefined && !judging(seat.judge.account))
+          refusals.push(
+            `the judge account ${seat.judge.account} is not a claude or codex account of evals.accounts: \`notre evals routes\` lists the ones that can judge`,
+          )
+        if (seat.price === null && comparisons > 0)
+          refusals.push(`the judge ${label} has no known price, so its pairwise budget cannot be held: give the judge a \`price\``)
+        if (comparisons > 0 && perCall * comparisons > seat.judge.budgetMicros)
+          refusals.push(
+            `${comparisons} pairwise comparisons by ${label} are estimated at ${perCall * comparisons} µ$, over its budget of ${seat.judge.budgetMicros} µ$: raise its budgetMicros or run fewer repeats`,
+          )
+      }
+      const pairwiseMicros = seats.reduce((total, seat) => total + (seat.price === null ? 0 : pairwiseGuessMicros(seat.price) * comparisons), 0)
 
       return {
         a,
@@ -252,7 +287,7 @@ export const makeBench = (services: BenchServices) => {
         mode,
         chosen,
         evalPlan,
-        judgePrice,
+        seats,
         estimate: {
           tasks: chosen.map(task => task.id),
           runs: estimate.runs.length,
@@ -287,16 +322,21 @@ export const makeBench = (services: BenchServices) => {
     const bRows = byCell('b')
     const tasks = new Map(prepared.chosen.map(task => [task.id, task] as const))
 
-    const pairwise =
-      input.judge === undefined || prepared.judgePrice === null
-        ? null
-        : yield* makePairwise({
+    // One pairwise judge per seat that has a price (a priceless one was refused above).
+    const panel = yield* Effect.forEach(
+      prepared.seats.flatMap(seat => (seat.price === null ? [] : [{ judge: seat.judge, price: seat.price }])),
+      seat =>
+        Effect.map(
+          makePairwise({
             ask: request => kernel.invoke(evalsAsk, request),
-            model: input.judge.model,
-            account: input.judge.account,
-            budgetMicros: input.judge.budgetMicros,
-            price: prepared.judgePrice,
-          })
+            model: seat.judge.model,
+            account: seat.judge.account,
+            budgetMicros: seat.judge.budgetMicros,
+            price: seat.price,
+          }),
+          pairwise => ({ label: judgeLabel(seat.judge), pairwise }),
+        ),
+    )
     const other = { a: 'b', b: 'a' } as const
     const toSide = (pick: PairwisePick, first: 'a' | 'b') => {
       if (pick.winner === null || pick.winner === 'tie') return pick.winner
@@ -311,7 +351,7 @@ export const makeBench = (services: BenchServices) => {
     const pairs = yield* Effect.forEach(paired, ({ task, aRow, bRow }) =>
       Effect.gen(function* () {
         const base = { task: task.id, attempt: aRow.attempt, aScore: aRow.score, bScore: bRow.score }
-        if (pairwise === null || aRow.submission === null || bRow.submission === null)
+        if (panel.length === 0 || aRow.submission === null || bRow.submission === null)
           return { ...base, firstOrder: null, secondOrder: null, winner: null, reason: 'not judged' } satisfies PairVerdict
         const prompt = task.prompt
         // The rubric is the task's definition of done: without it the judge cannot credit a convention the prompt leaves unsaid.
@@ -322,20 +362,63 @@ export const makeBench = (services: BenchServices) => {
         const first = aFirst ? 'a' : 'b'
         const second = aFirst ? 'b' : 'a'
         const sub = { a: aRow.submission, b: bRow.submission }
-        const one = yield* pairwise.compare({ prompt, requires, first: sub[first], second: sub[second] })
-        const two = yield* pairwise.compare({ prompt, requires, first: sub[second], second: sub[first] })
-        const firstOrder = toSide(one, first)
-        const secondOrder = toSide(two, second)
-        const winner = firstOrder === null || secondOrder === null ? null : firstOrder === secondOrder ? firstOrder : 'tie'
-        // The judge names what it was shown ("Submission 1"); a reader knows the sides as A and B.
-        const oneReason = JudgeReason.sideNamed(one.reason, first)
-        const twoReason = JudgeReason.sideNamed(two.reason, second)
-        const reason =
-          firstOrder !== null && secondOrder !== null && firstOrder !== secondOrder
-            ? `Tie: the judge flipped its pick when the order was swapped (${oneReason} / ${twoReason}).`
-            : (firstOrder === null ? oneReason : twoReason) || oneReason
+        // Every judge reads the pair in the same two orders, side by side in time.
+        const votes = yield* Effect.forEach(
+          panel,
+          ({ label, pairwise }) =>
+            Effect.gen(function* () {
+              const one = yield* pairwise.compare({ prompt, requires, first: sub[first], second: sub[second] })
+              const two = yield* pairwise.compare({ prompt, requires, first: sub[second], second: sub[first] })
+              const firstOrder = toSide(one, first)
+              const secondOrder = toSide(two, second)
+              const pick = firstOrder === null || secondOrder === null ? null : firstOrder === secondOrder ? firstOrder : 'tie'
+              // The judge names what it was shown ("Submission 1"); a reader knows the sides as A and B.
+              const oneReason = JudgeReason.sideNamed(one.reason, first)
+              const twoReason = JudgeReason.sideNamed(two.reason, second)
+              const reason =
+                firstOrder !== null && secondOrder !== null && firstOrder !== secondOrder
+                  ? `Tie: the judge flipped its pick when the order was swapped (${oneReason} / ${twoReason}).`
+                  : (firstOrder === null ? oneReason : twoReason) || oneReason
 
-        return { ...base, firstOrder: aFirst ? firstOrder : secondOrder, secondOrder: aFirst ? secondOrder : firstOrder, winner, reason } satisfies PairVerdict
+              return {
+                judge: label,
+                firstOrder: aFirst ? firstOrder : secondOrder,
+                secondOrder: aFirst ? secondOrder : firstOrder,
+                pick,
+                reason,
+              }
+            }),
+          { concurrency: 'unbounded' },
+        )
+        const chairVote = votes[0]
+        if (chairVote === undefined) return { ...base, firstOrder: null, secondOrder: null, winner: null, reason: 'not judged' } satisfies PairVerdict
+        if (votes.length === 1)
+          return {
+            ...base,
+            firstOrder: chairVote.firstOrder,
+            secondOrder: chairVote.secondOrder,
+            winner: chairVote.pick,
+            reason: chairVote.reason,
+          } satisfies PairVerdict
+        const winner = majorityOf(votes.map(vote => vote.pick))
+        const tally = (pick: 'a' | 'b' | 'tie') => votes.filter(vote => vote.pick === pick).length
+        const cast = votes.filter(vote => vote.pick !== null).length
+        const backing = votes.find(vote => vote.pick === winner)
+        const reason =
+          winner === null
+            ? `No judge answered: ${chairVote.reason}`
+            : winner === 'tie' && backing === undefined
+              ? `Split council: A ${tally('a')}, B ${tally('b')}, tie ${tally('tie')}.`
+              : `${tally(winner)} of ${cast} judges ${winner === 'tie' ? 'called a tie' : `picked ${winner.toUpperCase()}`}: ${backing?.reason ?? ''}`
+
+        return {
+          ...base,
+          firstOrder: chairVote.firstOrder,
+          secondOrder: chairVote.secondOrder,
+          winner,
+          reason,
+          votes,
+        } satisfies PairVerdict
       }),
     )
 
@@ -390,6 +473,8 @@ export const makeBench = (services: BenchServices) => {
         ? `No side wins beyond chance: ${evidence}.${deltas.length < 3 ? ' Play more tasks or repeats: under three pairs nothing is decided.' : ''}`
         : `${verdict === 'a' ? aSummary.player : bSummary.player} wins: ${evidence}.`
     const at = yield* Clock.currentTimeMillis
+    const chair = chairOf(input)
+    const panelSpent = (yield* Effect.forEach(panel, seat => seat.pairwise.spent)).reduce((total, spent) => total + spent, 0)
     const match: Match = {
       id: `match-${ran.evalId}`,
       at,
@@ -398,8 +483,15 @@ export const makeBench = (services: BenchServices) => {
       mode: prepared.mode,
       model: input.model ?? null,
       ...(input.account === undefined ? {} : { account: input.account }),
-      ...(input.judge?.account === undefined ? {} : { judgeAccount: input.judge.account }),
-      judgeModel: input.judge === undefined ? null : input.judge.account === undefined ? input.judge.model : `${input.judge.model} on ${input.judge.account}`,
+      ...(chair?.account === undefined ? {} : { judgeAccount: chair.account }),
+      judgeModel: chair === undefined ? null : judgeLabel(chair),
+      ...(prepared.seats.length === 0
+        ? {}
+        : {
+            judges: prepared.seats.map(seat =>
+              seat.judge.account === undefined ? { model: seat.judge.model } : { model: seat.judge.model, account: seat.judge.account },
+            ),
+          }),
       a: aSummary,
       b: bSummary,
       triggers: { a: triggersOf('a', prepared.a), b: triggersOf('b', prepared.b) },
@@ -410,7 +502,7 @@ export const makeBench = (services: BenchServices) => {
       winRate: win?.rate ?? null,
       winRateLow: win?.low ?? null,
       winRateHigh: win?.high ?? null,
-      judgeCostMicros: (pairwise === null ? 0 : yield* pairwise.spent) + ran.results.reduce((total, row: EvalResult) => total + row.judgeCostMicros, 0),
+      judgeCostMicros: panelSpent + ran.results.reduce((total, row: EvalResult) => total + row.judgeCostMicros, 0),
       verdict,
       summary,
     }

@@ -165,6 +165,12 @@ const Plan = {
   ),
   budgetMicros: Micros.annotate({ description: 'The hard budget of one run, in micro-dollars.' }),
   judge: Schema.optionalKey(Judge.annotate({ description: 'Grades rubric scorers and compares each pair blind, in both orders. Without it: scores only.' })),
+  judges: Schema.optionalKey(
+    Schema.Array(Judge).check(Schema.isMinLength(1), Schema.isMaxLength(5)).annotate({
+      description:
+        'A judge council instead of `judge`: each judge compares each pair blind in both orders and the majority picks; the first also grades rubric scorers. Mix model families: a judge can favour writing like its own. An odd count breaks ties.',
+    }),
+  ),
   dry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Replay each task’s script instead of a model: proves the pipeline at zero tokens.' })),
   timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))),
 }
@@ -209,6 +215,18 @@ const TriggerSummary = Schema.Struct({
   cases: Count,
 })
 
+/** One council judge's pick of a pair: what it said in each order, mapped back to sides, and its pick (a tie when it flipped). */
+const Vote = Schema.Struct({
+  judge: Schema.String,
+  firstOrder: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+  secondOrder: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+  pick: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+  reason: Schema.String,
+})
+
+/** Where a judge ran, as a match keeps it to be played again: an API model, or a subscription account and its CLI's model. */
+const JudgeSeat = Schema.Struct({ model: Schema.String, account: Schema.optionalKey(Schema.String) })
+
 export const PairVerdict = Schema.Struct({
   task: Schema.String,
   attempt: Count,
@@ -217,9 +235,11 @@ export const PairVerdict = Schema.Struct({
   /** The judge's pick with A shown first, and with B shown first, mapped back to sides; `null` when not judged. */
   firstOrder: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
   secondOrder: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
-  /** Both orders agree, else a tie: a judge that flips with the order is preferring a position, not a side. */
+  /** Both orders agree, else a tie: a judge that flips with the order is preferring a position, not a side. With a council, the majority's pick. */
   winner: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
   reason: Schema.String,
+  /** Each council judge's pick in both orders, when a council judged (`firstOrder` and `secondOrder` above are the first judge's). */
+  votes: Schema.optionalKey(Schema.Array(Vote)),
 })
 export type PairVerdict = typeof PairVerdict.Type
 
@@ -235,6 +255,8 @@ export const Match = Schema.Struct({
   judgeModel: Schema.NullOr(Schema.String),
   /** The subscription account the judge ran on, when it did. */
   judgeAccount: Schema.optionalKey(Schema.String),
+  /** Every judge that compared pairs, the first also grading rubric scorers: one, or a council. Absent on older matches. */
+  judges: Schema.optionalKey(Schema.Array(JudgeSeat)),
   a: SideSummary,
   b: SideSummary,
   triggers: Schema.Struct({ a: TriggerSummary, b: TriggerSummary }),

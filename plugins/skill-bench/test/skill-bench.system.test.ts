@@ -210,6 +210,23 @@ describe('skill bench', () => {
               'its matches’ changes add up to its rating',
             )
             assert.deepStrictEqual([listed[0]?.scoreDeltaLow, listed[0]?.scoreDeltaHigh], [versus.scoreDeltaLow, versus.scoreDeltaHigh])
+
+            const both = yield* kernel.invoke(skillbenchEstimate, { ...plan, judges: [judge] }).pipe(Effect.exit)
+            assert.isTrue(Exit.isFailure(both), 'one judge or a council, never both')
+            const { judge: _one, ...unjudged } = plan
+            const council = { ...unjudged, judges: [judge, judge, judge] }
+            const councilShown = yield* kernel.invoke(skillbenchEstimate, council)
+            assert.strictEqual(councilShown.pairwiseMicros, shown.pairwiseMicros * 3, 'each judge compares every pair')
+            const voted = yield* kernel.invoke(skillbenchRun, { ...council, acceptTotalMicros: councilShown.totalMicros })
+            const ballot = voted.pairs[0]
+            assert.deepStrictEqual(
+              ballot?.votes?.map(vote => vote.pick),
+              ['tie', 'tie', 'tie'],
+              'every judge picks by position, so each calls a tie',
+            )
+            assert.strictEqual(ballot?.winner, 'tie')
+            assert.match(ballot?.reason ?? '', /^3 of 3 judges called a tie/)
+            assert.strictEqual(voted.judges?.length, 3, 'the match keeps its council, to be played again')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
