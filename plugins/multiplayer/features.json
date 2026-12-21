@@ -26,6 +26,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "a project rule without setBy is not guessed from another field: the rules read as unavailable (PR #82 review 2, point 6)"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/multiplayer/test/settings.effect.test.ts",
           "test": "lists the active exposure with thread, sharer, audience, role and dates, and what could not be checked"
         },

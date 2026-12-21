@@ -431,6 +431,19 @@ describe('multiplayer.exposure', () => {
     ),
   )
 
+  it.effect('a project rule without setBy is not guessed from another field: the rules read as unavailable (PR #82 review 2, point 6)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // members' ProjectRule always names `setBy` and `setAt`; an answer under other names is a renamed contract, and
+        // reading `addedBy` or `createdBy` in its place would hide the rename instead of failing on it.
+        const { kernel } = yield* scene(null, null, { rules: { rules: [{ org: 'acme', project: 'p1', role: 'viewer', addedBy: 'root', addedAt: 80 }] } })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asRoot)
+        assert.isFalse(inventory.rows.some(row => row.kind === 'rule'))
+        assert.deepInclude(inventory.unavailable, { source: 'rules', reason: 'orgs.rules.list returned an answer multiplayer does not read' })
+      }),
+    ),
+  )
+
   it.effect('a member sees the project rules they set and never anyone else’s, as the rest of the list (M56)', () =>
     Effect.scoped(
       Effect.gen(function* () {
