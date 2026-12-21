@@ -4,7 +4,7 @@
     {
       "id": "conversation",
       "title": "Every conversation is a thread",
-      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked), shown with its fork and import provenance, and watched as a snapshot then upserts and removals.",
+      "summary": "threads.create, rename, get, list and watch: a thread is created by the calling participant, listed one keyset page at a time (archived left out unless asked, narrowed by startedBy to the threads given people or agents started), shown with its fork and import provenance, and watched as a snapshot then upserts and removals. On a shared installation the list's View menu filters by Started by (Me first, then the others, several at once) and sorts or groups by who started each thread.",
       "surfaces": ["web", "agent"],
       "operations": ["threads.create", "threads.get", "threads.list", "threads.rename", "threads.watch"],
       "settings": ["threads.autoArchive"],
@@ -43,6 +43,51 @@
           "kind": "unit",
           "file": "plugins/threads/test/thread-list-helpers.test.ts",
           "test": "names who started a thread when that is not the viewer, and nothing for the viewer itself"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "keeps only the threads the named creators started, a peer’s alice apart from the local one, across pages"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/started-by.test.ts",
+          "test": "reads a row another installation hosts in its owner’s frame: its local creator is the owner’s person, ours is ours"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/list-scope.test.ts",
+          "test": "asks threads.list for the refs it names, Me as the reader here, and for every creator when none is picked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/list-scope.test.ts",
+          "test": "keeps the picks in the address, and an address written before reads every creator"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list-helpers.test.ts",
+          "test": "orders by who started it: Me first, then the others by name, newest first within each"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list-helpers.test.ts",
+          "test": "groups the rows under who started them, Me first, each group folding by its own key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: a list one person started alone offers no Started by"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: Me lists only the reader’s threads through threads.list, kept in the address; Anyone lists every one again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list.effect.test.ts",
+          "test": "scene: grouped by who started it, each creator heads their rows, Me first, and folds on its own"
         }
       ]
     },

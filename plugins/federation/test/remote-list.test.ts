@@ -47,6 +47,34 @@ describe.concurrent('federation: remote threads reach threads.list through a fed
   )
 
   it.live(
+    "startedBy reads a shared row in its owner's frame: the owner's person is the owner's, never this installation's namesake",
+    () =>
+      Effect.gen(function* () {
+        const { a, b } = yield* startPair
+        const bob = yield* b.participant('bob')
+        const shared = yield* a.kernel.invoke(threadsCreate, { title: 'started on A' })
+        const resource = ResourceIds.of({ owner: a.did, thread: shared.id })
+        const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: ['messages.list'], ttlMs: 60_000 })
+        yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+        // Signed in on B with a token, as the web app does: a local session names no installation, so his rows say `null`.
+        const bobOnB = { id: bob.id, kind: bob.kind }
+        const own = yield* b.kernel.invoke(threadsCreate, { title: 'started on B' }).pipe(as(bobOnB))
+        const ids = (input: typeof threadsList.input.Type) =>
+          Effect.map(b.kernel.invoke(threadsList, input).pipe(as(bobOnB)), page => page.threads.map(thread => thread.id).sort())
+
+        assert.deepStrictEqual(yield* ids({}), [own.id, resource].sort())
+        assert.deepStrictEqual(yield* ids({ startedBy: [{ id: bob.id }] }), [own.id], "Me keeps bob's own rows, not the shared one")
+        assert.deepStrictEqual(
+          yield* ids({ startedBy: [{ id: shared.createdBy.id }] }),
+          [],
+          "A's creator wrote `installation: null` on A: here that names A's person, not a local one of the same id",
+        )
+        assert.deepStrictEqual(yield* ids({ startedBy: [{ id: shared.createdBy.id, installation: a.did }] }), [resource])
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    15_000, // two installations, a loopback HTTP call between them
+  )
+
+  it.live(
     'cached: a second list inside the TTL makes no peer call',
     () =>
       Effect.gen(function* () {

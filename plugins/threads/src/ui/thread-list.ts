@@ -47,14 +47,25 @@ import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import { ListScope, ListUrl, type ListUrlState, ListViews, RememberListViews, SavedView, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
+import {
+  type CreatorRef,
+  ListScope,
+  ListUrl,
+  type ListUrlState,
+  ListViews,
+  RememberListViews,
+  SavedView,
+  ThreadSort,
+  ThreadFilter,
+  ThreadGroup,
+} from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
 import { ProjectMark } from './project-mark.ts'
 import { ThreadFeed, ThreadFeedState } from './thread-feed.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
+import { type CreatorNaming, ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
 import { type ThreadSection, ThreadSections } from '../thread-sections.ts'
@@ -346,7 +357,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SlowMore: { cursor: Schema.String },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
-  UrlState: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String },
+  UrlState: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String, by: Schema.String },
   ChoseGroup: { group: ThreadGroup },
   /** The View menu opened or closed; Clear filters (`ResetList`) shows every thread of every project again. */
   ToggledFilters: { open: Schema.Boolean },
@@ -437,6 +448,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledShow: { state: ThreadFilter },
   /** One project picked or unpicked; the submenu stays open, so several combine. */
   PickedProject: { project: Schema.String },
+  /** One creator picked or unpicked in Started by (`ListScope.me` or a creator key); several combine (multiplayer M77). */
+  PickedCreator: { key: Schema.String },
+  /** Started by's Anyone: every creator's threads again. */
+  ChoseAnyCreator: {},
   /** A saved view picked from the top of the View menu: its Show, projects, order and grouping at once. */
   PickedView: { index: Schema.Number },
   /** The scope drawn now saved as a view, named for what it shows. */
@@ -572,12 +587,18 @@ const runStateOf = (activity: ReadonlyArray<ThreadActivity>, threadId: string): 
  * rest in the order the sort asked for. Running and waiting share one place, so a turn pausing on a tool never moves
  * its row (owner, 2026-12-13: active threads do not change order).
  */
-const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>, sort: ThreadSort): ReadonlyArray<Thread> => {
+const activeFirst = (
+  threads: ReadonlyArray<Thread>,
+  activity: ReadonlyArray<ThreadActivity>,
+  sort: ThreadSort,
+  naming: CreatorNaming,
+): ReadonlyArray<Thread> => {
   const live = new Set(activity.map(entry => entry.threadId))
   return [
     ...ThreadRow.orderActive(
       threads.filter(thread => live.has(thread.id)),
       sort,
+      naming,
     ),
     ...threads.filter(thread => !live.has(thread.id)),
   ]
@@ -590,6 +611,7 @@ interface ListInput {
   includeArchived?: boolean
   project?: string
   projects?: ReadonlyArray<string>
+  startedBy?: ReadonlyArray<CreatorRef>
   parent?: string
   roots?: boolean
 }
@@ -603,6 +625,7 @@ const listInput = (options: {
   readonly includeArchived?: boolean | undefined
   readonly project?: string | undefined
   readonly projects?: ReadonlyArray<string> | undefined
+  readonly startedBy?: ReadonlyArray<CreatorRef> | undefined
 }): ListInput => {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
@@ -612,6 +635,7 @@ const listInput = (options: {
   // `''` is the threads with no project (the picker's No project), so only an absent project is left out.
   if (options.project !== undefined) input.project = options.project
   if (options.projects !== undefined) input.projects = options.projects
+  if (options.startedBy !== undefined) input.startedBy = options.startedBy
   return input
 }
 
@@ -625,6 +649,11 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     project: Schema.optionalKey(Schema.String),
     /** The layout's bubble projects while the list shows All: `threads.list` reads only theirs (views-and-projects VP12, VP18). */
     projects: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * Started by's picks (`p.threads.by`, multiplayer M77): `threads.list` reads only those creators' threads, Me being
+     * the participant this page's connection speaks for.
+     */
+    by: Schema.optionalKey(Schema.String),
     /** A background re-read of the first page: the rows and pages already shown stay where they are. */
     refresh: Schema.optionalKey(Schema.Boolean),
   },
@@ -642,6 +671,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         includeArchived,
         project,
         projects,
+        by,
         refresh,
       }: {
         readonly cursor?: string
@@ -649,21 +679,24 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly includeArchived?: boolean
         readonly project?: string
         readonly projects?: ReadonlyArray<string>
+        readonly by?: string
         readonly refresh?: boolean
       }) =>
-        client.invoke(threadsList, listInput({ cursor, includeArchived, project, projects })).pipe(
-          Effect.map(page =>
-            ThreadListMessage.ReceivedPage({
-              threads: page.threads,
-              next: page.next,
-              append,
-              empty: page.empty,
-              refresh: refresh === true,
-              ...(page.since === undefined ? {} : { since: page.since }),
-            }),
-          ),
-          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
-        )
+        client
+          .invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '', client.participant.id) }))
+          .pipe(
+            Effect.map(page =>
+              ThreadListMessage.ReceivedPage({
+                threads: page.threads,
+                next: page.next,
+                append,
+                empty: page.empty,
+                refresh: refresh === true,
+                ...(page.since === undefined ? {} : { since: page.since }),
+              }),
+            ),
+            Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+          )
     }),
   )
 }
@@ -827,15 +860,41 @@ const viewNameProblem = (views: ReadonlyArray<SavedView>, editing: SavedView, dr
  * A saved view's name: what it shows, then the order and grouping when they are not the default ones, e.g.
  * "Done, Settled · alpha, beta · By title".
  */
-const scopeName = (scope: { readonly filter: string; readonly project: string; readonly sort: ThreadSort; readonly group: ThreadGroup }) => {
+const scopeName = (scope: {
+  readonly filter: string
+  readonly project: string
+  readonly sort: ThreadSort
+  readonly group: ThreadGroup
+  readonly by?: string
+  readonly creatorFaces?: Readonly<Record<string, CreatorFace>>
+}) => {
   const stateWords = { 'needs-you': 'Needs you', working: 'Working', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Settled', archived: 'Archived' }
   const states = ListScope.states(scope.filter).map(state => stateWords[state])
   const projects = ListScope.projects(scope.project).map(project => (project === noProject ? 'No project' : ThreadRow.projectLabel(project)))
-  const sort = { recent: '', oldest: 'Oldest first', title: 'By title', 'title-desc': 'By title, Z to A' }[scope.sort]
-  const group = { state: '', project: 'By project', host: 'By machine', none: 'Ungrouped' }[scope.group]
-  const parts = [states.length === 0 ? 'All threads' : states.join(', '), projects.join(', '), sort, group].filter(part => part !== '')
+  const creators = ListScope.creators(scope.by ?? '').map(key => creatorWord(key, scope.creatorFaces ?? {}))
+  const sort = { recent: '', oldest: 'Oldest first', title: 'By title', 'title-desc': 'By title, Z to A', creator: 'By who started it' }[scope.sort]
+  const group = { state: '', project: 'By project', host: 'By machine', creator: 'By who started it', none: 'Ungrouped' }[scope.group]
+  const parts = [states.length === 0 ? 'All threads' : states.join(', '), projects.join(', '), creators.join(', '), sort, group].filter(part => part !== '')
   return parts.join(' · ')
 }
+
+/**
+ * How Started by names a creator key (multiplayer M77): Me for the reader, the name `participants.resolve` gave, else the
+ * id without its `mcp:` or `agent:`.
+ */
+const creatorWord = (key: string, faces: Readonly<Record<string, CreatorFace>>): string => {
+  if (key === ListScope.me) return 'Me'
+  const ref = ListScope.creatorRef(key)
+  const name = ref.installation === null ? faces[ref.id]?.name : undefined
+  return name ?? ref.id.replace(/^(mcp|agent):/u, '')
+}
+
+/** The names the list knows by creator key: the faces read for this installation's creators. */
+const creatorNames = (faces: Readonly<Record<string, CreatorFace>>): Readonly<Record<string, string>> => Record.map(faces, face => face.name)
+
+/** How the creator order and groups name each row's creator: the reader as Me, the others by the faces read. */
+const creatorNamingOf = (model: { readonly creatorFaces: Readonly<Record<string, CreatorFace>> }): CreatorNaming =>
+  ThreadRow.creatorNaming({ viewer: viewer.participant, names: creatorNames(model.creatorFaces) })
 
 const soleProject = (project: string) => {
   const projects = ListScope.projects(project)
@@ -892,6 +951,13 @@ interface PageRequest {
   includeArchived?: boolean
   project?: string
   projects?: ReadonlyArray<string>
+  by?: string
+}
+
+/** What a page read asks besides its projects: the Show states and Started by's creators (`ListScope`). */
+interface PageScope {
+  readonly filter: string
+  readonly by: string
 }
 
 /** The project part of a request: the one picked project, else with none picked the bubbles' projects (`view`, `null`: every project). */
@@ -901,22 +967,23 @@ const withProject = (request: PageRequest, project: string, view: ReadonlyArray<
   return request
 }
 
-const pageRequest = (filter: string, project = '', view: ReadonlyArray<string> | null = null) => {
-  const request: PageRequest = { append: false }
-  if (ListScope.showsArchived(filter)) request.includeArchived = true
-  return withProject(request, project, view)
+/** The Show and Started by part of a request: archived threads only when Archived is ticked, the creators only when picked. */
+const withScope = (request: PageRequest, scope: PageScope) => {
+  if (ListScope.showsArchived(scope.filter)) request.includeArchived = true
+  if (scope.by !== '') request.by = scope.by
+  return request
 }
+
+const pageRequest = (scope: PageScope, project = '', view: ReadonlyArray<string> | null = null) =>
+  withProject(withScope({ append: false }, scope), project, view)
 
 /** The next page's request: the cursor, and the archived threads only in the view that draws them. */
-const moreRequest = (filter: string, cursor: string, project = '', view: ReadonlyArray<string> | null = null) => {
-  const request: PageRequest = { cursor, append: true }
-  if (ListScope.showsArchived(filter)) request.includeArchived = true
-  return withProject(request, project, view)
-}
+const moreRequest = (scope: PageScope, cursor: string, project = '', view: ReadonlyArray<string> | null = null) =>
+  withProject(withScope({ cursor, append: true }, scope), project, view)
 
 /** A background re-read of the first page (a turn ended, the list's own refresh): it keeps what is drawn. */
-const refreshRequest = (filter: string, project = '', view: ReadonlyArray<string> | null = null) => ({
-  ...pageRequest(filter, project, view),
+const refreshRequest = (scope: PageScope, project = '', view: ReadonlyArray<string> | null = null) => ({
+  ...pageRequest(scope, project, view),
   refresh: true,
 })
 
@@ -953,9 +1020,28 @@ const refreshedRows = (options: {
   return [...options.page, ...options.current.filter(thread => !fresh.has(thread.id) && (!replaced.has(thread.id) || pushedDown(thread)))]
 }
 
-/** Whether two scopes draw from different pages: Archived ticked or not, or another project the server scopes to. */
-const crossesPage = (from: { readonly filter: string; readonly project: string }, to: { readonly filter: string; readonly project: string }): boolean =>
+/**
+ * `seen` with the creators of `threads` added (multiplayer M77): what Started by offers. A row another installation
+ * hosts names its creators in its owner's frame, which this page cannot tell from its own, so it is left out.
+ */
+const seenCreators = (seen: Readonly<Record<string, string>>, threads: ReadonlyArray<Thread>): Readonly<Record<string, string>> => {
+  const added = threads.filter(thread => !thread.id.startsWith('notre://') && seen[ThreadRow.creatorKey(thread)] === undefined)
+  return added.length === 0 ? seen : { ...seen, ...Object.fromEntries(added.map(thread => [ThreadRow.creatorKey(thread), thread.createdBy.kind])) }
+}
+
+/** Started by's creators as one comparable value: the order they were picked in reads the same threads. */
+const creatorsKey = (by: string) => [...ListScope.creators(by)].sort().join('|')
+
+/**
+ * Whether two scopes draw from different pages: Archived ticked or not, another project the server scopes to, or other
+ * creators, which `threads.list` narrows to.
+ */
+const crossesPage = (
+  from: { readonly filter: string; readonly project: string; readonly by: string },
+  to: { readonly filter: string; readonly project: string; readonly by: string },
+): boolean =>
   ListScope.showsArchived(from.filter) !== ListScope.showsArchived(to.filter) ||
+  creatorsKey(from.by) !== creatorsKey(to.by) ||
   soleProject(from.project) !== soleProject(to.project) ||
   ListScope.projects(from.project).length > 1 !== ListScope.projects(to.project).length > 1
 
@@ -1588,7 +1674,13 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
         )
       : model.group === 'none'
         ? rows
-        : (model.group === 'host' ? ThreadRow.hostGroups(rows, model.collapsed) : ThreadRow.projectGroups(rows, model.collapsed))
+        : (model.group === 'host'
+            ? ThreadRow.hostGroups(rows, model.collapsed)
+            : model.group === 'creator'
+              ? // Only the keys matter here: which creator's group is folded.
+                ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ viewer: viewer.participant, names: {} }))
+              : ThreadRow.projectGroups(rows, model.collapsed)
+          )
             .filter(group => !group.collapsed)
             .flatMap(group => group.threads)
   const extras = threads.filter(thread => {
@@ -1626,8 +1718,18 @@ const hereNowSection = 'presence.here-now'
  * while Display's Who started it is on. A paired server's row is that machine's own participant, which its chip already
  * names. An agent is asked too (M35): a server that answers its `agent` draws its square face on the row.
  */
-const creatorIds = (model: Pick<ActiveInput, 'threads' | 'childPages' | 'activeThreads'> & { readonly creators: boolean }): string =>
-  model.creators ? [...new Set(knownThreads(model).flatMap(thread => (ThreadRow.hostOf(thread.id) === '' ? [thread.createdBy.id] : [])))].sort().join(',') : ''
+const creatorIds = (
+  model: Pick<ActiveInput, 'threads' | 'childPages' | 'activeThreads'> & {
+    readonly creators: boolean
+    readonly by: string
+    readonly sort: ThreadSort
+    readonly group: ThreadGroup
+  },
+): string =>
+  // Started by, the creator order and its groups name the creators too, whether the rows draw faces or not.
+  model.creators || model.by !== '' || model.sort === 'creator' || model.group === 'creator'
+    ? [...new Set(knownThreads(model).flatMap(thread => (ThreadRow.hostOf(thread.id) === '' ? [thread.createdBy.id] : [])))].sort().join(',')
+    : ''
 
 const wantedFacts = (model: DrawnInput & { readonly factsVersion: number; readonly factsAt: Readonly<Record<string, number>> }) => {
   const drawn = drawnRows(model)
@@ -2837,6 +2939,14 @@ const ThreadListDef = Html.component({
     filter: Schema.String,
     group: ThreadGroup,
     project: Schema.String,
+    /** Started by's picks (`ListScope.creators`), `|`-separated; `''` for every creator's threads (multiplayer M77). */
+    by: Schema.String,
+    /**
+     * The creators of the rows read so far, by key (`ThreadRow.creatorKey`), with their participant kind: what Started by
+     * offers, from the pages and the feed alone. A thread another installation hosts is left out, as its creator's frame is
+     * that owner's.
+     */
+    creatorsSeen: Schema.Record(Schema.String, Schema.String),
     /** The views saved on this device (`ListViews`), offered at the top of the View menu. */
     views: Schema.Array(SavedView),
     /** The saved view being renamed in the field over the search, and the name typed so far. */
@@ -3039,6 +3149,8 @@ const makeThreadList = (compact: boolean) =>
         filter: ListUrl.read().filter,
         group: opening.group,
         project: opening.project,
+        by: ListUrl.read().by,
+        creatorsSeen: {},
         scoped: opening.scoped,
         layoutProjects: opening.view,
         views: ListViews.read(),
@@ -3110,7 +3222,7 @@ const makeThreadList = (compact: boolean) =>
         selected: [],
         batch: null,
       }).run(
-        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, opening.project, opening.view)),
+        LoadThreadsPage.make(pageRequest(ListUrl.read(), opening.project, opening.view)),
         ReadClock.make(),
         ...(ListUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: ListUrl.read().q })]),
       )
@@ -3301,7 +3413,7 @@ const makeThreadList = (compact: boolean) =>
       // thread, or a plugin's `api.toast`, is not this restore's to dismiss and keeps its five seconds.
       Unarchived: ($, { threadId }) =>
         $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(
-          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)),
+          LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)),
         ),
       // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
       BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
@@ -3319,7 +3431,7 @@ const makeThreadList = (compact: boolean) =>
           hits: purged ? $.model.hits.filter(hit => hit.thread.id !== threadId) : $.model.hits,
           activity: purged ? withRunState($.model.activity, threadId, null) : $.model.activity,
         })
-        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)))
+        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
       },
       ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
       ToggledSelection: ($, { threadId }) => {
@@ -3357,7 +3469,7 @@ const makeThreadList = (compact: boolean) =>
           selecting: remaining.length > 0,
           batch,
         })
-        return next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)))
+        return next.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
       },
       UndoSelected: $ =>
         $.model.batch === null || $.model.batch.undo.length === 0
@@ -3380,11 +3492,11 @@ const makeThreadList = (compact: boolean) =>
         // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
         // person can press Undo again instead of hunting the row down in the Archived view.
         return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
-          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)),
+          LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)),
         )
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
-      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.layoutProjects))),
+      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model, $.model.project, $.model.layoutProjects))),
       ReceivedPage: ($, { threads: read, next, append, empty, refresh, since }) => {
         const page = ThreadFeed.page($.model.feed, { threads: read, since }, $.model.threads)
         const threads = page.threads
@@ -3419,11 +3531,12 @@ const makeThreadList = (compact: boolean) =>
           slowMore: false,
           error: '',
           projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
+          creatorsSeen: seenCreators($.model.creatorsSeen, threads),
         })
         return cutMore && nextCursor !== null
           ? landed.run(
               ReadClock.make(),
-              LoadThreadsPage.make(moreRequest($.model.filter, nextCursor, $.model.project, $.model.layoutProjects)),
+              LoadThreadsPage.make(moreRequest($.model, nextCursor, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: nextCursor }),
             )
           : landed.run(ReadClock.make())
@@ -3458,9 +3571,7 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const recentProjects = project === '' || project === noProject ? $.model.recentProjects : ListViews.usedProject(project)
         const next = $.evolve({ project, recentProjects, filtersOpen: false, viewSubmenu: '', selected: [] })
-        return crossesPage($.model, { filter: $.model.filter, project })
-          ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project, $.model.layoutProjects)))
-          : next
+        return crossesPage($.model, { ...$.model, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model, project, $.model.layoutProjects))) : next
       },
       PickedProject: ($, { project: path }) => {
         const project = ListScope.toggleProject($.model.project, path)
@@ -3468,16 +3579,30 @@ const makeThreadList = (compact: boolean) =>
         ListViews.remember()
         const picked = path !== noProject && ListScope.projects(project).includes(path)
         const next = $.evolve({ project, recentProjects: picked ? ListViews.usedProject(path) : $.model.recentProjects, selected: [] })
-        return crossesPage($.model, { filter: $.model.filter, project })
-          ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project, $.model.layoutProjects)))
-          : next
+        return crossesPage($.model, { ...$.model, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model, project, $.model.layoutProjects))) : next
+      },
+      PickedCreator: ($, { key }) => {
+        const by = ListScope.toggleCreator($.model.by, key)
+        ListUrl.pick({ by })
+        ListViews.remember()
+        // `threads.list` narrows to the creators picked, so every other pick reads its own first page.
+        return $.evolve({ by, selected: [] }).run(LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by }, $.model.project, $.model.layoutProjects)))
+      },
+      ChoseAnyCreator: $ => {
+        if ($.model.by === '') return $.evolve({ filtersOpen: false, viewSubmenu: '' })
+        ListUrl.pick({ by: '' })
+        ListViews.remember()
+        return $.evolve({ by: '', filtersOpen: false, viewSubmenu: '', selected: [] }).run(
+          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by: '' }, $.model.project, $.model.layoutProjects)),
+        )
       },
       PickedView: ($, { index }) => {
         const view = $.model.views[index]
         if (view === undefined) return $.evolve({})
         // The view drawn now: picking it again only closes the menu, with no history entry and the picks kept.
         if (ListViews.same(view, $.model)) return $.evolve({ filtersOpen: false, viewSubmenu: '', viewBase: view.name })
-        const scope = ListViews.scopeOf(view)
+        // A view kept before Started by names no creator: it lists every creator's threads, whatever was picked before.
+        const scope = { ...ListViews.scopeOf(view), by: view.by ?? '' }
         ListUrl.pick(scope)
         ListViews.remember()
         const next = $.evolve({
@@ -3488,7 +3613,7 @@ const makeThreadList = (compact: boolean) =>
           selected: [],
           selecting: ListScope.onlyArchived(scope.filter) ? false : $.model.selecting,
         })
-        return crossesPage($.model, scope) ? next.run(LoadThreadsPage.make(pageRequest(scope.filter, scope.project, $.model.layoutProjects))) : next
+        return crossesPage($.model, scope) ? next.run(LoadThreadsPage.make(pageRequest(scope, scope.project, $.model.layoutProjects))) : next
       },
       SavedCurrentView: $ => {
         // From the views kept now, not the ones this list read: another tab or list may have saved one since.
@@ -3580,7 +3705,7 @@ const makeThreadList = (compact: boolean) =>
         if (project === $.model.scoped) return $.evolve({})
         const next = scoped(ListUrl.read(), project)
         const evolved = $.evolve({ ...next, selected: [] })
-        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model.filter, next.project, $.model.layoutProjects)))
+        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model, next.project, $.model.layoutProjects)))
       },
       LayoutProjects: ($, { projects }) => {
         // The value at subscription comes too: the list the view mounted on changes nothing.
@@ -3592,10 +3717,10 @@ const makeThreadList = (compact: boolean) =>
         })
         // A chosen project is unaffected; All reads the new bubbles' projects, and the search runs again over them.
         if ($.model.project !== '') return next
-        const reloaded = next.run(LoadThreadsPage.make(pageRequest($.model.filter, '', projects)))
+        const reloaded = next.run(LoadThreadsPage.make(pageRequest($.model, '', projects)))
         return $.model.query.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: $.model.query }))
       },
-      UrlState: ($, { q, sort, filter, ...url }) => {
+      UrlState: ($, { q, sort, filter, by, ...url }) => {
         searchWriter.cancel()
         // While the page's project scope is on, the bubbles choose the project, whatever the address bar's names.
         const { group, project } = scoped(url, $.model.scoped)
@@ -3607,13 +3732,16 @@ const makeThreadList = (compact: boolean) =>
           filter,
           group,
           project,
+          by,
           hits: [],
           searching: q.trim() !== '',
           selected: [],
           selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting,
         })
         // Back and Forward cross the same boundary the filter's own control does.
-        const reloaded = crossesPage($.model, { filter, project }) ? next.run(LoadThreadsPage.make(pageRequest(filter, project, $.model.layoutProjects))) : next
+        const reloaded = crossesPage($.model, { filter, project, by })
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by }, project, $.model.layoutProjects)))
+          : next
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
       ToggledFilters: ($, { open }) => {
@@ -3714,10 +3842,11 @@ const makeThreadList = (compact: boolean) =>
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
         // Clear filters puts back what is shown, every thread of every project; the order and grouping are Display's.
-        ListUrl.write({ filter: '', project: '' }, 'push')
+        ListUrl.write({ filter: '', project: '', by: '' }, 'push')
         ListViews.remember()
-        const next = $.evolve({ filter: '', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
-        return crossesPage($.model, { filter: '', project: '' }) ? next.run(LoadThreadsPage.make(pageRequest('', '', $.model.layoutProjects))) : next
+        const next = $.evolve({ filter: '', project: '', by: '', filtersOpen: false, viewSubmenu: '', selected: [] })
+        const cleared = { filter: '', project: '', by: '' }
+        return crossesPage($.model, cleared) ? next.run(LoadThreadsPage.make(pageRequest(cleared, '', $.model.layoutProjects))) : next
       },
       ChoseGroup: ($, { group }) => {
         // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
@@ -3831,7 +3960,7 @@ const makeThreadList = (compact: boolean) =>
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: list again from the first page as this
         // view asks it. A re-read of the first page alone would lose the rows that slid from it onto a page already loaded.
-        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)))
+        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
         // A Gone is always followed by the Snapshot that relists; a Bookmark only moves the resume cursor.
         if (event._tag === 'Gone' || event._tag === 'Bookmark') return $.evolve({})
         const removed = event._tag === 'Removed'
@@ -3856,9 +3985,12 @@ const makeThreadList = (compact: boolean) =>
             factsAt: loaded.updatedAt === thread.updatedAt ? Record.remove($.model.factsAt, thread.id) : $.model.factsAt,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
-        if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({ feed })
-        if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed })
-        return $.evolve({ feed, threads: [thread, ...$.model.threads] })
+        const creatorsSeen = seenCreators($.model.creatorsSeen, [thread])
+        if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({ feed, creatorsSeen })
+        if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed, creatorsSeen })
+        // Started by: the server narrowed the pages to the creators picked, so the feed's new rows are narrowed the same way.
+        if (!ThreadRow.startedByKeeps(thread, $.model.by, viewer.participant)) return $.evolve({ feed, creatorsSeen })
+        return $.evolve({ feed, creatorsSeen, threads: [thread, ...$.model.threads] })
       },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
@@ -3871,8 +4003,8 @@ const makeThreadList = (compact: boolean) =>
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         // Only a Show with Archived ticked asks for archived threads, so crossing that boundary needs a page of its own.
-        return crossesPage($.model, { filter, project: $.model.project })
-          ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project, $.model.layoutProjects)))
+        return crossesPage($.model, { ...$.model, filter })
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by }, $.model.project, $.model.layoutProjects)))
           : next
       },
       ToggledShow: ($, { state }) => {
@@ -3880,14 +4012,17 @@ const makeThreadList = (compact: boolean) =>
         ListUrl.pick({ filter })
         ListViews.remember()
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
-        return crossesPage($.model, { filter, project: $.model.project })
-          ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project, $.model.layoutProjects)))
+        return crossesPage($.model, { ...$.model, filter })
+          ? next.run(LoadThreadsPage.make(pageRequest({ filter, by: $.model.by }, $.model.project, $.model.layoutProjects)))
           : next
       },
       // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.
       FoundHits: ($, { hits }) =>
         $.evolve({
-          hits: $.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits,
+          // `threads.search` knows no Started by either: the hits keep the picked creators' threads only.
+          hits: ($.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits).filter(hit =>
+            ThreadRow.startedByKeeps(hit.thread, $.model.by, viewer.participant),
+          ),
           searching: false,
           error: '',
         }),
@@ -3896,7 +4031,7 @@ const makeThreadList = (compact: boolean) =>
         $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
           ? $.evolve({})
           : $.evolve({ loadingMore: true, slowMore: false }).run(
-              LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project, $.model.layoutProjects)),
+              LoadThreadsPage.make(moreRequest($.model, $.model.next, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
       // A row that just aged past the settle delay reads its facts again.
@@ -4001,6 +4136,8 @@ const makeThreadList = (compact: boolean) =>
     },
     view: (h, read) => {
       const model = { ...read, facts: settledFacts(read) }
+      /** How the creator order and groups name each row's creator (multiplayer M77). */
+      const naming = creatorNamingOf(model)
       /**
        * Whether the paired server a row lives on is unreachable now: its last dial failed, or its link dropped and is
        * redialing. A row of this server, or of a server nothing has asked yet, is never offline.
@@ -4304,17 +4441,25 @@ const makeThreadList = (compact: boolean) =>
       } satisfies Record<ThreadFilter, string>
       const shownStates = ListScope.states(model.filter)
       const pickedProjects = ListScope.projects(model.project)
-      const sortWords = { recent: 'Activity', oldest: 'Activity', title: 'Title', 'title-desc': 'Title' } satisfies Record<ThreadSort, string>
+      const sortWords = {
+        recent: 'Activity',
+        oldest: 'Activity',
+        title: 'Title',
+        'title-desc': 'Title',
+        creator: 'Started by',
+      } satisfies Record<ThreadSort, string>
       // The direction Display's arrow beside Sort flips (visual council 2: Linear's ordering has one), named for its tip.
       const sortDirections = {
         recent: { flipped: 'oldest', ascending: false, words: 'Newest first' },
         oldest: { flipped: 'recent', ascending: true, words: 'Oldest first' },
         title: { flipped: 'title-desc', ascending: true, words: 'A to Z' },
         'title-desc': { flipped: 'title', ascending: false, words: 'Z to A' },
+        // Me first, then the others by name: the one way it reads, so the arrow leaves it as it is.
+        creator: { flipped: 'creator', ascending: true, words: 'Me first' },
       } as const satisfies Record<ThreadSort, { readonly flipped: ThreadSort; readonly ascending: boolean; readonly words: string }>
-      const sortField = model.sort === 'title' || model.sort === 'title-desc' ? 'title' : 'recent'
+      const sortField = model.sort === 'creator' ? 'creator' : model.sort === 'title' || model.sort === 'title-desc' ? 'title' : 'recent'
       const sortDirection = sortDirections[model.sort]
-      const groupWords = { state: 'State', project: 'Project', host: 'Machine', none: 'None' } satisfies Record<ThreadGroup, string>
+      const groupWords = { state: 'State', project: 'Project', host: 'Machine', creator: 'Started by', none: 'None' } satisfies Record<ThreadGroup, string>
       const projectWords = (project: string) => (project === '' ? 'All' : project === noProject ? 'No project' : ThreadRow.projectLabel(project))
       /** One name, or the first and how many more: the button stays one short line. */
       const fewWords = (names: ReadonlyArray<string>, none: string) =>
@@ -4324,7 +4469,16 @@ const makeThreadList = (compact: boolean) =>
         'All',
       )
       const projectsLabel = fewWords(pickedProjects.map(projectWords), 'All')
-      const scopeLabel = pickedProjects.length === 0 ? statesLabel : shownStates.length === 0 ? projectsLabel : `${statesLabel}, ${projectsLabel}`
+      const pickedCreators = ListScope.creators(model.by)
+      const creatorsLabel = fewWords(
+        pickedCreators.map(key => creatorWord(key, model.creatorFaces)),
+        'Anyone',
+      )
+      const scopeLabel = [
+        ...(shownStates.length > 0 || (pickedProjects.length === 0 && pickedCreators.length === 0) ? [statesLabel] : []),
+        ...(pickedProjects.length === 0 ? [] : [projectsLabel]),
+        ...(pickedCreators.length === 0 ? [] : [creatorsLabel]),
+      ].join(', ')
       // A saved view drawn now names the button, as Linear's and GitHub's saved views do; otherwise the scope does, never
       // the grouping: that is Display's (visual council 1, 2026-12-18).
       const viewLabel = model.views.find(view => ListViews.same(view, model))?.name ?? (scopeLabel === 'All' ? 'All threads' : scopeLabel)
@@ -4335,8 +4489,9 @@ const makeThreadList = (compact: boolean) =>
        * order, a grouping or a switch keeps it open, so the list behind it changes while it is read.
        */
       const viewMenu = () => {
-        // `threads.counts` scopes to one project at most: with several picked its counts are not theirs, so none are drawn.
-        const counts = pickedProjects.length > 1 ? null : model.counts
+        // `threads.counts` scopes to one project at most and to no creator: with several projects or a creator picked its
+        // counts are not theirs, so none are drawn.
+        const counts = pickedProjects.length > 1 || pickedCreators.length > 0 ? null : model.counts
         // Every state a row can be in, each a tick of its own (owner 2026-12-18): Done is a mark, Settled a quiet thread
         // nobody marked, so Done + Settled + Archived reads every finished thread. A count only where the server keeps one.
         const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
@@ -4348,12 +4503,33 @@ const makeThreadList = (compact: boolean) =>
           { value: 'settled', label: 'Settled', count: null },
           { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
         ]
-        // What the rows are ordered by; the arrow beside it says which way.
+        const offersCreators = Object.keys(model.creatorsSeen).length > 1 || pickedCreators.length > 0
+        // What the rows are ordered by; the arrow beside it says which way. Who started it only where Started by is
+        // offered, or while the address orders or groups by it, so a solo list's Display stays as it was (M77).
         const sorts = [
           { value: 'recent', label: 'Last activity' },
           { value: 'title', label: 'Title' },
+          ...(offersCreators || model.sort === 'creator' ? [{ value: 'creator', label: 'Who started it' }] : []),
         ] as const
-        const groups = (['state', 'project', 'host', 'none'] as const).map(value => ({ value, label: groupWords[value] }))
+        const groups = (['state', 'project', 'host', 'creator', 'none'] as const)
+          .filter(value => value !== 'creator' || offersCreators || model.group === 'creator')
+          .map(value => ({ value, label: groupWords[value] }))
+        // Started by (multiplayer M77): Me, then each other creator the rows read so far named, people before agents and
+        // clients. Only on a list more than one creator started, or once one is picked, so a solo list never shows it.
+        const me = Option.map(viewer.participant, id => ListScope.creatorKey({ id, installation: null }))
+        const others = [...new Set([...Object.keys(model.creatorsSeen), ...pickedCreators])]
+          .filter(key => key !== ListScope.me && !Option.contains(me, key))
+          .map(key => ({
+            key,
+            label: creatorWord(key, model.creatorFaces),
+            person: (model.creatorsSeen[key] ?? 'human') === 'human' && !/^(mcp|agent):/u.test(ListScope.creatorRef(key).id),
+          }))
+          .sort((left, right) => Number(right.person) - Number(left.person) || left.label.localeCompare(right.label) || left.key.localeCompare(right.key))
+        const creatorChoices = [
+          { value: 'by:@all', label: 'Anyone' },
+          ...(Option.isSome(me) || pickedCreators.includes(ListScope.me) ? [{ value: `by:${ListScope.me}`, label: 'Me' }] : []),
+          ...others.map(each => ({ value: `by:${each.key}`, label: each.label })),
+        ]
         // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
         // Under a bubble list, the View menu offers its projects only (VP12), besides All and No project.
         const choices = model.layoutProjects ?? model.projects
@@ -4438,7 +4614,7 @@ const makeThreadList = (compact: boolean) =>
         const moreTicked = more.filter(preset => shownStates.includes(preset.value))
         // The projects last picked here, one click to see only that one; Project › keeps every project and the ticks.
         const recent = model.scoped !== null ? [] : model.recentProjects.filter(path => choices.includes(path))
-        const filtered = shownStates.length > 0 || pickedProjects.length > 0
+        const filtered = shownStates.length > 0 || pickedProjects.length > 0 || pickedCreators.length > 0
         // Upstream's Mark all read (owner 2026-12-19), at the View menu's foot now that Filters is the View menu.
         const readable = (counts?.unread ?? 0) > 0 || Object.values(model.facts).some(fact => fact.unread)
         const listed = [
@@ -4447,6 +4623,7 @@ const makeThreadList = (compact: boolean) =>
           { value: 'view:states', label: 'More states' },
           ...recent.map(path => ({ value: `recent:${path}`, label: names.get(path)?.name ?? ThreadRow.projectLabel(path) })),
           ...(model.scoped !== null ? [] : [{ value: 'view:project', label: 'Project' }]),
+          ...(offersCreators ? [{ value: 'view:by', label: 'Started by' }] : []),
           ...model.views.flatMap((view, index) =>
             editingView !== null && ListViews.same(view, editingView.view)
               ? []
@@ -4482,6 +4659,7 @@ const makeThreadList = (compact: boolean) =>
           // The order picked again keeps its direction; another starts from its natural one (newest, A to Z).
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return option === sortField ? undefined : ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
+          if (kind === 'by') return option === '@all' ? ThreadListMessage.ChoseAnyCreator() : ThreadListMessage.PickedCreator({ key: option })
           if (kind === 'project')
             return option === allProjects ? ThreadListMessage.ChoseProject({ project: '' }) : ThreadListMessage.PickedProject({ project: option })
           if (kind === 'display' && Schema.is(DisplayOption)(option)) return ThreadListMessage.ToggledDisplay({ option })
@@ -4534,7 +4712,7 @@ const makeThreadList = (compact: boolean) =>
             )
         const submenu = (
           menu: RowMenuParts,
-          name: 'states' | 'project' | 'sort' | 'group',
+          name: 'states' | 'project' | 'by' | 'sort' | 'group',
           label: string,
           current: string,
           entries: ReadonlyArray<{
@@ -4850,6 +5028,20 @@ const makeThreadList = (compact: boolean) =>
                             pickedProjects.length === 0 ? [`project:${allProjects}`] : pickedProjects.map(project => `project:${project}`),
                           ),
                         ]),
+                    ...(offersCreators
+                      ? [
+                          submenu(
+                            menu,
+                            'by',
+                            'Started by',
+                            creatorsLabel,
+                            creatorChoices,
+                            '',
+                            false,
+                            pickedCreators.length === 0 ? ['by:@all'] : pickedCreators.map(key => `by:${key}`),
+                          ),
+                        ]
+                      : []),
                     ...(model.views.length === 0 && viewActions.length === 0
                       ? []
                       : [
@@ -5712,7 +5904,7 @@ const makeThreadList = (compact: boolean) =>
        * active, also one whose turn began before this page read `agent.events`, so that section is in the stable order alone.
        */
       const inOrder = (threads: ReadonlyArray<Thread>, section?: Section) =>
-        section === 'active' ? ThreadRow.orderActive(threads, model.sort) : activeFirst(threads, model.activity, model.sort)
+        section === 'active' ? ThreadRow.orderActive(threads, model.sort, naming) : activeFirst(threads, model.activity, model.sort, naming)
 
       /** A group's rows in the order it draws them, each opened row before its subagents. */
       const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) =>
@@ -5942,14 +6134,76 @@ const makeThreadList = (compact: boolean) =>
           )
       }
 
+      /**
+       * One creator's group (multiplayer M77): their face, or the people mark while it is unknown, their name (Me for the
+       * reader), their rows. The key is the creator's, so a fold outlives a name read later.
+       */
+      const creatorSection = (group: ThreadProjectGroup) => {
+        const key = group.key.slice('by:'.length)
+        const ref = ListScope.creatorRef(key)
+        const known = ref.installation === null ? model.creatorFaces[ref.id] : undefined
+        const face = known === undefined || (known.kind === 'agent' && known.agent == null) ? undefined : known
+        return h.li
+          .key(group.key)
+          .class(styles.group)
+          .attr('data-started-by', key)
+          .children(
+            h.div.class(classes(rowClass, styles.projectHead)).children(
+              h.button
+                .attr('type', 'button')
+                .attr('id', `creator-${key}`)
+                .class(styles.groupHeader)
+                .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+                .attr('aria-controls', `creator-rows-${key}`)
+                .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+                .children(
+                  face === undefined
+                    ? h.span.class(classes(iconMasks.users, styles.groupIcon)).attr('aria-hidden', 'true')
+                    : creatorFace(h, face, model.creatorPictures, {
+                        participant: ref.id,
+                        named: undefined,
+                        mine: Option.contains(viewer.participant, ref.id),
+                      }),
+                  h.span.class(classes(styles.groupLabel, truncate)).children(group.label),
+                  h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
+                ),
+            ),
+            ...(group.collapsed
+              ? []
+              : [
+                  h.ul
+                    .attr('id', `creator-rows-${key}`)
+                    .class(styles.threads)
+                    .children(...inOrder(group.threads).flatMap(withChildren)),
+                ]),
+          )
+      }
+
+      /** The groups a project, machine or creator grouping draws `rows` under; none for the state sections or a plain list. */
+      const groupsOf = (rows: ReadonlyArray<Thread>): ReadonlyArray<ThreadProjectGroup> => {
+        if (model.group === 'state' || model.group === 'none') return []
+        if (model.group === 'host') return ThreadRow.hostGroups(rows, model.collapsed, model.sort, naming)
+        if (model.group === 'creator') return ThreadRow.creatorGroups(rows, model.collapsed, model.sort, naming)
+        return ThreadRow.projectGroups(
+          rows,
+          model.collapsed,
+          model.sort,
+          // Known folders without a thread yet keep their header (and its +) on the plain list only.
+          model.filter === '' && model.project === '' && model.by === ''
+            ? model.known.filter(path => model.layoutProjects === null || model.layoutProjects.includes(path))
+            : [],
+          naming,
+        )
+      }
+
       /** What the plain list draws: its sections or project groups, and the groups below them. */
       const listing = () => {
         // Show and Project read the rows' facts: the states DSH adds over the plain page, any of them, in any project picked.
         const threads = model.threads.filter(thread => inScope(model, thread))
-        const ordered = ThreadRow.orderThreads(threads, model.sort).filter(thread => placeOf(thread) === 'row')
+        const ordered = ThreadRow.orderThreads(threads, model.sort, naming).filter(thread => placeOf(thread) === 'row')
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
         // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
-        const counted = model.filter === '' && ListScope.projects(model.project).length <= 1 && model.counts !== null ? model.counts : null
+        const counted = model.filter === '' && model.by === '' && ListScope.projects(model.project).length <= 1 && model.counts !== null ? model.counts : null
         // `threads.counts` places every thread by the same rules (`thread-sections.ts`). Never below the rows drawn: a count
         // read a moment before a turn started must not hide the row it now holds.
         const countOf = (sections: ReadonlyArray<Section>, inside: number): number =>
@@ -5973,24 +6227,7 @@ const makeThreadList = (compact: boolean) =>
                 return count === 0 ? [] : [{ key: group.key, title: group.title, inside, count }]
               }),
           flat: model.group === 'none' ? ordered : [],
-          groups:
-            model.group === 'state' || model.group === 'none'
-              ? []
-              : model.group === 'host'
-                ? ThreadRow.hostGroups(
-                    threads.filter(thread => placeOf(thread) === 'row'),
-                    model.collapsed,
-                    model.sort,
-                  )
-                : ThreadRow.projectGroups(
-                    threads.filter(thread => placeOf(thread) === 'row'),
-                    model.collapsed,
-                    model.sort,
-                    // Known folders without a thread yet keep their header (and its +) on the plain list only.
-                    model.filter === '' && model.project === ''
-                      ? model.known.filter(path => model.layoutProjects === null || model.layoutProjects.includes(path))
-                      : [],
-                  ),
+          groups: groupsOf(threads.filter(thread => placeOf(thread) === 'row')),
           extras: extraLists(threads.filter(thread => !subagentIds.has(thread.id))),
         }
       }
@@ -6078,7 +6315,9 @@ const makeThreadList = (compact: boolean) =>
             ]
           if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.count))
           if (model.group === 'none') return inOrder(listed.flat).flatMap(withChildren)
-          return listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))
+          return listed.groups.map(group =>
+            model.group === 'host' ? hostSection(group) : model.group === 'creator' ? creatorSection(group) : projectSection(group),
+          )
         }
         return h.ul
           .attr('id', 'threads')

@@ -15,6 +15,7 @@ import {
   messagesList,
   messagesSend,
   messagesWatch,
+  StartedBy,
   Thread,
   type ThreadExport,
   threadExportFormat,
@@ -1257,7 +1258,15 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
-              const remote = yield* remoteThreadsFor(invocation.participant)
+              // `startedBy` names creators as this installation does; a shared row names them as its owner does (M77).
+              const shared = yield* remoteThreadsFor(invocation.participant)
+              const remote =
+                input.startedBy === undefined
+                  ? shared
+                  : shared.filter(thread => {
+                      const owner = ResourceIds.ownerOf(thread.id)
+                      return owner !== undefined && StartedBy.keeps(thread.createdBy, input.startedBy, { owner, self: self.did })
+                    })
 
               if (remote.length === 0) return output
               return ThreadPages.merge({

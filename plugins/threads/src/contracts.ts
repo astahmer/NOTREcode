@@ -21,6 +21,49 @@ export const ParticipantRef = Schema.Struct({
 })
 export type ParticipantRef = typeof ParticipantRef.Type
 
+/**
+ * A thread's creator as `threads.list` narrows by it (multiplayer M77): the participant id and the installation that
+ * participant belongs to, `null` or absent for this one. A person is both: a peer's `alice` is not this installation's.
+ */
+export const StartedByRef = Schema.Struct({
+  id: Schema.String,
+  installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type StartedByRef = typeof StartedByRef.Type
+
+/**
+ * Where a row's `createdBy` was written: a thread another installation hosts names its creators as its owner sees them,
+ * so `installation: null` there is the owner's person, and this installation's own did is ours.
+ */
+export interface StartedByFrame {
+  /** The did of the installation that hosts the row. */
+  readonly owner: string
+  /** This installation's did. */
+  readonly self: string
+}
+
+/** The creator as this installation names it: `null` for one of ours. */
+const localizedInstallation = (createdBy: ParticipantRef, frame: StartedByFrame | undefined): string | null => {
+  if (frame === undefined) return createdBy.installation
+  if (createdBy.installation === null) return frame.owner
+  return createdBy.installation === frame.self ? null : createdBy.installation
+}
+
+/**
+ * Whether `threads.list`'s `startedBy` keeps a row that `createdBy` started (multiplayer M77): the same id and the same
+ * installation, an absent one meaning this installation. Undefined keeps every row; `[]` keeps none. The store applies
+ * the same rule in SQL; this one narrows the rows paired servers and shares add to a page.
+ */
+const startedByKeeps = (createdBy: ParticipantRef, startedBy: ReadonlyArray<StartedByRef> | undefined, frame?: StartedByFrame): boolean => {
+  if (startedBy === undefined) return true
+  const installation = localizedInstallation(createdBy, frame)
+  return startedBy.some(ref => ref.id === createdBy.id && (ref.installation ?? null) === installation)
+}
+
+export class StartedBy {
+  static readonly keeps = startedByKeeps
+}
+
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Schema.Int
@@ -275,6 +318,10 @@ export const threadsList = defineOperation({
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
+    }),
+    startedBy: Schema.optionalKey(Schema.Array(StartedByRef).check(Schema.isMaxLength(100))).annotate({
+      description:
+        'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one. `[]` keeps none; omit for every creator.',
     }),
   }),
   output: Schema.Struct({
