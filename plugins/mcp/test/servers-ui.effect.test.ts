@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
-import type { ServerStatus } from '../src/contracts.ts'
+import type { ServerStatus } from '../src/contracts/servers.ts'
 import { Effect } from 'effect'
 import {
   AskRemoveServer,

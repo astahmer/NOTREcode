@@ -1,6 +1,7 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Clock, Duration, Effect, Queue, Schema, Stream } from 'effect'
-import { type PresenceOverview, type PresenceView, presenceList, presenceOverview } from '../contracts.ts'
+import { type PresenceView, presenceList } from '../contracts/heartbeat.ts'
+import { type PresenceOverview, presenceOverview } from '../contracts/views.ts'
 
 /**
  * Recently left (M22): a person who was here and disconnected (closed the page, their lease expired, they left) stays

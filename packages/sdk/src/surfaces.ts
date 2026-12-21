@@ -1,7 +1,8 @@
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, agentTools, contextCompact } from '@notrecode/agent-loop/contracts'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
-import { eventsPublish, eventsRecent, eventsWatch, toolsSearch } from '@notrecode/mcp/contracts'
+import { eventsPublish, eventsRecent, eventsWatch } from '@notrecode/mcp/contracts/events'
+import { toolsSearch } from '@notrecode/mcp/contracts/search'
 import {
   runsApprove,
   runsCancel,
@@ -15,7 +16,7 @@ import {
   runsStart,
   runsWatch,
 } from '@notrecode/runs/contracts'
-import { presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts'
+import { presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts/heartbeat'
 import {
   messagesList,
   messagesSend,

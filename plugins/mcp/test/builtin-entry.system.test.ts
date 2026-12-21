@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
 import { mcpBuiltin } from '../src/builtin.ts'
-import { mcpServersAdd } from '../src/contracts.ts'
+import { mcpServersAdd } from '../src/contracts/servers.ts'
 import { fixtureServer, hasOperation, services } from './harness.ts'
 
 /**

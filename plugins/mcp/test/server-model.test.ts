@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ServerStatus } from '../src/contracts.ts'
+import type { ServerStatus } from '../src/contracts/servers.ts'
 import { ServerModel } from '../src/ui/server-model.ts'
 
 /**

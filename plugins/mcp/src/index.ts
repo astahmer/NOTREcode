@@ -1,15 +1,8 @@
-export {
-  HarnessEvent,
-  operations,
-  ServerConfig,
-  ToolMatch,
-  toolsCall,
-  toolsDescribe,
-  toolsSearch,
-  ToolsSearchInput,
-  ToolSurface,
-  toolsSurface,
-} from './contracts.ts'
+export { operations } from './contracts.ts'
+export { HarnessEvent } from './contracts/events.ts'
+export { ToolMatch, toolsSearch, ToolsSearchInput } from './contracts/search.ts'
+export { ServerConfig } from './contracts/servers.ts'
+export { toolsCall, toolsDescribe, ToolSurface, toolsSurface } from './contracts/tools.ts'
 export { ToolSurfaces } from './surface.ts'
 export { defaultExposures } from './catalog.ts'
 export { mcpPlugin, type McpPluginOptions } from './plugin.ts'

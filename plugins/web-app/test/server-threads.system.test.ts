@@ -8,7 +8,7 @@ import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kerne
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsAccess } from '@notrecode/members/contracts'
-import { presenceList } from '@notrecode/presence/contracts'
+import { presenceList } from '@notrecode/presence/contracts/heartbeat'
 import { usageThreadRoutes } from '@notrecode/observability/usage'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
 import { temporaryDatabaseFile } from '@notrecode/kernel-test/database'

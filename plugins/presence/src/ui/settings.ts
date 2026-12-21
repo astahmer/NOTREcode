@@ -9,7 +9,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { Effect, Schema } from 'effect'
 import { Agents } from '../agents.ts'
-import { AgentsChoice, presenceSetStatus, presenceSetVisibility, PresenceStatus, presenceVisibility } from '../contracts.ts'
+import { AgentsChoice, presenceSetStatus, presenceSetVisibility, PresenceStatus, presenceVisibility } from '../contracts/views.ts'
 import { Status } from '../status.ts'
 
 /**

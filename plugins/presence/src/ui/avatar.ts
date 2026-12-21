@@ -3,7 +3,7 @@ import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { classes } from '@notrecode/web-plugin/design'
 import { Identity } from '@notrecode/web-plugin/identity'
-import type { RowWatcher } from '../contracts.ts'
+import type { RowWatcher } from '../contracts/views.ts'
 
 /**
  * One avatar's look, shared by the thread header's stack (`watching.ts`), the thread list's rows (`row-avatars.ts`) and

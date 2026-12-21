@@ -1,5 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
-import type { Watcher, WatchAnswer } from '../src/contracts.ts'
+import type { Watcher, WatchAnswer } from '../src/contracts/heartbeat.ts'
 
 /**
  * The watching chip in the thread header (`plugins/presence/src/ui/watching.ts`): the viewer alone, the first heartbeat

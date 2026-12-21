@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
-import { WatchAnswer } from '../src/contracts.ts'
+import { WatchAnswer } from '../src/contracts/heartbeat.ts'
 import scenes from '../ui/scenes.ts'
 
 /** The watching chip's scenes (`plugins/presence/ui/scenes.ts`) answer `presence.watch` through its Schema. */

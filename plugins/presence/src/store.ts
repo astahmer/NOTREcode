@@ -1,7 +1,8 @@
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type AgentsChoice, type PresenceStatus, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'
+import { PresenceStorageFailure, WatcherKind, WatchVia } from './contracts/heartbeat.ts'
+import { type AgentsChoice, type PresenceStatus } from './contracts/views.ts'
 
 /**
  * One row per (thread, participant, session), renewed in place by each heartbeat.

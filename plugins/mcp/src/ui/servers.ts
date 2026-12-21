@@ -18,7 +18,7 @@ import {
   mcpSignInCallbackPath,
   mcpSignInChannel,
   McpSignInAnswer,
-} from '../contracts.ts'
+} from '../contracts/servers.ts'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'

@@ -1,5 +1,5 @@
 import { Clock, Effect, PubSub, Stream } from 'effect'
-import type { EventFilter, HarnessEvent } from './contracts.ts'
+import type { EventFilter, HarnessEvent } from './contracts/events.ts'
 
 interface PublishInput {
   readonly source: string

@@ -1,5 +1,5 @@
 import { Schema, type Types } from 'effect'
-import { type HttpServer, ServerConfig, type ServerConfigReport, type ServerStatus, type StdioServer } from '../contracts.ts'
+import { type HttpServer, ServerConfig, type ServerConfigReport, type ServerStatus, type StdioServer } from '../contracts/servers.ts'
 
 /**
  * What the MCP servers view decides without a kernel: the failed-first order and the one status line of dshfiles' quick

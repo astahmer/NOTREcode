@@ -3,7 +3,7 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ToolCatalog } from './catalog.ts'
-import { McpStorageFailure, type StandingApproval } from './contracts.ts'
+import { McpStorageFailure, type StandingApproval } from './contracts/servers.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Every SQL failure of this plugin's stores: the driver's message, then the one thing a person can check. */

@@ -5,7 +5,7 @@ import { assert, describe, it } from 'vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Identity } from '@notrecode/web-plugin/identity'
 import type { Component } from '@effect/ui'
-import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts.ts'
+import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts/heartbeat.ts'
 import { watchingChip } from '../src/ui-metadata.ts'
 import { Announce, Leave, narrowQuery, ReadVisibility, ResolveColors, SetStatus, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
 

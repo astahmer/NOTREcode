@@ -1,4 +1,4 @@
-import type { RowWatcher } from '../contracts.ts'
+import type { RowWatcher } from '../contracts/views.ts'
 import { Avatar } from './avatar.ts'
 
 /**

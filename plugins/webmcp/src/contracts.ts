@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { ToolSurface } from '@notrecode/mcp/contracts'
+import { ToolSurface } from '@notrecode/mcp/contracts/tools'
 import { Result, Schema } from 'effect'
 
 /**

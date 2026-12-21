@@ -6,7 +6,7 @@ import { type KernelShape, Kernel, KernelHandle } from '@notrecode/kernel/kernel
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { Participant } from '@notrecode/kernel/invocation'
-import { eventsPublish } from '@notrecode/mcp/contracts'
+import { eventsPublish } from '@notrecode/mcp/contracts/events'
 import { type CheckRun, CheckIsolationUnavailable, checksDone, checksList, checksRun, NoChecksDeclared } from '@notrecode/project-checks/contracts'
 import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/authoring'
 import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'

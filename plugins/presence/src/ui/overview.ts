@@ -1,6 +1,6 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Stream } from 'effect'
-import { presenceOverview } from '../contracts.ts'
+import { presenceOverview } from '../contracts/views.ts'
 
 /**
  * The one `presence.overview` a page follows: the thread rows' faces and the composer's "is typing" line read it. The

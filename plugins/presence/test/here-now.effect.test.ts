@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Link } from '@notrecode/web-plugin/link'
 import { Effect } from 'effect'
-import type { PresenceOverview, RowWatcher } from '../src/contracts.ts'
+import type { PresenceOverview, RowWatcher } from '../src/contracts/views.ts'
 import { hereNow, hereNowChip } from '../src/ui-metadata.ts'
 import { Configure, HereNowMessage, HereNowNoDeps, narrowQuery, ResolveColors, SetAgents } from '../src/ui/here-now.ts'
 

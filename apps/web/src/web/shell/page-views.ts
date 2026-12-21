@@ -47,7 +47,7 @@ const presence: PresenceReads = {
   // The contract loads with the first follow of someone who replays, never with the page.
   moves: input =>
     Stream.unwrap(
-      Effect.promise(() => import('@notrecode/presence/contracts')).pipe(
+      Effect.promise(() => import('@notrecode/presence/contracts/views')).pipe(
         Effect.map(contracts =>
           Stream.unwrap(
             KernelClient.use(client =>

@@ -21,10 +21,10 @@ import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import type { Client, Pending, Tokens } from './oauth.ts'
 import { exposeTools, toolsExposed, toolsList } from '@notrecode/runtime-contracts/exposure'
+import { operations as staticOperations } from './contracts.ts'
+import { eventsPublish, eventsRecent, eventsWatch } from './contracts/events.ts'
+import { toolsSearch } from './contracts/search.ts'
 import {
-  eventsPublish,
-  eventsRecent,
-  eventsWatch,
   mcpServersAdd,
   mcpServersConfig,
   mcpServersList,
@@ -43,18 +43,11 @@ import {
   McpServerConflict,
   McpServerNotFound,
   McpStorageFailure,
-  operations as staticOperations,
   ServerConfig,
   type ServerStatus,
   type ServerTransport,
-  toolsCall,
-  toolsDescribe,
-  toolsIds,
-  toolsSearch,
-  toolsSurface,
-  type SurfaceChannel,
-  type ToolSurface,
-} from './contracts.ts'
+} from './contracts/servers.ts'
+import { toolsCall, toolsDescribe, toolsIds, toolsSurface, type SurfaceChannel, type ToolSurface } from './contracts/tools.ts'
 import { type EventHub, makeEventHub } from './events.ts'
 import { versionOf } from './version.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'

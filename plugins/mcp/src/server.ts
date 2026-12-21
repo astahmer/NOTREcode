@@ -10,7 +10,7 @@ import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 
 import { approvalIssuerFor } from './approval-issuer.ts'
 import { forwardedCallerHeader, forwardedClaimFor } from './forward.ts'
 import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
-import { toolsCall, toolsSurface } from './contracts.ts'
+import { toolsCall, toolsSurface } from './contracts/tools.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpServeOptions {

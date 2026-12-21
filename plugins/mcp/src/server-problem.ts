@@ -1,4 +1,4 @@
-import type { ServerProblem, ServerStatus } from './contracts.ts'
+import type { ServerProblem, ServerStatus } from './contracts/servers.ts'
 
 /** How a connection attempt failed, as the pool saw it: before the raw message is reduced to words. */
 export type ConnectFailure =

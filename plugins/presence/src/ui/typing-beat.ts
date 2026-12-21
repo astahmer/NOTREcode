@@ -4,7 +4,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerEditorTag } from '@notrecode/web-plugin/composer'
 import { Clock, Effect, Queue, Ref, Schema, Stream } from 'effect'
-import { presenceTyping } from '../contracts.ts'
+import { presenceTyping } from '../contracts/views.ts'
 
 /**
  * The composer says its person types (plan §8.1): drawn inside the thread composer's form (`thread.composer.binder`),

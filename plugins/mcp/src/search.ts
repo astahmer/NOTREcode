@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { ToolCatalog } from './catalog.ts'
-import type { ToolsSearchInput } from './contracts.ts'
+import type { ToolsSearchInput } from './contracts/search.ts'
 
 /** Lowercase words of an id or a description: `mcp.github.createIssue` → `mcp github create issue`; plurals folded. */
 const tokenize = (text: string) =>
