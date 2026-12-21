@@ -65,4 +65,19 @@ describe('the commands that land a drafted plan (PR #82 review)', () => {
       )
     }
   })
+
+  /**
+   * Quoting stops the shell, not the line editor a person pastes into: without bracketed paste, readline takes a pasted
+   * Ctrl-U (`\u0015`) as "erase the line so far", so `https://e.com/\u0015id #` left `id #'` to run. The link pattern stops
+   * at whitespace and quotes but not at control characters, so a chat post can carry one into the commands.
+   */
+  it('carry no control character a line editor would take as a keystroke', () => {
+    const hostile = ['https://example.com/a\u0015id#', 'https://example.com/\u001b[200~x', 'https://example.com/\u0003\u007f\u0085']
+    for (const url of hostile) {
+      const lines = ChatLinks.landCommands(linkOf('example-com-a', url))
+      for (const line of lines) assert.notMatch(line, /\p{Cc}/u, JSON.stringify(line))
+      const calls = asTheShellReadsThem(lines)
+      assert.deepStrictEqual(calls.at(-1), ['git', 'commit', '-m', `docs(plans): draft a plan from ${url.replaceAll(/\p{Cc}/gu, '')}`])
+    }
+  })
 })

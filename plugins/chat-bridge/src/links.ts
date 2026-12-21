@@ -4,9 +4,11 @@ const urlPattern = /https?:\/\/[^\s<>()[\]"'`]+/gu
 
 /**
  * One word a POSIX shell reads back verbatim: inside single quotes nothing expands, and a `'` in the value closes the
- * quotes, is escaped, and reopens them.
+ * quotes, is escaped, and reopens them. Control characters are dropped first: quoting stops the shell, not the line
+ * editor a person pastes into, which takes a pasted Ctrl-U or escape sequence as a keystroke (PR #82 review, smaller
+ * item 2). The link pattern stops at whitespace and quotes only, so a chat post can carry one this far.
  */
-const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+const shellWord = (value: string) => `'${value.replaceAll(/\p{Cc}/gu, '').replaceAll("'", `'\\''`)}'`
 
 const glyphs = { idea: '○ idea', planned: '◐ planned', adopted: '✓ adopted', rejected: '✗ rejected' } satisfies Record<ChatLinkStatus, string>
 
