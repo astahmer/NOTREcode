@@ -28,6 +28,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, stdin: 'ignore' }))
         yield* Stream.runDrain(handle.stdout)
+
         return Number(yield* handle.exitCode)
       }),
     )
@@ -42,6 +43,7 @@ const repo = (directory: string, name: string) =>
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])
     yield* run(project, 'git', ['remote', 'add', 'origin', `git@github.com:acme/${name}.git`])
+
     return project
   })
 
@@ -58,6 +60,7 @@ const twoTeams = (prefix: string) =>
     const bob = yield* b.participant('bob')
     const alpha = yield* a.kernel.invoke(teamCreate, { project: yield* repo(directory, 'alpha'), name: 'Alpha', joinPolicy: 'open' }).pipe(as(owner))
     const beta = yield* a.kernel.invoke(teamCreate, { project: yield* repo(directory, 'beta'), name: 'Beta', joinPolicy: 'invite' }).pipe(as(owner))
+
     return { a, b, owner, carol, bob, alpha: alpha.roster.team, beta: beta.roster.team }
   })
 

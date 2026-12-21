@@ -82,6 +82,8 @@ const defaultInviteTtlMs = 7 * 24 * 60 * 60 * 1_000
 /** The members plugin's team mirror (M39, D104), called by id: the team plugin does not import another plugin's contracts. */
 const orgsTeamsRecordId = 'orgs.teams.record'
 const orgsTeamsForgetId = 'orgs.teams.forget'
+/** `orgs.teams.record`'s answer when the team is recorded under an organization id. */
+const isRecordedOrg = Schema.is(Schema.Struct({ org: Schema.String, recorded: Schema.Literal(true) }))
 
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 const hashCode = (code: string) => Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))).pipe(Effect.map(toHex))
@@ -208,6 +210,7 @@ export const teamPlugin = definePlugin({
       Effect.gen(function* () {
         const participant = (yield* CurrentInvocation).participant
         const peer = yield* Effect.serviceOption(FederatedRequest)
+
         return Option.isSome(peer) ? (participant.installation ?? participant.id) : (participant.installation ?? local.identity.did)
       })
 
@@ -333,7 +336,7 @@ export const teamPlugin = definePlugin({
         const answer = yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: proposed, team: row.team, name: row.name, members: rows })
         // Refused when the id is held by an organization people made or by another team: this team then names no org.
         // A team recorded before M43 answers the id it already holds, which is the one shown.
-        const held = Schema.is(Schema.Struct({ org: Schema.String, recorded: Schema.Literal(true) }))(answer) ? answer.org : undefined
+        const held = isRecordedOrg(answer) ? answer.org : undefined
         if (held === undefined) yield* Effect.logWarning(`team ${row.team} is not recorded: ${proposed} already names another organization`)
         recordedVersions.set(row.team, { version: row.version, org: held })
       }).pipe(Effect.catchCause(cause => Effect.logWarning(`team ${row.team} could not be recorded as an organization; the next team list retries`, { cause })))
@@ -639,6 +642,7 @@ export const teamPlugin = definePlugin({
               : `Pick one of ${rows.map((row, index) => `${index + 1} ${row.name}`).join(', ')}.`,
           )
         yield* store.setPick({ participant: who.participant, team: found.team, at: yield* now })
+
         return { team: found.team, name: found.name }
       })
 
@@ -1159,6 +1163,7 @@ export const teamPlugin = definePlugin({
           .invoke(peersCall, { resource: target.resource, operation: teamComments.id, input: { thread: target.resource } })
           .pipe(Effect.mapError(asTeamFailure(teamComments.id)))
         const read = yield* decodeAnswer(Schema.Struct({ comments: Schema.Array(TeamComment) }), teamComments.id)(answer)
+
         const sides = ownerOf(target.resource)
         return { comments: read.comments.map(comment => Comments.fromOwner(comment, sides)) }
       })
