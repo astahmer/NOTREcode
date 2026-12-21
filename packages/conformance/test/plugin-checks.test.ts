@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { assertConformance, type CheckId, type ConformanceReport, runConformance } from '../src/index.ts'
-import { badContractsPlugin, goodPlugin, needsNotesPlugin, reloadUnsafePlugin } from './fixtures/plugins.ts'
+import { badContractsPlugin, goodPlugin, legacyOptInPlugin, needsNotesPlugin, reloadUnsafePlugin } from './fixtures/plugins.ts'
 
 const statusOf = (report: ConformanceReport, check: CheckId) => report.checks.find(result => result.check === check)?.status
 const operationsFailing = (report: ConformanceReport, check: CheckId) =>
@@ -36,6 +36,21 @@ describe('runConformance', () => {
       assert.deepStrictEqual(operationsFailing(report, 'errors-hint'), ['bad.find'])
       assert.deepStrictEqual(operationsFailing(report, 'exposure-classified'), ['bad.hidden'])
       assert.deepStrictEqual(operationsFailing(report, 'contracts-serialize'), ['bad.opaque'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('destructive-confirm: an undeclared `true`-only opt-in still counts, with a warning; a declared plain opt-in does not', () =>
+    Effect.gen(function* () {
+      const report = yield* runConformance(legacyOptInPlugin)
+      const findings = report.checks.find(result => result.check === 'destructive-confirm')?.findings ?? []
+      assert.deepStrictEqual(operationsFailing(report, 'destructive-confirm'), ['legacy.ship'])
+      const warned = findings.filter(finding => finding.severity === 'warn')
+      assert.deepStrictEqual(
+        warned.map(finding => finding.operation),
+        ['legacy.purge'],
+      )
+      assert.include(warned[0]?.message ?? '', '`apply`')
+      assert.include(warned[0]?.fix ?? '', 'ConfirmOptIn')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

@@ -1,6 +1,6 @@
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
+import { optInsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { Option, Schema } from 'effect'
 import { type CheckResult, type Finding, Results } from './report.ts'
 
@@ -143,23 +143,35 @@ const destructiveVerb = /^(?:remove|delete|purge|drop|reset|wipe|destroy|clear|p
 /**
  * A destructive operation takes an explicit opt-in field with no default (`confirm: true`), so neither an agent nor a
  * script destroys anything by leaving a field out. An exposure marked `destructive` without it is an error; a
- * destructive-sounding verb without it is a warning for the reviewer.
+ * destructive-sounding verb without it is a warning for the reviewer. Since M72 (D170) `--yes` sets only a field named
+ * `confirm`/`yes` or declared `ConfirmOptIn`: an undeclared `true`-only field still counts as the opt-in (a plugin written
+ * before it keeps passing), with a warning that `--yes` no longer sets it; a declared plain opt-in (`unredacted`) is no
+ * confirmation and does not count.
  */
 const checkDestructiveConfirm = (operations: ReadonlyArray<AnyOperation>, exposures: ReadonlyArray<Exposure>): CheckResult => {
   const tools = toolExposures(exposures)
   const findings = operations.flatMap(operation => {
     if (operation.kind !== 'mutation') return []
+    const optIns = optInsOf(jsonSchemaOf(operation.input))
+    const undeclared = optIns
+      .filter(each => each.role === 'undeclared')
+      .map(each =>
+        warn(
+          operation.id,
+          `its \`true\`-only field \`${each.key}\` is neither named \`confirm\` nor declared, so \`notre\` gives it a flag of its own and --yes never sets it`,
+          'Declare it `ConfirmOptIn` (@notrecode/kernel/operation) if it is the confirmation --yes gives, `PlainOptIn` if it is a choice of its own, or make it a Boolean.',
+        ),
+      )
     const marked = tools.get(operation.id)?.destructive === true
     const verb = operation.id.split('.').at(-1) ?? ''
-    if (!marked && !destructiveVerb.test(verb)) return []
-    const optIn = fieldsOf(jsonSchemaOf(operation.input)).some(field => field.confirm)
-    if (optIn) return []
+    if (!marked && !destructiveVerb.test(verb)) return undeclared
+    if (optIns.some(each => each.role !== 'opt-in')) return undeclared
     return marked
       ? [
           error(
             operation.id,
             'it is marked destructive but takes no opt-in',
-            'Add `confirm: Schema.Literal(true)` (required, no default) to its input; `notre` sets it with --yes.',
+            'Add `confirm: Schema.Literal(true)` (required, no default) to its input, or declare its opt-in `ConfirmOptIn`; `notre` sets it with --yes.',
           ),
         ]
       : [
