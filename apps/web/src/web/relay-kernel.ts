@@ -31,6 +31,7 @@ export const relayKernel = (options: {
     Effect.gen(function* () {
       const client = yield* KernelClient
       yield* opened(client)
+
       return client
     }),
   ).pipe(Layer.provide(connected))

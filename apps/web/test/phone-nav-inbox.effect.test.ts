@@ -22,6 +22,7 @@ const bootPhone = (participant: string | undefined) =>
     const page = yield* bootShell({ registry })
     page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
     yield* appeared(page.element, '#phone-nav')
+
     return page
   })
 
