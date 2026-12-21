@@ -1,21 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { timelineItems } from '@notrecode/threads/timeline'
 import { Effect, Queue, Schedule, Schema, Stream } from 'effect'
 // The participants and presence plugins, by path: federation routes their operations by id and takes no package dependency on them.
-import { participantsResolve } from '../../participants/src/contracts.ts'
+import { participantsResolve, participantsSet } from '../../participants/src/contracts.ts'
 import { presenceWhereabouts, type Whereabouts } from '../../presence/src/contracts.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
-import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure, peersCall } from '../src/contracts.ts'
 import { sharesAudit } from '../src/sharing-contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { RemoteRunIds } from '../src/remote-run-ids.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { startAgentInstallation } from './agent-installation.ts'
-import { as, invocationOf, overTheWire, text } from './harness.ts'
+import { as, invocationOf, overTheWire, text, watchMessages } from './harness.ts'
 
 /**
  * Multiplayer M54 (VISION §6 item 33): bob, on installation B, co-edits a thread alice's installation A hosts. His
@@ -283,6 +284,126 @@ describe("federation: another installation's agent, written to and followed by i
           chip.filter(agent => agent.id.includes('@')).map(agent => agent.name),
           ['Retired'],
         )
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+})
+
+/**
+ * Multiplayer M54 (VISION §6 item 21, since M49): a person writing in a thread another installation hosts acts there as
+ * the key this installation keeps for them (`participant:<id>`), so the host's copy of their message, their caret and
+ * their typing come back under that key's did. Read on their own installation, that did is the person themselves, and
+ * reads as their profile, not as an unknown device (`device ·<tail>`).
+ */
+describe("federation: a person's own peer key reads as that person on their installation (multiplayer M54)", () => {
+  it.live(
+    "bob's signing did reads as Bob on B, while a did B does not keep for a person stays as it was",
+    () =>
+      Effect.gen(function* () {
+        const b = yield* startAgentInstallation({ name: 'b', turns: [] })
+        const a = yield* startAgentInstallation({ name: 'a', turns: [] })
+        const bob = { id: 'bob', kind: 'human' as const, installation: null }
+        const carol = { id: 'carol', kind: 'human' as const, installation: null }
+        yield* b.kernel.invoke(participantsSet, { name: 'Bob Martin', color: 'green' }).pipe(as(bob))
+        const signer = yield* b.kernel.invoke(identitiesEnsure, { name: 'bob' })
+        const stranger = yield* a.participant('alice')
+
+        const resolved = yield* b.kernel.invoke(participantsResolve, { ids: [signer.did, stranger.id, 'bob'] }).pipe(as(carol))
+        const [mine, theirs, plain] = resolved.profiles
+        assert.strictEqual(mine?.participant, signer.did, 'answered under the id asked for, in order')
+        assert.strictEqual(mine?.name, 'Bob Martin', "bob's own key reads as his name, for anyone on B")
+        assert.strictEqual(mine?.kind, 'human')
+        assert.strictEqual(mine?.color, 'green')
+        assert.strictEqual(plain?.name, 'Bob Martin')
+        assert.strictEqual(theirs?.participant, stranger.id)
+        assert.notStrictEqual(theirs?.name, 'Bob Martin', 'a did of another installation is not a person here')
+        assert.strictEqual(theirs?.kind, 'device', 'it reads as before')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+})
+
+/**
+ * Multiplayer M54: with three installations, bob on B and carol on C both co-edit a thread A hosts. Each writes under
+ * the peer key their own installation keeps for them, a did, so B's page could not tell carol's message from its own
+ * copy and its "Sending…" bubble settled on her words. The send's correlation id is the page's own: it rides the
+ * forwarded `messages.send` to A, A stamps it on its copy, and B reads it back, so the bubble settles on bob's copy only.
+ */
+
+describe("federation: a page's send in a thread a third installation hosts settles on its own copy (multiplayer M54)", () => {
+  it.live(
+    "carol's message on C does not settle bob's bubble on B; bob's copy, carrying his send's correlation id, does",
+    () =>
+      Effect.gen(function* () {
+        const a = yield* startAgentInstallation({ name: 'a', turns: [] })
+        const b = yield* startAgentInstallation({ name: 'b', turns: [] })
+        const c = yield* startAgentInstallation({ name: 'c', turns: [] })
+        const alice = yield* a.participant('alice')
+        const bob = yield* b.participant('bob')
+        const carol = yield* c.participant('carol')
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'three installations' }).pipe(as(alice))
+        const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+        for (const [installation, grantee] of [
+          [b, bob],
+          [c, carol],
+        ] as const) {
+          const invitation = yield* a.kernel
+            .invoke(capabilitiesGrant, { resource, grantee: grantee.id, operations: [...coEditing], ttlMs: 3_600_000 })
+            .pipe(as(alice))
+          yield* installation.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+        }
+        yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('Retries?')] }).pipe(as(alice))
+        const seen = (page: { readonly participant: typeof bob; readonly installation: typeof b }) =>
+          page.installation.kernel.invoke(messagesList, { thread: resource }).pipe(as(page.participant))
+        const before = yield* seen({ participant: bob, installation: b })
+        const after = before.messages.at(-1)?.seq ?? 0
+        // B's page follows the thread live: what it draws arrives through this watch, not only a read.
+        const watch = yield* watchMessages(b, resource, invocationOf(bob, 'watch'), after)
+
+        // Each page names its send as the composer does: the web client's own id, carried as the invocation's.
+        const bobsSend = 'send:bob-tab:1'
+        const sending = { after, text: 'Ask the scout', files: [], underPeerKey: true, key: bobsSend }
+        const pendingOf = (messages: typeof before.messages) =>
+          timelineItems({
+            messages,
+            live: { runId: '', step: 0, text: '', calls: [] },
+            toolStatus: {},
+            me: 'bob',
+            defaultAuthor: 'agent:default',
+            busy: true,
+            sending,
+          }).flatMap(item => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
+
+        yield* c.kernel
+          .invoke(messagesSend, { thread: resource, parts: [text('Mine first')] })
+          .pipe(withInvocation({ participant: carol, scope: {}, correlationId: 'send:carol-tab:1' }))
+        const withCarols = yield* seen({ participant: bob, installation: b })
+        const carols = withCarols.messages.at(-1)
+        assert.strictEqual(carols?.author.kind, 'human')
+        assert.isTrue(carols?.author.id.startsWith('did:'), "on B, carol's message reads under a did, as bob's own will")
+        assert.strictEqual(carols?.correlationId, 'send:carol-tab:1', "A keeps the correlation id of carol's send")
+        assert.deepStrictEqual(
+          pendingOf(withCarols.messages),
+          ['Retries?:false', 'Mine first:false', 'Ask the scout:true'],
+          "carol's words do not settle bob's bubble",
+        )
+
+        yield* b.kernel
+          .invoke(messagesSend, { thread: resource, parts: [text('Ask the scout')] })
+          .pipe(withInvocation({ participant: bob, scope: {}, correlationId: bobsSend }))
+        const withBobs = yield* seen({ participant: bob, installation: b })
+        const bobs = withBobs.messages.at(-1)
+        assert.isTrue(bobs?.author.id.startsWith('did:'))
+        assert.notStrictEqual(bobs?.author.id, carols?.author.id)
+        assert.strictEqual(bobs?.correlationId, bobsSend, "bob's copy comes back to B with his send's correlation id")
+        assert.deepStrictEqual(pendingOf(withBobs.messages), ['Retries?:false', 'Mine first:false', 'Ask the scout:false'])
+
+        const followed: Array<string> = []
+        while (followed.length < 2) {
+          const event = yield* watch.take
+          for (const message of event._tag === 'Snapshot' ? event.messages : [event.message]) followed.push(message.correlationId)
+        }
+        assert.deepStrictEqual(followed, ['send:carol-tab:1', bobsSend], "the live copies carry each send's correlation id too")
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     60_000,
   )
