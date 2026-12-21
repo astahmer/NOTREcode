@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
-import { ServerName, ToolSurface } from './contracts.ts'
+import { ServerName } from './contracts/servers.ts'
+import { ToolSurface } from './contracts/tools.ts'
 
 /** `plugins.builtin.mcp.config`: MCP client timeouts, the event buffer, default exposures, caller writes and the HTTP endpoint. */
 export const McpConfig = Schema.Struct({

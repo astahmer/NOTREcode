@@ -11,7 +11,7 @@ import {
   type ToolSurface,
   type ToolsSurfaceInput,
   type ToolsSurfaceOutput,
-} from './contracts.ts'
+} from './contracts/tools.ts'
 
 /** The meta-tools that keep every exposed tool reachable from a progressive surface. Always listed. */
 const metaTools: ReadonlyArray<string> = ['tools.search', 'tools.describe', 'tools.call']

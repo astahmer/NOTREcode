@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import type { RowWatcher, ThreadPresence } from '../src/contracts.ts'
+import type { RowWatcher, ThreadPresence } from '../src/contracts/views.ts'
 import { rowAvatars } from '../src/ui-metadata.ts'
 import { Configure, ResolveColors, RowAvatarsMessage, RowAvatarsNoDeps } from '../src/ui/row-avatars.ts'
 

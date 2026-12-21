@@ -6,7 +6,7 @@ import { Cause, type Duration, Effect, Exit, Option, Predicate, Queue, Record, R
 import { McpClient, McpClientError, McpProtocol, McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { McpToolFailed, type ServerConfig, type ServerProblem, type ServerStatus } from './contracts.ts'
+import { McpToolFailed, type ServerConfig, type ServerProblem, type ServerStatus } from './contracts/servers.ts'
 import type { EventHub } from './events.ts'
 import { type ConnectFailure, ServerProblems } from './server-problem.ts'
 import { versionOf } from './version.ts'

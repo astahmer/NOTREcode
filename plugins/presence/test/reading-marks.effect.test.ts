@@ -4,7 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { assert, describe, it } from 'vitest'
-import type { PresenceView, Watcher } from '../src/contracts.ts'
+import type { PresenceView, Watcher } from '../src/contracts/heartbeat.ts'
 import { readingMarks, toolReadingMarks } from '../src/ui-metadata.ts'
 import { Configure, ReadingMarksMessage, ReadingMarksNoDeps, ResolveColors } from '../src/ui/reading-marks.ts'
 

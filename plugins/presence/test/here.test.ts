@@ -14,7 +14,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import type { HereEntry } from '../src/contracts.ts'
+import type { HereEntry } from '../src/contracts/views.ts'
 import { Here } from '../src/here.ts'
 
 /**

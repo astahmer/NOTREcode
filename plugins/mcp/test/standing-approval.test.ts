@@ -6,7 +6,7 @@ import { type AnyOperation, defineOperation, PlainOptIn } from '@notrecode/kerne
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
-import { mcpApprovalsGrant, mcpApprovalsList, mcpApprovalsRevoke } from '../src/contracts.ts'
+import { mcpApprovalsGrant, mcpApprovalsList, mcpApprovalsRevoke } from '../src/contracts/servers.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'

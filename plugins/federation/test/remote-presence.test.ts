@@ -4,15 +4,8 @@ import { builtin } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 // The presence plugin, by path: federation routes its operations by id and takes no package dependency on it.
-import {
-  type PresenceView,
-  presenceChanged,
-  presenceLeave,
-  presenceList,
-  presenceOverview,
-  presenceTyping,
-  presenceWatch,
-} from '../../presence/src/contracts.ts'
+import { type PresenceView, presenceLeave, presenceList, presenceWatch } from '../../presence/src/contracts/heartbeat.ts'
+import { presenceChanged, presenceOverview, presenceTyping } from '../../presence/src/contracts/views.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'

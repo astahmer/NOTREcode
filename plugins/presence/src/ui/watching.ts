@@ -9,17 +9,8 @@ import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
-import {
-  presenceChanged,
-  presenceLeave,
-  presenceSetStatus,
-  PresenceStatus,
-  presenceVisibility,
-  PresenceView,
-  presenceWatch,
-  WatchAnswer,
-  type Watcher,
-} from '../contracts.ts'
+import { presenceLeave, PresenceView, presenceWatch, WatchAnswer, type Watcher } from '../contracts/heartbeat.ts'
+import { presenceChanged, presenceSetStatus, PresenceStatus, presenceVisibility } from '../contracts/views.ts'
 import { Here } from '../here.ts'
 import { Status } from '../status.ts'
 import { Avatar } from './avatar.ts'

@@ -1,4 +1,5 @@
-import type { PresenceStatus, Watcher } from './contracts.ts'
+import type { Watcher } from './contracts/heartbeat.ts'
+import type { PresenceStatus } from './contracts/views.ts'
 
 /**
  * The presence status (M75), per person: who sees them at all. One vocabulary for every control that sets it (the

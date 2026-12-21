@@ -1,4 +1,4 @@
-import { toolsSurface } from '@notrecode/mcp/contracts'
+import { toolsSurface } from '@notrecode/mcp/contracts/tools'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { type PageCall, WebMcpBridge } from '../bridge.ts'

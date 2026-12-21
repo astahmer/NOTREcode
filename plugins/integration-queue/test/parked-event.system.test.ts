@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { eventsRecent } from '@notrecode/mcp/contracts'
+import { eventsRecent } from '@notrecode/mcp/contracts/events'
 import { Effect, Fiber, Schema } from 'effect'
 import { integrationsEnqueue } from '../src/contracts.ts'
 import { parkedEventSource, parkedEventType } from '../src/notification.ts'

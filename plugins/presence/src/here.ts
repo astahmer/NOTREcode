@@ -1,4 +1,4 @@
-import type { HereEntry, PresenceOverview, RowWatcher } from './contracts.ts'
+import type { HereEntry, PresenceOverview, RowWatcher } from './contracts/views.ts'
 
 /**
  * "Here now" (plan §9 M17) in one place for the server's `presence.here` and the sidebar section: who else is where,

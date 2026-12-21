@@ -18,7 +18,8 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { Config, Deferred, Effect, Layer, Option, Redacted, Schema, Stdio, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ToolCatalog } from '../catalog.ts'
-import { mcpServersAdd, mcpServersLogin, mcpServersLoginComplete, type ServerConfig, toolsIds } from '../contracts.ts'
+import { mcpServersAdd, mcpServersLogin, mcpServersLoginComplete, type ServerConfig } from '../contracts/servers.ts'
+import { toolsIds } from '../contracts/tools.ts'
 
 const repeated = (description: string) => Schema.optionalKey(Schema.Array(Schema.String).annotate({ description }))
 

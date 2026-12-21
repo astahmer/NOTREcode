@@ -1,6 +1,6 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Option, Queue, Stream } from 'effect'
-import { presenceWhereabouts } from '../contracts.ts'
+import { presenceWhereabouts } from '../contracts/views.ts'
 
 /**
  * Follow mode (M2, D2/D3): the focused thread panel tracks where one participant is. Loaded with the first follow,

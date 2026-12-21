@@ -1,5 +1,5 @@
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 /**
@@ -424,7 +424,7 @@ export const invitesRelayGuest = defineOperation({
   input: Schema.Struct({
     id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
     confirming: Schema.optionalKey(
-      Schema.Literal(true).annotate({
+      PlainOptIn.annotate({
         description:
           'A phone paired from this invitation waits for its match code: whether it may still be let in. One holder per guest id (PR #82 review): asked again when the phone is confirmed, so confirming it is no way round the check pairing made.',
       }),

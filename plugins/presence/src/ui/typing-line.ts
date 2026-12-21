@@ -5,7 +5,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { Effect, Schema, Stream } from 'effect'
-import { RowWatcher, type ThreadPresence } from '../contracts.ts'
+import { RowWatcher, type ThreadPresence } from '../contracts/views.ts'
 import { Avatar } from './avatar.ts'
 import { AvatarPictures } from './avatar-pictures.ts'
 import { overview } from './overview.ts'

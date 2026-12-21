@@ -5,7 +5,7 @@ import type { Authenticate } from '@notrecode/transport'
 import type { HttpMount, HttpMountContext, MountedApp } from '@notrecode/transport/http-mount'
 import { Effect, type Layer, Option, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { mcpServersLoginComplete, mcpSignInCallbackPath, mcpSignInChannel, type McpSignInAnswer } from './contracts.ts'
+import { mcpServersLoginComplete, mcpSignInCallbackPath, mcpSignInChannel, type McpSignInAnswer } from './contracts/servers.ts'
 import { McpConfig } from './settings.ts'
 
 const escapeHtml = (text: string) =>

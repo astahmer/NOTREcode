@@ -1,4 +1,4 @@
-import type { ServerConfig } from '@notrecode/mcp/contracts'
+import type { ServerConfig } from '@notrecode/mcp/contracts/servers'
 import { maxSkillFileBytes, maxSkillFiles } from '@notrecode/skills/contracts'
 import { Frontmatter } from '@notrecode/skills/frontmatter'
 import type { TriggerSpec } from '@notrecode/triggers/contracts'

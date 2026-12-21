@@ -20,7 +20,7 @@ import {
   mcpServersLogout,
   mcpServersRefresh,
   mcpSignInCallbackPath,
-} from '../src/contracts.ts'
+} from '../src/contracts/servers.ts'
 import { httpMount } from '../src/http-mount.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { hostedServer } from './fixtures/hosted-oauth.ts'

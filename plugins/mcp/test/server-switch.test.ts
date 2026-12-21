@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect } from 'effect'
-import { mcpServersAdd, mcpServersDisable, mcpServersEnable, mcpServersList } from '../src/contracts.ts'
+import { mcpServersAdd, mcpServersDisable, mcpServersEnable, mcpServersList } from '../src/contracts/servers.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { services } from './harness.ts'
 

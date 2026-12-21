@@ -5,7 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools, type ToolChannel, toolsList } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
-import { toolsCall, toolsIds } from '../src/contracts.ts'
+import { toolsCall, toolsIds } from '../src/contracts/tools.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { services } from './harness.ts'
 

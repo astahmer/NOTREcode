@@ -13,30 +13,32 @@ import { Agents } from './agents.ts'
 import { type Board, type Boards, makeBoards, Reader, readerTrustMillis, type RowsAnswer } from './board.ts'
 import {
   type AgentFace,
-  type AgentsChoice,
-  operations,
-  presenceChanged,
   PresenceDenied,
-  presenceHere,
   PresenceInputInvalid,
   presenceLeave,
   presenceList,
+  type PresenceView,
+  presenceWatch,
+  type Watcher,
+  type WatcherKind,
+} from './contracts/heartbeat.ts'
+import {
+  type AgentsChoice,
+  operations,
+  presenceChanged,
+  presenceHere,
   type PresenceOverview,
   presenceOverview,
-  type PresenceView,
   presenceSetStatus,
   presenceSetVisibility,
   presenceTyping,
   presenceVisibility,
-  presenceWatch,
   presenceWhereabouts,
   type PresenceStatus,
   rowFaces,
   type RowWatcher,
-  type Watcher,
-  type WatcherKind,
   type Whereabouts,
-} from './contracts.ts'
+} from './contracts/views.ts'
 import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'

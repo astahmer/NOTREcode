@@ -12,7 +12,7 @@ import { TestClock } from 'effect/testing'
 // The real participants and presence plugins, by path: a package dependency would link their stores into members for one test.
 import { participantsResolve, participantsSet } from '../../participants/src/contracts.ts'
 import { makeParticipantsPlugin } from '../../participants/src/plugin.ts'
-import { presenceWatch } from '../../presence/src/contracts.ts'
+import { presenceWatch } from '../../presence/src/contracts/heartbeat.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'

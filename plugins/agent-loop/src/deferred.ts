@@ -1,6 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
-import { toolsIds, toolsSearch } from '@notrecode/mcp/contracts'
+import { toolsSearch } from '@notrecode/mcp/contracts/search'
+import { toolsIds } from '@notrecode/mcp/contracts/tools'
 import type { ToolSpec } from '@notrecode/models/contracts'
 import type { Message } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'

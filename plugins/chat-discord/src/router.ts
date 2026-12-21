@@ -25,9 +25,9 @@ export interface RouterSql {
 }
 
 /** How a server watches a place: a `mirror` thread is its own conversation, a `channel` takes new posts for anyone. */
-export type RoutedKind = 'mirror' | 'channel'
+type RoutedKind = 'mirror' | 'channel'
 
-export interface RoutedPlace {
+interface RoutedPlace {
   readonly place: string
   readonly guild: string
   readonly kind: RoutedKind
@@ -194,7 +194,7 @@ const waiting = (sql: RouterSql, input: { readonly place: string; readonly serve
 }
 
 /** One conversation handed from an absent server to an available one. */
-export interface RoutedMove {
+interface RoutedMove {
   readonly place: string
   readonly guild: string
   readonly from: string

@@ -1,4 +1,5 @@
-import type { AgentsChoice, Watcher } from './contracts.ts'
+import type { Watcher } from './contracts/heartbeat.ts'
+import type { AgentsChoice } from './contracts/views.ts'
 import type { LeaseRow } from './store.ts'
 
 /**

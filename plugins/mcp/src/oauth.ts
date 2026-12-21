@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
-import { McpLoginFailed } from './contracts.ts'
+import { McpLoginFailed } from './contracts/servers.ts'
 
 /**
  * OAuth for remote MCP servers, as the MCP authorization spec lays it out and Claude Code, Codex and OpenCode run it:
