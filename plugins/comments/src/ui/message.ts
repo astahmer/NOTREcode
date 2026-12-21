@@ -9,7 +9,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
-import { Clock, Effect, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Match, Queue, Schema, Stream } from 'effect'
 import { Comment, commentsAdd, commentsEdit, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
 /**
@@ -107,21 +107,18 @@ export class WriteComment extends Command.Service<WriteComment>()('comments/Writ
       const client = yield* KernelClient
 
       // Each write fails its own way; the island only says why, so the answer and the failure are read as anything.
-      const invoke = (threadId: string, write: typeof Write.Type): Effect.Effect<unknown, unknown> => {
-        switch (write._tag) {
-          case 'Add':
-            return client.invoke(commentsAdd, {
+      const invoke = (threadId: string, write: typeof Write.Type): Effect.Effect<unknown, unknown> =>
+        Match.valueTags(write, {
+          Add: add =>
+            client.invoke(commentsAdd, {
               thread: threadId,
-              ...(write.anchorKind === 'toolCall' ? { toolCall: write.anchorId } : { message: write.anchorId }),
-              text: write.text,
-              ...(write.replyTo === null ? {} : { replyTo: write.replyTo }),
-            })
-          case 'Resolve':
-            return client.invoke(commentsResolve, { thread: threadId, comment: write.comment, resolved: write.resolved })
-          case 'Edit':
-            return client.invoke(commentsEdit, { thread: threadId, comment: write.comment, text: write.text })
-        }
-      }
+              ...(add.anchorKind === 'toolCall' ? { toolCall: add.anchorId } : { message: add.anchorId }),
+              text: add.text,
+              ...(add.replyTo === null ? {} : { replyTo: add.replyTo }),
+            }),
+          Resolve: resolve => client.invoke(commentsResolve, { thread: threadId, comment: resolve.comment, resolved: resolve.resolved }),
+          Edit: edit => client.invoke(commentsEdit, { thread: threadId, comment: edit.comment, text: edit.text }),
+        })
 
       return ({ threadId, write }) =>
         invoke(threadId, write).pipe(

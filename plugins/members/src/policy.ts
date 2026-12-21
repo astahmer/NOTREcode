@@ -225,14 +225,6 @@ const matches = (pattern: string, operation: string) =>
   pattern === '*' || pattern === operation || (pattern.endsWith('.*') && operation.startsWith(pattern.slice(0, -1)))
 
 /**
- * A browser joiner of one invitation (`guest:<inviteId>:<n>`, numbered per use, minted only by `web.guestLogin`), or a
- * person posting in a chat thread bridged to a notrecode thread (`bridge:<platform>:<user>`, multiplayer M45, D116). Both
- * hold only their exact grant on the thread they were admitted to, even where no organization is enforced: a bridged
- * person reached the thread through an open channel, not through an account the owner trusts.
- */
-const isGuest = isGuestSubject
-
-/**
  * The invite ids no grant pattern may name. `chat` was once meant as the chat-bridge's guest prefix; chat guests are
  * `bridge:<platform>:<user>` now (one scheme, M50), and the id stays reserved so no invitation's `guest:chat:*` could
  * ever read as a share to every chat poster — anyone posting in an open channel, spending the owner's tokens.
@@ -262,7 +254,7 @@ const orgOfGrant = (grant: string) => (grant.startsWith('org:') ? grant.slice(4)
 const grantHolds = (snapshot: Snapshot, grant: string, subject: string) => {
   if (grantMatches(grant, subject)) return true
   const org = orgOfGrant(grant)
-  return org !== undefined && !isGuest(subject) && snapshot.memberships.some(row => row.org === org && row.participant === subject)
+  return org !== undefined && !isGuestSubject(subject) && snapshot.memberships.some(row => row.org === org && row.participant === subject)
 }
 
 /**
@@ -340,7 +332,7 @@ const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: Thre
  * otherwise the member's role decides by operation pattern.
  */
 const decide = (options: DecideOptions): Decision => {
-  if (isGuest(options.subject)) {
+  if (isGuestSubject(options.subject)) {
     if (options.thread === undefined)
       return deny(`a guest acts only on the thread it was invited to, and ${options.operation} names none; ask for a new invitation to that thread`)
     const right = options.right
@@ -442,7 +434,13 @@ export const Policy = {
   builtinPatterns,
   owners,
   matches,
-  isGuest,
+  /**
+   * A browser joiner of one invitation (`guest:<inviteId>:<n>`, numbered per use, minted only by `web.guestLogin`), or a
+   * person posting in a chat thread bridged to a notrecode thread (`bridge:<platform>:<user>`, multiplayer M45, D116).
+   * Both hold only their exact grant on the thread they were admitted to, even where no organization is enforced: a
+   * bridged person reached the thread through an open channel, not through an account the owner trusts.
+   */
+  isGuest: isGuestSubject,
   isGuestGrantPattern,
   grantMatches,
   grantHolds,

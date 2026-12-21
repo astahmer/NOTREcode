@@ -9,7 +9,7 @@ import type { ThreadAccess } from './contracts.ts'
  * - `organization`: shared with every member of its organization, the default for a thread with no rule.
  * - `local`: no organization exists, so nobody else reaches it; the chips draw nothing.
  */
-export type AudienceKind = 'rule' | 'private' | 'organization' | 'local'
+type AudienceKind = 'rule' | 'private' | 'organization' | 'local'
 
 export interface Audience {
   readonly kind: AudienceKind

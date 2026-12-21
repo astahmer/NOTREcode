@@ -53,7 +53,7 @@ export type CommentAnchor = typeof CommentAnchor.Type
  * line was edited or is gone (GitHub's Outdated), `unknown` when the file cannot be read back (no file tools, a refused
  * read). A message (an edit forks the thread) and a recorded tool call never change, so they stay `current`.
  */
-export const anchorStates = ['current', 'outdated', 'unknown'] as const
+const anchorStates = ['current', 'outdated', 'unknown'] as const
 export type AnchorState = (typeof anchorStates)[number]
 
 /** What a `comments.add` names, as one anchor; undefined unless it names exactly one (a `path` always with its `line`). */

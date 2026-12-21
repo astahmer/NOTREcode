@@ -82,6 +82,7 @@ const readOnce = (ids: string): Stream.Stream<CreatorRead, never, KernelClient> 
       const client = yield* KernelClient
       const answer = yield* client.invokeById('participants.resolve', { ids: ids.split(',').slice(0, resolveBatch) }, { readOnly: true })
       const { profiles } = yield* decodeResolved(answer)
+
       const faces = Object.fromEntries(
         profiles.map(profile => [
           profile.participant,

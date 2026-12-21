@@ -38,7 +38,7 @@ type Seen = Omit<LeftPerson, 'at'>
 export type LeftMemory = { readonly seen: ReadonlyMap<string, Seen>; readonly left: ReadonlyArray<LeftPerson> }
 
 /** What one overview did to the memory, and who it no longer names (to ask about). */
-export type LeftStep = { readonly memory: LeftMemory; readonly gone: ReadonlyArray<Seen> }
+type LeftStep = { readonly memory: LeftMemory; readonly gone: ReadonlyArray<Seen> }
 
 const empty: LeftMemory = { seen: new Map(), left: [] }
 

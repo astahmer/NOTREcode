@@ -8,6 +8,10 @@ import { Effect, Predicate } from 'effect'
  */
 const key = 'notre:share-open'
 
+/** The thread a `notre:share-thread` event's detail names, read at the page event's boundary; `undefined` when it names none. */
+const readThreadId = (detail: unknown): string | undefined =>
+  Predicate.hasProperty(detail, 'threadId') && typeof detail.threadId === 'string' && detail.threadId !== '' ? detail.threadId : undefined
+
 export const ShareIntent = {
   /**
    * The page event the palette's "Share this thread" sends (`page.pluginmanager.share`, M36), its detail `{ threadId }`:
@@ -16,8 +20,7 @@ export const ShareIntent = {
    */
   event: 'notre:share-thread',
   /** The thread a `notre:share-thread` event names, or `undefined` for a detail that names none. */
-  threadOf: (detail: unknown): string | undefined =>
-    Predicate.hasProperty(detail, 'threadId') && typeof detail.threadId === 'string' && detail.threadId !== '' ? detail.threadId : undefined,
+  threadOf: readThreadId,
   /** The person asked to share `threadId`: its Share opens as soon as it draws. */
   ask: (threadId: string) =>
     Effect.sync(() => {

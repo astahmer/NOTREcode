@@ -206,9 +206,6 @@ const decodeSubscribers = Schema.decodeUnknownOption(
   Schema.Struct({ watchers: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) })) }),
 )
 
-/** A guest's participant id (`members`' policy), an invitation's or a bridged chat poster's: a guest may follow a presenter, never present. */
-const isGuest = isGuestSubject
-
 /** Whether this tab's own lease presents in the view its heartbeat answers with (a hidden presenter reads as not). */
 const presentsIn = (view: PresenceView, participant: string, session: string) =>
   view.watchers.some(watcher => watcher.participant === participant && watcher.session === session && watcher.presenting)
@@ -597,22 +594,19 @@ const makePresence = (options: {
           kernel.invokeEncoded('participants.resolve', { ids: page.map(id => `${agentPrefix}${id}`) }).pipe(
             Effect.map(answer => decodeAgentProfiles(answer)),
             Effect.catch(() => Effect.succeed(Option.none())),
-            Effect.map(found =>
-              Option.match(found, {
-                onNone: () => undefined,
-                onSome: answer => {
-                  for (const profile of answer.profiles) {
-                    if (profile.agent === undefined || profile.agent === null || !profile.participant.startsWith(agentPrefix)) continue
-                    const id = profile.participant.slice(agentPrefix.length)
-                    const { identity, glyph, tone } = profile.agent
-                    profiled.set(id, { id, name: profile.name, glyph, tone, identity })
-                  }
-                },
-              }),
-            ),
+            Effect.map(found => {
+              if (Option.isNone(found)) return
+              for (const profile of found.value.profiles) {
+                if (profile.agent === undefined || profile.agent === null || !profile.participant.startsWith(agentPrefix)) continue
+                const id = profile.participant.slice(agentPrefix.length)
+                const { identity, glyph, tone } = profile.agent
+                profiled.set(id, { id, name: profile.name, glyph, tone, identity })
+              }
+            }),
           ),
         { discard: true },
       )
+
       return new Map(
         yield* Effect.forEach(
           ids,
@@ -644,13 +638,14 @@ const makePresence = (options: {
         pages,
         page =>
           kernel.invokeEncoded('delegation.lineage', { runIds: page }).pipe(
-            Effect.map(answer => {
-              const found = decodeLineage(answer)
+            Effect.map(answer => decodeLineage(answer)),
+            // No delegation plugin, or a caller it refuses: nothing is learned, and every run keeps its own face.
+            Effect.catch(() => Effect.succeed(Option.none())),
+            Effect.map(found => {
               if (Option.isNone(found)) return
               if (delegatedBy.size >= rememberedRuns) delegatedBy.clear()
               for (const entry of found.value.lineage) delegatedBy.set(entry.runId, entry.parentRunId)
             }),
-            Effect.catch(() => Effect.void),
           ),
         { discard: true },
       )
@@ -667,6 +662,7 @@ const makePresence = (options: {
       const parent = (yield* runFacts(runId))?.parent ?? delegatedBy.get(runId) ?? null
       if (parent === null) return null
       const lead = yield* runAgent(parent)
+
       return lead === null || lead === agent ? null : lead
     })
 
@@ -876,7 +872,8 @@ const makePresence = (options: {
     Effect.gen(function* () {
       if (input.presenting !== true) return input.presenting
       const id = caller.participant.id
-      if (!peopleKinds.has(caller.kind) || isGuest(id) || !(yield* store.sharesWhere(id))) return false
+      // A guest (`members`' policy: an invitation's or a bridged chat poster's id) may follow a presenter, never present.
+      if (!peopleKinds.has(caller.kind) || isGuestSubject(id) || !(yield* store.sharesWhere(id))) return false
       const others = yield* store.presentersElse({ thread: caller.thread, participant: id, now: caller.now })
       if (others.length === 0) return true
       if (input.takeOver !== true) return false
@@ -1185,10 +1182,11 @@ const makePresence = (options: {
   }) =>
     Effect.gen(function* () {
       const resting = input.last ?? input.scope ?? null
-      const at = (thread: string | null, run: string | null, focus: Whereabouts['focus'] = null) => ({
-        where: { participant: input.participant, thread, focus } as Whereabouts,
-        run,
-      })
+      const at = (thread: string | null, run: string | null, focus: Whereabouts['focus'] = null) => {
+        const where: Whereabouts = { participant: input.participant, thread, focus }
+
+        return { where, run }
+      }
       if (!(yield* store.sharesWhere(`${agentPrefix}${input.handle}`))) return at(null, null)
       const runs = yield* liveRunsOf(input.handle, input.scope)
       const ordered = [...runs.filter(run => run.runId === input.held), ...runs.filter(run => run.runId !== input.held)]
@@ -1212,6 +1210,7 @@ const makePresence = (options: {
         if (!(yield* readable(move.thread))) continue
         return at(move.thread, null, Here.focusOf(move.focus_panel, move.focus_anchor))
       }
+
       return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
     })
 
@@ -1258,6 +1257,7 @@ const makePresence = (options: {
       Effect.gen(function* () {
         if (!(yield* isLocalAgent(participant, agent.handle, agent.did))) return Stream.succeed<Whereabouts>({ participant, thread: null, focus: null })
         const notices = yield* bus.subscribe(presenceTopic)
+
         let held: string | null = null
         let last: string | null = null
         const step = Effect.suspend(() => whereIsAgent({ participant, handle: agent.handle, scope, held, last })).pipe(

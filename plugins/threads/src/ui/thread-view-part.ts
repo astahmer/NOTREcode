@@ -40,7 +40,6 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import {
   AuthorName,
   CallGroups,
-  echoesSend,
   type Item,
   type SteerStatus,
   type TimelineInput,
@@ -1960,7 +1959,7 @@ const pageSends = `send:${Intent.fresh().slice(0, 12)}`
  * a did, as every other installation's people's do, and only this id tells it apart. A WebMCP send keeps the id it
  * came with. A retry of a send that may have posted (`sendKey` kept) keeps the last name: its copy carries that one.
  */
-const peerSendKey = (model: ThreadViewModel, correlationId: string): { readonly key: string; readonly peerSends: number } => {
+const peerSendKey = (model: ThreadViewModel, correlationId: string) => {
   if (!underPeerKey(model).underPeerKey) return { key: '', peerSends: model.peerSends }
   const peerSends = model.sendKey === '' || model.peerSends === 0 ? model.peerSends + 1 : model.peerSends
   return { key: correlationId === '' ? `${pageSends}:${peerSends}` : correlationId, peerSends }
@@ -2196,7 +2195,7 @@ const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage
   const sent = model.ownSend
   if (sent === null) return {}
   const echoes = (message: ThreadMessage) =>
-    message.seq > sent.after && message.author.kind === 'human' && echoesSend(message, model.me, { ...underPeerKey(model), key: sent.key })
+    message.seq > sent.after && message.author.kind === 'human' && TimelineRead.echoesSend(message, model.me, { ...underPeerKey(model), key: sent.key })
   const echo = arrived.find(echoes)
   if (echo === undefined || model.messages.some(echoes)) return {}
   const picked = sent.files.filter(file => Attachments.isImage(file.mediaType))

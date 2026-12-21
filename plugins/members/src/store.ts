@@ -348,6 +348,7 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
                   ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = excluded.name`,
             { discard: true },
           )
+
           return id
         }),
       ),
@@ -379,6 +380,7 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
               ),
             { discard: true },
           )
+
           return gone[0]?.id
         }),
       ),

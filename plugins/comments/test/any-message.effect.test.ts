@@ -84,9 +84,21 @@ const connection = (calls: Array<{ readonly operation: string; readonly input: u
     backlog: Effect.succeed({ streams: 0, queued: 0 }),
   })
 
-/** Resolves once `predicate` holds: the timeline and its slot islands draw on their own fibers, a little after a mount. */
-const settled = (predicate: () => boolean): Effect.Effect<void> =>
-  Effect.suspend(() => (predicate() ? Effect.void : Effect.sleep('10 millis').pipe(Effect.andThen(settled(predicate)))))
+/** Resolves once `predicate` holds of the page: the timeline and its slot islands draw on their own fibers, a little after a mount. */
+const settled = (element: Element, predicate: () => boolean) =>
+  Effect.callback<void>(resume => {
+    if (predicate()) return resume(Effect.void)
+    const observer = new MutationObserver(() => {
+      if (!predicate()) return
+      observer.disconnect()
+      resume(Effect.void)
+    })
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+    return Effect.sync(() => observer.disconnect())
+  })
+
+/** Lets the page's fibers run until `done` holds: a call the page makes leaves no mark on the page to wait for. */
+const until = (done: () => boolean) => Effect.yieldNow.pipe(Effect.repeat({ until: done }))
 
 const commentOn = (page: Element, turn: 'user' | 'agent', messageId: string) =>
   page.querySelector(`[data-turn="${turn}"][data-message-id="${messageId}"] [data-comments="open"]`)
@@ -98,6 +110,8 @@ describe('comments on any message', () => {
       yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
       pageSlots.provide({
         ordered: slot => (slot === messageComments.slot ? [{ id: messageComments.id }] : []),
+        // SAFETY: the slot source holds islands of any events; this one is the Comment island the page loads at this slot,
+        // whose events (`IslandEvents`) the timeline decodes through the module's own `events` codec.
         load: () => Promise.resolve(island as unknown as IslandModule<unknown, never>),
         version: () => 1,
         subscribe: () => () => undefined,
@@ -113,19 +127,19 @@ describe('comments on any message', () => {
       const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
       timelineChannels.of('m31').publish(facts)
       yield* BrowserHost.mountEffect(Timeline, { panel: 'm31' }, page, { head: false }).pipe(Effect.provideService(KernelClient, connection(calls)))
-      yield* settled(() => commentOn(page, 'user', 'm1') !== null && commentOn(page, 'agent', 'm2') !== null)
+      yield* settled(page, () => commentOn(page, 'user', 'm1') !== null && commentOn(page, 'agent', 'm2') !== null)
 
       const person = commentOn(page, 'user', 'm1')
       assert.instanceOf(person, HTMLElement)
       person.click()
-      yield* settled(() => page.querySelector('[data-comments="field"]') !== null)
+      yield* settled(page, () => page.querySelector('[data-comments="field"]') !== null)
       assert.strictEqual(page.querySelector('[data-comments-excerpt]')?.textContent, 'Please make the retry loop configurable')
       const field = page.querySelector('[data-comments="field"]')
       assert.instanceOf(field, HTMLTextAreaElement)
       field.value = 'which limit should it default to?'
       field.dispatchEvent(new Event('input', { bubbles: true }))
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-      yield* settled(() => calls.some(call => call.operation === 'comments.add'))
+      yield* until(() => calls.some(call => call.operation === 'comments.add'))
 
       assert.deepStrictEqual(
         calls.filter(call => call.operation !== 'participants.resolve'),

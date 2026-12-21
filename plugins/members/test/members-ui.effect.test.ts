@@ -12,13 +12,11 @@ import {
   LoadRules,
   MembersMessage,
   MembersNoDeps,
-  operationsLabel,
-  orgLabel,
+  MembersView,
   RemoveProject,
   RemoveRole,
   RemoveRule,
   RevokeInvitation,
-  roleDraft,
   SaveRole,
 } from '../src/ui/members.ts'
 import Island, { Members } from '../src/ui/members.ts'
@@ -187,8 +185,11 @@ describe('Settings › Members lists the teams this installation joined (M39, D1
   )
 
   it('the organization picker says which one is a team', () => {
-    assert.strictEqual(orgLabel(alpha), 'Alpha · team')
-    assert.strictEqual(orgLabel({ id: 'acme', name: 'Acme', isDefault: alpha.isDefault, createdBy: alpha.createdBy, createdAt: alpha.createdAt }), 'acme')
+    assert.strictEqual(MembersView.orgLabel(alpha), 'Alpha · team')
+    assert.strictEqual(
+      MembersView.orgLabel({ id: 'acme', name: 'Acme', isDefault: alpha.isDefault, createdBy: alpha.createdBy, createdAt: alpha.createdAt }),
+      'acme',
+    )
   })
 })
 
@@ -275,10 +276,10 @@ describe('Settings › Members shows an organization’s projects, roles and ope
   )
 
   it('a role’s operations read as one short phrase', () => {
-    assert.strictEqual(operationsLabel(['*']), 'Every operation')
-    assert.strictEqual(operationsLabel([]), 'No operation')
-    assert.strictEqual(operationsLabel(['reviews.*', 'threads.get']), 'reviews.*, threads.get')
-    assert.strictEqual(operationsLabel(['a', 'b', 'c', 'd']), '4 operations')
+    assert.strictEqual(MembersView.operationsLabel(['*']), 'Every operation')
+    assert.strictEqual(MembersView.operationsLabel([]), 'No operation')
+    assert.strictEqual(MembersView.operationsLabel(['reviews.*', 'threads.get']), 'reviews.*, threads.get')
+    assert.strictEqual(MembersView.operationsLabel(['a', 'b', 'c', 'd']), '4 operations')
   })
 
   it.effect('scene: open invitations are listed without their codes, and Revoke takes one back', () =>
@@ -608,14 +609,14 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
   )
 
   it('a draft follows the rules orgs.roles.set applies', () => {
-    assert.deepStrictEqual(roleDraft({ name: ' triager ', operations: 'runs.*, runs.* threads.get', roles }), {
+    assert.deepStrictEqual(MembersView.roleDraft({ name: ' triager ', operations: 'runs.*, runs.* threads.get', roles }), {
       _tag: 'Ready',
       name: 'triager',
       operations: ['runs.*', 'threads.get'],
     })
-    assert.strictEqual(roleDraft({ name: '', operations: '', roles })._tag, 'Empty')
-    assert.strictEqual(roleDraft({ name: 'x'.repeat(41), operations: 'runs.*', roles })._tag, 'Invalid')
-    assert.strictEqual(roleDraft({ name: 'member', operations: 'runs.*', roles })._tag, 'Invalid')
-    assert.strictEqual(roleDraft({ name: 'ok', operations: '*', roles })._tag, 'Ready')
+    assert.strictEqual(MembersView.roleDraft({ name: '', operations: '', roles })._tag, 'Empty')
+    assert.strictEqual(MembersView.roleDraft({ name: 'x'.repeat(41), operations: 'runs.*', roles })._tag, 'Invalid')
+    assert.strictEqual(MembersView.roleDraft({ name: 'member', operations: 'runs.*', roles })._tag, 'Invalid')
+    assert.strictEqual(MembersView.roleDraft({ name: 'ok', operations: '*', roles })._tag, 'Ready')
   })
 })

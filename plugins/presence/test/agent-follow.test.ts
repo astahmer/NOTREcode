@@ -25,6 +25,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -148,6 +149,7 @@ const world = Effect.gen(function* () {
     ]),
   })
   const kernel = yield* makeKernelWithBus([fixture, makePresencePlugin()])
+
   const start = (run: Omit<Run, 'state'>) =>
     Effect.gen(function* () {
       runs.push({ ...run, state: 'running' })
@@ -167,6 +169,7 @@ const world = Effect.gen(function* () {
         Stream.runForEach(where => Queue.offer(seen, { participant: where.participant, thread: where.thread, anchor: where.focus?.anchor ?? null })),
         Effect.forkScoped,
       )
+
       return seen
     })
   /** The agent announcing where it is itself (`presence.watch` as `agent:didi`), as an agent outside any run does. */

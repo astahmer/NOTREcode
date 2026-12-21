@@ -18,13 +18,12 @@ import { ownThreadChanges } from './audience-signal.ts'
  * nothing polls, and with no organization nothing is drawn.
  */
 
-export const Badge = Schema.Struct({
+const Badge = Schema.Struct({
   kind: Schema.Literals(['rule', 'private', 'organization', 'local']),
   label: Schema.String,
   row: Schema.String,
   detail: Schema.String,
 })
-export type Badge = typeof Badge.Type
 
 export const AudienceBadgeMessage = UiSchema.TaggedEnum({ Loaded: { badge: Schema.NullOr(Badge) }, Changed: {} })
 

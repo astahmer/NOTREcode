@@ -630,6 +630,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     addedAt: at,
                   })),
                 })
+
                 // A team keeps the id it was first recorded under (M43): the team plugin shows the one answered here.
                 return recorded === undefined ? { org: input.org, recorded: false } : { org: recorded, recorded: true }
               }),
@@ -642,6 +643,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             write(
               Effect.gen(function* () {
                 const removed = yield* store.forgetTeamOrg(input.org, input.team)
+
                 return { org: removed ?? input.org, removed: removed !== undefined }
               }),
             ),
@@ -660,6 +662,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                   'List threads with `notre threads list`; the id may belong to another installation.',
                 )
               const snapshot = yield* access.current
+
               // Membership off lets everyone manage, so the fail-closed answer is the installation owners, as invites does.
               const managers = Policy.enforced(snapshot)
                 ? MembershipAudience.managers({ snapshot, installationOwners, defaultVisibility, thread: facts })

@@ -23,6 +23,7 @@ const database = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
@@ -71,17 +72,17 @@ const participantsResolve = defineOperation({
  * Thread t1 runs three turns: `r-lead` as Didi, `r-scout` a child of it as Scout, `r-self` a child of it as Didi again.
  * The directory knows Didi and Scout with their own glyphs and tones.
  */
-const runs: Record<string, { readonly agent: string; readonly parentRunId?: string }> = {
-  'r-lead': { agent: 'didi' },
-  'r-scout': { agent: 'scout', parentRunId: 'r-lead' },
-  'r-self': { agent: 'didi', parentRunId: 'r-lead' },
+const runs = new Map([
+  ['r-lead', { agent: 'didi' }],
+  ['r-scout', { agent: 'scout', parentRunId: 'r-lead' }],
+  ['r-self', { agent: 'didi', parentRunId: 'r-lead' }],
   // Delegated by r-lead's `agent.delegate` (M38): its own top-level run, whose coordinator only the delegation knows.
-  'r-delegated': { agent: 'scout' },
-}
-const directory: Record<string, { readonly name: string; readonly glyph: string; readonly tone: number | null }> = {
-  didi: { name: 'Didi', glyph: 'flask', tone: 2 },
-  scout: { name: 'Scout', glyph: 'search', tone: 5 },
-}
+  ['r-delegated', { agent: 'scout' }],
+])
+const directory = new Map([
+  ['didi', { name: 'Didi', glyph: 'flask', tone: 2 }],
+  ['scout', { name: 'Scout', glyph: 'search', tone: 5 }],
+])
 const did = 'did:key:z6Mkinstall'
 
 const runsFixture = (ids: ReadonlyArray<string>) =>
@@ -104,7 +105,7 @@ const runsFixture = (ids: ReadonlyArray<string>) =>
         name: 'fixture',
         strength: 'default',
         run: input => {
-          const run = runs[input.runId]
+          const run = runs.get(input.runId)
           return Effect.succeed({
             runId: input.runId,
             threadId: 't1',
@@ -117,7 +118,7 @@ const runsFixture = (ids: ReadonlyArray<string>) =>
         name: 'fixture',
         strength: 'default',
         run: input => {
-          const agent = directory[input.id]
+          const agent = directory.get(input.id)
           return agent === undefined ? Effect.fail(new AgentNotFound({ id: input.id })) : Effect.succeed({ id: input.id, ...agent })
         },
       }),
@@ -125,7 +126,7 @@ const runsFixture = (ids: ReadonlyArray<string>) =>
   })
 
 /** The participants plugin's answer for an agent (M33): its name and `Profile.agent`, the identity every surface reads. */
-const profiles = (asked: { readonly count: number }) =>
+const profiles = (asked: { count: number }) =>
   definePlugin({
     id: 'participants-fixture',
     version: '1.0.0',
@@ -136,11 +137,11 @@ const profiles = (asked: { readonly count: number }) =>
         strength: 'default',
         run: input =>
           Effect.sync(() => {
-            ;(asked as { count: number }).count += 1
+            asked.count += 1
             return {
               profiles: input.ids.map(id => {
                 const handle = id.replace(/^agent:/u, '')
-                const agent = directory[handle]
+                const agent = directory.get(handle)
                 return {
                   participant: id,
                   name: agent?.name ?? handle,
@@ -161,7 +162,7 @@ const delegationLineage = defineOperation({
 })
 
 /** The delegation plugin's record (M38): `r-delegated` was started by r-lead's turn, every other run by nobody. */
-const delegations = (asked: { readonly count: number }) =>
+const delegations = (asked: { count: number }) =>
   definePlugin({
     id: 'delegation-fixture',
     version: '1.0.0',
@@ -172,14 +173,14 @@ const delegations = (asked: { readonly count: number }) =>
         strength: 'default',
         run: input =>
           Effect.sync(() => {
-            ;(asked as { count: number }).count += 1
+            asked.count += 1
             return { lineage: input.runIds.flatMap(runId => (runId === 'r-delegated' ? [{ runId, parentRunId: 'r-lead' }] : [])) }
           }),
       }),
     ]),
   })
 
-const watchersOf = (ids: ReadonlyArray<string>, withProfiles: boolean, lineage?: { readonly count: number }) =>
+const watchersOf = (ids: ReadonlyArray<string>, withProfiles: boolean, lineage?: { count: number }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(5_000)
     const asked = { count: 0 }
@@ -190,6 +191,7 @@ const watchersOf = (ids: ReadonlyArray<string>, withProfiles: boolean, lineage?:
       makePresencePlugin(),
     ])
     const { watchers } = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))
+
     return { watchers: new Map(watchers.map(watcher => [watcher.participant, watcher] as const)), asked }
   })
 
