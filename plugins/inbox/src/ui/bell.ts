@@ -19,7 +19,7 @@ import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
  * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
- * its agents): For you (mentions and mail to you), Needs action (only decisions waiting on you) and Agents (finished and
+ * its agents): For you (mentions, replies in your discussions and mail to you), Needs action (only decisions waiting on you) and Agents (finished and
  * failed runs plus agent notices); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
  * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
  * hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows

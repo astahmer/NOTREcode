@@ -280,6 +280,8 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 | -------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `001-inbox-items`          | `inbox_items` with its four indexes, and `inbox_state` holding the monotonic change cursor                    |
 | `002-inbox-source`         | `inbox_items.source`: JSON `{ kind, id }` of what produced a notification (null for earlier rows)             |
+| `007-inbox-anchor`         | `inbox_items.anchor`: where a comment's row opens in its thread (multiplayer M27), as JSON                    |
+| `008-inbox-from`           | `inbox_items.from_participant`: who wrote what a mention or reply is about (multiplayer M37)                  |
 | `007-inbox-tabs-decisions` | Ready notices that declare decision actions become `needsApproval`, and `needs_you` is recomputed from `kind` |
 
 `web-push` (the `web-push` plugin) migrates `push_subscriptions`: one row per endpoint, an index on `participant`, the
