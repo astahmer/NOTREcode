@@ -330,6 +330,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       ...(view === 'needs-you' ? [sql`needs_you = 1`, active(filter.now)] : []),
       ...(view === 'for-you' || view === 'needs-action' || view === 'agents' ? [sql.in('kind', [...inboxTabs[view]]), active(filter.now)] : []),
       ...(view === 'archived' ? [sql`archived_at IS NOT NULL`] : []),
+      // Closed as resolved with no action left: the producer rewrote the row into its outcome before closing it (M68).
+      ...(view === 'answered'
+        ? [
+            sql.in('kind', [...inboxTabs['needs-action']]),
+            sql`archived_at IS NULL AND resolved_at IS NOT NULL AND resolution = 'resolved' AND notice IS NOT NULL
+        AND json_array_length(notice, '$.actions') = 0`,
+          ]
+        : []),
       ...(view === 'snoozed'
         ? [
             sql`archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${filter.now})
