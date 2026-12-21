@@ -25,6 +25,14 @@ export interface FakeMessage {
   readonly bot_id?: string
   readonly subtype?: string
   readonly text: string
+  /** The Block Kit layout a post carried (M59): its buttons, when it asks a question. */
+  readonly blocks?: ReadonlyArray<unknown>
+}
+
+/** One answer the adapter gave at a `response_url` (M59): an ephemeral line, or a rewrite of the pressed message. */
+export interface FakeResponse {
+  readonly path: string
+  readonly body: Readonly<Record<string, unknown>>
 }
 
 export interface FakeCall {
@@ -33,7 +41,7 @@ export interface FakeCall {
   readonly authorization: string | undefined
   readonly params: Readonly<Record<string, string>>
   /** A POST's JSON fields as Slack reads them; a GET has none. */
-  readonly body: Readonly<Record<string, string | boolean>>
+  readonly body: Readonly<Record<string, unknown>>
 }
 
 /** A Slack person as `users.info` answers: their handle, names and picture. */
@@ -43,7 +51,7 @@ export interface FakePerson {
   readonly profile: { readonly display_name: string; readonly real_name: string; readonly image_72: string; readonly is_custom_image: boolean }
 }
 
-const PostBody = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean]))
+const PostBody = Schema.Record(Schema.String, Schema.Unknown)
 const decodePostBody = Schema.decodeUnknownEffect(PostBody)
 
 /**
@@ -55,6 +63,8 @@ export const fakeSlack = Effect.gen(function* () {
   const calls: Array<FakeCall> = []
   const messages: Array<FakeMessage> = []
   const posted = yield* Queue.unbounded<FakeMessage>()
+  const responses = yield* Queue.unbounded<FakeResponse>()
+  const answered: Array<FakeResponse> = []
   let clock = 1_700_000_000
   const nextTs = () => `${++clock}.000100`
   const context = yield* Layer.build(NodeHttpServer.layerTest)
@@ -80,11 +90,18 @@ export const fakeSlack = Effect.gen(function* () {
           params: Object.fromEntries(address.searchParams),
           body,
         }
-        calls.push(call)
         const json = HttpServerResponse.jsonUnsafe
+        // A `response_url` is its own credential: Slack takes the answer without the bot token.
+        if (path.startsWith('/respond/')) {
+          const response: FakeResponse = { path, body }
+          answered.push(response)
+          yield* Queue.offer(responses, response)
+          return HttpServerResponse.text('ok')
+        }
+        calls.push(call)
         if (call.authorization !== `Bearer ${fakeToken}`) return json({ ok: false, error: 'invalid_auth' })
         const params = call.params
-        const field = (name: string) => (body[name] === undefined ? undefined : String(body[name]))
+        const field = (name: string) => (typeof body[name] === 'string' || typeof body[name] === 'boolean' ? String(body[name]) : undefined)
         switch (path) {
           case '/auth.test':
             return json({ ok: true, team_id: fakeTeam, team: 'Notre Slack', user: 'notrebot', user_id: fakeBot })
@@ -99,6 +116,7 @@ export const fakeSlack = Effect.gen(function* () {
               bot_id: 'B0BOT',
               user: fakeBot,
               text: field('text') ?? '',
+              ...(Array.isArray(body.blocks) ? { blocks: body.blocks } : {}),
             }
             messages.push(message)
             yield* Queue.offer(posted, message)
@@ -169,6 +187,9 @@ export const fakeSlack = Effect.gen(function* () {
     messages,
     say,
     nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
+    /** The next answer at a `response_url`. */
+    nextResponse: Queue.take(responses).pipe(Effect.timeout('6 seconds')),
+    answered,
     people,
   }
 })
@@ -203,4 +224,66 @@ export const deliver = (adapter: ChatAdapter, message: FakeMessage, team = fakeT
     if (receive === undefined) return yield* Effect.die('the adapter takes no deliveries')
     const body = eventBody(message, team)
     return yield* receive({ headers: yield* signedHeaders(body), body })
+  })
+
+/** The headers Slack signs a form delivery with (an interaction or a slash command), as {@link signedHeaders}. */
+export const signedFormHeaders = (body: string, options: { readonly secret?: string; readonly secondsAgo?: number } = {}) =>
+  Effect.map(signedHeaders(body, options), headers => ({ ...headers, 'content-type': 'application/x-www-form-urlencoded' }))
+
+/**
+ * The interactivity body Slack sends when `user` presses the button whose value is `button` under `message` (M59): a
+ * form with one `payload` field. The `response_url` points back at the fake.
+ */
+export const pressBody = (input: {
+  readonly fake: { readonly url: string }
+  readonly user: string
+  readonly message: FakeMessage
+  readonly button: string
+  readonly team?: string
+  readonly responseUrl?: string
+}) =>
+  new URLSearchParams({
+    payload: JSON.stringify({
+      type: 'block_actions',
+      team: { id: input.team ?? fakeTeam },
+      user: { id: input.user, name: input.user.toLowerCase(), team_id: input.team ?? fakeTeam },
+      api_app_id: 'A0APP',
+      trigger_id: `trigger-${input.message.ts}-${input.user}`,
+      container: { type: 'message', message_ts: input.message.ts, channel_id: input.message.channel, is_ephemeral: false, thread_ts: input.message.thread_ts },
+      channel: { id: input.message.channel, name: 'notrecode' },
+      message: { type: 'message', ts: input.message.ts, thread_ts: input.message.thread_ts, text: input.message.text },
+      response_url: input.responseUrl ?? `${input.fake.url}/respond/${input.message.ts}`,
+      actions: [{ type: 'button', action_id: 'notre-0', block_id: 'b', value: input.button, action_ts: '1700000999.000001' }],
+    }),
+  }).toString()
+
+/** The form Slack posts for `/notre <text>` typed by `user` in the fake's channel (M59). */
+export const commandBody = (input: {
+  readonly fake: { readonly url: string }
+  readonly user: string
+  readonly text: string
+  readonly channel?: string
+  readonly team?: string
+}) =>
+  new URLSearchParams({
+    token: 'deprecated-verification-token',
+    team_id: input.team ?? fakeTeam,
+    team_domain: 'notre',
+    channel_id: input.channel ?? fakeChannel,
+    channel_name: 'notrecode',
+    user_id: input.user,
+    user_name: input.user.toLowerCase(),
+    command: '/notre',
+    text: input.text,
+    api_app_id: 'A0APP',
+    response_url: `${input.fake.url}/respond/command-${input.user}`,
+    trigger_id: `trigger-command-${input.user}-${input.text.length}`,
+  }).toString()
+
+/** Slack delivering one signed form to the adapter: what the Request URL hands over for a press or a command. */
+export const deliverForm = (adapter: ChatAdapter, body: string): Effect.Effect<ChatDeliveryAnswer, unknown> =>
+  Effect.gen(function* () {
+    const receive = adapter.receive
+    if (receive === undefined) return yield* Effect.die('the adapter takes no deliveries')
+    return yield* receive({ headers: yield* signedFormHeaders(body), body })
   })

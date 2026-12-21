@@ -185,6 +185,15 @@ export const migrations: ReadonlyArray<Migration> = [
       sql`ALTER TABLE chat_guests ADD COLUMN avatar TEXT NOT NULL DEFAULT ''`.pipe(Effect.asVoid),
     ),
   },
+  {
+    /**
+     * Multiplayer M59 (D145): the platform a listened channel is on, so with Discord and Slack bridged together each
+     * listener is handed only its own channels. Null for a channel added before: it belongs to the first platform.
+     * Additive.
+     */
+    id: '011-chat-bridge-channel-platform-m59',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE chat_channels ADD COLUMN platform TEXT`.pipe(Effect.asVoid)),
+  },
 ]
 
 const GuestSettingRow = Schema.Struct({ rights: ChatGuestRights, set_by: Schema.String })
@@ -252,6 +261,7 @@ const ChannelRow = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   added_by: Schema.NullOr(Schema.String),
   added_at: Schema.NullOr(Schema.Int),
+  platform: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeChannels = Schema.decodeUnknownEffect(Schema.Array(ChannelRow))
 
@@ -297,6 +307,7 @@ const channelOf = (row: typeof ChannelRow.Type): StoredChannel => ({
   project: row.project,
   addedBy: row.added_by,
   addedAt: row.added_at,
+  ...(row.platform === undefined || row.platform === null ? {} : { platform: row.platform }),
 })
 
 const pauseOf = (row: typeof PauseRow.Type): ChatPause => ({
@@ -329,22 +340,19 @@ const failure = (what: string) => (cause: unknown) =>
  * PROPOSED): every binding has carried the platform it was opened on since the first migration, and the store reads only
  * that platform's, so an installation that moved from Discord to Slack never asks Slack to post into, or read the history
  * of, a Discord thread. The Discord mirrors stay in the database and come back if the platform does. `none`, an
- * unconfigured bridge that posts nothing, still reads them all, as before M57.
+ * unconfigured bridge that posts nothing, still reads them all, as before M57. With both platforms bridged together
+ * (M59, D145 PROPOSED) it reads the mirrors of every platform listed, and each binding says which adapter it posts to.
  */
-export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string) => {
-  const every = platform === 'none'
+export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string | ReadonlyArray<string>) => {
+  const platforms = typeof platform === 'string' ? [platform] : platform
+  const every = platforms.includes('none')
+  const ours = () => sql.in('platform', platforms)
   const query = (where: 'thread' | 'place' | 'all', value: string) => {
     if (where === 'thread')
-      return every
-        ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}`
-        : sql`SELECT * FROM chat_bindings WHERE thread = ${value} AND platform = ${platform}`
+      return every ? sql`SELECT * FROM chat_bindings WHERE thread = ${value}` : sql`SELECT * FROM chat_bindings WHERE thread = ${value} AND ${ours()}`
     if (where === 'place')
-      return every
-        ? sql`SELECT * FROM chat_bindings WHERE place = ${value}`
-        : sql`SELECT * FROM chat_bindings WHERE place = ${value} AND platform = ${platform}`
-    return every
-      ? sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid`
-      : sql`SELECT * FROM chat_bindings WHERE platform = ${platform} ORDER BY created_at, rowid`
+      return every ? sql`SELECT * FROM chat_bindings WHERE place = ${value}` : sql`SELECT * FROM chat_bindings WHERE place = ${value} AND ${ours()}`
+    return every ? sql`SELECT * FROM chat_bindings ORDER BY created_at, rowid` : sql`SELECT * FROM chat_bindings WHERE ${ours()} ORDER BY created_at, rowid`
   }
   const select = (where: 'thread' | 'place' | 'all', value = '') =>
     query(where, value).pipe(
@@ -437,8 +445,8 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string) => {
     /** Add channels, all in one transaction; one already there keeps its row. The answer is how many were new. */
     addChannels: (channels: ReadonlyArray<StoredChannel>) =>
       Effect.forEach(channels, channel =>
-        sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at)
-            VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt})
+        sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at, platform)
+            VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt}, ${channel.platform ?? null})
             ON CONFLICT (channel) DO NOTHING RETURNING channel`.pipe(Effect.map(rows => rows.length)),
       ).pipe(
         Effect.map(counts => counts.reduce((all, count) => all + count, 0)),
@@ -447,8 +455,8 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient, platform: string) => {
       ),
     /** Write one channel's settings, creating its row (the configured channel's first change). */
     putChannel: (channel: StoredChannel) =>
-      sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at)
-          VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt})
+      sql`INSERT INTO chat_channels (channel, guild, name, guild_name, profile, mode, project, added_by, added_at, platform)
+          VALUES (${channel.channel}, ${channel.guild}, ${channel.name}, ${channel.guildName}, ${channel.profile}, ${channel.mode}, ${channel.project}, ${channel.addedBy}, ${channel.addedAt}, ${channel.platform ?? null})
           ON CONFLICT (channel) DO UPDATE SET profile = excluded.profile, mode = excluded.mode, project = excluded.project`.pipe(
         Effect.asVoid,
         Effect.mapError(failure('save the chat channel')),
