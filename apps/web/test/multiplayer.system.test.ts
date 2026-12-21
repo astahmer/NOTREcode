@@ -140,7 +140,7 @@ describe('web: multiplayer presence and follow', () => {
             // A guest invited by name reads as that name, never as its `guest:inv_…` id.
             assert.include(said, 'Bea')
             assert.notInclude(said, 'guest:')
-            yield* Effect.promise(() => owner.locator('#presence-share-where').waitFor({ state: 'attached', timeout: 30_000 }))
+            yield* Effect.promise(() => owner.locator('#presence-status').waitFor({ state: 'attached', timeout: 30_000 }))
             if (viewport.touch === true) {
               const box = yield* Effect.promise(() => row.boundingBox())
               assert.isAtLeast(box?.height ?? 0, 44, 'a row is a 44 px target on a phone')

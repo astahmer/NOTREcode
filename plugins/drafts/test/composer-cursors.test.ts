@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { CurrentInvocation, withInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Layer, Path, Schedule, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Path, PubSub, Schedule, Stream } from 'effect'
 import { draftsPlugin } from '../src/plugin.ts'
 import { foldCursors, shouldShare, type SharedPresence } from '../src/ui/composer-cursors.ts'
 import { createCursorOverlay } from '../src/ui/cursor-overlay.ts'
@@ -86,6 +86,8 @@ describe('the shared composer decides when to bind', () => {
     assert.isTrue(shouldShare([watcher('alice'), watcher('guest:inv_a:1', 'human')], 'alice'), 'a guest counts as a person')
     assert.isFalse(shouldShare([watcher('alice'), watcher('bob', 'human', true)], 'alice'), 'a stale guest does not')
     assert.isFalse(shouldShare([watcher('bob'), watcher('carol')], 'alice'), 'without this page in the listing, presence is not trusted')
+    // M75: an Invisible person is seen by nobody, so her caret and her draft must not reach them either.
+    assert.isFalse(shouldShare([{ ...watcher('alice'), invisible: true }, watcher('bob')], 'alice'), 'Invisible keeps the composer local')
   })
 
   it('folds carets by participant and session, and drops one after 30 s of silence', () => {
@@ -300,6 +302,75 @@ describe('the shared composer decides when to bind', () => {
           assert.isFalse(rewrites.bob.includes('hello world'), `Bob's own echo rewrote his field: ${JSON.stringify(rewrites.bob)}`)
         }),
       // Justified: a real kernel over SQLite, two Yjs documents and the page's timers.
+      15_000,
+    )
+
+    it.effect(
+      'going Invisible hands the field back to the page and takes the caret away from the others (M75)',
+      () =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernelWithBus([draftsPlugin])
+          const alice = composerDom()
+          const bob = composerDom()
+          const twoPeople = presence([
+            { id: 'alice', name: 'Alice' },
+            { id: 'bob', name: 'Bob' },
+          ])
+          // Alice's presence.changed, live: the server answers again when she picks Invisible in the header.
+          const aliceViews = yield* PubSub.unbounded<SharedPresence>({ replay: 1 })
+          yield* PubSub.publish(aliceViews, twoPeople)
+          const revisions: Array<string> = []
+          yield* Effect.forkScoped(
+            bindWhenShared({
+              client: browserOf({ kernel, id: 'alice' }),
+              threadId: 'thread-hidden',
+              field: alice.field,
+              container: alice.container,
+              report: {
+                text: value => {
+                  alice.field.value = value
+                },
+                revision: revision => void revisions.push(revision.draftId),
+              },
+              presenceOf: () => Stream.fromPubSub(aliceViews),
+            }),
+          )
+          yield* Effect.forkScoped(
+            bindWhenShared({
+              client: browserOf({ kernel, id: 'bob' }),
+              threadId: 'thread-hidden',
+              field: bob.field,
+              container: bob.container,
+              report: {
+                text: value => {
+                  bob.field.value = value
+                },
+              },
+              presenceOf: () => Stream.make(twoPeople),
+            }),
+          )
+          yield* until('both fields bound to the thread’s composer draft', () =>
+            alice.field.dataset.shared === 'on' && bob.field.dataset.shared === 'on' ? true : undefined,
+          )
+          alice.field.focus()
+          typeInto(alice.field, 'hi')
+          yield* until('Bob sees Alice’s caret', () => bob.container.querySelector('[data-cursor-participant="alice"]') ?? undefined)
+
+          yield* PubSub.publish(aliceViews, {
+            watchers: twoPeople.watchers.map(watcher => (watcher.participant === 'alice' ? { ...watcher, invisible: true } : watcher)),
+          })
+          yield* until('Alice’s field is her page’s own again', () => (alice.field.dataset.shared === undefined ? true : undefined))
+          assert.strictEqual(revisions.at(-1), '', 'a send from the local field claims no shared draft')
+          yield* until('Bob no longer sees Alice’s caret', () => (bob.container.querySelector('[data-cursor-participant="alice"]') === null ? true : undefined))
+
+          // What she types now stays on her page: Bob's next keystroke reaches a draft without it.
+          typeInto(alice.field, ' secret')
+          typeInto(bob.field, '!')
+          yield* until('Bob’s keystroke is saved', () => (bob.field.value.endsWith('!') ? true : undefined))
+          assert.notInclude(bob.field.value, 'secret')
+          assert.strictEqual(alice.field.value, 'hi secret', 'the shared text stops reaching her too')
+        }),
+      // Justified: a real kernel over SQLite, two Yjs documents and the binder's 250 ms reconcile.
       15_000,
     )
 

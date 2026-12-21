@@ -4,6 +4,7 @@ export {
   presenceLeave,
   presenceList,
   presenceOverview,
+  presenceSetStatus,
   presenceSetVisibility,
   presenceTyping,
   presenceVisibility,

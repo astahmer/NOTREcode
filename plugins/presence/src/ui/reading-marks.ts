@@ -190,8 +190,12 @@ type Model = typeof Model.Type
 /** `key`: the mark (an agent's run); `follow`: who a press follows, an agent by its identity (M38), as the header chip. */
 type Mark = { readonly watcher: Watcher; readonly key: string; readonly follow: string; readonly dim: boolean }
 
-/** How long a person's tab has been on its place, by this page's clock. */
-const stillFor = (model: Pick<Model, 'seen' | 'now'>, watcher: Watcher) => model.now - (model.seen[sessionOf(watcher)]?.since ?? model.now)
+/**
+ * How long a person's tab has been on its place, by this page's clock. A person who chose not to show idle (M75,
+ * `hidesIdle`) is never still: the mark neither dims nor goes while she stays.
+ */
+const stillFor = (model: Pick<Model, 'seen' | 'now'>, watcher: Watcher) =>
+  watcher.hidesIdle === true ? 0 : model.now - (model.seen[sessionOf(watcher)]?.since ?? model.now)
 
 /** An agent's place on a tool row: the call it runs now (its latest), else its own `tool` focus. */
 const callOf = (model: Pick<Model, 'calls'>, watcher: Watcher) => model.calls[keyOf(watcher)] ?? (watcher.focus?.panel === 'tool' ? watcher.focus.anchor : null)
@@ -414,7 +418,9 @@ export const ReadingMarksNoDeps = Def.make({
           Subscription.make('presence-marks', model.threadId, changes),
           ...agentsOf(model).map(participant => Subscription.make('presence-mark-agent', participant, agentPlace)),
           // The clock runs only while a person is marked here: a row nobody reads costs no timer.
-          ...(marksOf(model).some(mark => !Avatar.isAgent(mark.watcher)) ? [Subscription.make('presence-marks-clock', ticks)] : []),
+          ...(marksOf(model).some(mark => !Avatar.isAgent(mark.watcher) && mark.watcher.hidesIdle !== true)
+            ? [Subscription.make('presence-marks-clock', ticks)]
+            : []),
           // A mark drawn with a picture follows it (M44): only a row someone reads opens the stream, most rows have none.
           ...(markedPeople(model) === ''
             ? []

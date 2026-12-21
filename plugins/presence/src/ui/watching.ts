@@ -6,12 +6,14 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
 import {
   presenceChanged,
   presenceLeave,
-  presenceSetVisibility,
+  presenceSetStatus,
+  PresenceStatus,
   presenceVisibility,
   PresenceView,
   presenceWatch,
@@ -19,6 +21,7 @@ import {
   type Watcher,
 } from '../contracts.ts'
 import { Here } from '../here.ts'
+import { Status } from '../status.ts'
 import { Avatar } from './avatar.ts'
 import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
@@ -55,9 +58,13 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   Hidden: {},
   Shown: {},
   Left: {},
-  VisibilityRead: { shareWhere: Schema.NullOr(Schema.Boolean) },
-  ToggledVisibility: {},
-  VisibilitySet: { shareWhere: Schema.Boolean },
+  /** `presence.visibility` answered (`shareWhere` null: it could not); the status and idle choice with it (M75). */
+  VisibilityRead: { shareWhere: Schema.NullOr(Schema.Boolean), status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(Schema.Boolean) },
+  /** Visible · Hide where I am · Invisible, picked in the people list (M75). */
+  PickedStatus: { status: Schema.String },
+  /** "Show when I'm idle", switched in the people list (M75). */
+  ToggledIdle: {},
+  VisibilitySet: { shareWhere: Schema.Boolean, status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(Schema.Boolean) },
   VisibilityFailed: { error: Schema.String },
   PressedFollow: { participant: Schema.String, name: Schema.String },
   /** `participants.resolve` named the watchers' colours (cobalt, green, ink) and their pictures' hashes (M20). */
@@ -225,7 +232,7 @@ export class ReadVisibility extends Command.Service<ReadVisibility>()('presence-
       return () =>
         client.invoke(presenceVisibility, {}).pipe(
           Effect.match({
-            onSuccess: answer => WatchingMessage.VisibilityRead({ shareWhere: answer.where }),
+            onSuccess: answer => WatchingMessage.VisibilityRead({ shareWhere: answer.where, status: answer.status, showIdle: answer.showIdle }),
             onFailure: () => WatchingMessage.VisibilityRead({ shareWhere: null }),
           }),
         )
@@ -233,18 +240,19 @@ export class ReadVisibility extends Command.Service<ReadVisibility>()('presence-
   )
 }
 
-export class SetVisibility extends Command.Service<SetVisibility>()('presence-watching/SetVisibility', {
-  args: { where: Schema.Boolean },
+/** `presence.setStatus` (M75): the status or the idle choice, stored on the server for every tab, device and terminal. */
+export class SetStatus extends Command.Service<SetStatus>()('presence-watching/SetStatus', {
+  args: { status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(Schema.Boolean) },
   success: WatchingMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ where }) =>
-        client.invoke(presenceSetVisibility, { where }).pipe(
+      return input =>
+        client.invoke(presenceSetStatus, input).pipe(
           Effect.match({
-            onSuccess: answer => WatchingMessage.VisibilitySet({ shareWhere: answer.where }),
+            onSuccess: answer => WatchingMessage.VisibilitySet({ shareWhere: answer.where, status: answer.status, showIdle: answer.showIdle }),
             onFailure: error => WatchingMessage.VisibilityFailed({ error: failure(error, 'Presence could not be changed') }),
           }),
         )
@@ -287,8 +295,11 @@ const WatchingModel = Schema.Struct({
   view: Schema.NullOr(PresenceView),
   /** The viewer's participant, from the first heartbeat's answer; until then nobody is known. */
   self: Schema.NullOr(Schema.String),
-  /** Whether the caller shares where it is; null until `presence.visibility` answers. */
+  /** Whether the caller shares where it is (false while Invisible); null until `presence.visibility` answers. */
   shareWhere: Schema.NullOr(Schema.Boolean),
+  /** Who sees the caller, and whether they see it idle (M75); null until `presence.visibility` answers. */
+  status: Schema.NullOr(PresenceStatus),
+  showIdle: Schema.NullOr(Schema.Boolean),
   error: Schema.NullOr(Schema.String),
   /** Each watcher's avatar colour, by participant; `asked` the ids already asked for. */
   colors: Schema.Record(Schema.String, Schema.String),
@@ -570,7 +581,27 @@ const styles = {
     phone: { display: 'flex', flex: '1', flexDirection: 'column', gap: 0.25, minWidth: 0, '& > *': { flex: 'none', maxWidth: '100%' } },
   }),
   verbOn: css.class({ color: 'fg' }),
-  visibility: css.class({ borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', marginTop: 0.5 }),
+  visibility: css.class({ borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', marginTop: 0.5, paddingInline: 0.5 }),
+  /** Invisible (M75): a quiet word with its struck eye beside the stack, never a colour others would take for a person. */
+  invisibleMark: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    marginRight: 0.75,
+    paddingInline: 0.75,
+    height: '22px',
+    borderRadius: 'full',
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: 'border',
+    color: 'fg-muted',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+  }),
+  invisibleIcon: css.class({ width: '12px', height: '12px', flex: 'none' }),
+  /** At phone width the header keeps the eye alone; the status role and tip still say the word. */
+  invisibleWordNarrow: css.class({ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }),
   followedBy: css.class({
     marginRight: 0.75,
     maxWidth: '220px',
@@ -670,6 +701,8 @@ export const WatchingNoDeps = WatchingDef.make({
       view: null,
       self: null,
       shareWhere: null,
+      status: null,
+      showIdle: null,
       error: null,
       colors: {},
       asked: [],
@@ -691,13 +724,25 @@ export const WatchingNoDeps = WatchingDef.make({
     ListOpened: $ => $.evolve({ open: true }).run(...($.model.shareWhere === null ? [ReadVisibility.make()] : [])),
     ListClosed: $ => $.evolve({ open: false }),
     // A page that started presenting before the chip knew it hides where stops now: the server never announced it (M12).
-    VisibilityRead: ($, { shareWhere }) =>
-      $.evolve({ shareWhere }).run(...(shareWhere === false && $.model.presenting ? [PublishPresent.make({ on: false })] : [])),
-    ToggledVisibility: $ => $.run(SetVisibility.make({ where: $.model.shareWhere !== true })),
-    // Hiding where ends presenting (M12): the page stops, not only this lease.
-    VisibilitySet: ($, { shareWhere }) =>
-      $.evolve({ shareWhere, error: null }).run(...(!shareWhere && $.model.presenting ? [PublishPresent.make({ on: false })] : [])),
-    VisibilityFailed: ($, { error }) => $.evolve({ error }),
+    VisibilityRead: ($, { shareWhere, status, showIdle }) =>
+      $.evolve({ shareWhere, status: status ?? null, showIdle: showIdle ?? null }).run(
+        ...(shareWhere === false && $.model.presenting ? [PublishPresent.make({ on: false })] : []),
+      ),
+    // Drawn at once, then held by the server's answer (`VisibilitySet`).
+    PickedStatus: ($, { status }) => {
+      const picked = Status.parse(status)
+      if (picked === undefined || picked === $.model.status) return $
+      return $.evolve({ status: picked }).run(SetStatus.make({ status: picked }))
+    },
+    ToggledIdle: $ => $.run(SetStatus.make({ showIdle: $.model.showIdle === false })),
+    // Hiding where or going Invisible ends presenting (M12): the page stops, not only this lease.
+    VisibilitySet: ($, { shareWhere, status, showIdle }) =>
+      $.evolve({ shareWhere, status: status ?? $.model.status, showIdle: showIdle ?? $.model.showIdle, error: null }).run(
+        ...(!shareWhere && $.model.presenting ? [PublishPresent.make({ on: false })] : []),
+      ),
+    // `PickedStatus` drew the choice before the server held it: a refusal reads back the one it holds, or the list
+    // would keep claiming Invisible (or Visible) for a person the others see otherwise.
+    VisibilityFailed: ($, { error }) => $.evolve({ error }).run(ReadVisibility.make()),
     // A heartbeat that landed after the tab was hidden renewed the lease: leave again, schedule nothing.
     Seen: ($, { answer, sent }) => {
       if ($.model.hidden) return $.run(Leave.make({ session: $.model.session }))
@@ -936,7 +981,24 @@ export const WatchingNoDeps = WatchingDef.make({
                     ]),
               ),
           ]
-    if (others.length === 0) return h.span.attr('data-presence', 'alone').children(...compact)
+    // Invisible (M75): nobody else sees this page's person, so the header says so, alone or not; the server marks the
+    // reader's own watchers, so a choice made on another device shows here at the next view.
+    const invisibleMark = Status.invisibleIn(model.view.watchers, self)
+      ? [
+          h.span
+            .key('presence-invisible')
+            .attr('data-presence', 'invisible')
+            .attr('role', 'status')
+            .attr('data-tip', 'Invisible: nobody else sees you. Change it in the people list or Settings › Presence.')
+            .attr('data-tip-side', 'bottom')
+            .class(styles.invisibleMark)
+            .children(
+              h.span.class(classes(iconMasks.eyeOff, styles.invisibleIcon)).attr('aria-hidden', 'true'),
+              h.span.class(model.narrow ? styles.invisibleWordNarrow : undefined).children('Invisible'),
+            ),
+        ]
+      : []
+    if (others.length === 0) return h.span.attr('data-presence', 'alone').children(...invisibleMark, ...compact)
     const people = distinct(others)
     const count = `${String(model.view.watching)} watching`
     const named = (watcher: Watcher) => withOrigin(labelOf(watcher), watcher)
@@ -1040,26 +1102,46 @@ export const WatchingNoDeps = WatchingDef.make({
             .children(RecentlyLeft.ago(model.now - person.at)),
         )
     }
-    // "Hide where I am" is the caller's own server-side preference, so it holds across tabs and devices; the avatar stays,
-    // only the place goes (P1).
+    // Who sees the caller (M75) is its own server-side choice, so it holds across tabs, devices and terminals: Visible,
+    // Hide where I am (the avatar stays, only the place goes, P1) or Invisible (nothing of it shows to anyone else).
+    const status = model.status ?? (model.shareWhere === false ? 'hide-where' : 'visible')
     const visibilityRow =
       model.shareWhere === null
         ? []
         : [
             h.li
               .key('presence-visibility')
+              .attr('id', 'presence-status')
               .attr('data-part', 'presence-visibility')
               .class(classes(styles.row, styles.visibility))
               .children(
-                switchControl(h, {
-                  id: 'presence-share-where',
-                  label: 'Hide where I am',
-                  checked: !model.shareWhere,
-                  onToggle: WatchingMessage.ToggledVisibility(),
-                  showLabel: true,
-                  labelAfter: true,
+                PanelParts.segmented(h, {
+                  label: 'Who sees you',
+                  value: status,
+                  options: Status.choices,
+                  marker: 'data-presence-status',
+                  choice: true,
+                  onPick: picked => WatchingMessage.PickedStatus({ status: picked }),
                 }),
               ),
+            ...(status === 'invisible'
+              ? []
+              : [
+                  h.li
+                    .key('presence-idle')
+                    .attr('data-part', 'presence-idle')
+                    .class(styles.row)
+                    .children(
+                      switchControl(h, {
+                        id: 'presence-show-idle',
+                        label: Status.idleLabel,
+                        checked: model.showIdle !== false,
+                        onToggle: WatchingMessage.ToggledIdle(),
+                        showLabel: true,
+                        labelAfter: true,
+                      }),
+                    ),
+                ]),
           ]
     // Present, in the people list (M12); a person hiding where cannot present, so the row says why instead.
     const presentRow = h.li.key('presence-present').children(
@@ -1072,7 +1154,17 @@ export const WatchingNoDeps = WatchingDef.make({
         .on('click', WatchingMessage.PressedPresent({ on: !model.presenting }))
         .children(
           h.span.class(styles.name).children(model.presenting ? 'Stop presenting' : 'Present'),
-          h.span.class(styles.meta).children(model.presenting ? 'Esc' : model.shareWhere === false ? 'Show where you are to present' : 'Others can follow you'),
+          h.span
+            .class(styles.meta)
+            .children(
+              model.presenting
+                ? 'Esc'
+                : model.status === 'invisible'
+                  ? 'Be visible to present'
+                  : model.shareWhere === false
+                    ? 'Show where you are to present'
+                    : 'Others can follow you',
+            ),
         ),
     )
     const list = h.div.class(styles.list).children(
@@ -1100,6 +1192,7 @@ export const WatchingNoDeps = WatchingDef.make({
       .attr('data-presence', 'watching')
       .class(styles.wrap)
       .children(
+        ...invisibleMark,
         ...compact,
         ...followedBy,
         // The kit's Popover, the page's one popover contract (golden rule 15): a press on the stack, outside it or Escape
@@ -1163,7 +1256,7 @@ export const Watching = WatchingNoDeps.pipe(
       Announce.layer,
       Leave.layer,
       ReadVisibility.layer,
-      SetVisibility.layer,
+      SetStatus.layer,
       ResolveColors.layer,
       PublishPresent.layer,
       TakeOver.layer,

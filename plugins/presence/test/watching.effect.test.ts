@@ -7,7 +7,7 @@ import { Identity } from '@notrecode/web-plugin/identity'
 import type { Component } from '@effect/ui'
 import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts.ts'
 import { watchingChip } from '../src/ui-metadata.ts'
-import { Announce, Leave, narrowQuery, ReadVisibility, ResolveColors, SetVisibility, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
+import { Announce, Leave, narrowQuery, ReadVisibility, ResolveColors, SetStatus, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
 
 /**
  * The watching chip in the thread header (`src/ui/watching.ts`): it heartbeats `presence.watch` at the interval the
@@ -90,6 +90,9 @@ const sessionOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { re
 const chip = Locator.attr('id', 'presence-chip')
 const tiles = Locator.attr('data-shape', 'circle')
 const opened = PopoverEvents.RequestedOpen({ triggerId: 'presence-chip', reason: 'trigger-press' })
+const status = (value: string) => Locator.attr('data-presence-status', value)
+const idle = Locator.attr('id', 'presence-show-idle')
+const invisibleMark = Locator.attr('data-presence', 'invisible')
 
 describe('the watching chip', () => {
   it('is declared as an island in the thread header, pinned on a phone', () => {
@@ -181,18 +184,70 @@ describe('the watching chip', () => {
     s.emitted(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
   })
 
-  it('Hide where I am starts from the server’s answer and writes the preference', () => {
+  it('Visible · Hide where I am · Invisible starts from the server’s answer and writes the choice (M75)', () => {
     const s = HtmlScene.start(WatchingNoDeps, {})
     s.resolve(Watch, seen([ada, bea]))
     s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
     s.childEmit(Popover, 'presence-list', opened)
     s.expect(Locator.attr('data-part', 'presence-visibility')).toBeAbsent()
-    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
-    s.expect(Locator.attr('id', 'presence-share-where')).toHaveAttribute('aria-checked', 'false')
-    s.click(Locator.attr('id', 'presence-share-where'))
-    s.expectHas(SetVisibility.make({ where: false }))
-    s.resolve(SetVisibility, WatchingMessage.VisibilitySet({ shareWhere: false }))
-    s.expect(Locator.attr('id', 'presence-share-where')).toHaveAttribute('aria-checked', 'true')
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.expect(status('visible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(status('hide-where')).toHaveText('Hide where I am')
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'false')
+    s.click(status('hide-where'))
+    s.expectHas(SetStatus.make({ status: 'hide-where' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: false, status: 'hide-where', showIdle: true }))
+    s.expect(status('hide-where')).toHaveAttribute('aria-checked', 'true')
+    s.click(status('invisible'))
+    s.expectHas(SetStatus.make({ status: 'invisible' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: false, status: 'invisible', showIdle: true }))
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(idle).toBeAbsent()
+  })
+
+  it('a status the server refused goes back to the one it holds, so the header never claims Invisible it is not', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.click(status('invisible'))
+    s.expectHas(SetStatus.make({ status: 'invisible' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilityFailed({ error: 'Presence could not be changed' }))
+    s.expect(Locator.attr('data-presence', 'error')).toHaveAttribute('data-tip', 'Presence could not be changed')
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.resolve(Watch, seen([ada, bea]))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.expect(status('visible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('“Show when I’m idle” is on by default and writes the choice alone', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.expect(idle).toHaveAttribute('aria-checked', 'true')
+    s.click(idle)
+    s.expectHas(SetStatus.make({ showIdle: false }))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: true, status: 'visible', showIdle: false }))
+    s.expect(idle).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('an Invisible reader’s header says so, alone or with others, from the mark the server puts on its own lease', () => {
+    const alone = HtmlScene.start(WatchingNoDeps, {})
+    alone.resolve(Watch, seen([{ ...ada, invisible: true }]))
+    alone.expect(Locator.attr('data-presence', 'alone')).toExist()
+    alone.expect(invisibleMark).toHaveText('Invisible')
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([{ ...ada, invisible: true }, bea]))
+    s.expect(invisibleMark).toExist()
+    s.expect(chip).toExist()
+    // Visible again on another device: the next view carries no mark, and the word goes.
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.subscription('presence-changes', WatchingMessage.Changed({ view: view([ada, bea]) }))
+    s.expect(invisibleMark).toBeAbsent()
   })
 
   it('a person following the viewer is named beside the stack', () => {

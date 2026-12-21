@@ -115,6 +115,16 @@ export const Watcher = Schema.Struct({
    * a participant that hides where it is: hiding where ends presenting.
    */
   presenting: Schema.Boolean,
+  /**
+   * Set on the reader's own watchers only, while it is Invisible (M75): nobody else reads them at all, so the reader's page
+   * marks itself and keeps its composer to itself. Absent for every other watcher.
+   */
+  invisible: Schema.optionalKey(Schema.Boolean),
+  /**
+   * This person chose "Don't show when I'm idle" (M75): its `stale` reads false and its `ageMillis` 0 for everyone else,
+   * so a client never fades it nor ages it out. Absent for everyone else, and on the person's own watchers.
+   */
+  hidesIdle: Schema.optionalKey(Schema.Boolean),
 })
 export type Watcher = typeof Watcher.Type
 
@@ -194,6 +204,16 @@ export const presenceWatch = defineOperation({
       Schema.Boolean.annotate({
         description:
           'With `presenting: true`: take over from whoever else presents on the thread, whose presentation ends. Only after the person confirmed it.',
+      }),
+    ),
+    /**
+     * This lease shows to its holder only (M75): another installation forwarding a heartbeat for a person who chose
+     * Invisible there. A person's own Invisible needs no flag: the server stores it (`presence.setStatus`).
+     */
+    invisible: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'True when this heartbeat must show to nobody but the caller (an installation forwarding for an Invisible person); omit for a normal lease. Each heartbeat sets it again.',
       }),
     ),
   }),

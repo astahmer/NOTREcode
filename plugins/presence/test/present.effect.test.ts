@@ -9,7 +9,7 @@ import { assert, describe, it } from 'vitest'
 import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts.ts'
 import { presentCommand } from '../src/ui-metadata.ts'
 import { type PresentBarState, presentEvent } from '../src/ui/present.ts'
-import { Announce, PublishPresent, ReadVisibility, ResolveColors, SetVisibility, TakeOver, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
+import { Announce, PublishPresent, ReadVisibility, ResolveColors, SetStatus, TakeOver, Watch, WatchingMessage, WatchingNoDeps } from '../src/ui/watching.ts'
 
 /**
  * Present (M12, spotlight) in the watching chip (`src/ui/watching.ts`, page state in `src/ui/present.ts`): the chip says
@@ -305,8 +305,8 @@ describe('present: the presenter', () => {
     s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
     s.childEmit(Popover, 'presence-list', opened)
     s.resolve(Announce, WatchingMessage.Changed({ view: view([lee, sam]) }))
-    s.click(Locator.attr('id', 'presence-share-where'))
-    s.resolve(SetVisibility, WatchingMessage.VisibilitySet({ shareWhere: false }))
+    s.click(Locator.attr('data-presence-status', 'hide-where'))
+    s.resolve(SetStatus, WatchingMessage.VisibilitySet({ shareWhere: false, status: 'hide-where' }))
     s.expectHas(PublishPresent.make({ on: false }))
     s.resolve(PublishPresent, WatchingMessage.PresentingChanged({ on: false }))
     s.childEmit(Popover, 'presence-list', opened)

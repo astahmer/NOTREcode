@@ -810,7 +810,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"pr-steward","enabled":false,"conditional":false,"people":false,"operations":["prSteward.*"]},
   {"id":"pools","enabled":false,"conditional":false,"people":false,"operations":["pools.*"]},
   {"id":"federation-discovery","enabled":false,"conditional":false,"people":false,"operations":["discovery.*"]},
-  {"id":"presence","enabled":false,"conditional":false,"people":true,"operations":["presence.watch","presence.list","presence.leave","presence.changed","presence.visibility","presence.setVisibility","presence.whereabouts","presence.overview","presence.here"]},
+  {"id":"presence","enabled":false,"conditional":false,"people":true,"operations":["presence.watch","presence.list","presence.leave","presence.changed","presence.visibility","presence.setVisibility","presence.setStatus","presence.whereabouts","presence.overview","presence.here"]},
   {"id":"participants","enabled":true,"conditional":false,"people":false,"operations":["participants.get","participants.resolve","participants.set","participants.setFor","participants.nickname","participants.list","participants.avatar","participants.announce"]},
   {"id":"server-clients","enabled":true,"conditional":false,"people":false,"operations":["server.*","clients.*"]},
   {"id":"ui-host","enabled":true,"conditional":false,"people":false,"operations":["ui.*"]},

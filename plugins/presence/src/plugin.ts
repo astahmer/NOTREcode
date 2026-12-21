@@ -1,7 +1,7 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Host } from '@notrecode/host'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -23,11 +23,13 @@ import {
   type PresenceOverview,
   presenceOverview,
   type PresenceView,
+  presenceSetStatus,
   presenceSetVisibility,
   presenceTyping,
   presenceVisibility,
   presenceWatch,
   presenceWhereabouts,
+  type PresenceStatus,
   rowFaces,
   type RowWatcher,
   type Watcher,
@@ -42,6 +44,7 @@ import {
   hereNow,
   hereNowChip,
   presenceSettings,
+  statusCommand,
   presentBar,
   presentCommand,
   readingMarks,
@@ -276,7 +279,14 @@ const exposures = exposeTools({
       operation: presenceVisibility.id,
       title: 'Whether you share where you are',
       cli: { capabilities: [] },
-      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}', 'agents: {agents}'] },
+      render: { _tag: 'Text', lines: ['status: {status}', 'where you are: {where|yes:shared}{where|no:hidden}', 'agents: {agents}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: presenceSetStatus.id,
+      title: 'Choose who sees you: visible, hide where you are, or invisible',
+      cli: { path: ['presence', 'status'], positional: ['status'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['status: {status}', 'idle shown: {showIdle|yes:yes}{showIdle|no:no}'] },
     },
     {
       _tag: 'Tool',
@@ -352,6 +362,7 @@ const typingLease = (row: TypingRow): LeaseRow => ({
   host: null,
   owner: null,
   presenting: 0,
+  invisible: 0,
   since: row.since,
   seen_at: row.since,
 })
@@ -805,10 +816,21 @@ const makePresence = (options: {
         return found.machine === null && owner === null ? watcher : { ...watcher, origin: { machine: found.machine, owner } }
       })
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
-      const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
+      const people = [...new Set(all.map(watcher => watcher.participant))]
+      const [hidden, invisible, hidingIdle] = yield* Effect.all([store.hidden(people), store.invisibleAmong(people), store.hidingIdleAmong(people)])
+      // Invisible (M75) hides who as well: every watcher of an Invisible person, or of a lease another installation sent
+      // for one, is left out for every reader but that participant itself (the strict id: not even an agent she runs).
+      for (const row of rows) if (row.invisible === 1) invisible.add(row.participant)
+      const seen = all.flatMap((watcher): ReadonlyArray<Watcher> => {
+        if (watcher.participant === caller.id) return invisible.has(caller.id) ? [{ ...watcher, invisible: true }] : [watcher]
+        if (invisible.has(watcher.participant)) return []
+        // "Don't show when I'm idle": present for others, never faded nor aged (its last beat would give the age back);
+        // the person still reads its own age.
+        return hidingIdle.has(watcher.participant) ? [{ ...watcher, stale: false, seenAt: now, ageMillis: 0, hidesIdle: true }] : [watcher]
+      })
 
       // Hiding where also hides whom one follows: following someone is where one is. A hidden presenter is never announced.
-      const masked = all.map(watcher =>
+      const masked = seen.map(watcher =>
         hidden.has(watcher.participant) && (watcher.focus !== null || watcher.following !== null || watcher.presenting)
           ? { ...watcher, focus: null, following: null, presenting: false }
           : watcher,
@@ -866,6 +888,8 @@ const makePresence = (options: {
       yield* sweepIfDue(now)
       yield* expireThread(thread, now)
       const presenting = yield* presentingOf(input, { thread, participant, kind, now })
+      // Another installation's person (M75): its Invisible outlives this lease, for the thread its hidden tab keeps open.
+      if (kind === 'peer') yield* store.rememberForwarded({ participant: participant.id, invisible: input.invisible === true })
       const joined = yield* store.beat({
         thread,
         participant: participant.id,
@@ -877,6 +901,8 @@ const makePresence = (options: {
         focus: input.focus,
         following: input.following,
         presenting,
+        // The mark is another installation's person's Invisible (M75); an agent or a service never hides its lease.
+        invisible: input.invisible === true && peopleKinds.has(kind),
         // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
         host: yield* thisMachine,
         owner: personOf(participant),
@@ -924,13 +950,38 @@ const makePresence = (options: {
       return { ...answer, typing: input.typing }
     })
 
-  /** The caller's "hide where I am" and "Agents" preferences, server-side so they hold across tabs and devices. */
-  const visibility = () =>
+  /** The caller's status, "hide where I am", idle and "Agents" choices, server-side so they hold across tabs and devices. */
+  const visibility = () => Effect.flatMap(CurrentInvocation, invocation => store.prefsOf(invocation.participant.id))
+
+  /**
+   * Announces every thread the caller is on, and the ones it stopped presenting on: a choice about who sees it changes
+   * the rows, headers and "Here now" that show it, so they re-read now.
+   */
+  const announceAll = (participant: string, stopped: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const moves = yield* store.moves({ participant, runId: null, now, limit: settings.maxWatchers })
+      yield* Effect.forEach(new Set([...moves.map(move => move.thread), ...stopped]), announce, { discard: true })
+    })
+
+  /**
+   * Sets the status or the idle choice (M75); a field left out keeps its value. Going Invisible or hiding where ends
+   * presenting, so showing again never brings a presentation back. Others see the switch to Invisible as a leave.
+   */
+  const setStatus = (input: { readonly status?: PresenceStatus | undefined; readonly showIdle?: boolean | undefined }) =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
-      const [where, agents] = yield* Effect.all([store.sharesWhere(participant.id), store.agentsOf(participant.id)])
+      // Invisible is a person's choice (D176): an agent or a service working in a thread is always shown working there.
+      if (input.status === 'invisible' && !peopleKinds.has(kindOf(participant)))
+        return yield* new PresenceInputInvalid({
+          message: 'only a person can go Invisible',
+          hint: 'An agent or a service stays shown where it works; `hide-where` hides where it is, never that it works.',
+        })
+      yield* store.setStatus({ participant: participant.id, status: input.status, showIdle: input.showIdle })
+      const stopped = input.status === 'invisible' || input.status === 'hide-where' ? yield* store.stopPresenting(participant.id) : []
+      yield* announceAll(participant.id, stopped)
 
-      return { where, agents }
+      return yield* visibility()
     })
 
   /** Sets either preference or both; a field left out keeps its stored value. */
@@ -943,9 +994,7 @@ const makePresence = (options: {
       // Hiding where ends presenting (M12), so showing where again does not bring a presentation back.
       const stopped = where === false ? yield* store.stopPresenting(participant.id) : []
       // Either choice changes every thread one is on: the rows, headers and "Here now" that show it re-read now.
-      const now = yield* Clock.currentTimeMillis
-      const moves = yield* store.moves({ participant: participant.id, runId: null, now, limit: settings.maxWatchers })
-      yield* Effect.forEach(new Set([...moves.map(move => move.thread), ...stopped]), announce, { discard: true })
+      yield* announceAll(participant.id, stopped)
 
       return yield* visibility()
     })
@@ -989,7 +1038,7 @@ const makePresence = (options: {
       const now = yield* Clock.currentTimeMillis
       if (!(yield* store.sharesWhere(participant))) return nowhere
       const runId = participant.startsWith('run:') ? participant.slice('run:'.length) : null
-      const moves = yield* store.moves({ participant, runId, now, limit: settings.maxWatchers })
+      const moves = yield* store.moves({ participant, runId, now, limit: settings.maxWatchers, shown: true })
       for (const move of moves) {
         if (!(yield* readable(move.thread))) continue
         return { participant, thread: move.thread, focus: move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor } }
@@ -1189,6 +1238,39 @@ const makePresence = (options: {
     )
 
   /**
+   * The threads plugin's `presence.get` (who has the thread open) as another installation reads it (M75): a peer asks it
+   * through `peers.thread.read` and merges it into its own header, where this server's Invisible people would show, so
+   * they are left out, as is anyone holding a lease shown to its holder only. Only a peer's read is filtered: this
+   * server's own in-process readers (the inbox's "is she watching", a mention's candidates) need the truth, and no
+   * transport audience reaches `presence.get`. A store that cannot say hides everyone but the caller: hiding someone by
+   * mistake costs less than showing someone who asked not to be seen.
+   */
+  const subscribersForPeer = <A extends { readonly state: string; readonly watchers: ReadonlyArray<{ readonly id: string; readonly kind: string }> }>(
+    thread: string,
+    answer: A,
+  ) =>
+    Effect.gen(function* () {
+      const invocation = yield* Effect.serviceOption(CurrentInvocation)
+      if (Option.isNone(invocation) || invocation.value.participant.installation === undefined) return answer
+      const caller = invocation.value.participant.id
+      const others = [...new Set(answer.watchers.map(watcher => watcher.id))].filter(id => id !== caller)
+      if (others.length === 0) return answer
+      const now = yield* Clock.currentTimeMillis
+      const hidden = yield* Effect.all([store.invisibleAmong(others), store.live({ thread, now, limit: settings.maxWatchers })]).pipe(
+        Effect.map(
+          ([invisible, leases]) =>
+            (id: string) =>
+              invisible.has(id) || leases.some(row => row.participant === id && row.invisible === 1),
+        ),
+        Effect.orElseSucceed(() => (id: string) => id !== caller),
+      )
+      const watchers = answer.watchers.filter(watcher => watcher.id === caller || !hidden(watcher.id))
+      if (watchers.length === answer.watchers.length) return answer
+
+      return { ...answer, watchers, state: watchers.some(watcher => watcher.kind === 'human') ? 'attended' : 'unattended' }
+    })
+
+  /**
    * Re-read on every presence notice (any thread: a move elsewhere is still a move), and yield only what changed; an
    * agent run's tool calls are moves too. An agent's identity is followed across its runs instead (M38).
    */
@@ -1351,7 +1433,7 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview, here, typing }
+  return { list, watch, leave, changed, threadOf, visibility, setVisibility, setStatus, whereabouts, overview, here, typing, subscribersForPeer }
 }
 
 /**
@@ -1383,6 +1465,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
                 readingMarks,
                 toolReadingMarks,
                 presentCommand,
+                statusCommand,
                 hereNowChip,
                 presentBar,
                 presenceSettings,
@@ -1399,10 +1482,16 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceChanged).impl({ name: 'sqlite', strength: 'default', run: input => presence.changed(input.thread) }),
         contribute(presenceVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.visibility }),
         contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
+        contribute(presenceSetStatus).impl({ name: 'sqlite', strength: 'default', run: presence.setStatus }),
         contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant, input.thread) }),
         contribute(presenceOverview).impl({ name: 'sqlite', strength: 'default', run: () => presence.overview() }),
         contribute(presenceHere).impl({ name: 'sqlite', strength: 'default', run: () => presence.here() }),
         contribute(presenceTyping).impl({ name: 'sqlite', strength: 'default', run: presence.typing }),
+        // The threads plugin's `presence.get`, by id: this plugin takes no dependency on threads (M75).
+        contributeEach({
+          select: operation => operation.id === 'presence.get',
+          build: () => ({ phase: 'finalize', name: 'invisible-for-peers', map: (output, input) => presence.subscribersForPeer(input.thread, output) }),
+        }),
         whenLoaded(exposures),
         ...ui,
       ]

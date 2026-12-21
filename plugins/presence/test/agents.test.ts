@@ -103,15 +103,44 @@ describe('presence agents setting: grouped, all or hidden, per person (M21)', ()
   it.effect('grouped is the default, and the choice round-trips without touching "hide where I am"', () =>
     Effect.gen(function* () {
       const kernel = yield* seated
-      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bea)), { where: true, agents: 'grouped' })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bea)), {
+        where: true,
+        agents: 'grouped',
+        status: 'visible',
+        showIdle: true,
+      })
 
-      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'all' }).pipe(withInvocation(bea)), { where: true, agents: 'all' })
-      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bea)), { where: true, agents: 'all' })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'all' }).pipe(withInvocation(bea)), {
+        where: true,
+        agents: 'all',
+        status: 'visible',
+        showIdle: true,
+      })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bea)), {
+        where: true,
+        agents: 'all',
+        status: 'visible',
+        showIdle: true,
+      })
 
       // An older caller sends `where` alone: the agents choice it does not know about stays.
-      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(bea)), { where: false, agents: 'all' })
-      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'hidden' }).pipe(withInvocation(bea)), { where: false, agents: 'hidden' })
-      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(sam)), { where: true, agents: 'grouped' }, 'sam keeps his own')
+      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(bea)), {
+        where: false,
+        agents: 'all',
+        status: 'hide-where',
+        showIdle: true,
+      })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'hidden' }).pipe(withInvocation(bea)), {
+        where: false,
+        agents: 'hidden',
+        status: 'hide-where',
+        showIdle: true,
+      })
+      assert.deepStrictEqual(
+        yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(sam)),
+        { where: true, agents: 'grouped', status: 'visible', showIdle: true },
+        'sam keeps his own',
+      )
     }).pipe(Effect.provide(database)),
   )
 
@@ -194,8 +223,18 @@ describe('presence agents setting: grouped, all or hidden, per person (M21)', ()
       })
       yield* sql`INSERT INTO presence_prefs VALUES ('ann', 0)`
       const kernel = yield* makeKernelWithBus([makePresencePlugin()])
-      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(ann)), { where: false, agents: 'grouped' })
-      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'hidden' }).pipe(withInvocation(ann)), { where: false, agents: 'hidden' })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(ann)), {
+        where: false,
+        agents: 'grouped',
+        status: 'hide-where',
+        showIdle: true,
+      })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceSetVisibility, { agents: 'hidden' }).pipe(withInvocation(ann)), {
+        where: false,
+        agents: 'hidden',
+        status: 'hide-where',
+        showIdle: true,
+      })
     }).pipe(Effect.provide(database)),
   )
 

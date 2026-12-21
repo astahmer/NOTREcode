@@ -683,8 +683,13 @@ describe('presence focus: where each watcher is (M1)', () => {
       assert.isTrue((yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(bob))).where, 'sharing is the default')
 
       const hidden = yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(alice))
-      assert.deepStrictEqual(hidden, { where: false, agents: 'grouped' })
-      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(alice)), { where: false, agents: 'grouped' })
+      assert.deepStrictEqual(hidden, { where: false, agents: 'grouped', status: 'hide-where', showIdle: true })
+      assert.deepStrictEqual(yield* kernel.invoke(presenceVisibility, {}).pipe(withInvocation(alice)), {
+        where: false,
+        agents: 'grouped',
+        status: 'hide-where',
+        showIdle: true,
+      })
       const seen = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.filter(watcher => watcher.participant === 'alice').map(watcher => watcher.focus),

@@ -21,6 +21,7 @@ const PresenceAnswer = Schema.Struct({
       kind: Schema.String,
       name: Schema.NullOr(Schema.String),
       stale: Schema.Boolean,
+      invisible: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 })
@@ -51,6 +52,27 @@ const waitForCompany = Effect.fn('for company wait')(function* (options: {
   }
 })
 
+/**
+ * Follows presence until the person turns Invisible (M75): a shared field would still show them to the others, through
+ * their caret and every keystroke, so the field goes back to being the page's own.
+ */
+const waitForInvisible = Effect.fn('for invisible wait')(function* (options: {
+  readonly presenceOf: (thread: string) => Stream.Stream<SharedPresence, unknown>
+  readonly threadId: string
+  readonly self: string
+}) {
+  while (true) {
+    const hidden = yield* options.presenceOf(options.threadId).pipe(
+      Stream.filter(answer => answer.watchers.some(watcher => watcher.participant === options.self && watcher.invisible === true)),
+      Stream.runHead,
+      // A lost read proves nothing either way: the field stays shared and presence is followed again later.
+      Effect.catch(() => Effect.succeed(Option.none<SharedPresence>())),
+    )
+    if (Option.isSome(hidden)) return
+    yield* Effect.sleep(retryMillis)
+  }
+})
+
 export interface BindWhenSharedOptions {
   readonly client: SharedComposerClient
   readonly threadId: string
@@ -66,21 +88,31 @@ export interface BindWhenSharedOptions {
 }
 
 /**
- * Waits for a second person in the thread, then hands the field to the binder for as long as it is mounted. Never
- * succeeds: the composer is the page's for the thread's lifetime.
+ * Waits for a second person in the thread, then hands the field to the binder for as long as it is mounted and the
+ * person stays visible: going Invisible unbinds it and waits for company again. Never succeeds: the composer is the
+ * page's for the thread's lifetime.
  */
 export const bindWhenShared = Effect.fn('bind when shared')(function* (options: BindWhenSharedOptions) {
   const presenceOf = options.presenceOf ?? ((thread: string) => followPresence(options.client, thread))
-  const company = yield* waitForCompany({ presenceOf, threadId: options.threadId, self: options.client.participant.id })
-  const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
-  return yield* bindSharedComposer({
-    client: options.client,
-    threadId: options.threadId,
-    field: options.field,
-    container: options.container,
-    report: options.report,
-    session: options.session,
-    storage: options.storage,
-    company,
-  })
+  const self = options.client.participant.id
+  while (true) {
+    const company = yield* waitForCompany({ presenceOf, threadId: options.threadId, self })
+    const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
+    yield* Effect.raceFirst(
+      // Its own scope: the binder's release (overlay, listeners, the caret it showed) runs when Invisible wins the race.
+      Effect.scoped(
+        bindSharedComposer({
+          client: options.client,
+          threadId: options.threadId,
+          field: options.field,
+          container: options.container,
+          report: options.report,
+          session: options.session,
+          storage: options.storage,
+          company,
+        }),
+      ),
+      waitForInvisible({ presenceOf, threadId: options.threadId, self }),
+    )
+  }
 })
