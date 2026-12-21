@@ -40,6 +40,7 @@ const StoredEmail = Schema.Struct({
   }),
   from: Schema.String,
   recipients: Schema.Record(Schema.String, Schema.String),
+  federatedRecipients: Schema.optionalKey(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String))),
   mode: Schema.optionalKey(Mode),
   digestMinutes: Schema.optionalKey(Schema.Number),
   link: Schema.optionalKey(Schema.String),
@@ -115,7 +116,7 @@ export class EmailSettingsForm {
     }
   }
 
-  /** The value to write, or the first problem per field. Another person's address and the link are kept as stored. */
+  /** The value to write, or the first problem per field. Another person's address, a federated one too, and the link are kept as stored. */
   static readonly toStored = (input: {
     readonly form: EmailForm
     readonly stored: Schema.Json | null
@@ -152,6 +153,8 @@ export class EmailSettingsForm {
       mode: form.mode,
       ...(digest === undefined ? {} : { digestMinutes: digest }),
       ...(previous?.link === undefined ? {} : { link: previous.link }),
+      // People of other installations write their own rows (`inbox.email.setAddress`); the owner's form keeps them.
+      ...(previous?.federatedRecipients === undefined ? {} : { federatedRecipients: previous.federatedRecipients }),
     })
   }
 

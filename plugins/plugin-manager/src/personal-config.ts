@@ -1,5 +1,5 @@
 import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
-import { PersonalFields } from '@notrecode/runtime-contracts/personal-fields'
+import { PersonalFields, type PersonalViewer } from '@notrecode/runtime-contracts/personal-fields'
 import { Context, Effect, type Schema } from 'effect'
 import type { PackDocument, PackPlugin, PackSummary, PluginDetail } from './contracts.ts'
 
@@ -10,10 +10,10 @@ import type { PackDocument, PackPlugin, PackSummary, PluginDetail } from './cont
  * mail address through them while `config.get` already narrowed it (PR #82 review, must-fix 3).
  */
 
-const narrowed = (plugin: string, config: Schema.Json | null, me: string): Schema.Json | null =>
+const narrowed = (plugin: string, config: Schema.Json | null, me: PersonalViewer): Schema.Json | null =>
   config === null ? null : PersonalFields.pluginConfig(plugin, config, me)
 
-const info = (detail: PluginDetail, me: string): PluginDetail => ({
+const info = (detail: PluginDetail, me: PersonalViewer): PluginDetail => ({
   ...detail,
   config: narrowed(detail.id, detail.config, me),
   settings: {
@@ -22,10 +22,10 @@ const info = (detail: PluginDetail, me: string): PluginDetail => ({
   },
 })
 
-const packPlugin = (plugin: PackPlugin, me: string): PackPlugin =>
+const packPlugin = (plugin: PackPlugin, me: PersonalViewer): PackPlugin =>
   plugin.config === undefined ? plugin : { ...plugin, config: PersonalFields.pluginConfig(plugin.id, plugin.config, me) }
 
-const pack = (document: PackDocument, me: string): PackDocument =>
+const pack = (document: PackDocument, me: PersonalViewer): PackDocument =>
   document.plugins === undefined ? document : { ...document, plugins: document.plugins.map(plugin => packPlugin(plugin, me)) }
 
 /**
@@ -33,7 +33,7 @@ const pack = (document: PackDocument, me: string): PackDocument =>
  * as the owner, keeps every row) or installed is listed with each plugin's config, so a member listing packs would read
  * the addresses `packs.export` no longer gives them (PR #82 review, must-fix 3, a sibling read).
  */
-const summaries = (rows: ReadonlyArray<PackSummary>, me: string): ReadonlyArray<PackSummary> =>
+const summaries = (rows: ReadonlyArray<PackSummary>, me: PersonalViewer): ReadonlyArray<PackSummary> =>
   rows.map(row => ({ ...row, plugins: row.plugins.map(plugin => packPlugin(plugin, me)) }))
 
 /**
@@ -41,7 +41,7 @@ const summaries = (rows: ReadonlyArray<PackSummary>, me: string): ReadonlyArray<
  * `planned` outside the manager's own context: the manager runs with the context it captured at setup, which carries
  * the invocation setup ran under, so a read of `CurrentInvocation` inside it never names the caller.
  */
-const PlanViewer = Context.Reference<string | undefined>('@notrecode/plugin-manager/PlanViewer', { defaultValue: () => undefined })
+const PlanViewer = Context.Reference<PersonalViewer | undefined>('@notrecode/plugin-manager/PlanViewer', { defaultValue: () => undefined })
 
 /**
  * A pack plugin's config as a plan line may show it: other people's rows left out for a viewer who is not the owner.
@@ -58,16 +58,16 @@ const shown = (plugin: string, config: Schema.Json) =>
  */
 const planned = <A, E, R>(plan: Effect.Effect<A, E, R>) =>
   Effect.flatMap(callerRootedAtOwner, owner =>
-    owner ? plan : Effect.flatMap(CurrentInvocation, invocation => Effect.provideService(plan, PlanViewer, invocation.participant.id)),
+    owner ? plan : Effect.flatMap(CurrentInvocation, invocation => Effect.provideService(plan, PlanViewer, PersonalFields.viewerOf(invocation.participant))),
   )
 
 /**
  * `read`'s answer as its caller may see it, checked per call: one generation serves the owner (and the process itself,
  * and what it started) whole, and every other caller narrowed to their own rows.
  */
-const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: string) => A) =>
+const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: PersonalViewer) => A) =>
   Effect.flatMap(callerRootedAtOwner, owner =>
-    owner ? read : Effect.flatMap(CurrentInvocation, invocation => Effect.map(read, answer => narrow(answer, invocation.participant.id))),
+    owner ? read : Effect.flatMap(CurrentInvocation, invocation => Effect.map(read, answer => narrow(answer, PersonalFields.viewerOf(invocation.participant)))),
   )
 
 export const PersonalConfig = { info, pack, summaries, shown, planned, viewed } as const

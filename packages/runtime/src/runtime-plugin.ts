@@ -254,7 +254,7 @@ export const runtimePlugin = (
               PersonalFields.covers(resolved.key)
                 ? Effect.gen(function* () {
                     if (yield* callerRootedAtOwner) return resolved
-                    const me = (yield* CurrentInvocation).participant.id
+                    const me = PersonalFields.viewerOf((yield* CurrentInvocation).participant)
                     return { ...resolved, value: PersonalFields.value(resolved.key, resolved.value, me) }
                   })
                 : Effect.succeed(resolved),

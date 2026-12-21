@@ -106,6 +106,7 @@ const loadEmail = async (config: EmailConfig) => {
     smtp: { host: config.smtp.host, port: config.smtp.port ?? defaultPorts[security], security, username: config.smtp.username },
     from: config.from,
     recipients: config.recipients,
+    federatedRecipients: config.federatedRecipients,
     mode: config.mode ?? 'each',
     digestMillis: (config.digestMinutes ?? 60) * 60_000,
     link: config.link,

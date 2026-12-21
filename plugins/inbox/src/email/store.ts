@@ -75,13 +75,17 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
 export interface OutboxEntry {
   readonly participant: string
+  /** The event's key on `add`; read back, the row's key as stored (scoped for a federated row), which `settle` takes. */
   readonly eventKey: string
   readonly kind: string
   readonly severity: 'blocking' | 'failed' | 'ready' | 'info'
   readonly subject: { readonly kind: string; readonly id: string }
   /** The thread the event is about, or null: a mail goes only to someone who can still read it. */
   readonly thread: string | null
-  /** The installation the router named this person under when the event arrived, or null (asked without one). */
+  /**
+   * The installation the router named this person under when the event arrived, null for this one: with the id, who the
+   * row is for. A non-null installation is someone who lives there, mailed only at an address the owner gave for them.
+   */
   readonly installation: string | null
   readonly label: string | null
   readonly title: string
@@ -108,6 +112,17 @@ const toEntry = (row: typeof Row.Type): OutboxEntry => ({
   settledAt: row.settled_at,
 })
 
+/**
+ * The row key of one event for one person. The table's primary key is `(participant, event_key)` from M46, when a
+ * participant id named one local person; since the same id on another installation is another person (PR #82 review),
+ * a federated row keeps its installation in the key as well, so `alice` here and `alice` on installation B each get
+ * their own row for the same event instead of the second publish answering "already mailed". A local row's key is the
+ * event key unchanged, so every row written before this reads, settles and deduplicates exactly as it did; scoping the
+ * key rather than rebuilding the table keeps the change additive for an installation already running it.
+ */
+const storedKey = (installation: string | null, eventKey: string) =>
+  installation === null ? eventKey : JSON.stringify(['installation', installation, eventKey])
+
 const columns = 'participant, event_key, kind, severity, subject_kind, subject_id, thread, installation, label, title, state, reason, created_at, settled_at'
 
 /** Settled rows are kept this long so a late re-publish of the same event still finds its row and sends nothing. */
@@ -117,12 +132,16 @@ export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) =>
   const { sql } = input
   const atomically = <A, E>(effect: Effect.Effect<A, E>) => transaction(effect).pipe(Effect.provideService(SqlClient.SqlClient, sql))
   return {
-    /** Records one event for one person once; a second publish of the same event changes nothing and answers false. */
+    /**
+     * Records one event for one person once; a second publish of the same event changes nothing and answers false. A
+     * person is their id and installation together: `eventKey` is the event's own key, scoped here for a federated row,
+     * and an entry read back carries the key as stored, the one `settle` takes.
+     */
     add: (entry: Omit<OutboxEntry, 'createdAt' | 'settledAt' | 'reason'> & { readonly at: number; readonly reason?: string | null }) =>
       atomically(
         Effect.map(
           sql`INSERT INTO email_outbox (participant, event_key, kind, severity, subject_kind, subject_id, thread, installation, label, title, state, reason, created_at, settled_at)
-            VALUES (${entry.participant}, ${entry.eventKey}, ${entry.kind}, ${entry.severity}, ${entry.subject.kind}, ${entry.subject.id}, ${entry.thread}, ${entry.installation}, ${entry.label}, ${entry.title}, ${entry.state}, ${entry.reason ?? null}, ${entry.at}, ${entry.state === 'held' || entry.state === 'queued' ? null : entry.at})
+            VALUES (${entry.participant}, ${storedKey(entry.installation, entry.eventKey)}, ${entry.kind}, ${entry.severity}, ${entry.subject.kind}, ${entry.subject.id}, ${entry.thread}, ${entry.installation}, ${entry.label}, ${entry.title}, ${entry.state}, ${entry.reason ?? null}, ${entry.at}, ${entry.state === 'held' || entry.state === 'queued' ? null : entry.at})
             ON CONFLICT (participant, event_key) DO NOTHING RETURNING event_key`,
           rows => rows.length > 0,
         ),
@@ -131,15 +150,21 @@ export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) =>
       Effect.flatMap(sql`SELECT ${sql.literal(columns)} FROM email_outbox WHERE state = ${state} ORDER BY participant, created_at`, rows =>
         Effect.map(decodeRows(rows), decoded => decoded.map(toEntry)),
       ),
-    /** One person's mails the relay refused for good, newest first: what Settings › Notifications › Email lists. */
-    failedFor: (participant: string, limit: number) =>
+    /**
+     * One person's mails the relay refused for good, newest first: what Settings › Notifications › Email lists. The
+     * person is an id and an installation (null for this one), so `alice` from installation B never reads the refusals of
+     * the `alice` who lives here.
+     */
+    failedFor: (who: { readonly participant: string; readonly installation: string | null }, limit: number) =>
       Effect.flatMap(
-        sql`SELECT ${sql.literal(columns)} FROM email_outbox WHERE participant = ${participant} AND state = 'failed'
+        sql`SELECT ${sql.literal(columns)} FROM email_outbox WHERE participant = ${who.participant} AND installation IS ${who.installation} AND state = 'failed'
           ORDER BY settled_at DESC, created_at DESC LIMIT ${limit}`,
         rows => Effect.map(decodeRows(rows), decoded => decoded.map(toEntry)),
       ),
+    /** Settles rows by the keys `inState` read them with, for one person: their id and installation together. */
     settle: (input: {
       readonly participant: string
+      readonly installation: string | null
       readonly eventKeys: ReadonlyArray<string>
       readonly state: OutboxState
       readonly at: number
@@ -150,7 +175,7 @@ export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) =>
         : atomically(
             Effect.asVoid(
               sql`UPDATE email_outbox SET state = ${input.state}, settled_at = ${input.at}, reason = ${input.reason ?? null}
-                WHERE participant = ${input.participant} AND ${sql.in('event_key', input.eventKeys)}`,
+                WHERE participant = ${input.participant} AND installation IS ${input.installation} AND ${sql.in('event_key', input.eventKeys)}`,
             ),
           ),
     prune: (now: number) =>

@@ -1,5 +1,5 @@
 import type { ProfileConfig, UserProfileFile } from '@notrecode/runtime'
-import { PersonalFields as PersonalSettings } from '@notrecode/runtime-contracts/personal-fields'
+import { PersonalFields as PersonalSettings, type PersonalViewer } from '@notrecode/runtime-contracts/personal-fields'
 import type { ConfigChange, DiffEntry, EffectiveSetting, HistoryRow, LayerValue } from './contracts.ts'
 import type { ProfileDiffRow } from './profile-diff.ts'
 
@@ -12,11 +12,13 @@ import type { ProfileDiffRow } from './profile-diff.ts'
 const personalValue = PersonalSettings.value
 const personal = PersonalSettings.covers
 
+export type { PersonalViewer }
+
 /**
  * A profile's settings with other people's rows left out. A profile saved before M51 moved `inbox.email` to the
  * installation still holds the relay, everyone's address with it, under `plugins.builtin.inbox.config.email` (M56).
  */
-const profileConfig = <C extends ProfileConfig>(config: C, me: string): C => {
+const profileConfig = <C extends ProfileConfig>(config: C, me: PersonalViewer): C => {
   const builtin = config.plugins?.builtin
   if (builtin === undefined) return config
   const narrowed = Object.entries(builtin).reduce<typeof builtin>(
@@ -27,11 +29,12 @@ const profileConfig = <C extends ProfileConfig>(config: C, me: string): C => {
   return { ...config, plugins: { ...config.plugins, builtin: narrowed } }
 }
 
-const layers = (key: string, rows: ReadonlyArray<LayerValue>, me: string) => rows.map(layer => ({ ...layer, value: personalValue(key, layer.value, me) }))
+const layers = (key: string, rows: ReadonlyArray<LayerValue>, me: PersonalViewer) =>
+  rows.map(layer => ({ ...layer, value: personalValue(key, layer.value, me) }))
 
 /** The views a non-owner caller reads, each with other people's rows of a per-person setting left out. */
 export const PersonalFields = {
-  setting: (setting: EffectiveSetting, me: string): EffectiveSetting =>
+  setting: (setting: EffectiveSetting, me: PersonalViewer): EffectiveSetting =>
     personal(setting.key)
       ? {
           ...setting,
@@ -40,7 +43,7 @@ export const PersonalFields = {
           layers: layers(setting.key, setting.layers, me),
         }
       : setting,
-  diff: (entry: DiffEntry, me: string): DiffEntry =>
+  diff: (entry: DiffEntry, me: PersonalViewer): DiffEntry =>
     personal(entry.key)
       ? {
           ...entry,
@@ -49,7 +52,7 @@ export const PersonalFields = {
           layers: layers(entry.key, entry.layers, me),
         }
       : entry,
-  history: (row: HistoryRow, me: string): HistoryRow =>
+  history: (row: HistoryRow, me: PersonalViewer): HistoryRow =>
     personal(row.key)
       ? {
           ...row,
@@ -58,10 +61,10 @@ export const PersonalFields = {
           ...(row.current === undefined ? {} : { current: personalValue(row.key, row.current, me) }),
         }
       : row,
-  change: (change: ConfigChange, me: string): ConfigChange =>
+  change: (change: ConfigChange, me: PersonalViewer): ConfigChange =>
     personal(change.key) && change.value !== null ? { ...change, value: personalValue(change.key, change.value, me) } : change,
   /** A profile document, its embedded snapshots included: each one's settings narrowed alike (M56). */
-  profileDocument: <D extends UserProfileFile>(document: D, me: string): D => ({
+  profileDocument: <D extends UserProfileFile>(document: D, me: PersonalViewer): D => ({
     ...document,
     ...(document.config === undefined ? {} : { config: profileConfig(document.config, me) }),
     ...(document.imports === undefined
@@ -76,7 +79,7 @@ export const PersonalFields = {
         }),
   }),
   profileConfig,
-  profileDiff: (row: ProfileDiffRow, me: string): ProfileDiffRow =>
+  profileDiff: (row: ProfileDiffRow, me: PersonalViewer): ProfileDiffRow =>
     row.kind === 'setting' && personal(row.key)
       ? {
           ...row,
