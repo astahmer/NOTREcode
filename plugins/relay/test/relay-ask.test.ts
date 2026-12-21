@@ -352,7 +352,7 @@ describe('asking for a thread through the relay (M58)', () => {
   )
 
   it.live(
-    'a link that keeps asking and hanging up stops raising rows once ten requests started on the thread within its five minutes',
+    'a link that keeps asking and hanging up stops raising rows once ten requests started on one opening of it',
     () =>
       provided(
         Effect.gen(function* () {
@@ -569,6 +569,160 @@ describe('asking for a thread through the relay, the rest (M63)', () => {
             rows.some(row => /denied by/i.test(row.title)),
             'no row says a phone someone let in was denied',
           )
+        }),
+      ),
+    30_000,
+  )
+})
+
+/**
+ * M68 (M63's leftovers): the thread's request budget counts what a phone cannot mint (the requests one opening of the
+ * thread's link took), not time, which a stranger with fresh keys only has to wait out; and with no organization a
+ * person shared `manage` is not a manager, so the request reaches the installation's owners only (D152).
+ */
+describe('asking for a thread through the relay, the budget and who hears (M68)', () => {
+  it.live(
+    'a link that took ten requests nobody let in takes no more once their window passed: it closes until a manager opens it again',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          // A one-second request lifetime: the M58 count (requests started within one lifetime) empties after it.
+          const { kernel, thread } = yield* installation({ askTtl: '1 second' })
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+          // Each phone a fresh key, as any page mints one: no per-key limit holds them back.
+          yield* Effect.forEach(
+            Array.from({ length: 10 }, (_, index) => index),
+            index =>
+              Effect.gen(function* () {
+                const phone = yield* ask({ link, role: 'viewer', name: `Spam ${String(index)}` })
+                yield* waitingIn(kernel, thread.id, 1)
+                yield* Fiber.interrupt(phone.fiber)
+                yield* waitingIn(kernel, thread.id, 0)
+              }),
+            { discard: true },
+          )
+          const raised = (yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length
+          // Past the lifetime of every request above: a time window would let the next ten in and ring the bell again.
+          yield* Effect.sleep('1200 millis')
+          const eleventh = yield* ask({ link, role: 'viewer', name: 'Spam 10' })
+          assert.strictEqual(yield* refusalOf(eleventh.fiber), askRefusals.busy)
+          assert.strictEqual((yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length, raised, 'nothing more is raised')
+          assert.isUndefined((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, 'Share reads the link closed')
+
+          // A manager opening it again gives it a new budget: the next phone is raised.
+          const reopened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(reopened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          assert.strictEqual(waiting?.matchCode, phone.code)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'a phone let in does not spend the link: approved requests leave the budget whole',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+          // A room of twelve people asking from one shared link, each let in: none of them is a stranger's noise.
+          yield* Effect.forEach(
+            Array.from({ length: 12 }, (_, index) => index),
+            index =>
+              Effect.gen(function* () {
+                const phone = yield* ask({ link, role: 'viewer', name: `Guest ${String(index)}` })
+                const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+                const [row] = yield* needsAction(kernel, waiting?.id ?? '')
+                yield* kernel.invoke(inboxAct, { id: row?.id ?? '', eventId: row?.notification?.eventId ?? '', action: 'approve', confirm: true }).pipe(asRoot)
+                assert.strictEqual((yield* Fiber.join(phone.fiber)).thread, thread.id)
+              }),
+            { discard: true },
+          )
+          assert.strictEqual((yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink, opened.link ?? '', 'the link stays open')
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'every manager who heard of a request reads who answered it among the answered rows, and nothing still waiting or unanswered is there',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const sam: Invocation = { ...root, participant: { id: 'sam', kind: 'human' } }
+          yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(asRoot)
+          yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'sam', role: 'viewer' }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'sam', rights: ['read', 'manage'] }).pipe(asRoot)
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const link = Option.getOrThrow(ThreadLinks.parse(opened.link ?? ''))
+          const answeredRows = (as: Invocation) =>
+            kernel.invoke(inboxList, { status: 'all', view: 'answered' }).pipe(
+              withInvocation(as),
+              Effect.map(listed => listed.items),
+            )
+
+          // Sam lets one phone in; root turns the next away; a third still waits.
+          const cleo = yield* ask({ link, role: 'viewer', name: 'Cleo' })
+          const [first] = yield* waitingIn(kernel, thread.id, 1)
+          const [samRow] = yield* needsAction(kernel, first?.id ?? '', sam)
+          yield* kernel
+            .invoke(inboxAct, { id: samRow?.id ?? '', eventId: samRow?.notification?.eventId ?? '', action: 'approve', confirm: true })
+            .pipe(withInvocation(sam))
+          yield* Fiber.join(cleo.fiber)
+          const dan = yield* ask({ link, role: 'commenter', name: 'Dan' })
+          yield* waitingIn(kernel, thread.id, 1)
+          yield* kernel.invoke(invitesDeny, { code: dan.code }).pipe(asRoot)
+          assert.strictEqual(yield* refusalOf(dan.fiber), askRefusals.denied)
+          const eve = yield* ask({ link, role: 'viewer', name: 'Eve' })
+          yield* waitingIn(kernel, thread.id, 1)
+
+          for (const who of [root, sam]) {
+            const rows = yield* answeredRows(who)
+            assert.sameMembers(
+              rows.map(row => row.title.replace(/ · .*? · /u, ' · <words> · ')),
+              [
+                'Cleo asked to view “Quarterly launch plan” · <words> · approved by sam',
+                'Dan asked to comment on “Quarterly launch plan” · <words> · denied by root',
+              ],
+              `${who.participant.id} reads who answered each request`,
+            )
+            assert.isTrue(
+              rows.every(row => row.resolvedAt !== null && (row.notification?.actions ?? []).length === 0),
+              'an answered row is closed and offers nothing to decide',
+            )
+            assert.isFalse(
+              rows.some(row => row.title.includes(eve.code)),
+              'a request still waiting is not among them',
+            )
+          }
+          yield* Fiber.interrupt(eve.fiber)
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'with no organization, a person shared manage hears of no request: the installation owners decide (D152)',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread } = yield* installation()
+          const sam: Invocation = { ...root, participant: { id: 'sam', kind: 'human' } }
+          yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'sam', rights: ['read', 'manage'] }).pipe(asRoot)
+          const opened = yield* kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(asRoot)
+          const phone = yield* ask({ link: Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')), role: 'viewer', name: 'Cleo' })
+          const [waiting] = yield* waitingIn(kernel, thread.id, 1)
+          const id = waiting?.id ?? ''
+          assert.lengthOf(yield* needsAction(kernel, id), 1, 'the owner hears of it')
+          assert.lengthOf(yield* rowsAbout(kernel, id, sam), 0, 'membership is off, so manage grants no inviting and Sam hears nothing')
+          // Nor can Sam open the link: with membership off only an owner invites, so the two agree.
+          const refused = yield* Effect.flip(kernel.invoke(invitesAskLink, { thread: thread.id }).pipe(withInvocation(sam)))
+          assert.isString(refused.message)
+          yield* Fiber.interrupt(phone.fiber)
         }),
       ),
     30_000,

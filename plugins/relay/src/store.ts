@@ -160,11 +160,13 @@ const maxAsksPerThread = 3
 const maxAsks = 20
 
 /**
- * Requests one thread takes within one request lifetime (M58), whatever became of them. A phone that hangs up frees its
- * waiting slot at once, so without this count a link held by a stranger could ask and hang up in a loop, and each turn
- * would ring the sharer's bell, push and email again.
+ * Requests nobody let in that one opening of a thread's link takes (M58, per opening since M68, D163), whether they
+ * wait, hung up, ran out or were turned down. A phone that hangs up frees its waiting slot at once, so without this count
+ * a link held by a stranger could ask and hang up in a loop, and each turn would ring the sharer's bell, push and email
+ * again. It counts per opening, not per window of time: a key is free to mint and time is free to wait out, an opening
+ * only a manager gives. The request past it closes the link until a manager opens it again; phones let in spend none.
  */
-const maxAsksStartedPerThread = 10
+const maxAsksPerOpening = 10
 
 /** How long a decided or abandoned request is kept for the phone still reading it, before the next request sweeps it. */
 const askKeptMs = 60 * 60 * 1_000
@@ -199,6 +201,7 @@ const AskDbRow = Schema.Struct({
 })
 const decodeAsks = Schema.decodeUnknownEffect(Schema.Array(AskDbRow))
 const decodeOpeners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ opened_by: Schema.String })))
+const decodeOpenings = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ opened_by: Schema.String, opened_at: Schema.Number })))
 const decodeAskIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
 /** A pending request past its five minutes reads as expired, whether or not a sweep wrote it yet. */
@@ -759,8 +762,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
    * cannot tell, and the phone must not either), `known` when the phone's key is already one of this installation's live
    * relay devices (M63, D153: the per-phone limit counts devices, which only the installation mints, not keys, which any
    * page mints; and approving it again would replace that device), `busy` when this phone already waits on it, the thread holds
-   * `maxAsksPerThread` waiting phones, the installation `maxAsks`, or the thread took `maxAsksStartedPerThread` requests
-   * within the last request lifetime. With the request, who opened the thread.
+   * `maxAsksPerThread` waiting phones, the installation `maxAsks`, or this opening of its link already took
+   * `maxAsksPerOpening` requests nobody let in, which also closes the link (M68, D163). With the request, who opened the thread.
    */
   const createAsk = Effect.fn('relay ask create')(function* (options: {
     readonly thread: string
@@ -774,16 +777,22 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     return yield* transaction(
       Effect.gen(function* () {
         yield* sql`UPDATE relay_asks SET status = 'expired' WHERE status = 'pending' AND expires_at <= ${now}`
-        yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs}`
-        const opener = (yield* sql`SELECT opened_by FROM relay_ask_threads WHERE thread = ${options.thread}`.pipe(Effect.flatMap(decodeOpeners)))[0]
+        // A request nobody let in stays while its thread is open: it is what that opening spent (M68), and sweeping it
+        // after the hour would hand a stranger a new budget for the price of waiting.
+        yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs} AND (status = 'allowed' OR thread NOT IN (SELECT thread FROM relay_ask_threads))`
+        const opener = (yield* sql`SELECT opened_by, opened_at FROM relay_ask_threads WHERE thread = ${options.thread}`.pipe(Effect.flatMap(decodeOpenings)))[0]
         if (opener === undefined) return { _tag: 'Closed' } as const
         const known = yield* sql`SELECT id FROM relay_devices WHERE did = ${options.did} AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})`
         if (known.length > 0) return { _tag: 'Known' } as const
         const pending = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending'`.pipe(Effect.flatMap(decodeAsks))
         const onThread = pending.filter(row => row.thread === options.thread)
         if (onThread.some(row => row.did === options.did) || onThread.length >= maxAsksPerThread || pending.length >= maxAsks) return { _tag: 'Busy' } as const
-        const started = yield* sql`SELECT id FROM relay_asks WHERE thread = ${options.thread} AND created_at > ${now - options.ttlMs}`
-        if (started.length >= maxAsksStartedPerThread) return { _tag: 'Busy' } as const
+        const spent = yield* sql`SELECT id FROM relay_asks WHERE thread = ${options.thread} AND status != 'allowed' AND created_at >= ${opener.opened_at}`
+        if (spent.length >= maxAsksPerOpening) {
+          // Closed, so Share reads it closed and the manager's next Open gives the link a new budget.
+          yield* sql`DELETE FROM relay_ask_threads WHERE thread = ${options.thread}`
+          return { _tag: 'Busy' } as const
+        }
         const id = yield* randomId('ask_', 9)
         const expiresAt = now + options.ttlMs
         yield* sql`INSERT INTO relay_asks (id, thread, role, did, name, code, status, created_at, expires_at) VALUES (${id}, ${options.thread}, ${options.role}, ${options.did}, ${options.name}, ${options.code}, 'pending', ${now}, ${expiresAt})`
