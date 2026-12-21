@@ -1,4 +1,4 @@
-import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@notrecode/agent-loop/contracts'
+import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
 import { type Contribution, contribute, type EachContribution } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
@@ -297,6 +297,11 @@ export const remoteThreadRoutes = (options: {
         resource: call.thread,
         input: fields.value,
         writes,
+        ownAgents: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const listed = yield* OwnWork.of(kernel.invokeEncoded(agentsList.id, {})).pipe(Effect.mapError(failedWire(agentsList.id)))
+          return yield* asJson(listed)
+        }),
       })
       if (agentCall !== undefined) return agentCall
       if (threadKeyedOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, threadId: parsed.thread } }

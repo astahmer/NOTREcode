@@ -38,10 +38,12 @@ const presenceBuiltin = builtin({
 const scout = { id: 'scout', name: 'Scout', glyph: 'search', tone: 3, description: 'Finds what the thread needs.' }
 /** An agent of A that no message of the shared thread names: a share that only reads never learns it exists. */
 const keeper = { id: 'keeper', name: 'Keeper', glyph: 'lock', tone: 1, description: "Keeps A's own books." }
+/** An agent A turned off: its own `@` menu leaves it out, and a peer may neither see it offered nor run it (D134). */
+const retired = { id: 'retired', name: 'Retired', glyph: 'archive', tone: 2, description: 'Turned off on A.', enabled: false }
 
 const startShared = (operations: readonly [string, ...ReadonlyArray<string>]) =>
   Effect.gen(function* () {
-    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['found it'] }], builtins: [presenceBuiltin], agents: [scout, keeper] })
+    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['found it'] }], builtins: [presenceBuiltin], agents: [scout, keeper, retired] })
     const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['local'] }], builtins: [presenceBuiltin] })
     const alice = yield* a.participant('alice')
     const bob = yield* b.participant('bob')
@@ -227,6 +229,60 @@ describe("federation: another installation's agent, written to and followed by i
         const first = yield* Queue.take(moves).pipe(Effect.timeout('10 seconds'))
         assert.strictEqual(first.participant, participant, 'the follow binds to the identity bob asked for')
         assert.strictEqual(first.thread, shared.resource, 'the agent rests in the shared thread, read on A under its resource id')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+
+  it.live(
+    'A offers a co-editor only its agents that are on, and runs none that is off or that it never offered',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(coEditing)
+        const listed = yield* shared.b.kernel.invoke(agentsList, { thread: shared.resource }).pipe(as(shared.bob))
+        assert.isFalse(
+          listed.some(agent => agent.id === `retired@${shared.a.did}`),
+          "B's @ list leaves out the agent A turned off",
+        )
+        const roster = yield* shared.b.kernel
+          .invoke(peersCall, {
+            resource: shared.resource,
+            operation: 'peers.thread.read',
+            input: { thread: shared.resource, operation: 'agents.list', input: {} },
+          })
+          .pipe(as(shared.bob))
+        const ids = Array.isArray(roster) ? roster.map(row => (row as { readonly id?: unknown }).id) : []
+        assert.includeMembers(ids, ['default', 'scout', 'keeper'])
+        assert.notInclude(ids, 'retired', 'the roster A offers a co-editor, asked straight, has no agent that is off')
+
+        // Asked straight over peers.thread.act, past B's composer: the host refuses, and nothing runs on A.
+        const act = (agent: string) =>
+          shared.b.kernel
+            .invoke(peersCall, {
+              resource: shared.resource,
+              operation: 'peers.thread.act',
+              input: { thread: shared.resource, operation: 'agent.run', input: { threadId: shared.resource, agent } },
+            })
+            .pipe(as(shared.bob), Effect.flip)
+        for (const agent of ['retired', `retired@${shared.a.did}`, 'ghost']) {
+          const refused = yield* act(agent)
+          assert.match(JSON.stringify(refused), /offers/u, `${agent} is refused by the host`)
+        }
+        const viaComposer = yield* shared.b.kernel
+          .invoke(agentRun, { threadId: shared.resource, agent: `retired@${shared.a.did}` })
+          .pipe(as(shared.bob), Effect.flip)
+        assert.match(JSON.stringify(viaComposer), /offers/u, "B's own agent.run on the identity is refused by A")
+        const runs = yield* shared.a.kernel.invoke(messagesList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.isFalse(
+          runs.messages.some(message => message.author.kind === 'agent'),
+          'no agent ran on A',
+        )
+
+        // A chip already in a message still reads the agent's name: who it is is not the right to run it.
+        const chip = yield* shared.b.kernel.invoke(agentsList, { agents: [`retired@${shared.a.did}`] }).pipe(as(shared.bob))
+        assert.deepStrictEqual(
+          chip.filter(agent => agent.id.includes('@')).map(agent => agent.name),
+          ['Retired'],
+        )
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     60_000,
   )

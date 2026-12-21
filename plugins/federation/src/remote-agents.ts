@@ -110,19 +110,28 @@ export interface PreparedAgentCall {
 const denied = (operation: string, reason: string, hint: string) => new OperationDenied({ operationId: operation, reason, by: 'federation', hint })
 
 /**
+ * Whether the host offers an agent to a co-editor (D134): the ones its own `@` menu offers, so an agent the owner turned
+ * off (`enabled: false`) or one this machine cannot run (`available: false`) is neither listed to a peer nor run for one.
+ * Locally a turn that names a turned-off agent still runs; a peer has no such say over the host's roster.
+ */
+const offered = (agent: PeerAgent): boolean => agent.enabled !== false && agent.available !== false
+
+/**
  * The host's side of one call about its agents, after `prepared` checked that it hosts the thread (`thread` is its own
  * id) and decoded the input: `undefined` for any other operation. An identity of another installation is refused here:
  * a host answers for its own agents only, so a peer cannot make it vouch for, or run, anyone else's.
  */
-export const hostAgentCall = (options: {
+export const hostAgentCall = <R>(options: {
   readonly self: string
   readonly operation: string
   readonly thread: string
   readonly resource: string
   readonly input: Record<string, Json>
-  /** The caller's share writes in the thread (`messages.send`): it is offered the whole roster, not only the agents it names. */
+  /** The caller's share writes in the thread (`messages.send`): it is offered the roster, not only the agents it names. */
   readonly writes: boolean
-}): Effect.Effect<PreparedAgentCall | undefined, PeerError | InvokeError> =>
+  /** The host's own `agents.list` answer, read only for a run: the run must name an agent the roster offers. */
+  readonly ownAgents: Effect.Effect<Json, PeerError | InvokeError, R>
+}): Effect.Effect<PreparedAgentCall | undefined, PeerError | InvokeError, R> =>
   Effect.gen(function* () {
     const own = (id: string): string | undefined => {
       const peer = peerAgentOf(id)
@@ -132,12 +141,18 @@ export const hostAgentCall = (options: {
     }
     switch (options.operation) {
       case agentDirectoryOperation: {
-        // The roster is offered to write to, so a co-editor (the share sends in the thread) reads it whole. A share that
-        // only reads learns the agents it names and nothing more: a chip names one its thread already shows, never the
-        // host's other agents. Decided here, on the host: the caller's own composer check is not a guard.
-        if (options.writes) return { operation: options.operation, input: {}, answer: agentDirectoryAnswer }
+        // The roster is offered to write to, so a co-editor (the share sends in the thread) reads the agents the host
+        // offers (`offered`). A chip's read names its agents: any share that reads learns those and nothing more, even
+        // one turned off since, since the thread already shows its name, never the host's other agents. Decided here, on
+        // the host: the caller's own composer check is not a guard.
         const asked = options.input['agents']
-        const named = new Set((Array.isArray(asked) ? asked : []).flatMap(id => (typeof id === 'string' ? [own(id)] : [])))
+        if (!Array.isArray(asked))
+          return {
+            operation: options.operation,
+            input: {},
+            answer: json => (options.writes ? agentDirectoryAnswer(Option.getOrElse(decodePeerAgents(json), () => []).filter(offered)) : []),
+          }
+        const named = new Set(asked.flatMap(id => (typeof id === 'string' ? [own(id)] : [])))
         return {
           operation: options.operation,
           input: {},
@@ -168,6 +183,16 @@ export const hostAgentCall = (options: {
             options.operation,
             "a peer runs this installation's own agents on the shared thread, named by handle or identity",
             'name one of the agents agents.list answers for the shared thread',
+          )
+        // Only an agent the roster offers runs for a peer (D134): one turned off here, or one this installation never
+        // had, is refused before any turn starts, whatever the peer's own page offered. An agent an external CLI runtime
+        // serves runs when listed: the owner chose to keep it on.
+        const roster = Option.getOrElse(decodePeerAgents(yield* options.ownAgents), () => [])
+        if (!roster.some(agent => agent.id === named && offered(agent)))
+          return yield* denied(
+            options.operation,
+            `agent ${named} is not one this installation offers to co-editors of the shared thread: it is turned off here, or there is no such agent`,
+            'name one of the agents agents.list answers for the shared thread; the owner turns an agent on in their Agents panel',
           )
         // The agent and the message only: the model, account, route and spend are the host's, never the caller's.
         const message = options.input['message']

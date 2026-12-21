@@ -52,6 +52,8 @@ export interface AgentInstallationOptions {
     readonly glyph?: string
     readonly tone?: number
     readonly description?: string
+    /** `false`: turned off on its installation (the `@` menu leaves it out; a peer may not run it, D134). */
+    readonly enabled?: boolean
   }>
 }
 
