@@ -80,6 +80,8 @@ export interface PolledMessage {
   readonly human: boolean
   readonly authorId: string
   readonly authorName: string
+  /** The author's avatar hash, when they set one (M57): the server fetches the picture for a guest's profile. */
+  readonly authorAvatar?: string
   readonly text: string
 }
 

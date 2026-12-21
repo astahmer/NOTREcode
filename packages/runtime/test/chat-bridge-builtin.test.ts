@@ -43,3 +43,38 @@ describe('the chat bridge built-in', () => {
     }).pipe(Effect.provide(platform)),
   )
 })
+
+/**
+ * Multiplayer M57: on Slack the listener `notre serve` starts is the one that hands deliveries to the bridge. With the
+ * secrets missing at boot it starts as the unconfigured adapter's, which listens to nothing, so a delivery signed once
+ * the secrets are stored is acknowledged and never read: the repair has to say to restart, as Discord's does.
+ */
+describe('the chat bridge built-in on Slack', () => {
+  it('describes itself for either platform, since Settings and the reference show it on a Slack install too', async () => {
+    // Loaded here, after the runtime: the built-in module is part of the runtime's own import cycle.
+    const { chatBridgeBuiltin } = await import('../src/chat-bridge-builtin.ts')
+    const description = chatBridgeBuiltin().description
+    assert.notInclude(description, 'into a Discord thread')
+    assert.include(description, 'Discord or Slack')
+  })
+
+  it.live('says to restart notre serve after storing the Slack secrets', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: {
+          builtin: {
+            'secret-stores': { config: { writeTo: 'file' } },
+            // A closed local port: nothing here may reach Slack.
+            'chat-bridge': { enabled: true, config: { platform: 'slack', slackChannel: 'C0NOTRE', slackApi: 'http://127.0.0.1:9' } },
+          },
+        },
+      })
+      const profile: ProfileOptions = { project: dirs.project, pluginLoad: 'off' }
+      const status = yield* session({ home: dirs.home, profile, use: Effect.flatMap(Kernel, kernel => kernel.invoke(chatBridgeStatus, {})) })
+      assert.strictEqual(status.connection.state, 'unconfigured')
+      assert.include(status.connection.problem ?? '', 'SLACK_BOT_TOKEN')
+      assert.include(status.connection.hint ?? '', 'restart `notre serve`')
+    }).pipe(Effect.provide(platform)),
+  )
+})

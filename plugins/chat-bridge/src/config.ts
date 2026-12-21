@@ -7,8 +7,46 @@ const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
 ).annotate({ format: secretReferenceFormat, [settingKindKey]: 'secret' })
 const DiscordId = Schema.String.check(Schema.isPattern(/^\d{5,25}$/u, { message: 'a Discord id is its digits, copied with Developer Mode on' }))
+/** A Slack member, channel or workspace id (M57): an uppercase letter then uppercase letters and digits, as Copy ID gives. */
+const SlackId = Schema.String.check(
+  Schema.isPattern(/^[UWCGT][A-Z0-9]{2,24}$/u, { message: 'a Slack id is the one Copy member ID or Copy channel ID gives, e.g. U0123ABCD' }),
+)
+/** A person or channel on whichever platform the bridge runs: a Discord snowflake or a Slack id. */
+const ChatId = Schema.Union([DiscordId, SlackId])
+const HttpRoot = (what: string) => Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: `${what} is an http(s) address` }))
 
 export const ChatBridgeConfig = Schema.Struct({
+  platform: Schema.optionalKey(
+    Schema.Literals(['discord', 'slack']).annotate({
+      description:
+        'The chat platform mirrors open on: `discord` (a thread in chat-bridge.discordChannel) or `slack` (a thread under a post in chat-bridge.slackChannel, heard through the Events API at /chat-bridge/events/slack). One platform per installation; proposed (D140).',
+      default: 'discord',
+    }),
+  ),
+  slackToken: Schema.optionalKey(
+    SecretRef.annotate({
+      description: 'The Slack app’s bot token (xoxb-…), as a secret reference: store it with `notre secrets set SLACK_BOT_TOKEN`.',
+      default: 'secret:SLACK_BOT_TOKEN',
+    }),
+  ),
+  slackSigningSecret: Schema.optionalKey(
+    SecretRef.annotate({
+      description: 'The Slack app’s signing secret, which proves each event came from Slack: store it with `notre secrets set SLACK_SIGNING_SECRET`.',
+      default: 'secret:SLACK_SIGNING_SECRET',
+    }),
+  ),
+  slackChannel: Schema.optionalKey(SlackId.annotate({ description: 'The Slack channel id each mirror opens its thread in (the bot must be a member).' })),
+  slackTeam: Schema.optionalKey(
+    SlackId.annotate({ description: 'The Slack workspace (team) id; events from any other workspace are dropped. Defaults to the bot token’s own workspace.' }),
+  ),
+  slackApi: Schema.optionalKey(
+    HttpRoot('a Slack Web API root').annotate({ description: 'The Slack Web API root, for a local fixture; defaults to https://slack.com/api.' }),
+  ),
+  discordCdn: Schema.optionalKey(
+    HttpRoot('a Discord CDN root').annotate({
+      description: 'Where Discord guests’ pictures are read from, for a local fixture; defaults to https://cdn.discordapp.com.',
+    }),
+  ),
   discordToken: Schema.optionalKey(
     SecretRef.annotate({
       description: 'The Discord bot token, as a secret reference: store it with `notre secrets set DISCORD_BOT_TOKEN`.',
@@ -60,15 +98,15 @@ export const ChatBridgeConfig = Schema.Struct({
     }),
   ),
   prompters: Schema.optionalKey(
-    Schema.Union([Schema.Literals(['owner', 'all']), Schema.Array(DiscordId)]).annotate({
+    Schema.Union([Schema.Literals(['owner', 'all']), Schema.Array(ChatId)]).annotate({
       description:
-        'Who may start a turn from a mirrored Discord thread and set its model, effort and profile with /model, /effort and /profile: `owner` (the Discord account that owns the bot), `all`, or a list of Discord user ids. Everyone else’s messages stay plain messages.',
+        'Who may start a turn from a mirrored chat thread and set its model, effort and profile with /model, /effort and /profile: `owner` (the Discord account that owns the bot; Slack cannot tell, so name yourself there), `all`, or a list of Discord user ids or Slack member ids. Everyone else’s messages stay plain messages.',
       default: 'owner',
     }),
   ),
   profile: Schema.optionalKey(
     Schema.NonEmptyString.annotate({
-      description: 'The agent profile for Discord turns when a mirror does not select one with /profile.',
+      description: 'The agent profile for chat turns when a mirror does not select one with /profile.',
       default: discordReplyProfile.id,
     }),
   ),
@@ -79,8 +117,8 @@ export const ChatBridgeConfig = Schema.Struct({
     }),
   ),
   promptChannels: Schema.optionalKey(
-    Schema.Union([Schema.Literal('all'), Schema.Array(DiscordId)]).annotate({
-      description: 'Which channels’ mirrors may start turns: `all` bound ones, or a list of Discord channel ids.',
+    Schema.Union([Schema.Literal('all'), Schema.Array(ChatId)]).annotate({
+      description: 'Which channels’ mirrors may start turns: `all` bound ones, or a list of Discord or Slack channel ids.',
       default: 'all',
     }),
   ),
@@ -90,3 +128,7 @@ export type ChatBridgeConfig = typeof ChatBridgeConfig.Type
 /** What `chatBridge.status` and `chatBridge.bind` say until both ids are set. */
 export const unconfiguredHint =
   'Set the Discord server and channel: `notre config set chat-bridge.discordGuild <server id>` and `notre config set chat-bridge.discordChannel <channel id>`, then `notre secrets set DISCORD_BOT_TOKEN`.'
+
+/** What `chatBridge.status` and `chatBridge.bind` say on Slack until the channel is set (M57). */
+export const slackUnconfiguredHint =
+  'Set the Slack channel: `notre config set chat-bridge.slackChannel <channel id>`, then `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`, and point the Slack app’s Event Subscriptions Request URL at https://<this server>/chat-bridge/events/slack.'

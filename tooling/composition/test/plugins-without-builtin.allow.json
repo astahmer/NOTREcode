@@ -9,6 +9,7 @@
     "plugins/cache",
     "plugins/chat-bridge",
     "plugins/chat-discord",
+    "plugins/chat-slack",
     "plugins/cli-chat",
     "plugins/cli-headless",
     "plugins/compositions",

@@ -74,6 +74,29 @@ export interface ChatInbound {
    * offline (M50, D127 PROPOSED): no binding here knows it yet, so the bridge adopts it. `url` is the thread's link.
    */
   readonly moved?: { readonly url: string } | undefined
+  /**
+   * Which picture the author wears on the platform now (M57, D140 PROPOSED): an opaque key that changes when the picture
+   * does (Discord's avatar hash, Slack's image address). The bridge hands it back to `ChatAdapter.avatar` for the bytes
+   * and stores it once the guest's profile took them, so a picture is fetched once, not per post. Absent when the author
+   * has no picture of their own or the platform did not say.
+   */
+  readonly authorAvatar?: string | undefined
+}
+
+/**
+ * One HTTP delivery a platform pushed to this server (Slack's Events API, M57): the raw body, because its signature
+ * covers the exact bytes, and the headers, lower-cased.
+ */
+export interface ChatDelivery {
+  readonly headers: Readonly<Record<string, string>>
+  readonly body: string
+}
+
+/** What the server answers a delivery with: a status and a body (a handshake's challenge, or a one-line reason). */
+export interface ChatDeliveryAnswer {
+  readonly status: number
+  readonly body: string
+  readonly contentType: 'application/json' | 'text/plain'
 }
 
 /** A slash command the platform could carry: each sets one part of the thread's route for the next turns. */
@@ -184,6 +207,18 @@ export interface ChatAdapter {
   readonly owners: Effect.Effect<ReadonlyArray<string>>
   /** Make this server the one that listens, whichever held the bot; `previous` names the server that did. */
   readonly takeover: Effect.Effect<{ readonly previous: string | null }, ChatAdapterFailed>
+  /**
+   * The bytes of the picture `ChatInbound.authorAvatar` names, read from the platform's own image host (M57): what the
+   * bridge stores on a guest's profile, since profiles never hold an address. Undefined when there is none to read.
+   * Optional, so an adapter built before it leaves guests with their initials.
+   */
+  readonly avatar?: (input: { readonly user: string; readonly key: string }) => Effect.Effect<Uint8Array | undefined, ChatAdapterFailed>
+  /**
+   * A platform that pushes events to this server over HTTP instead of a socket (Slack's Events API, M57): check the
+   * delivery's signature, answer the handshake, and hand each person's message to the running listener. Absent for a
+   * platform that is read over a socket or a relay.
+   */
+  readonly receive?: (delivery: ChatDelivery) => Effect.Effect<ChatDeliveryAnswer>
 }
 
 /** An adapter for an installation that enabled the bridge without configuring a platform: every call says how to. */
@@ -316,6 +351,8 @@ export const ChatThreadState = Schema.Struct({
    * thread. A card offers the switch only then, and shows the setting as plain text otherwise.
    */
   guestsSwitch: Schema.optionalKey(Schema.Boolean),
+  /** The platform the thread is mirrored on (`discord`, `slack`; M57), so a card names its guests by it. */
+  platform: Schema.optionalKey(Schema.String),
 })
 
 export const chatBridgeThread = defineOperation({
@@ -638,6 +675,24 @@ export const chatBridgeTakeover = defineOperation({
 })
 
 /**
+ * One HTTP delivery a chat platform pushed (Slack's Events API, M57): `POST /chat-bridge/events/<platform>` hands its raw
+ * body and headers here, and the adapter checks the platform's signature before anything else reads it. Internal: only
+ * the server's route calls it.
+ */
+export const chatBridgeEvents = defineOperation({
+  id: 'chatBridge.events',
+  kind: 'mutation',
+  description:
+    'Internal: one HTTP delivery a chat platform pushed to `POST /chat-bridge/events/<platform>` (Slack’s Events API). Its signature is checked with the platform’s signing secret before anything is read; a message in a mirrored thread is then handled like one read from Discord. Runs only when the platform delivered.',
+  input: Schema.Struct({
+    platform: Schema.NonEmptyString,
+    headers: Schema.Record(Schema.String, Schema.String),
+    body: Schema.String,
+  }),
+  output: Schema.Struct({ status: Schema.Int, body: Schema.String, contentType: Schema.Literals(['application/json', 'text/plain']) }),
+})
+
+/**
  * The listener: hold the chat platform connection and add people's replies to their mirrored threads until interrupted.
  * Internal: `notre serve` runs it, so a one-shot CLI call never opens a second connection.
  */
@@ -671,6 +726,7 @@ export const operations = [
   chatBridgeLinksVerdict,
   chatBridgeLinksPlan,
   chatBridgeGuests,
+  chatBridgeEvents,
   chatBridgeServe,
 ] as const
 

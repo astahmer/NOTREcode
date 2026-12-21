@@ -1,0 +1,17 @@
+{
+  "name": "@notrecode/chat-slack-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./fake-slack": "./fake-slack.ts"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chat-slack": "workspace:*",
+    "effect": "catalog:"
+  }
+}

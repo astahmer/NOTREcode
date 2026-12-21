@@ -14,6 +14,8 @@ const RelayInbound = Schema.Struct({
   guild: Schema.String,
   authorId: Schema.String,
   authorName: Schema.String,
+  /** The author's avatar hash (M57). Optional and extra, so either side built before it decodes the message as before. */
+  authorAvatar: Schema.optionalKey(Schema.String),
   text: Schema.String,
   /**
    * Set while the place is a conversation failover handed to this server (M50, D127 PROPOSED): the server that held it

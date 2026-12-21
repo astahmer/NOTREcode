@@ -3,6 +3,7 @@ import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, Subscripti
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
+import { DiscordAuthor } from './message.ts'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
 import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from './relay.ts'
 import type { WatchedPlace } from './relay-wire.ts'
@@ -40,6 +41,8 @@ export interface DiscordAdapterOptions {
   readonly relay?: RelayTransport | undefined
   /** Defaults to Discord's REST root. */
   readonly baseUrl?: string | undefined
+  /** Where avatars are fetched from (M57); defaults to Discord's CDN, a test hands in its fake. */
+  readonly cdn?: string | undefined
   /** The channel the single-listener lock lives in; defaults to `channelId`. */
   readonly lockChannelId?: string | undefined
   /** This NOTREcode server, as the single-listener lock names it. */
@@ -54,6 +57,11 @@ const defaultLease = { ttlMs: 90_000, renewMs: 30_000 }
 const standbyHint = 'Stop that server, or run `notre chat-bridge takeover` on this one (a person runs it) to listen from here.'
 
 const relayDefaults = { pullIntervalMs: 2_000, socketRetryMs: 5 * 60_000 }
+
+const discordCdn = 'https://cdn.discordapp.com'
+
+/** The largest picture read: a 64-pixel PNG is a few KiB, so anything past this is not one. */
+const maxAvatarBytes = 262_144
 
 /**
  * Discord as a chat-bridge platform: a mirror is a public thread in the configured channel, a post is one message with
@@ -258,6 +266,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           guild: message.guildId,
           authorId: message.authorId,
           authorName: message.authorName,
+          ...(message.authorAvatar === undefined ? {} : { authorAvatar: message.authorAvatar }),
           text: message.content,
         }),
     }).pipe(Effect.catchTag('DiscordGatewayRefused', refused))
@@ -347,6 +356,21 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       // A routed server needs no lock: the relay sends each event to one server, so two never answer one message.
       const held = options.relay?.routed === undefined ? guarded(listener) : listener
       return Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(Effect.andThen(held.pipe(Effect.forkScoped, Effect.asVoid)))
+    },
+    // A guest's picture for their profile (M57): the 64-pixel PNG the CDN renders from the avatar hash. Only an id and a
+    // hash in Discord's own shapes build a path, so nothing a poster typed can steer the fetch elsewhere.
+    avatar: input => {
+      const hash = DiscordAuthor.avatarKeyOf({ avatar: input.key })
+      if (hash === undefined || !/^\d{1,25}$/.test(input.user)) return Effect.succeed(undefined)
+      return http.get(`${options.cdn ?? discordCdn}/avatars/${input.user}/${hash}.png?size=64`).pipe(
+        Effect.flatMap(response => (response.status === 200 ? response.arrayBuffer : Effect.succeed(undefined))),
+        Effect.map(buffer => (buffer === undefined || buffer.byteLength > maxAvatarBytes ? undefined : new Uint8Array(buffer))),
+        Effect.timeout('10 seconds'),
+        Effect.mapError(
+          cause =>
+            new ChatAdapterFailed({ message: `the Discord avatar could not be read: ${String(cause)}`, hint: 'The bridge tries again on the next post.' }),
+        ),
+      )
     },
     channels: rest.channels.pipe(Effect.mapError(failed)),
     admitGuild: guild => admit(guild).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' }))),

@@ -1630,6 +1630,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../plugins/chat-discord
+      '@notrecode/chat-slack':
+        specifier: workspace:*
+        version: link:../../plugins/chat-slack
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../plugins/comments
@@ -3820,6 +3823,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -3841,6 +3847,12 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:..
+      '@notrecode/chat-slack':
+        specifier: workspace:*
+        version: link:../../chat-slack
+      '@notrecode/chat-slack-test':
+        specifier: workspace:*
+        version: link:../../chat-slack/test
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -3862,6 +3874,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -3887,6 +3902,33 @@ importers:
         specifier: workspace:*
         version: link:../../chat-bridge
       '@notrecode/chat-discord':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/chat-slack:
+    dependencies:
+      '@notrecode/chat-bridge':
+        specifier: workspace:*
+        version: link:../chat-bridge
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/chat-slack/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/chat-bridge':
+        specifier: workspace:*
+        version: link:../../chat-bridge
+      '@notrecode/chat-slack':
         specifier: workspace:*
         version: link:..
       effect:
