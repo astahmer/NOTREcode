@@ -136,10 +136,11 @@ team profile on, and `notre sharing stop` goes back to solo while nothing is sha
 
 1. **Shared threads.** Several people and agents work in the same thread live, with per-thread permissions for who may
    read, comment, queue, steer or approve. Presence shows who is watching, and one person can lead while the others
-   follow across threads.
+   follow across threads. Two installations can co-edit one shared thread's composer.
 2. **Invites, join links and access requests.** Invite a guest to one thread or share a join link for a team. Someone
    signed out on a thread link can ask to View, Comment or get Full access. The owner grants what was asked or less, and
-   Share lists who has access, each with Remove. A viewer from outside the team reads that one thread and nothing else.
+   Share lists who has access, each with Remove. A viewer from outside the team reads that one thread and nothing else, and a phone paired through the relay can be
+   one invitation's guest.
 3. **Comments for people, not the agent.** Discuss any message, diff line or tool call, with replies, Resolve,
    @mentions that reach the inbox, and a commenter role that never feeds the agent.
 4. **Faces and names.** People appear as round faces with their profile picture. Each agent has one identity
@@ -148,15 +149,15 @@ team profile on, and `notre sharing stop` goes back to solo while nothing is sha
 5. **Teams.** A signed roster of installations on one repository, with a shared feed, and commits that name the thread
    they came from. One person can be in several teams and switch between them; "Join with a code" in the palette joins.
 6. **Notifications that reach you.** Per-device push (phones that installed the web app too), quiet hours and rules
-   per device, and an opt-in email channel.
+   per device, and an opt-in email channel set up in Settings, with a test send.
 7. **Chat bridges.** A Discord thread can talk to a notrecode thread, its posters admitted as guests when the owner
-   turns it on, and several servers can share one bot.
+   turns it on from the thread or Settings, under their Discord names, and several servers can share one bot.
 8. **Every action is attributed.** Agents, subagents and automations keep the person who started them at the root of
    every call.
 
 Partial: the Discord bridge is proven against a fake Discord only, and co-editing is proven with an emulated phone
-keyboard. Not built: merging edits made offline, chat platforms beyond Discord, federated co-editing, and relay
-browser invitations.
+keyboard. Not built: merging edits made offline, chat platforms beyond Discord, and push to a phone paired through the
+relay.
 [plans/work/multiplayer-overview.md](plans/work/multiplayer-overview.md) says what is done and what is left.
 
 ## Not built yet
