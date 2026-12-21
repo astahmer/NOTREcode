@@ -292,10 +292,11 @@ describe('multiplayer.exposure', () => {
         assert.deepInclude(grant, { thread: 't2', title: 'Design', audience: 'Kim', role: 'read', expiresAt: later, sharedByName: 'Sam' })
         const page = inventory.rows.find(row => row.kind === 'public-page')
         assert.deepInclude(page, { audience: 'Anyone with the link and passphrase', role: 'view (live)', lastOpenedAt: null })
-        // No tunnel row: Sam's grant does not reach `tunnel.*`, and the project rules are the owner's to list.
-        assert.notInclude(
+        // No tunnel row: Sam's grant does not reach `tunnel.*`. Members here has no project rules: Sam reads that they are
+        // unknown, the same answer the owner gets (M56), never an empty list that says nothing is shared by rule.
+        assert.deepStrictEqual(
           inventory.unavailable.map(entry => entry.source),
-          'rules',
+          ['rules'],
         )
       }),
     ),
@@ -410,6 +411,41 @@ describe('multiplayer.exposure', () => {
           inventory.unavailable.map(entry => entry.source),
           'rules',
         )
+      }),
+    ),
+  )
+
+  it.effect('a member sees the project rules they set and never anyone else’s, as the rest of the list (M56)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // members answers the rules of the caller's organizations: Sam's and the owner's alike.
+        const rules = {
+          rules: [
+            { org: 'acme', project: 'p1', role: 'viewer', setBy: 'root', setAt: 80 },
+            { org: 'acme', project: 'p2', role: 'commenter', setBy: 'sam', setAt: 90 },
+          ],
+        }
+        const { kernel } = yield* scene(null, null, { rules })
+        const asMember = yield* kernel.invoke(multiplayerExposure, {}).pipe(asSam)
+        assert.deepStrictEqual(
+          asMember.rows.filter(row => row.kind === 'rule').map(row => `${row.id} ${row.sharedBy ?? '-'} ${row.sharedByName ?? '-'}`),
+          ['p2 sam Sam'],
+        )
+        assert.notInclude(
+          asMember.unavailable.map(entry => entry.source),
+          'rules',
+        )
+        const asOwner = yield* kernel.invoke(multiplayerExposure, {}).pipe(asRoot)
+        assert.deepStrictEqual(
+          asOwner.rows
+            .filter(row => row.kind === 'rule')
+            .map(row => row.id)
+            .toSorted(),
+          ['p1', 'p2'],
+        )
+        // One thread's rows never carry a rule: a rule shares new threads of a project, not this one.
+        const narrowed = yield* kernel.invoke(multiplayerExposure, { thread: 't2' }).pipe(asSam)
+        assert.isFalse(narrowed.rows.some(row => row.kind === 'rule'))
       }),
     ),
   )

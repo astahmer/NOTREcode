@@ -545,7 +545,8 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
         .attr('data-exposure-id', row.id)
         .children(
           h.span.class(classes(styles.cell, styles.kind)).children(kindLabel[row.kind]),
-          cell('Thread', row.title ?? row.thread ?? '—'),
+          // A rule shares no one thread but every new thread of a project (M56): its place is that project.
+          row.kind === 'rule' ? cell('Project', row.id) : cell('Thread', row.title ?? row.thread ?? '—'),
           personCell('Shared by', row.sharedByName ?? row.sharedBy ?? '—', peopleOf(row).sharedBy, 'shared-by'),
           personCell('Audience', row.audience, peopleOf(row).audience, 'audience'),
           cell('Role', row.role),
@@ -569,7 +570,7 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
       .class(classes(styles.exposureRow, styles.headRow))
       .attr('aria-hidden', 'true')
       .children(
-        ...['Kind', 'Thread', 'Shared by', 'Audience', 'Role', 'Created', 'Expires', 'Opened'].map(name => h.span.class(styles.cell).children(name)),
+        ...['Kind', 'Thread or project', 'Shared by', 'Audience', 'Role', 'Created', 'Expires', 'Opened'].map(name => h.span.class(styles.cell).children(name)),
         h.span.children(''),
       )
     const allCount = revocable(rows).length

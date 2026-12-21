@@ -168,6 +168,19 @@ describe('sharing: solo by default', () => {
     }),
   )
 
+  it.live('an installation that switched multiplayer on by hand keeps it on, whatever profile it runs (M56)', () =>
+    Effect.gen(function* () {
+      // Multiplayer comes with the team profile and stays off in a solo one; an explicit switch from before M56 wins.
+      for (const config of [
+        { plugins: { builtin: { multiplayer: { enabled: true } } } },
+        { sharing: true, profile: { default: 'minimal' }, plugins: { builtin: { multiplayer: { enabled: true } } } },
+        { sharing: true, profile: { default: 'team' }, plugins: { builtin: { multiplayer: { enabled: true } } } },
+      ])
+        assert.include(yield* loadedOn({ config }), 'multiplayer', JSON.stringify(config))
+      assert.notInclude(yield* loadedOn({ config: { sharing: true, profile: { default: 'minimal' } } }), 'multiplayer', 'a solo profile leaves it off')
+    }),
+  )
+
   it.live(
     'sharingHolds names every people row and every other person’s token: what switching back to solo would strand',
     () =>

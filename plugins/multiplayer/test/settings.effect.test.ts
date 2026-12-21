@@ -151,6 +151,23 @@ describe('Settings › Multiplayer', () => {
     }),
   )
 
+  // M56: public pages and project rules are rows like the others. A rule shares no one thread but every new thread of a
+  // project, so its place reads as that project, never as an empty thread.
+  it.effect('a public page names its thread and a project rule its project, each with its Revoke or Remove', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      const page = row({ kind: 'public-page', id: 'sl_1', role: 'view (live)' })
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [page, rule] } }))
+      s.expect(Locator.attr('data-exposure-id', 'sl_1')).toHaveText(/Public page.*Thread:.*Release notes.*Ada.*Anyone with the link.*view \(live\).*in 1d/)
+      s.expect(Locator.attr('data-exposure-revoke', 'public-page/sl_1')).toHaveText('Revoke')
+      s.expect(Locator.attr('data-exposure-id', 'p_app')).toHaveText(/Project rule.*Project:.*p_app.*Ada.*Organization acme.*member.*never/)
+      s.expect(Locator.attr('data-exposure-id', 'p_app')).toHaveText(/^(?!.*Thread:)/)
+      s.click(Locator.attr('data-exposure-revoke', 'rule/p_app'))
+      s.expectHas(AskRevoke.make({ target: { kind: 'rule', id: 'p_app', thread: null, org: 'acme', label: 'project p_app (Organization acme)' } }))
+      s.resolve(AskRevoke, MultiplayerMessage.Cancelled())
+    }),
+  )
+
   it.effect('Revoke asks first, then revokes the row through multiplayer.revoke and reads again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
