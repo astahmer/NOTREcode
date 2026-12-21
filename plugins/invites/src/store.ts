@@ -65,6 +65,18 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // PR #82 review: the live lists (everyone's for the installation owner, one sharer's own, the named people still
+    // waiting) read the whole table without these; each index serves one of them in its order. Additive only.
+    id: '005-invites-index-pr82',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`CREATE INDEX IF NOT EXISTS invites_live ON invites (revoked_at, created_at)`
+        yield* sql`CREATE INDEX IF NOT EXISTS invites_live_by ON invites (created_by, revoked_at, created_at)`
+        yield* sql`CREATE INDEX IF NOT EXISTS invites_live_target ON invites (target, revoked_at, created_at)`
+      }),
+    ),
+  },
 ]
 
 const RawInvite = Schema.Struct({

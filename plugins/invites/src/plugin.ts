@@ -351,6 +351,9 @@ const encodeBase32 = (bytes: Uint8Array, length: number): string => {
 }
 
 const prefixOf = (id: string) => `guest:${id}`
+/** The most prefixes `web.guestSessions` and ids `participants.resolve` take per call: a longer list reads in pages. */
+const sessionsPage = 500
+const resolvePage = 200
 const decodeThreadTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
 const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
@@ -779,6 +782,32 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return yield* storage(`${input.cause.message}; the cleanup did not finish: ${problems.join('; ')}`)
         })
 
+      /**
+       * The browsers that joined each of these invitations, in one `web.guestSessions` call (PR #82 review: one call per
+       * row made a list of 500 invitations 500 kernel calls). A session's participant id `guest:<inv>:<n>` names its row.
+       */
+      const guestSessionsOf = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const byId = new Map<string, Array<GuestSession>>()
+          const unique = [...new Set(ids)]
+          const kernel = yield* Kernel
+          for (let start = 0; start < unique.length; start += sessionsPage) {
+            const output = yield* kernel.invokeEncoded('web.guestSessions', { prefixes: unique.slice(start, start + sessionsPage).map(prefixOf) }).pipe(
+              Effect.map(Option.some),
+              Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+            )
+            if (Option.isNone(output)) return byId
+            const decoded = decodeGuestSessions(output.value)
+            if (Option.isNone(decoded)) return yield* storage('web.guestSessions returned an unexpected answer')
+            for (const session of decoded.value.sessions) {
+              const id = inviteOfPattern(session.participant.id)
+              if (id !== undefined) byId.set(id, [...(byId.get(id) ?? []), session])
+            }
+          }
+
+          return byId
+        })
+
       const guestSessions = (id: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -825,19 +854,24 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           `Wait until it expires, or reset the invitation (\`notre invites reset ${row.id} --yes\`) and pair the phone with the new one.`,
         )
 
+      /** Names for these participants, a page of 200 per `participants.resolve` call (its cap), so a whole list is one call or a few. */
       const namesOf = (ids: ReadonlyArray<string>) =>
         Effect.gen(function* () {
-          if (ids.length === 0) return new Map<string, string>()
+          const unique = [...new Set(ids)]
+          const names = new Map<string, string>()
           const kernel = yield* Kernel
-          const output = yield* kernel.invokeEncoded('participants.resolve', { ids }).pipe(
-            Effect.map(Option.some),
-            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
-          )
-          if (Option.isNone(output)) return new Map<string, string>()
-          const decoded = decodeProfiles(output.value)
-          if (Option.isNone(decoded)) return yield* storage('participants.resolve returned an unexpected answer')
+          for (let start = 0; start < unique.length; start += resolvePage) {
+            const output = yield* kernel.invokeEncoded('participants.resolve', { ids: unique.slice(start, start + resolvePage) }).pipe(
+              Effect.map(Option.some),
+              Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+            )
+            if (Option.isNone(output)) return names
+            const decoded = decodeProfiles(output.value)
+            if (Option.isNone(decoded)) return yield* storage('participants.resolve returned an unexpected answer')
+            for (const profile of decoded.value.profiles) names.set(profile.participant, profile.name)
+          }
 
-          return new Map(decoded.value.profiles.map(profile => [profile.participant, profile.name] as const))
+          return names
         })
 
       /**
@@ -1136,18 +1170,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (thread !== undefined) yield* requireManage(thread)
           const rows = thread === undefined ? yield* liveRows : yield* store.listByThread(thread)
           // One read for every row's relay phones (D122), joined beside the browsers on each link.
+          // The browsers and their names likewise: a few kernel calls for the whole list, never some per row (PR #82 review).
           const phones = yield* relayDevices(rows.filter(row => row.target === 'person').map(row => row.id))
-          const invites = yield* Effect.forEach(
-            rows,
-            row =>
-              Effect.gen(function* () {
-                const browsers = yield* guestSessions(row.id)
-                const sessions = [...browsers, ...phones.filter(device => device.invite === row.id).flatMap(device => relaySessionOf(device) ?? [])]
-                const names = yield* namesOf(sessions.map(session => session.participant.id))
-                return yield* viewOf(row, sessions, names)
-              }),
-            { concurrency: 4 },
-          )
+          const browsers = yield* guestSessionsOf(rows.map(row => row.id))
+          const sessionsOf = (row: StoredInvite) => [
+            ...(browsers.get(row.id) ?? []),
+            ...phones.filter(device => device.invite === row.id).flatMap(device => relaySessionOf(device) ?? []),
+          ]
+          const names = yield* namesOf(rows.flatMap(row => sessionsOf(row).map(session => session.participant.id)))
+          const invites = yield* Effect.forEach(rows, row => viewOf(row, sessionsOf(row), names))
 
           if (!(yield* phonesHere)) return { thread: thread ?? null, invites }
           const askLink = thread === undefined ? undefined : yield* openAskLink(thread)
@@ -1908,20 +1939,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           yield* requireManage(input.thread)
           const rows = yield* store.listByThread(input.thread)
           const recorded = yield* store.events({ thread: input.thread, limit: settings.auditEvents })
-          const joined = yield* Effect.forEach(
-            rows,
-            row =>
-              Effect.map(guestSessions(row.id), sessions =>
-                sessions.map((session): InviteEvent => ({
-                  invite: row.id,
-                  thread: row.thread,
-                  kind: 'joined',
-                  participant: session.participant.id,
-                  reason: null,
-                  at: session.createdAt,
-                })),
-              ),
-            { concurrency: 4 },
+          const browsers = yield* guestSessionsOf(rows.map(row => row.id))
+          const joined = rows.map(row =>
+            (browsers.get(row.id) ?? []).map((session): InviteEvent => ({
+              invite: row.id,
+              thread: row.thread,
+              kind: 'joined',
+              participant: session.participant.id,
+              reason: null,
+              at: session.createdAt,
+            })),
           )
 
           const events = [...recorded, ...joined.flat()].sort((left, right) => right.at - left.at).slice(0, settings.auditEvents)

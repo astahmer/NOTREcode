@@ -213,6 +213,30 @@ describe('web guest logins', () => {
     }),
   )
 
+  scenario('web.guestSessions reads a page of invitations in one call, each guest under its own prefix only (PR #82 review)', ({ kernel }) =>
+    Effect.gen(function* () {
+      const a = yield* guestLink(kernel, { prefix: inviteA, thread: 'th_invited', maxUses: 2 })
+      const b = yield* guestLink(kernel, { prefix: inviteB, thread: 'th_other', maxUses: 2 })
+      yield* redeem(kernel, codeOf(a.link))
+      yield* redeem(kernel, codeOf(b.link))
+      yield* redeem(kernel, codeOf(a.link))
+
+      const both = yield* kernel.invoke(webGuestSessions, { prefixes: [inviteA, inviteB, inviteA] }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        both.sessions.map(session => session.participant.id),
+        [`${inviteA}:1`, `${inviteA}:2`, `${inviteB}:1`],
+        'each prefix once, in its own order',
+      )
+      const onlyA = yield* kernel.invoke(webGuestSessions, { prefixes: [inviteA] }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        onlyA.sessions.map(session => session.participant.id),
+        [`${inviteA}:1`, `${inviteA}:2`],
+        'the longer prefix is another invitation',
+      )
+      assert.deepStrictEqual((yield* kernel.invoke(webGuestSessions, {}).pipe(withInvocation(root))).sessions, [], 'no prefix reads nothing')
+    }),
+  )
+
   scenario('removing one guest ends only that session, keeps the link live, and refuses that browser on the link', ({ kernel, capped }) =>
     Effect.gen(function* () {
       const minted = yield* guestLink(kernel, { prefix: inviteA, thread: 'th_invited', maxUses: 4 })

@@ -4,8 +4,9 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { membersAdd, orgsCreate } from '@notrecode/members/contracts'
+import { participantsResolve } from '@notrecode/participants/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { webPublicOrigin } from '@notrecode/web-auth'
+import { webGuestSessions, webPublicOrigin } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { invitesApprove, invitesAudit, invitesCode, invitesCreate, invitesDeny, invitesLink, invitesList, invitesPending, invitesReset } from '../src/index.ts'
@@ -611,6 +612,79 @@ describe('invites: audit', () => {
       const { events } = yield* audit(kernel, root, thread.id)
       assert.lengthOf(events, 2, 'only the newest two events survive')
       assert.strictEqual(events.filter(event => event.kind === 'created').length, 2)
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Counts what the invites plugin asks web-auth and participants for, without changing an answer: how many kernel calls
+ * one list or audit costs, whatever the number of rows.
+ */
+const callCounter = () => {
+  const calls = { sessions: 0, names: 0 }
+  const plugin = definePlugin({
+    id: 'invites-test-calls',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(webGuestSessions).finalize({ name: 'count-sessions', map: answer => Effect.sync(() => ((calls.sessions += 1), answer)) }),
+      contribute(participantsResolve).finalize({ name: 'count-names', map: answer => Effect.sync(() => ((calls.names += 1), answer)) }),
+    ]),
+  })
+  return { calls, plugin }
+}
+
+describe('invites: a list costs a few calls, never some per row (PR #82 review)', () => {
+  it.effect('listing or auditing four joined links reads the browsers once and their names once, each under its own link', () =>
+    Effect.gen(function* () {
+      const counter = callCounter()
+      const kernel = yield* invitesKernel({}, [counter.plugin])
+      const thread = yield* createThread(kernel, root, 'Busy')
+      const links = yield* Effect.forEach([1, 2, 3, 4], () => createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 2 }))
+      for (const created of links) yield* redeem(kernel, created.link)
+      yield* redeem(kernel, links[0]?.link ?? '')
+      counter.calls.sessions = 0
+      counter.calls.names = 0
+
+      const { invites } = yield* listInvites(kernel, root, thread.id)
+      assert.deepStrictEqual(
+        invites.map(row => ({ id: row.id, uses: row.uses })).sort((left, right) => left.id.localeCompare(right.id)),
+        links.map((created, index) => ({ id: created.invite.id, uses: index === 0 ? 2 : 1 })).sort((left, right) => left.id.localeCompare(right.id)),
+        'each link counts only its own guests',
+      )
+      for (const row of invites)
+        for (const guest of row.joined) assert.isTrue(guest.participant.startsWith(`guest:${row.id}:`), 'a guest sits under its own link')
+      assert.deepStrictEqual(counter.calls, { sessions: 1, names: 1 }, 'one call each for the whole list')
+
+      counter.calls.sessions = 0
+      const { events } = yield* audit(kernel, root, thread.id)
+      assert.lengthOf(
+        events.filter(event => event.kind === 'joined'),
+        5,
+      )
+      assert.strictEqual(counter.calls.sessions, 1, 'the audit reads every link’s browsers in one call')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('the live lists and a guest’s sessions read an index, not the whole table', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Indexed')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone' })
+      yield* redeem(kernel, created.link)
+      const sql = yield* SqlClient.SqlClient
+      const plan = (query: string) =>
+        Effect.map(sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`), rows => rows.map(row => row.detail).join(' | '))
+
+      for (const query of [
+        'SELECT id FROM invites WHERE revoked_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 500',
+        "SELECT id FROM invites WHERE revoked_at IS NULL AND created_by = 'root' ORDER BY created_at DESC, id DESC LIMIT 500",
+        "SELECT id FROM invites WHERE target = 'person' AND revoked_at IS NULL AND expires_at > 0 ORDER BY created_at DESC, id DESC LIMIT 500",
+        "SELECT id FROM web_sessions WHERE json_extract(participant, '$.id') >= 'guest:a:' AND json_extract(participant, '$.id') < 'guest:a;'",
+        "SELECT code_hash FROM web_logins WHERE participant_prefix = 'guest:a' AND revoked_at IS NULL",
+      ]) {
+        const detail = yield* plan(query)
+        assert.include(detail, 'USING INDEX', `${query}: ${detail}`)
+      }
     }).pipe(Effect.provide(database)),
   )
 })

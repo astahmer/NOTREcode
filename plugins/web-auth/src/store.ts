@@ -137,6 +137,20 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(Effect.all([sql`ALTER TABLE web_logins ADD COLUMN paired_by TEXT`, sql`ALTER TABLE web_sessions ADD COLUMN paired_by TEXT`])),
     ),
   },
+  {
+    // PR #82 review: listing invitations read every session for each one's guests, and revoking or removing a guest
+    // scanned them too. The participant id the guest reads and the removal match on, and the prefix a revoke ends
+    // codes by, are indexed; additive, so a home that has the tables keeps every row.
+    id: '008-web-guest-index-pr82',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE INDEX IF NOT EXISTS web_sessions_participant ON web_sessions (json_extract(participant, '$.id'))`,
+          sql`CREATE INDEX IF NOT EXISTS web_logins_prefix ON web_logins (participant_prefix)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const SessionRow = Schema.Struct({
@@ -492,11 +506,13 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
 
   /**
    * The sessions one invitation minted, matched on the participant id's `guest:<prefix>:` boundary. Never a `LIKE`:
-   * `_` is a wildcard there, and `guest:inv_a` must not answer for `guest:inv_ab`.
+   * `_` is a wildcard there, and `guest:inv_a` must not answer for `guest:inv_ab`. A range from `<prefix>:` up to
+   * `<prefix>;` (`;` follows `:`) is that boundary under the binary collation, and it reads the participant index
+   * (`008-web-guest-index-pr82`) instead of every session.
    */
   const guestSessions = (prefix: string) =>
     sql`SELECT participant, user_agent, created_at, last_seen_at, revoked_at, removed_at FROM web_sessions
-      WHERE substr(json_extract(participant, '$.id'), 1, length(${prefix}) + 1) = ${`${prefix}:`}
+      WHERE json_extract(participant, '$.id') >= ${`${prefix}:`} AND json_extract(participant, '$.id') < ${`${prefix};`}
       ORDER BY created_at, rowid LIMIT 500`.pipe(
       Effect.flatMap(getGuestSessions),
       Effect.flatMap(rows =>
@@ -520,7 +536,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
       const logins = yield* sql`UPDATE web_logins SET revoked_at = COALESCE(revoked_at, ${input.at})
         WHERE participant_prefix = ${input.prefix} AND revoked_at IS NULL RETURNING code_hash`.pipe(Effect.mapError(storageFailure))
       const sessions = yield* sql`UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ${input.at})
-        WHERE substr(json_extract(participant, '$.id'), 1, length(${input.prefix}) + 1) = ${`${input.prefix}:`}
+        WHERE json_extract(participant, '$.id') >= ${`${input.prefix}:`} AND json_extract(participant, '$.id') < ${`${input.prefix};`}
           AND revoked_at IS NULL
         RETURNING id`.pipe(Effect.mapError(storageFailure))
 
