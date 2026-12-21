@@ -172,11 +172,18 @@ export class NotificationSettingDenied extends Schema.TaggedError<NotificationSe
   hint: Schema.String,
 }) {}
 
+/**
+ * Served to the web page (`@ui`), like the push operations beside them: Settings › Notification rules reads and writes
+ * through these, and every one answers for the caller only, so a page needs no `server.expose` entry to show the section.
+ */
+const settingsPage = ['ui'] as const
+
 /** Every way a setting read or write can be refused, so each tag keeps its own meaning and hint. */
 const NotificationSettingRefused = Schema.Union([NotificationSettingInvalid, NotificationSettingDenied, QuietHoursZoneUnknown, RoutingStorageFailure])
 
 export const notificationsPreferences = defineOperation({
   id: 'notifications.preferences',
+  exposure: settingsPage,
   kind: 'query',
   version: '1',
   description:
@@ -188,6 +195,7 @@ export const notificationsPreferences = defineOperation({
 
 export const notificationsSetPreference = defineOperation({
   id: 'notifications.setPreference',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
@@ -207,6 +215,7 @@ export const notificationsSetPreference = defineOperation({
 
 export const notificationsSetQuietHours = defineOperation({
   id: 'notifications.setQuietHours',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
@@ -218,6 +227,7 @@ export const notificationsSetQuietHours = defineOperation({
 
 export const notificationsMute = defineOperation({
   id: 'notifications.mute',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
@@ -229,6 +239,7 @@ export const notificationsMute = defineOperation({
 
 export const notificationsUnmute = defineOperation({
   id: 'notifications.unmute',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description: 'Undo a mute for the calling person, by the same kind or subject selector it was set with. Runs only when the user unmutes a notification.',
@@ -260,6 +271,7 @@ export type SentTest = typeof SentTest.Type
  */
 export const notificationsSendTest = defineOperation({
   id: 'notifications.sendTest',
+  exposure: settingsPage,
   kind: 'mutation',
   version: '1',
   description:
