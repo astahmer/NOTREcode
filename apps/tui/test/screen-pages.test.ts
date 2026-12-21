@@ -55,6 +55,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, listed: Ref.Ref<ReadonlyAr
             yield* record('shareLinks.reset', input)
             const found = (yield* Ref.get(listed)).find(link => link.id === input.id)
             if (found === undefined) return yield* Effect.die(new Error(`no page ${input.id}`))
+
             return { share: { ...found, expiresAt: at + 7 * 86_400_000 }, token: 'new-token', path: '/share/new-token' }
           }),
       }),
@@ -66,6 +67,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, listed: Ref.Ref<ReadonlyAr
             const found = (yield* Ref.get(listed)).find(link => link.id === input.id)
             if (found === undefined) return yield* Effect.die(new Error(`no page ${input.id}`))
             yield* Ref.update(listed, all => all.filter(link => link.id !== input.id))
+
             return { ...found, revokedAt: at }
           }),
       }),
@@ -112,6 +114,7 @@ const boot = (size: { readonly columns: number; readonly rows: number }) =>
     yield* term.type('/pages')
     yield* term.press('return')
     const opened = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('›'), 'the page rows')
+
     return { calls, term, frames, tui, opened }
   })
 

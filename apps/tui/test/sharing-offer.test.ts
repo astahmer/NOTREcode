@@ -61,6 +61,7 @@ describe('the solo, shared or team chip', () => {
             Effect.gen(function* () {
               const messages: Array<Msg> = []
               yield* runCommand(connection, { _tag: 'LoadStatusItems', thread: null }, msg => Effect.sync(() => void messages.push(msg)), { statusItems })
+
               const answer = messages.find(msg => msg._tag === 'StatusItemsLoaded')
               return answer?._tag === 'StatusItemsLoaded' ? answer.items : []
             })
