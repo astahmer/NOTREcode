@@ -677,6 +677,104 @@ describe('the View and Display menus', () => {
   )
 })
 
+// Multiplayer M77: on a shared installation each person lists the threads they started, and sorts or groups by who did.
+describe('the thread list Started by (multiplayer M77)', () => {
+  const startedBy = (id: string, updatedAt: number, createdBy: Thread['createdBy']): Thread => ({ ...thread(id, updatedAt), createdBy })
+  const anthony = { id: 'anthony', kind: 'human', installation: null } as const
+  const claudeCode = { id: 'mcp:claude-code', kind: 'mcp', installation: null } as const
+  const inView = (value: string) => Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', value))
+  const asReader = Effect.ensuring(Effect.sync(() => void (viewer.participant = Option.none())))
+
+  it.effect('scene: a list one person started alone offers no Started by', () =>
+    Effect.gen(function* () {
+      const solo = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      solo.expect(inView('view:by')).toBeAbsent()
+      const shared = yield* loadedScene([thread('a', 2), startedBy('b', 1, anthony)])
+      shared.expect(inView('view:by')).toExist()
+    }),
+  )
+
+  it.effect('scene: Me lists only the reader’s threads through threads.list, kept in the address; Anyone lists every one again', () =>
+    Effect.gen(function* () {
+      viewer.participant = Option.some('web-dev')
+      const threads = [thread('mine', 3), startedBy('theirs', 2, anthony), startedBy('agent', 1, claudeCode)]
+      const s = yield* loadedScene(threads)
+      s.expect(inView('by:@me')).toExist()
+      s.expect(inView('by:anthony')).toExist()
+      s.expect(inView('by:mcp:claude-code')).toExist()
+      listOption(s, 'by:@me')
+      s.expectExact(LoadThreadsPage.make({ append: false, by: '@me' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.include(decodeURIComponent(globalThis.location.search), 'by=@me')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Me')
+      s.expect(Locator.attr('data-thread', 'theirs')).toBeAbsent()
+      // The creators seen before stay offered: picking Me must not take the way back to the others with it.
+      s.expect(inView('by:anthony')).toExist()
+      // A thread someone else starts meanwhile is not the reader's: the feed leaves it out, as the server's page did.
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: startedBy('new', 9, anthony) } }))
+      s.expect(Locator.attr('data-thread', 'new')).toBeAbsent()
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('mine-new', 10) } }))
+      s.expect(Locator.attr('data-thread', 'mine-new')).toExist()
+      listOption(s, 'by:mcp:claude-code')
+      s.expectExact(LoadThreadsPage.make({ append: false, by: '@me|mcp:claude-code' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!, threads[2]!], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Me +1')
+      listOption(s, 'by:@all')
+      s.expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'theirs')).toExist()
+      assert.notInclude(decodeURIComponent(globalThis.location.search), 'by=')
+    }).pipe(asReader),
+  )
+
+  it.effect('scene: Clear filters lists every creator’s threads again', () =>
+    Effect.gen(function* () {
+      viewer.participant = Option.some('web-dev')
+      const s = yield* loadedScene([thread('mine', 2), startedBy('theirs', 1, anthony)])
+      listOption(s, 'by:@me')
+      s.expectExact(LoadThreadsPage.make({ append: false, by: '@me' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('mine', 2)], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.click(Locator.attr('id', 'thread-filters-reset'))
+      s.expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('mine', 2), startedBy('theirs', 1, anthony)], next: null, append: false, empty: [] }),
+        )
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.notInclude(decodeURIComponent(globalThis.location.search), 'by=')
+      s.expect(Locator.attr('data-thread', 'theirs')).toExist()
+    }).pipe(asReader),
+  )
+
+  it.effect('scene: grouped by who started it, each creator heads their rows, Me first, and folds on its own', () =>
+    Effect.gen(function* () {
+      viewer.participant = Option.some('web-dev')
+      const s = yield* loadedScene([startedBy('theirs', 3, anthony), thread('mine', 2), startedBy('agent', 1, claudeCode)])
+      listOption(s, 'group:creator')
+      assert.include(decodeURIComponent(globalThis.location.search), 'group=creator')
+      s.expect(Locator.attr('id', 'creator-web-dev')).toHaveText('Me')
+      s.expect(Locator.attr('id', 'creator-anthony')).toHaveText('anthony')
+      s.expect(Locator.attr('id', 'creator-mcp:claude-code')).toHaveText('claude-code')
+      s.expect(Locator.inside(Locator.attr('data-started-by', 'anthony'), Locator.attr('data-thread', 'theirs'))).toExist()
+      s.click(Locator.attr('id', 'creator-anthony'))
+      s.resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'theirs')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'mine')).toExist()
+      listOption(s, 'sort:creator')
+      assert.include(decodeURIComponent(globalThis.location.search), 'sort=creator')
+    }).pipe(asReader),
+  )
+})
+
 describe('the thread list saved views', () => {
   it.effect('scene: Save this view keeps the scope under its name, Clear filters leaves it, and picking it brings the scope back', () =>
     Effect.gen(function* () {

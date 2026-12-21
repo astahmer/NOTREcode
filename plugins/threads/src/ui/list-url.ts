@@ -14,8 +14,11 @@ const picks: Stream.Stream<void> = Stream.callback<void>(queue => {
   return Effect.addFinalizer(() => Effect.sync(() => pickListeners.delete(listener)))
 })
 
-/** The thread list's order: newest first (the default), oldest first, or by title. */
-export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title', 'title-desc'])
+/**
+ * The thread list's order: newest first (the default), oldest first, by title, or by who started it (multiplayer M77:
+ * the reader's own threads first, then each other creator by name, newest first within each).
+ */
+export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title', 'title-desc', 'creator'])
 export type ThreadSort = typeof ThreadSort.Type
 
 /**
@@ -27,7 +30,7 @@ export type ThreadSort = typeof ThreadSort.Type
 export const ThreadFilter = Schema.Literals(['needs-you', 'working', 'unread', 'idle', 'done', 'settled', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
-/** Between the values of one URL field that holds several (`p.threads.filter`, `p.threads.project`). */
+/** Between the values of one URL field that holds several (`p.threads.filter`, `p.threads.project`, `p.threads.by`). */
 const separator = '|'
 
 const listOf = (value: string): ReadonlyArray<string> => [...new Set(value.split(separator).filter(each => each !== ''))]
@@ -35,11 +38,33 @@ const listOf = (value: string): ReadonlyArray<string> => [...new Set(value.split
 const toggled = (list: ReadonlyArray<string>, value: string): string =>
   (list.includes(value) ? list.filter(each => each !== value) : [...list, value]).join(separator)
 
+/** Who started a thread, as `threads.list`'s `startedBy` names them: `installation` `null` for this installation's. */
+export interface CreatorRef {
+  readonly id: string
+  readonly installation: string | null
+}
+
+/** Between a creator's id and the installation it belongs to, in a `p.threads.by` key: installations are `did:` ids. */
+const installationMark = '@did:'
+
+/** A `p.threads.by` key read back: the id, and the installation after the last `@did:` (`null`: this installation's). */
+const refOf = (key: string): CreatorRef => {
+  const at = key.lastIndexOf(installationMark)
+  return at <= 0 ? { id: key, installation: null } : { id: key.slice(0, at), installation: key.slice(at + 1) }
+}
+
 /**
- * What the list's `filter` and `project` fields hold: several Show states and several projects, `|`-separated, none for
- * every unarchived thread of every project. An address written before (one preset, `all`, one project) reads the same.
+ * What the list's `filter`, `project` and `by` fields hold: several Show states, several projects and several creators,
+ * `|`-separated, none for every unarchived thread of every project and every creator. An address written before (one
+ * preset, `all`, one project, no `by`) reads the same.
  */
 export class ListScope {
+  /**
+   * The creator `p.threads.by` names for whoever reads the list (multiplayer M77): a saved "Mine" or a link to it lists
+   * each reader's own threads. It never reaches the server, which is sent the reader's own ref instead.
+   */
+  static readonly me = '@me'
+
   /** The Show states ticked, in the menu's order; none shows every unarchived thread. */
   static states(filter: string): ReadonlyArray<ThreadFilter> {
     const ticked = listOf(filter)
@@ -61,6 +86,39 @@ export class ListScope {
     return toggled(ListScope.projects(project), path)
   }
 
+  /** The creators picked (`me`, or a `creatorKey`); none shows every creator's threads. */
+  static creators(by: string): ReadonlyArray<string> {
+    return listOf(by)
+  }
+
+  /** `by` with `key` picked or unpicked. */
+  static toggleCreator(by: string, key: string): string {
+    return toggled(ListScope.creators(by), key)
+  }
+
+  /** A creator's key in `p.threads.by`: the id, then `@` and the installation for another installation's participant. */
+  static creatorKey(ref: CreatorRef): string {
+    return ref.installation === null ? ref.id : `${ref.id}@${ref.installation}`
+  }
+
+  /** A `creatorKey` read back: who it names, and the installation (`null`: this one). */
+  static creatorRef(key: string): CreatorRef {
+    return refOf(key)
+  }
+
+  /**
+   * `threads.list`'s `startedBy` for `by`, `undefined` with none picked: Me is the reader here (`viewer`), dropped when
+   * the page does not know who reads it, so a Me alone keeps no thread rather than every one.
+   */
+  static startedBy(by: string, viewer: string | undefined): ReadonlyArray<CreatorRef> | undefined {
+    const creators = ListScope.creators(by)
+    if (creators.length === 0) return undefined
+    const keys = creators.flatMap(key =>
+      key !== ListScope.me ? [key] : viewer === undefined ? [] : [ListScope.creatorKey({ id: viewer, installation: null })],
+    )
+    return [...new Set(keys)].map(refOf)
+  }
+
   /** Whether the list asks `threads.list` for archived threads: Archived is ticked. */
   static showsArchived(filter: string): boolean {
     return ListScope.states(filter).includes('archived')
@@ -73,18 +131,22 @@ export class ListScope {
   }
 }
 
-/** How the list groups its rows: by state (the default), one group per project, one per machine, or one plain list. */
-export const ThreadGroup = Schema.Literals(['state', 'project', 'host', 'none'])
+/**
+ * How the list groups its rows: by state (the default), one group per project, one per machine, one per creator
+ * (multiplayer M77), or one plain list.
+ */
+export const ThreadGroup = Schema.Literals(['state', 'project', 'host', 'creator', 'none'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
 /**
- * The list's own URL state (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`): its search, order, Show states,
- * grouping and projects (`ListScope`, `''` for every one), so a link, a reload and Back land on the same list.
+ * The list's own URL state (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`, `.by`): its search, order, Show
+ * states, grouping, projects and creators (`ListScope`, `''` for every one), so a link, a reload and Back land on the
+ * same list.
  */
 export const listUrl = PanelUrl.make({
   plugin: 'threads',
-  fields: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String },
-  defaults: { q: '', sort: 'recent', filter: '', group: 'state', project: '' },
+  fields: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String, by: Schema.String },
+  defaults: { q: '', sort: 'recent', filter: '', group: 'state', project: '', by: '' },
 })
 
 /** The list's URL state with every default filled in. */
@@ -120,8 +182,17 @@ export class ListUrl {
   static readonly changes: Stream.Stream<unknown> = Stream.merge(listUrl.changes, picks)
 }
 
-/** What a saved view and the remembered scope hold: the Show states, the projects, the order and the grouping, never the search. */
-const ScopeFields = Schema.Struct({ filter: Schema.String, project: Schema.String, sort: ThreadSort, group: ThreadGroup })
+/**
+ * What a saved view and the remembered scope hold: the Show states, the projects, the order, the grouping and the
+ * creators, never the search. A view kept before Started by holds no `by`: every creator.
+ */
+const ScopeFields = Schema.Struct({
+  filter: Schema.String,
+  project: Schema.String,
+  sort: ThreadSort,
+  group: ThreadGroup,
+  by: Schema.optionalKey(Schema.String),
+})
 export type ListScopeFields = typeof ScopeFields.Type
 
 /** A scope the person saved under a name, offered at the top of the View menu. */
@@ -152,7 +223,8 @@ const mostRecentProjects = 3
 export class ListViews {
   /** The scope fields of a list state. */
   static scopeOf(state: ListScopeFields): ListScopeFields {
-    return { filter: state.filter, project: state.project, sort: state.sort, group: state.group }
+    const scope = { filter: state.filter, project: state.project, sort: state.sort, group: state.group }
+    return (state.by ?? '') === '' ? scope : { ...scope, by: state.by ?? '' }
   }
 
   /** Whether two scopes list the same threads the same way: the ticks compare as sets. */
@@ -162,7 +234,8 @@ export class ListViews {
       left.sort === right.sort &&
       left.group === right.group &&
       set(ListScope.states(left.filter)) === set(ListScope.states(right.filter)) &&
-      set(ListScope.projects(left.project)) === set(ListScope.projects(right.project))
+      set(ListScope.projects(left.project)) === set(ListScope.projects(right.project)) &&
+      set(ListScope.creators(left.by ?? '')) === set(ListScope.creators(right.by ?? ''))
     )
   }
 

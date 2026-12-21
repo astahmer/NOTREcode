@@ -26,6 +26,54 @@ describe('the thread list scope', () => {
   })
 })
 
+describe('the thread list Started by (multiplayer M77)', () => {
+  it('keys a creator by its id, and another installation’s by its id and that installation', () => {
+    assert.strictEqual(ListScope.creatorKey({ id: 'anthony', installation: null }), 'anthony')
+    assert.strictEqual(ListScope.creatorKey({ id: 'alice', installation: 'did:key:z6MkPeer' }), 'alice@did:key:z6MkPeer')
+    assert.strictEqual(ListScope.creatorKey({ id: 'mcp:claude-code', installation: null }), 'mcp:claude-code')
+  })
+
+  it('picks several creators like projects, Me as a word of its own', () => {
+    assert.strictEqual(ListScope.toggleCreator('', ListScope.me), '@me')
+    assert.strictEqual(ListScope.toggleCreator('@me', 'mcp:claude-code'), '@me|mcp:claude-code')
+    assert.strictEqual(ListScope.toggleCreator('@me|mcp:claude-code', '@me'), 'mcp:claude-code')
+    assert.deepStrictEqual(ListScope.creators('@me|alice@did:key:z6MkPeer|@me'), ['@me', 'alice@did:key:z6MkPeer'])
+  })
+
+  it('asks threads.list for the refs it names, Me as the reader here, and for every creator when none is picked', () => {
+    assert.isUndefined(ListScope.startedBy('', 'josselin'))
+    assert.deepStrictEqual(ListScope.startedBy('@me|mcp:claude-code|alice@did:key:z6MkPeer', 'josselin'), [
+      { id: 'josselin', installation: null },
+      { id: 'mcp:claude-code', installation: null },
+      { id: 'alice', installation: 'did:key:z6MkPeer' },
+    ])
+    assert.deepStrictEqual(ListScope.startedBy('@me', 'josselin'), ListScope.startedBy('josselin', 'josselin'), 'Me and my own id read the same')
+    assert.deepStrictEqual(ListScope.startedBy('@me|josselin', 'josselin'), [{ id: 'josselin', installation: null }])
+    assert.deepStrictEqual(ListScope.startedBy('@me', undefined), [], 'a page that does not know its reader keeps no thread for Me')
+  })
+
+  it('keeps the picks in the address, and an address written before reads every creator', () => {
+    globalThis.history.replaceState(null, '', '/?p.threads.filter=unread')
+    assert.strictEqual(ListUrl.read().by, '')
+    ListUrl.pick({ by: '@me|mcp:claude-code' })
+    assert.strictEqual(ListUrl.read().by, '@me|mcp:claude-code')
+    assert.include(decodeURIComponent(globalThis.location.search), 'p.threads.by=@me|mcp:claude-code')
+    globalThis.history.replaceState(null, '', '/')
+  })
+
+  it('saves the creators with a view, and reads a view saved before them as every creator', () => {
+    const base = { filter: '', project: '', sort: 'recent' as const, group: 'state' as const }
+    assert.isFalse(ListViews.same({ ...base, by: '@me' }, base))
+    assert.isTrue(ListViews.same({ ...base, by: '@me|bob' }, { ...base, by: 'bob|@me' }))
+    assert.isTrue(ListViews.same({ ...base, by: '' }, base))
+    assert.isFalse(ListViews.isDefault({ ...base, by: '@me' }))
+    globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([{ name: 'Old', ...base }]))
+    assert.deepStrictEqual(ListViews.read(), [{ name: 'Old', ...base }])
+    assert.deepStrictEqual(ListViews.saved([], { ...base, by: '@me' }, 'Mine'), [{ name: 'Mine', ...base, by: '@me' }])
+    globalThis.localStorage.removeItem('notrecode.thread-list.views')
+  })
+})
+
 describe('the thread list saved views', () => {
   const scope = (filter: string, project = '', sort: 'recent' | 'oldest' | 'title' = 'recent') => ({ filter, project, sort, group: 'state' as const })
 
