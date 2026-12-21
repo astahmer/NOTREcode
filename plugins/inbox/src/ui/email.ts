@@ -380,7 +380,7 @@ const styles = {
    * last line here, a refused mail's reason, sat under it with no way to scroll it out: the panel ends with that much
    * room and some air, as a list under Gmail's compose button does.
    */
-  panel: css.class({ phone: { paddingBottom: '88px' } }),
+  panel: css.class({ phone: { $raw: { paddingBottom: '88px' } } }),
   /** A member's form: their address alone, as wide as one column of the owner's grid. */
   own: css.class({ display: 'flex', flexDirection: 'column', gap: 1, maxWidth: '420px' }),
 }
