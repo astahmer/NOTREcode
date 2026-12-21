@@ -112,4 +112,27 @@ describe('Settings › Notifications › Email', () => {
       'Test mail sent to ann@example.test. Your Notification rules send this to email.',
     )
   })
+
+  it('a test the relay could not take for now, or whose settings it refuses, never reads as refused for good', () => {
+    const later = EmailSettingsForm.testNotice({ to: 'ann@example.test', state: 'failed', reason: '451 4.3.0 try again later', failure: 'later', routed: null })
+    assert.include(later, 'was not sent for now')
+    assert.include(later, 'Send it again in a moment')
+    assert.notInclude(later, 'refused')
+    const relay = EmailSettingsForm.testNotice({
+      to: 'ann@example.test',
+      state: 'failed',
+      reason: '535 5.7.8 authentication failed',
+      failure: 'relay',
+      routed: null,
+    })
+    assert.include(relay, 'refuses the server settings')
+    const mail = EmailSettingsForm.testNotice({
+      to: 'ann@example.test',
+      state: 'failed',
+      reason: '550 5.1.1 mailbox unavailable',
+      failure: 'mail',
+      routed: null,
+    })
+    assert.include(mail, 'refused the test mail to ann@example.test for good')
+  })
 })

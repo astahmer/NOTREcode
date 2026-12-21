@@ -7,6 +7,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -21,6 +22,7 @@ import {
   notificationsSendTest,
 } from '../src/contracts.ts'
 import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../src/index.ts'
+import { sendTestRender } from '../src/plugin.ts'
 import { makePreferencesStore, PreferenceRules, type Principal, type RuleInput, type RuleRecord } from '../src/preferences-store.ts'
 
 /** A fresh SQLite file per test: preferences are rows, and no test may see another's. */
@@ -651,6 +653,32 @@ describe('Send test asks the router (M51)', () => {
       const on = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
       assert.deepStrictEqual(on.channels, ['in-app', 'email'])
       assert.deepStrictEqual(mailed, [{ kind: 'runs.failed' }])
+    }).pipe(Effect.scoped, Effect.provide(database))
+  })
+
+  it.effect('a test mail that could not go (no address) is a failed line in the CLI answer, in the words of its hint', () => {
+    class EmailAddressMissing extends Schema.TaggedError<EmailAddressMissing>()('EmailAddressMissing', { participant: Schema.String, hint: Schema.String }) {}
+    const refusingStub = defineOperation({ ...emailTestStub, error: EmailAddressMissing })
+    const stub = definePlugin({
+      id: 'send-stub',
+      version: '1.0.0',
+      operations: [sendStub, refusingStub],
+      setup: Effect.succeed([
+        contribute(sendStub).impl({ name: 'stub', strength: 'default', run: () => Effect.succeed({}) }),
+        contribute(refusingStub).impl({
+          name: 'stub',
+          strength: 'default',
+          run: () => Effect.fail(new EmailAddressMissing({ participant: 'alice', hint: 'Add your address under Settings › Notifications › Email.' })),
+        }),
+      ]),
+    })
+    return Effect.gen(function* () {
+      const kernel = yield* makeKernel([exposureBase, notificationRoutingPlugin({ channels: ['in-app', 'email'] }), stub])
+      yield* kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'email', decision: 'enabled' }).pipe(withInvocation(alice))
+      const sent = yield* kernel.invoke(notificationsSendTest, { kind: 'runs.failed' }).pipe(withInvocation(alice))
+      assert.strictEqual(sent.mail?.state, 'failed')
+      const lines = (renderOutput({ spec: sendTestRender, output: sent, input: { kind: 'runs.failed' } })?.lines ?? []).map(line => line.text)
+      assert.include(lines, 'mail to you (no address): failed: Add your address under Settings › Notifications › Email.')
     }).pipe(Effect.scoped, Effect.provide(database))
   })
 })

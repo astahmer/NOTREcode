@@ -147,10 +147,15 @@ export class EmailSettingsForm {
 
   /** The Send test answer as one sentence: where it went or what the relay said, and whether a rule would mail. */
   static readonly testNotice = (sent: EmailTestResult): string => {
+    const said = sent.reason ?? 'no reason given'
     const head =
       sent.state === 'sent'
         ? `Test mail sent to ${sent.to}.`
-        : `The relay refused the test mail to ${sent.to}: ${sent.reason ?? 'no reason given'}. Nothing is retried; fix the relay settings and send again.`
+        : sent.failure === 'later'
+          ? `The test mail to ${sent.to} was not sent for now: ${said}. Send it again in a moment.`
+          : sent.failure === 'relay'
+            ? `The mail server refuses the server settings (the login or the sender): ${said}. Mail waits until they are fixed.`
+            : `The relay refused the test mail to ${sent.to} for good: ${said}. Check the address, then send again.`
     const rule =
       sent.routed?.decision === 'deliver'
         ? ' Your Notification rules send this to email.'

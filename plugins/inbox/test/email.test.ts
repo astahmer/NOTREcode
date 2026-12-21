@@ -466,11 +466,35 @@ describe('email delivery follow-ups (M51)', () => {
         const refused = yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))
         assert.strictEqual(refused.state, 'failed')
         assert.include(refused.reason ?? '', '550 5.1.1')
+        assert.strictEqual(refused.failure, 'mail')
         const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
         assert.include(status.failed[0]?.reason ?? '', '550 5.1.1', 'the refusal reads in Settings too')
 
         const nobody = yield* Effect.flip(fixture.kernel.invoke(emailTest, {}).pipe(withInvocation({ ...alice, participant: { id: 'carol', kind: 'human' } })))
         assert.strictEqual(nobody._tag, 'EmailAddressMissing')
+      }),
+    ),
+  )
+
+  it.live('a test mail the relay cannot take for now, or whose settings it refuses, is never listed as refused for good', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'off' })
+        fixture.relay.refuse.rcpt = '451 4.3.0 try again later'
+        const later = yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))
+        assert.strictEqual(later.state, 'failed')
+        assert.strictEqual(later.failure, 'later', 'a refusal for now is named as one')
+        fixture.relay.refuse.rcpt = undefined
+        fixture.relay.refuse.auth = '535 5.7.8 authentication failed'
+        const login = yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))
+        assert.strictEqual(login.failure, 'relay', 'a refused login is the settings, not the address')
+        const status = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.lengthOf(status.failed, 0, 'neither is listed as refused for good')
+        assert.include(status.relay?.reason ?? '', '535 5.7.8', 'the settings problem reads in Settings')
+        fixture.relay.refuse.auth = undefined
+        const sent = yield* fixture.kernel.invoke(emailTest, {}).pipe(withInvocation(alice))
+        assert.strictEqual(sent.state, 'sent')
+        assert.isNull((yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))).relay, 'a test the relay took clears it')
       }),
     ),
   )

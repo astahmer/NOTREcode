@@ -297,7 +297,8 @@ export const emailPlugin = (options: EmailOptions) =>
          * The test a person sends themselves (M51), from Settings › Notifications › Email or `notre inbox email test`:
          * the router is asked what it would do with email for that kind now, the mail goes through the same relay and
          * password a notification uses, and the answer names both. It mails whatever the router says: a person tests
-         * the relay before turning email on, and a refusal is kept with the others so Settings shows it.
+         * the relay before turning email on. A refusal of the address for good is kept with the others so Settings
+         * shows it; a refused login or sender is the relay problem every mail shares; a refusal for now is only said.
          */
         contribute(emailTest).impl({
           name: 'smtp',
@@ -325,26 +326,33 @@ export const emailPlugin = (options: EmailOptions) =>
               const content = EmailText.test(options.link)
               const sent = yield* Effect.result(send(to, content))
               const reason = Result.isSuccess(sent) ? null : refusalOf(sent.failure)
-              yield* outbox
-                .add({
-                  participant,
-                  eventKey: JSON.stringify(['email', 'test', testId]),
-                  kind: input.kind ?? 'email.test',
-                  severity: 'info',
-                  subject: { kind: 'test', id: testId },
-                  thread: null,
-                  installation: invocation.participant.installation ?? null,
-                  label: null,
-                  title: content.subject,
-                  state: reason === null ? 'sent' : 'failed',
-                  reason,
-                  at: now,
-                })
-                .pipe(Effect.mapError(storageFailure))
+              const failure = Result.isSuccess(sent) ? undefined : verdictOf(sent.failure)
+              // Only a refusal of this address for good joins the refused mail Settings lists; a refusal of the server
+              // settings is the relay problem the outbox reports too, and a refusal for now is just the answer's.
+              if (failure === 'relay') yield* relayRefused(reason ?? '', now)
+              if (failure === undefined) yield* Ref.set(relay, null)
+              if (failure === undefined || failure === 'mail')
+                yield* outbox
+                  .add({
+                    participant,
+                    eventKey: JSON.stringify(['email', 'test', testId]),
+                    kind: input.kind ?? 'email.test',
+                    severity: 'info',
+                    subject: { kind: 'test', id: testId },
+                    thread: null,
+                    installation: invocation.participant.installation ?? null,
+                    label: null,
+                    title: content.subject,
+                    state: failure === undefined ? 'sent' : 'failed',
+                    reason,
+                    at: now,
+                  })
+                  .pipe(Effect.mapError(storageFailure))
               return {
                 to,
-                state: reason === null ? ('sent' as const) : ('failed' as const),
+                state: failure === undefined ? ('sent' as const) : ('failed' as const),
                 reason,
+                ...(failure === undefined ? {} : { failure }),
                 routed: decision === undefined ? null : { decision: decision.decision, reason: decision.reason },
               }
             }),

@@ -62,6 +62,11 @@
           "kind": "unit",
           "file": "plugins/notification-routing/test/routing.test.ts",
           "test": "email the router lets through is mailed by inbox.email.test; email left off is named, not mailed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/notification-routing/test/routing.test.ts",
+          "test": "a test mail that could not go (no address) is a failed line in the CLI answer, in the words of its hint"
         }
       ]
     },

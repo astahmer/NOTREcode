@@ -24,9 +24,16 @@ const RoutedEmail = Schema.NullOr(Schema.Struct({ decision: Schema.String, reaso
 export const EmailTestResult = Schema.Struct({
   /** The address the test went to: the caller's own entry in `inbox.email.recipients`. */
   to: Schema.String,
-  /** `sent` when the relay took it, `failed` when it refused (the reason says what it answered). */
+  /** `sent` when the relay took it, `failed` when it did not (the reason says what it answered). */
   state: Schema.Literals(['sent', 'failed']),
   reason: Schema.NullOr(Schema.String),
+  /**
+   * Why a failed test failed, so nobody reads a busy relay as a dead address: `mail` the relay refused this address for
+   * good (listed with the refused mail), `relay` it refuses the server settings (the login, the sender; reported as the
+   * relay problem), `later` it could not take it now (a 4xx, a dropped connection; send again). Absent when sent, and
+   * from an older email plugin.
+   */
+  failure: Schema.optionalKey(Schema.Literals(['mail', 'relay', 'later'])),
   /**
    * The router's answer for this kind on email now. The test mails whatever it says (a test checks the relay, and a
    * person tests before turning email on), and names the answer so nobody mistakes a working relay for a rule that

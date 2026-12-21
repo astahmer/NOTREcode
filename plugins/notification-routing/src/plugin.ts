@@ -5,6 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { reportHealth } from '@notrecode/observability/health'
 import { migrate, type Migration } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -101,6 +102,36 @@ const deviceChannels: ReadonlySet<string> = new Set(['push'])
 /** The email plugin's test mail, reached by id like `push.list`: present only while `inbox.email` is configured. */
 const emailTestOperation = 'inbox.email.test'
 const decodeMailAnswer = Schema.decodeUnknownOption(Schema.Struct({ to: Schema.String, state: Schema.String, reason: Schema.NullOr(Schema.String) }))
+
+/**
+ * What a refused test mail says to the person: the email plugin's own hint (no address yet: where to add one) when its
+ * typed error carries one, else the first line of the cause. A raw `Cause.pretty` line reads as a stack frame tag.
+ */
+const refusalText = (cause: Cause.Cause<unknown>): string => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause))
+  const said =
+    typeof error === 'object' && error !== null && 'hint' in error && typeof error.hint === 'string'
+      ? error.hint
+      : error instanceof Error
+        ? error.message
+        : Cause.pretty(cause).split('\n')[0]
+  return (said === undefined || said === '' ? 'the test mail was refused' : said).slice(0, 300)
+}
+
+/**
+ * `notre notifications send-test`: gated on the mail's state, never its address, so a mail that could not go because the
+ * person has no address yet still prints as failed with the hint that says where to add one.
+ */
+export const sendTestRender: RenderSpec = {
+  _tag: 'Text',
+  lines: [
+    'test notice sent for {kind}',
+    '{title}',
+    'channels {channels|join:,|default:in-app only: every channel is off for that row}',
+    { each: 'held', lines: ['held {channel}: {reason}'] },
+    { when: '{mail.state|default:}', lines: ['mail to {mail.to|default:you (no address)}: {mail.state}[[: {mail.reason}]]'] },
+  ],
+}
 
 /** The web-push plugin's subscription list, reached by id so routing imports no inbox package. */
 const pushListOperation = 'push.list'
@@ -462,9 +493,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           if (Option.isNone(yield* Effect.option(kernel.operation(emailTestOperation)))) return undefined
           return yield* kernel.invokeEncoded(emailTestOperation, kind === '*' ? {} : { kind }).pipe(
             Effect.map(answer => Option.getOrUndefined(decodeMailAnswer(answer))),
-            Effect.catchCause(cause =>
-              Effect.succeed({ to: '', state: 'failed', reason: Cause.pretty(cause).split('\n')[0]?.slice(0, 300) ?? 'the test mail was refused' }),
-            ),
+            Effect.catchCause(cause => Effect.succeed({ to: '', state: 'failed', reason: refusalText(cause) })),
           )
         })
 
@@ -683,20 +712,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
               { _tag: 'Tool', operation: notificationsSetQuietHours.id },
               { _tag: 'Tool', operation: notificationsMute.id },
               { _tag: 'Tool', operation: notificationsUnmute.id },
-              {
-                _tag: 'Tool',
-                operation: notificationsSendTest.id,
-                render: {
-                  _tag: 'Text',
-                  lines: [
-                    'test notice sent for {kind}',
-                    '{title}',
-                    'channels {channels|join:,|default:in-app only: every channel is off for that row}',
-                    { each: 'held', lines: ['held {channel}: {reason}'] },
-                    { when: '{mail.to|default:}', lines: ['mail to {mail.to}: {mail.state} {mail.reason|default:}'] },
-                  ],
-                },
-              },
+              { _tag: 'Tool', operation: notificationsSendTest.id, render: sendTestRender },
             ],
           }),
         ),

@@ -343,6 +343,11 @@
           "kind": "unit",
           "file": "plugins/inbox/test/email.test.ts",
           "test": "a sender the relay refuses (5xx at MAIL FROM) is a settings problem, never a mail refused for good"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a test mail the relay cannot take for now, or whose settings it refuses, is never listed as refused for good"
         }
       ]
     },
@@ -373,6 +378,11 @@
           "kind": "unit",
           "file": "plugins/inbox/test/email-ui.effect.test.ts",
           "test": "Send test names where it went; a refusal is an alert, and the refused mail is listed with its reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email-ui.effect.test.ts",
+          "test": "a test the relay could not take for now, or whose settings it refuses, never reads as refused for good"
         },
         {
           "kind": "unit",
