@@ -5,7 +5,7 @@ import { runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
-import { knownWidened } from '../src/exposed/widened.ts'
+import { knownWidened, unlessWidened } from '../src/exposed/widened.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { Capability } from '../src/profile.ts'
 import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
@@ -73,13 +73,30 @@ describe('the boot set a hand-written command derives', () => {
   it.effect('every operation listed as needing more than its plan is one this build exposes with a derived set', () =>
     Effect.gen(function* () {
       // A call that missed after its write began is recorded per installation; one seen in the field moves to `knownWidened`.
-      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
-      for (const operation of knownWidened)
-        assert.isDefined(
-          builtinOperations.find(each => each.operation === operation)?.builtins,
-          `${operation} derives no set any more: drop it from knownWidened`,
+      const { builtinOperations, builtinPlacements } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      // An operation a built-in serves only once its config names it (the email relay's `inbox.email.*`) is in no
+      // default snapshot: the built-in that declares it is what this build still ships.
+      const declared = (operation: string) =>
+        builtinPlacements.some(entry =>
+          entry.operations.some(prefix => (prefix.endsWith('.*') ? operation.startsWith(prefix.slice(0, -1)) : prefix === operation)),
         )
+      for (const operation of knownWidened) {
+        const row = builtinOperations.find(each => each.operation === operation)
+        assert.isTrue(row === undefined ? declared(operation) : row.builtins !== undefined, `${operation} derives no set any more: drop it from knownWidened`)
+      }
     }),
+  )
+
+  it.live('`notre inbox email set-address` boots every built-in: it writes the address through config.set, outside its plan', () =>
+    onScratch(() =>
+      Effect.gen(function* () {
+        // On the 2026-12-21 side server the narrowed boot loaded the email plugin without the config plugin, and the
+        // command stopped with "config.set is not registered in this generation" instead of saving the address.
+        const narrowed = Option.some(['inbox', 'plugin-manager', 'runs'])
+        assert.isTrue(Option.isNone(yield* unlessWidened({ operations: ['inbox.email.setAddress'], only: narrowed })))
+        assert.isTrue(Option.isSome(yield* unlessWidened({ operations: ['inbox.email.status'], only: narrowed })), 'a read of the status still narrows')
+      }),
+    ),
   )
 
   it.effect('the workstream history command boots its own plan, and a read that fans out over seams still boots everything', () =>
