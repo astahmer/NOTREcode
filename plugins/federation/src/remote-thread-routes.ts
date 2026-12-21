@@ -288,7 +288,16 @@ export const remoteThreadRoutes = (options: {
         })
       }
       // This installation's own agents (M54): who they are, a message written to one, where one works in the thread.
-      const agentCall = yield* hostAgentCall({ self: self.did, operation: call.operation, thread: parsed.thread, resource: call.thread, input: fields.value })
+      const request = yield* Effect.serviceOption(FederatedRequest)
+      const writes = Option.isNone(request) || (request.value.capability?.capability.operations ?? []).includes('messages.send')
+      const agentCall = yield* hostAgentCall({
+        self: self.did,
+        operation: call.operation,
+        thread: parsed.thread,
+        resource: call.thread,
+        input: fields.value,
+        writes,
+      })
       if (agentCall !== undefined) return agentCall
       if (threadKeyedOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, threadId: parsed.thread } }
       if (call.operation === presenceWatchOperation) {

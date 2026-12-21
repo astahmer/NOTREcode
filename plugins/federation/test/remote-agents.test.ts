@@ -9,7 +9,7 @@ import { Effect, Queue, Schedule, Schema, Stream } from 'effect'
 import { participantsResolve } from '../../participants/src/contracts.ts'
 import { presenceWhereabouts, type Whereabouts } from '../../presence/src/contracts.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
-import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { RemoteRunIds } from '../src/remote-run-ids.ts'
 import { ResourceIds } from '../src/resources.ts'
@@ -35,10 +35,12 @@ const presenceBuiltin = builtin({
 })
 
 const scout = { id: 'scout', name: 'Scout', glyph: 'search', tone: 3, description: 'Finds what the thread needs.' }
+/** An agent of A that no message of the shared thread names: a share that only reads never learns it exists. */
+const keeper = { id: 'keeper', name: 'Keeper', glyph: 'lock', tone: 1, description: "Keeps A's own books." }
 
 const startShared = (operations: readonly [string, ...ReadonlyArray<string>]) =>
   Effect.gen(function* () {
-    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['found it'] }], builtins: [presenceBuiltin], agents: [scout] })
+    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['found it'] }], builtins: [presenceBuiltin], agents: [scout, keeper] })
     const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['local'] }], builtins: [presenceBuiltin] })
     const alice = yield* a.participant('alice')
     const bob = yield* b.participant('bob')
@@ -155,6 +157,37 @@ describe("federation: another installation's agent, written to and followed by i
         )
         const resolved = yield* shared.b.kernel.invoke(participantsResolve, { ids: [`agent:${identity}`] }).pipe(as(shared.bob))
         assert.strictEqual(resolved.profiles[0]?.name, 'Scout')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+
+  it.live(
+    "A answers a share that only reads for the agents it names, never with A's whole roster",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(readOnly)
+        const directory = (input: { readonly agents?: ReadonlyArray<string> }) =>
+          shared.b.kernel
+            .invoke(peersCall, {
+              resource: shared.resource,
+              operation: 'peers.thread.read',
+              input: { thread: shared.resource, operation: 'agents.list', input },
+            })
+            .pipe(as(shared.bob))
+        const ids = (json: unknown): Array<unknown> => (Array.isArray(json) ? json.map(row => (row as { readonly id?: unknown }).id) : [json])
+        // Asked straight, past B's own composer check: the host decides what a read share learns, not the caller's page.
+        assert.deepStrictEqual(ids(yield* directory({})), [], 'no roster for a share that cannot write to the agents')
+        assert.deepStrictEqual(ids(yield* directory({ agents: [`scout@${shared.a.did}`, 'ghost'] })), ['scout'], 'only the agents it names')
+
+        const coEditor = yield* startShared(coEditing)
+        const listed = yield* coEditor.b.kernel
+          .invoke(peersCall, {
+            resource: coEditor.resource,
+            operation: 'peers.thread.read',
+            input: { thread: coEditor.resource, operation: 'agents.list', input: {} },
+          })
+          .pipe(as(coEditor.bob))
+        assert.includeMembers(ids(listed), ['default', 'scout', 'keeper'], 'a co-editor is offered the roster')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     60_000,
   )

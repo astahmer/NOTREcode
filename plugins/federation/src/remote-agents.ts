@@ -119,6 +119,8 @@ export const hostAgentCall = (options: {
   readonly thread: string
   readonly resource: string
   readonly input: Record<string, Json>
+  /** The caller's share writes in the thread (`messages.send`): it is offered the whole roster, not only the agents it names. */
+  readonly writes: boolean
 }): Effect.Effect<PreparedAgentCall | undefined, PeerError | InvokeError> =>
   Effect.gen(function* () {
     const own = (id: string): string | undefined => {
@@ -128,11 +130,22 @@ export const hostAgentCall = (options: {
       return bare === '' || bare.includes('@') ? undefined : bare
     }
     switch (options.operation) {
-      case agentDirectoryOperation:
-        // Who the host's agents are (name, glyph, tone, description) is what its thread already shows on their messages,
-        // so any share that reads the thread may list them: a chip names one long after it was picked. Offering them to
-        // write to is the caller's call, for a co-editor only (`hostAgents`); running one is checked on `agent.run`.
-        return { operation: options.operation, input: {}, answer: agentDirectoryAnswer }
+      case agentDirectoryOperation: {
+        // The roster is offered to write to, so a co-editor (the share sends in the thread) reads it whole. A share that
+        // only reads learns the agents it names and nothing more: a chip names one its thread already shows, never the
+        // host's other agents. Decided here, on the host: the caller's own composer check is not a guard.
+        if (options.writes) return { operation: options.operation, input: {}, answer: agentDirectoryAnswer }
+        const asked = options.input['agents']
+        const named = new Set((Array.isArray(asked) ? asked : []).flatMap(id => (typeof id === 'string' ? [own(id)] : [])))
+        return {
+          operation: options.operation,
+          input: {},
+          answer: json => {
+            const rows = agentDirectoryAnswer(json)
+            return Array.isArray(rows) ? rows.filter(row => typeof row === 'object' && row !== null && !Array.isArray(row) && named.has(String(row['id']))) : []
+          },
+        }
+      }
       case agentProfilesOperation: {
         const ids = Option.getOrUndefined(decodeResolveInput(options.input))?.ids ?? []
         const handles = ids.flatMap(id => {
@@ -326,7 +339,8 @@ export const remoteAgentContributions = (
           Effect.gen(function* () {
             const thread = yield* options.readableThreadOf(did)
             if (thread === undefined) return []
-            const answer = yield* Effect.result(options.callPeer({ thread, operation: agentDirectoryOperation, input: {} }))
+            // The handles asked: a host answers a share that only reads for these alone (`hostAgentCall`).
+            const answer = yield* Effect.result(options.callPeer({ thread, operation: agentDirectoryOperation, input: { agents: [...handles] } }))
             if (Result.isFailure(answer)) {
               yield* Effect.logWarning("another installation's agents named here were not read; their installation did not answer", { cause: answer.failure })
               return []

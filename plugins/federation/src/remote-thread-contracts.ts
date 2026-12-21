@@ -29,7 +29,7 @@ export const peersThreadRead = defineOperation({
   id: 'peers.thread.read',
   kind: 'query',
   description:
-    'Reads a shared thread from the installation hosting it: its runs (runs.list, runs.get), its export (threads.export), who watches it there (presence.get), its composer draft (drafts.get), the agents a co-editor may write to there (agents.list: who each is, never what it runs with) and their profiles (participants.resolve, of that installation’s own agents only), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread (messages.send too for drafts.get and agents.list: the draft and the agents are for co-editors).',
+    'Reads a shared thread from the installation hosting it: its runs (runs.list, runs.get), its export (threads.export), who watches it there (presence.get), its composer draft (drafts.get), the agents a co-editor may write to there (agents.list: who each is, never what it runs with) and their profiles (participants.resolve, of that installation’s own agents only), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread (messages.send too for drafts.get and for the whole agents.list: the draft and the agents to write to are for co-editors; a share that only reads is answered the agents it names).',
   input: forward(['runs.list', 'runs.get', 'threads.export', 'presence.get', 'drafts.get', 'agents.list', 'participants.resolve']),
   output: Schema.Json,
   error: PeerError,
