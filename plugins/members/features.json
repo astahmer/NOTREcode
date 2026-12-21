@@ -91,6 +91,11 @@
         {
           "kind": "scene",
           "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: switching organization clears the role form, so a draft is never saved into the other one"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
           "test": "scene: someone who is not an owner or admin, or a team, gets the table without the editor"
         },
         {

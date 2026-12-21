@@ -1064,7 +1064,9 @@ export const MembersNoDeps = MembersDef.make({
     ClickedRemoveRule: ($, { org, project }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveRule.make({ org, project })),
     RulesChanged: $ =>
       $.evolve({ busy: false, ruleProject: '', notice: 'Project rules saved: they apply to new threads only.', error: '' }).run(LoadRules.make()),
-    SelectedOrg: ($, { org }) => $.evolve({ org, members: [], invitations: undefined, busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
+    // The role form is the previous organization's draft: kept, one Save defined it in this one (M52 review).
+    SelectedOrg: ($, { org }) =>
+      $.evolve({ org, members: [], invitations: undefined, busy: true, code: '', roleName: '', roleOperations: '', error: '' }).run(LoadMembers.make({ org })),
     TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
     TypedNewOrg: ($, { value }) => $.evolve({ newOrg: value }),
     TypedRole: ($, { value }) => $.evolve({ role: value }),

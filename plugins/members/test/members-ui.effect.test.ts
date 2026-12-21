@@ -2,6 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import {
   AddProject,
   AddRule,
@@ -529,6 +530,28 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(remove).toBeDisabled(false)
       s.expect(remove).toHaveAttribute('data-tip', false)
+    }),
+  )
+
+  // M52 review: the role form is one organization's draft. Carried across a switch in the organization picker, a role
+  // typed for acme was one Save away from being defined in beta, and Edit's "replaces" line spoke of the wrong roster.
+  it.effect('scene: switching organization clears the role form, so a draft is never saved into the other one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      const beta = { id: 'beta', name: 'Beta', isDefault: false, createdBy: 'root', createdAt: 2 }
+      s.resolve(LoadMembers, MembersMessage.Loaded({ ...loadedAs({ admin: true }), orgs: [acme, beta] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.type(roleName, 'triager')
+      s.type(roleOperations, 'threads.get')
+      s.expect(saveRole).toBeDisabled(false)
+
+      s.childEmit(SelectField, 'org', SelectFieldEvents.Changed({ value: 'beta' }))
+      s.expectExact(LoadMembers.make({ org: 'beta' }))
+      s.resolve(LoadMembers, MembersMessage.Loaded({ ...loadedAs({ admin: true }), orgs: [acme, beta], org: 'beta' }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(roleName).toHaveValue('')
+      s.expect(roleOperations).toHaveValue('')
+      s.expect(saveRole).toBeDisabled()
     }),
   )
 
