@@ -1,0 +1,280 @@
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { makeInboxPlugin, notificationsSend, pushList, pushPublicKey, pushSubscribe, webPushPlugin } from '@notrecode/inbox'
+import { inboxAct, inboxList } from '@notrecode/inbox/contracts'
+import { invitesCreate, invitesPending, makeInvitesPlugin } from '@notrecode/invites'
+import { invitesNotificationKinds } from '@notrecode/invites/notification'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
+import { makeMembersPlugin } from '@notrecode/members'
+import { makeParticipantsPlugin } from '@notrecode/participants'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { connect } from '@notrecode/transport/client'
+import { webAuthPlugin } from '@notrecode/web-auth'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
+import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
+import { Socket } from 'effect/socket'
+import { WebPush, webPushCryptoLayer } from '../../inbox/src/web-push/crypto.ts'
+import { makePushStub, subscriptionInput } from '../../inbox/test/push-stub.ts'
+import { relayCryptoLayer } from '../src/channel.ts'
+import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
+import { devicesList, devicesPair, relayServe } from '../src/contracts.ts'
+import { PairingLinks } from '../src/link.ts'
+import { serveRelay } from '../src/node.ts'
+import { relayPlugin } from '../src/plugin.ts'
+
+/**
+ * M53 (VISION §6 items 5 and 20): a phone paired through the relay is reached the way a served browser is. It subscribes
+ * to Web Push itself over the relay channel, under the participant it calls as (D132), so the installation pushes it the
+ * same title and label, outbound, through the in-process push service the M46 tests use; and a phone waiting on an
+ * invitation raises one Needs action row for the person who may let it in, with Approve and Deny, not only a row in
+ * Share. The plugins are the real ones an installation composes, with the inbox and web-push beside them.
+ */
+
+const root: Invocation = { participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'relay-phone-push' }
+const asRoot = withInvocation(root)
+
+/** The runtime's expansion: each group stands for the loaded operations declaring that audience. */
+const audiences = new Map<string, Audience>([
+  ['@default', 'default'],
+  ['@admin', 'admin'],
+  ['@ui', 'ui'],
+  ['@guest', 'guest'],
+])
+const expandExposure = (options: { readonly expose: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }) => [
+  ...new Set(
+    options.expose.flatMap(entry => {
+      const audience = audiences.get(entry)
+      if (audience === undefined) return [entry]
+      return options.operations.filter(operation => operation.exposure?.includes(audience) === true).map(operation => operation.id)
+    }),
+  ),
+]
+
+const database = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay-phone-push.db') })
+  }).pipe(Effect.provide(NodeServices.layer)),
+)
+
+const environment = Layer.mergeAll(database, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer, webPushCryptoLayer, NodeServices.layer)
+
+const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scope>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.scoped, Effect.provide(environment))
+
+const clientOf = (credentials: DeviceCredentials) =>
+  connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
+
+/** A loopback relay and push service, an installation behind the relay with the inbox and web-push, and a shared thread. */
+const installation = Effect.gen(function* () {
+  const signatures = yield* Signature.Signature
+  const agreement = yield* KeyAgreement.KeyAgreement
+  const random = yield* SecureRandom.SecureRandom
+  const vapidPair = yield* signatures.generateKeyPair(Signature.ecdsaP256)
+  const vapidJwk = yield* KeyFormat.encode(KeyFormat.jwk, vapidPair.privateKey)
+  const stub = yield* makePushStub({ vapidPublicKey: yield* WebPush.vapidPublicKey(vapidJwk) })
+
+  const relay = yield* serveRelay({})
+  const kernel = yield* makeKernelWithBus([
+    threadsPlugin,
+    runsPlugin(),
+    makeParticipantsPlugin(),
+    makeMembersPlugin({ owners: ['root'] }),
+    webAuthPlugin(),
+    makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50 }),
+    makeInboxPlugin({ notificationKinds: invitesNotificationKinds }),
+    webPushPlugin({
+      vapidKey: 'secret:VAPID',
+      subject: 'mailto:notifications@notrecode.test',
+      allowedEndpoints: [stub.origin],
+      resolveSecret: () => Effect.succeed(JSON.stringify(vapidJwk)),
+    }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, revocationCheckSeconds: 1 }),
+  ])
+  const connected = yield* Deferred.make<void>()
+  yield* kernel.stream(relayServe, {}).pipe(
+    Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+    asRoot,
+    Effect.forkScoped,
+  )
+  yield* Deferred.await(connected)
+  const invited = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(asRoot)
+  const { invite } = yield* kernel
+    .invoke(invitesCreate, { thread: invited.id, role: 'member', target: 'person', name: 'Bea', origin: 'https://mates.tail1234.ts.net:7340' })
+    .pipe(asRoot)
+
+  /** Pairs a phone from a link `devices.pair` printed, with what the caller asked of the pairing. */
+  const pairPhone = (input: typeof devicesPair.input.Type, name: string) =>
+    Effect.gen(function* () {
+      const pairing = yield* kernel.invoke(devicesPair, input).pipe(asRoot)
+      const link = PairingLinks.parse(pairing.link)
+      if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
+      return yield* pairDevice({ link: link.value, name })
+    })
+
+  /** The browser's half of a subscription: its own P-256 key and auth secret, trusted by the stub at `path`. */
+  const browserKeys = (path: string, label: string) =>
+    Effect.gen(function* () {
+      const device = yield* agreement.generateKeyPair(KeyAgreement.ecdhP256)
+      const uaPublic = yield* KeyAgreement.toBytes(device.publicKey)
+      const auth = yield* random.randomBytes(16)
+      stub.trust({ path, privateKey: device.privateKey, uaPublic, auth })
+      return { ...subscriptionInput({ stubOrigin: stub.origin, path, uaPublic, auth }), label }
+    })
+
+  return { kernel, stub, invited, invite, pairPhone, browserKeys }
+})
+
+/** The sharer's Needs action rows for one waiting phone, by the device id its notification names. */
+const needsAction = (kernel: Effect.Success<typeof installation>['kernel'], device: string) =>
+  kernel.invoke(inboxList, { view: 'needs-action' }).pipe(
+    asRoot,
+    Effect.map(listed => listed.items.filter(item => item.notification?.subject.id === device && item.resolvedAt === null)),
+  )
+
+/**
+ * The row once it is there: the host answers the phone before it tells the installation the phone waits, so the row may
+ * land a moment after `pairDevice` returns. Polled briefly, never slept on blindly.
+ */
+const raised = (kernel: Effect.Success<typeof installation>['kernel'], device: string) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const rows = yield* needsAction(kernel, device)
+      if (rows.length > 0) return rows
+      yield* Effect.sleep('10 millis')
+    }
+    return []
+  })
+
+describe('push to a phone paired through the relay (D123, D132)', () => {
+  it.live(
+    'an invitation guest phone subscribes over the relay within its @guest ceiling, lists its own row, and is pushed the title and label only',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, stub, invited, invite, pairPhone, browserKeys } = yield* installation
+          const credentials = yield* pairPhone({ invite: invite.id, confirm: true }, 'Bea phone')
+          const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
+          yield* kernel.invokeEncoded('invites.approve', { code: waiting[0]?.id ?? '' }).pipe(asRoot)
+
+          const phone = yield* clientOf(credentials)
+          const guest = `guest:${invite.id}:1`
+          assert.strictEqual(phone.participant.id, guest)
+          assert.isString((yield* phone.invoke(pushPublicKey, {})).publicKey, 'the page reads the application server key over the relay')
+          const keys = yield* browserKeys('/push/bea-phone', 'iPhone · Safari')
+          const subscribed = yield* phone.invoke(pushSubscribe, keys)
+          const listed = yield* phone.invoke(pushList, { endpoint: keys.endpoint })
+          assert.deepStrictEqual(
+            listed.subscriptions.map(row => [row.id, row.thisDevice ?? false]),
+            [[subscribed.id, true]],
+            'the phone sees its own device row, marked as this device',
+          )
+          assert.lengthOf((yield* kernel.invoke(pushList, {}).pipe(asRoot)).subscriptions, 0, 'the row is the guest’s, not the owner’s')
+
+          // A row addressed to the guest (a reply to a run it started, say) is pushed to the phone: title, never body.
+          yield* kernel
+            .invoke(notificationsSend, { participant: { id: guest, kind: 'human', installation: null }, title: 'Reply in Fix login', body: 'secret plan' })
+            .pipe(asRoot)
+          const received = yield* stub.next
+          assert.strictEqual(received.status, 201, received.problem)
+          assert.strictEqual(received.path, '/push/bea-phone')
+          assert.strictEqual(received.payload?.title, 'Reply in Fix login')
+          assert.notInclude(received.raw ?? '', 'secret plan', 'the body never travels through the push service')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'the owner’s own phone paired with the ui scope subscribes as itself and is pushed; a phone paired with @default alone is refused',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, stub, pairPhone, browserKeys } = yield* installation
+          const credentials = yield* pairPhone({ expose: ['@default', '@ui'] }, 'My phone')
+          const phone = yield* clientOf(credentials)
+          const keys = yield* browserKeys('/push/my-phone', 'Android · Chrome')
+          const subscribed = yield* phone.invoke(pushSubscribe, keys)
+          assert.deepStrictEqual(
+            (yield* phone.invoke(pushList, {})).subscriptions.map(row => row.id),
+            [subscribed.id],
+          )
+
+          const did = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)?.did ?? ''
+          assert.strictEqual(phone.participant.id, did, 'an owner-side device calls as its own key')
+          yield* kernel
+            .invoke(notificationsSend, { participant: { id: did, kind: 'human', installation: null }, title: 'Build done', body: 'All green' })
+            .pipe(asRoot)
+          const received = yield* stub.next
+          assert.strictEqual(received.status, 201, received.problem)
+          assert.strictEqual(received.path, '/push/my-phone')
+          assert.strictEqual(received.payload?.title, 'Build done')
+
+          // The ceiling holds: a phone paired with the default scope has no push of its own to subscribe to.
+          const narrow = yield* clientOf(yield* pairPhone({ expose: ['@default'] }, 'Old phone'))
+          const refused = yield* Effect.flip(narrow.invoke(pushSubscribe, yield* browserKeys('/push/old-phone', 'Old phone')))
+          assert.include(JSON.stringify(refused), 'not exposed')
+        }),
+      ),
+    30_000,
+  )
+})
+
+describe('a phone waiting on an invitation raises one inbox row (VISION §6 item 20)', () => {
+  it.live(
+    'the sharer gets one Needs action row with the phone’s code, Approve and Deny; Approve from the inbox lets the phone in and closes it',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, pairPhone, invite } = yield* installation
+          const credentials = yield* pairPhone({ invite: invite.id, confirm: true }, 'Bea phone')
+
+          const rows = yield* raised(kernel, credentials.deviceId)
+          assert.lengthOf(rows, 1, 'one row for the waiting phone')
+          const row = rows[0]
+          assert.include(row?.title ?? '', 'Bea')
+          assert.include(row?.title ?? '', credentials.sas)
+          assert.strictEqual(row?.notification?.subject.label, credentials.sas, 'the code to compare is the push label too')
+          assert.notInclude(row?.body ?? '', 'ten minutes', 'a phone waits as long as its invitation, not a browser’s ten minutes')
+          assert.deepStrictEqual(
+            row?.notification?.actions.map(action => action.id),
+            ['approve', 'deny'],
+          )
+
+          yield* kernel.invoke(inboxAct, { id: row?.id ?? '', eventId: row?.notification?.eventId ?? '', action: 'approve', confirm: true }).pipe(asRoot)
+          assert.strictEqual((yield* clientOf(credentials)).participant.id, `guest:${invite.id}:1`, 'Approve from the inbox confirmed the phone')
+          assert.lengthOf(yield* needsAction(kernel, credentials.deviceId), 0, 'the decided row leaves Needs action')
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Deny from the inbox turns the phone away, and a decision made in Share closes the row too',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, pairPhone, invite, invited } = yield* installation
+          const first = yield* pairPhone({ invite: invite.id, confirm: true }, 'Wrong phone')
+          const row = (yield* raised(kernel, first.deviceId))[0]
+          yield* kernel.invoke(inboxAct, { id: row?.id ?? '', eventId: row?.notification?.eventId ?? '', action: 'deny', confirm: true }).pipe(asRoot)
+          const denied = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(each => each.id === first.deviceId)
+          assert.isNotNull(denied?.revokedAt ?? null, 'a denied phone is revoked')
+
+          const second = yield* pairPhone({ invite: invite.id, confirm: true }, 'Bea phone')
+          assert.lengthOf(yield* raised(kernel, second.deviceId), 1)
+          const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
+          yield* kernel.invokeEncoded('invites.approve', { code: waiting[0]?.id ?? '' }).pipe(asRoot)
+          assert.lengthOf(yield* needsAction(kernel, second.deviceId), 0, 'Share’s Approve resolves the inbox row as well')
+        }),
+      ),
+    30_000,
+  )
+})

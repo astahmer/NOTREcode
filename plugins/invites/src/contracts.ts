@@ -313,7 +313,7 @@ export const invitesCode = defineOperation({
   error: InviteFailure,
 })
 
-/** Internal: web-auth tells the sharer a browser waits on one of their links. In-process only, never a tool. */
+/** Internal: web-auth (a browser) or the relay (a phone) tells the sharer someone waits on one of their links. In-process only, never a tool. */
 export const invitesJoinRequested = defineOperation({
   id: 'invites.joinRequested',
   kind: 'mutation',
@@ -325,6 +325,11 @@ export const invitesJoinRequested = defineOperation({
     expiresAt: Schema.Int,
     /** The browser on its device, already summarized by web-auth. */
     device: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(100)))),
+    /**
+     * M53: a phone paired through the relay waits, not a browser on the link. It waits as long as its invitation rather
+     * than a browser's ten minutes, so the body names the phone and leaves the ten minutes out.
+     */
+    relay: Schema.optionalKey(Schema.Boolean),
   }),
   output: Schema.Struct({ notified: Schema.Boolean }),
   error: InviteFailure,

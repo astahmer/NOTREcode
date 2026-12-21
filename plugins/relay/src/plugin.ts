@@ -548,6 +548,32 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               Stream.runForEach(() => Effect.andThen(resolveOperations, resolveTools)),
               Effect.forkScoped,
             )
+            /**
+             * VISION §6 item 20 (M53): a phone waiting on an invitation reaches the person who may let it in where a browser
+             * on the link does, as one Needs action row with Approve and Deny, not only as a row in Share. The invitations
+             * plugin owns that row (its Approve carries the device id, which `invites.approve` matches); best effort, since
+             * Share and `notre invites pending` list the phone anyway, and absent when invitations are not loaded.
+             */
+            const askSharer = (device: Device, sas: string) => {
+              const guest = deviceGuest(device)
+              if (guest === undefined || device.invite === null || device.invite === undefined) return Effect.void
+              return kernel
+                .invokeEncoded('invites.joinRequested', {
+                  prefix: `guest:${device.invite}`,
+                  id: device.id,
+                  matchCode: sas,
+                  // A guest phone never outlives its invitation (D122), so its end is the row's end.
+                  expiresAt: device.expiresAt ?? Number.MAX_SAFE_INTEGER,
+                  device: `${device.name} · relay`.slice(0, 100),
+                  relay: true,
+                })
+                .pipe(
+                  Effect.asVoid,
+                  Effect.catchCause(cause =>
+                    Effect.logDebug('relay: the sharer was not notified of a waiting phone; it still shows in Share', { cause: String(cause) }),
+                  ),
+                )
+            }
             const hostOptions = {
               relay,
               identity,
@@ -569,7 +595,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 Effect.andThen(
                   recordPath(device, path),
                   device.confirmedAt === null && device.sas !== null
-                    ? emit({ _tag: 'Paired', deviceId: device.id, name: device.name, sas: device.sas, path })
+                    ? Effect.andThen(emit({ _tag: 'Paired', deviceId: device.id, name: device.name, sas: device.sas, path }), askSharer(device, device.sas))
                     : Effect.void,
                 ),
               connected: recordPath,

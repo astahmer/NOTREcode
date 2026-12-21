@@ -706,6 +706,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (Option.isNone(output)) return 0
           const decoded = decodeRelayDevices(output.value)
           if (Option.isNone(decoded)) return yield* storage('devices.revokeInvited returned an unexpected answer')
+          // A phone still waiting had an inbox row for the sharer (M53); the revoked invitation leaves nothing to decide.
+          const at = yield* now
+          yield* Effect.forEach(decoded.value.devices, device => closeJoin(device.id, at), { discard: true })
 
           return decoded.value.devices.length
         })
@@ -1195,6 +1198,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               Effect.fail(storage(`the relay device ${device.name} was not ${input.decision === 'approve' ? 'let in' : 'turned away'}: ${messageOf(error)}`)),
             ),
           )
+          // The relay raised the sharer's inbox row under the device id (M53): Share's decision closes it as the inbox's does.
+          yield* closeJoin(device.id, yield* now)
 
           return { invite: row.id, thread: row.thread, matchCode: device.sas, decision: input.decision }
         })
@@ -1293,6 +1298,11 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const at = yield* now
           if (row === null || !live(row, at)) return { notified: false }
           const who = row.name ?? 'A guest'
+          const on = input.device === undefined || input.device === null ? '' : ` on ${input.device}`
+          const decideBy = `Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`.`
+          const browserBody = `${who} opened your link${on} and waits to join thread ${row.thread}. Check they see ${input.matchCode}. ${decideBy} The request expires in ten minutes.`
+          // A phone paired through the relay waits until its invitation ends, so it gets no ten minutes (M53).
+          const phoneBody = `${who} paired a phone${on} from your invitation and waits to join thread ${row.thread}. Check the phone shows ${input.matchCode}. ${decideBy}`
           const receipt = yield* asProducer(
             NotificationKinds.publish({
               kind: inviteJoinRequestKind,
@@ -1302,7 +1312,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               dedupeKey: inviteJoinDedupeKey(input.id),
               subject: { kind: inviteJoinRequestKind.id, id: input.id, label: input.matchCode },
               title: `${who} is waiting · ${input.matchCode}`,
-              body: `${who} opened your link${input.device === undefined || input.device === null ? '' : ` on ${input.device}`} and waits to join thread ${row.thread}. Check they see ${input.matchCode}. Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`. The request expires in ten minutes.`,
+              body: input.relay === true ? phoneBody : browserBody,
               actions: inviteJoinActions,
               occurredAt: at,
               expiresAt: input.expiresAt,
