@@ -434,6 +434,7 @@
     "shareLinks.download",
     "shareLinks.list",
     "shareLinks.preview",
+    "shareLinks.reset",
     "shareLinks.revoke",
     "shareLinks.summarize",
     "threads.archiveHolds",

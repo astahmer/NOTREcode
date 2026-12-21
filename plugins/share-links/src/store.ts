@@ -198,8 +198,20 @@ export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
       return yield* publicLink(row)
     })
 
+  /**
+   * A reset (M61): the row keeps its id, snapshot, passphrase and views and takes a new token hash and expiry, so the old
+   * token matches no row from now on. `null` when no live row has that id (unknown or revoked): the caller says which.
+   */
+  const rotate = (input: { readonly id: string; readonly tokenHash: string; readonly expiresAt: number | null }) =>
+    Effect.gen(function* () {
+      const rows = yield* sql`UPDATE share_links SET token_hash = ${input.tokenHash}, expires_at = ${input.expiresAt}
+        WHERE id = ${input.id} AND revoked_at IS NULL RETURNING ${columns}`
+      const decoded = yield* decodeRows(rows)
+      return decoded[0] === undefined ? null : yield* publicLink(decoded[0])
+    }).pipe(Effect.mapError(storageFailure))
+
   const countView = (input: { readonly id: string; readonly at: number }) =>
     sql`UPDATE share_links SET views = views + 1, last_viewed_at = ${input.at} WHERE id = ${input.id}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-  return { insert, byTokenHash, byId, list, revoke, countView }
+  return { insert, byTokenHash, byId, list, revoke, rotate, countView }
 }

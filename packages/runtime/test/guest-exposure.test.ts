@@ -150,7 +150,15 @@ describe('@guest exposure', () => {
 
   it('files the Publish tab operations for a full client and keeps every public page out of a guest’s reach', () => {
     // A guest only ever reaches its one thread: it never publishes, previews, summarizes or downloads a page of it.
-    const publish = ['shareLinks.create', 'shareLinks.list', 'shareLinks.revoke', 'shareLinks.preview', 'shareLinks.summarize', 'shareLinks.download']
+    const publish = [
+      'shareLinks.create',
+      'shareLinks.list',
+      'shareLinks.revoke',
+      'shareLinks.reset',
+      'shareLinks.preview',
+      'shareLinks.summarize',
+      'shareLinks.download',
+    ]
     assert.includeMembers([...expand(['@ui'])], publish)
     for (const operation of [...publish, 'shareLinks.open']) assert.notInclude(guest, operation)
     assert.notInclude([...expand(['@ui', '@default'])], 'shareLinks.open', 'the token is the credential: the /share/ route is its only caller')

@@ -13,7 +13,15 @@ import { threadsPlugin } from '@notrecode/threads'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { shareLinksCreate, shareLinksList, shareLinksOpen, shareLinksRevoke, shareLinksPlugin, type ShareLinksPluginOptions } from '../src/index.ts'
+import {
+  shareLinksCreate,
+  shareLinksList,
+  shareLinksOpen,
+  shareLinksReset,
+  shareLinksRevoke,
+  shareLinksPlugin,
+  type ShareLinksPluginOptions,
+} from '../src/index.ts'
 
 /** Alice owns the thread; the share page reads it as her. Bob is a second participant, and optionally the installation owner. */
 const alice = human('alice')
@@ -134,6 +142,61 @@ describe('share links', () => {
       )
       const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(shareLinksRevoke.id, { id: link.share.id }))
       assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'revoking needs the explicit confirm: true opt-in')
+    }),
+  )
+
+  // M61 (D149): Reset mints a new link in place of the old one, which gets the same 404 from then on, and sets the expiry
+  // the person picks (else the configured default). The id, the snapshot, the passphrase and the views stay.
+  scenario('reset mints a new link and kills the old one, keeping the id, snapshot and views, with the expiry picked or the default', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* createThread(kernel)
+      yield* post(kernel, thread.id, [text('first message')])
+      const link = yield* createLink(kernel, { thread: thread.id, mode: 'snapshot', expiresInHours: 1 })
+      assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200)
+
+      const reset = yield* kernel.invoke(shareLinksReset, { id: link.share.id, confirm: true, expiresInHours: 48 }).pipe(withInvocation(alice))
+      assert.notStrictEqual(reset.token, link.token)
+      assert.match(reset.token, /^msl_[A-Za-z0-9_-]{43}$/)
+      assert.strictEqual(reset.path, `/share/${reset.token}`)
+      assert.deepStrictEqual([reset.share.id, reset.share.views, reset.share.mode], [link.share.id, 1, 'snapshot'])
+      assert.strictEqual(reset.share.expiresAt, 1_000_000 + 48 * 60 * 60 * 1000)
+
+      const old = yield* open(kernel, { token: link.token })
+      const unknown = yield* open(kernel, { token: 'msl_unknown' })
+      assert.deepStrictEqual([old.status, old.html], [404, unknown.html], 'the old link is the same 404 as an unknown one')
+      const fresh = yield* open(kernel, { token: reset.token })
+      assert.strictEqual(fresh.status, 200)
+      assert.include(fresh.html, 'first message', 'the snapshot is kept')
+
+      const again = yield* kernel.invoke(shareLinksReset, { id: link.share.id, confirm: true }).pipe(withInvocation(alice))
+      assert.strictEqual(again.share.expiresAt, 1_000_000 + 7 * 24 * 60 * 60 * 1000, 'no pick: the Settings default, 7 days')
+      assert.strictEqual((yield* open(kernel, { token: reset.token })).status, 404)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(shareLinksList, {}).pipe(withInvocation(alice))).map(share => share.id),
+        [link.share.id],
+        'a reset is the same link, not a second one',
+      )
+      const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(shareLinksReset.id, { id: link.share.id }))
+      assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'a reset needs the explicit confirm: true opt-in')
+    }),
+  )
+
+  scenario('reset is refused for a link another participant created, for a revoked link, and for no expiry unless the owner', kernel =>
+    Effect.gen(function* () {
+      const link = yield* createLink(kernel, { thread: (yield* createThread(kernel)).id })
+      const reset = (input: Omit<typeof shareLinksReset.input.Type, 'confirm'>, who = alice) =>
+        Effect.flip(kernel.invoke(shareLinksReset, { ...input, confirm: true }).pipe(withInvocation(who)))
+      const reason = (error: Effect.Success<ReturnType<typeof reset>>) => (error._tag === 'ShareLinksFailure' ? error.reason : error._tag)
+
+      assert.strictEqual(reason(yield* reset({ id: link.share.id }, bob)), 'forbidden')
+      assert.strictEqual(reason(yield* reset({ id: link.share.id, neverExpires: true })), 'forbidden')
+      assert.strictEqual(reason(yield* reset({ id: 'no-such-link' })), 'not-found')
+      assert.strictEqual((yield* open(kernel, { token: link.token })).status, 200, 'a refused reset changes nothing')
+
+      yield* kernel.invoke(shareLinksRevoke, { id: link.share.id, confirm: true }).pipe(withInvocation(alice))
+      const revoked = yield* reset({ id: link.share.id })
+      assert.strictEqual(reason(revoked), 'invalid')
+      assert.include(revoked.message, 'revoked')
     }),
   )
 
