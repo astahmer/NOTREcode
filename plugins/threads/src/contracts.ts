@@ -21,6 +21,16 @@ export const ParticipantRef = Schema.Struct({
 })
 export type ParticipantRef = typeof ParticipantRef.Type
 
+/**
+ * A thread's creator as `threads.list` narrows by it (multiplayer M77): the participant id and the installation that
+ * participant belongs to, `null` or absent for this one. A person is both: a peer's `alice` is not this installation's.
+ */
+export const StartedByRef = Schema.Struct({
+  id: Schema.String,
+  installation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+export type StartedByRef = typeof StartedByRef.Type
+
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Schema.Int
@@ -275,6 +285,10 @@ export const threadsList = defineOperation({
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
+    }),
+    startedBy: Schema.optionalKey(Schema.Array(StartedByRef).check(Schema.isMaxLength(100))).annotate({
+      description:
+        'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one. `[]` keeps none; omit for every creator.',
     }),
   }),
   output: Schema.Struct({

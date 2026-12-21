@@ -9,6 +9,7 @@ import {
   MessagePart,
   type ParticipantRef,
   ParticipantRef as ParticipantRefSchema,
+  type StartedByRef,
   type Thread,
   ThreadArchived,
   ThreadFork,
@@ -426,10 +427,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     readonly includeArchived?: boolean | undefined
     readonly parent?: string | undefined
     readonly roots?: boolean | undefined
+    readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
   }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
       ...(input.projects === undefined ? [] : [sql`threads.project IN ${sql.in(input.projects)}`]),
+      // In the query, not after it: a page holds `limit` kept rows and its cursor follows them (multiplayer M77).
+      ...(input.startedBy === undefined ? [] : [startedByClause(input.startedBy)]),
       ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
       // A child of an archived or missing parent stays a root: no opened row would ever read it.
       ...(input.roots === true
@@ -440,6 +444,20 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         : []),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
+
+  /**
+   * The rows one of `startedBy` started: the same id and installation (`null` or absent: this one), as `StartedBy.keeps`
+   * reads them. A creator written before `installation` existed has none, so it reads as this installation's.
+   */
+  const startedByClause = (startedBy: ReadonlyArray<StartedByRef>) =>
+    startedBy.length === 0
+      ? sql`0 = 1`
+      : sql.or(
+          startedBy.map(
+            ref =>
+              sql`(json_extract(threads.created_by, '$.id') = ${ref.id} AND json_extract(threads.created_by, '$.installation') IS ${ref.installation ?? null})`,
+          ),
+        )
 
   const indexEntry = (entry: SearchEntry) => {
     const insert = sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
@@ -686,6 +704,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly includeArchived?: boolean | undefined
       readonly parent?: string | undefined
       readonly roots?: boolean | undefined
+      readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
       readonly limit: number
       readonly cursor?: string | undefined
     }) =>

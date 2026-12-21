@@ -4,6 +4,7 @@ import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { type Thread, ThreadsEvent, threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '@notrecode/threads/facts'
 import { ThreadPages } from '@notrecode/threads/page-merge'
+import { StartedBy } from '@notrecode/threads/started-by'
 import { Clock, Duration, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { encodedOperation } from '@notrecode/transport/client'
 import type { ServerLinks } from './server-links.ts'
@@ -53,17 +54,26 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
   const savedKey = new Map<string, string>([...options.initial].map(([server, known]) => [server, pageKey(known.rows)]))
   const lastFacts = new Map<string, ThreadFacts>()
 
+  /** A quiet server's last full first page, narrowed as the list asked; a later page has nothing to stand in for. */
+  const lastKnownOf = (server: WebServer, input: typeof threadsList.input.Type) =>
+    input.cursor === undefined ? (lastKnown.get(server.name) ?? []).filter(thread => StartedBy.keeps(thread.createdBy, input.startedBy)) : []
+
   const pageOf = (server: WebServer, input: typeof threadsList.input.Type) =>
     Effect.gen(function* () {
       const client = yield* options.links.client(server)
       const first = { localOnly: true, limit: input.limit ?? defaultPageSize }
       const paged = input.cursor === undefined ? first : { ...first, cursor: input.cursor }
-      const forwarded = input.includeArchived === undefined ? paged : { ...paged, includeArchived: input.includeArchived }
+      const archived = input.includeArchived === undefined ? paged : { ...paged, includeArchived: input.includeArchived }
+      // The owner's own machine names its creators as this one does: it narrows its page itself, so its rows fill it (M77).
+      const forwarded = input.startedBy === undefined ? archived : { ...archived, startedBy: input.startedBy.map(ref => ({ ...ref })) }
       const answer = yield* client.invokeById(threadsList.id, forwarded, { readOnly: true })
       const page = yield* decodeList(answer)
       // The project is that machine's folder: nothing here can open it, so the row carries none.
-      const rows = page.threads.filter(ownRow).map(thread => ({ ...thread, id: ServerThreadIds.of(server.name, thread.id), project: null }))
-      if (input.cursor === undefined) {
+      const rows = page.threads
+        .filter(thread => ownRow(thread) && StartedBy.keeps(thread.createdBy, input.startedBy))
+        .map(thread => ({ ...thread, id: ServerThreadIds.of(server.name, thread.id), project: null }))
+      // A narrowed page is not what the server holds: only a full first page stands for it when it goes quiet.
+      if (input.cursor === undefined && input.startedBy === undefined) {
         lastKnown.set(server.name, rows)
         const key = pageKey(rows)
         if (savedKey.get(server.name) !== key) {
@@ -75,8 +85,8 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       return rows
     }).pipe(
       Effect.timeoutOption(budget),
-      Effect.map(Option.getOrElse(() => (input.cursor === undefined ? (lastKnown.get(server.name) ?? []) : []))),
-      Effect.orElseSucceed(() => (input.cursor === undefined ? (lastKnown.get(server.name) ?? []) : [])),
+      Effect.map(Option.getOrElse(() => lastKnownOf(server, input))),
+      Effect.orElseSucceed(() => lastKnownOf(server, input)),
       Effect.withSpan('server threads list', { attributes: { server: server.name } }),
     )
 

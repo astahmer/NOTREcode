@@ -776,6 +776,7 @@ export const makePortableThreadsPlugin = (
                 includeArchived: input.includeArchived,
                 parent: input.parent,
                 roots: input.roots,
+                startedBy: input.startedBy,
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })

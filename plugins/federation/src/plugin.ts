@@ -101,6 +101,7 @@ import {
 } from './sharing-contracts.ts'
 import { Records } from './records.ts'
 import { ThreadPages } from '@notrecode/threads/page-merge'
+import { StartedBy } from '@notrecode/threads/started-by'
 import { SharedThread } from './remote-thread-list.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
@@ -1257,7 +1258,15 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation
-              const remote = yield* remoteThreadsFor(invocation.participant)
+              // `startedBy` names creators as this installation does; a shared row names them as its owner does (M77).
+              const shared = yield* remoteThreadsFor(invocation.participant)
+              const remote =
+                input.startedBy === undefined
+                  ? shared
+                  : shared.filter(thread => {
+                      const owner = ResourceIds.ownerOf(thread.id)
+                      return owner !== undefined && StartedBy.keeps(thread.createdBy, input.startedBy, { owner, self: self.did })
+                    })
 
               if (remote.length === 0) return output
               return ThreadPages.merge({
