@@ -78,10 +78,11 @@ export const ChatBridgeConfig = Schema.Struct({
   ),
   relayUrl: Schema.optionalKey(
     // M66: plain http to another machine is refused by the bridge when it loads (`plainHttpRelayProblem`), not here: a
-    // schema refusal fails the whole configuration, so an installation that already had one could not even start.
+    // schema refusal fails the whole configuration, so an installation that already had one could not even start. M67
+    // (D161): a write that sets one is refused instead, by the built-in's `writeProblems` (packages/runtime).
     Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a relay address is the Worker’s http(s) address' })).annotate({
       description:
-        'The relay the relay transport dials: the Cloudflare chat-bridge Worker (https://notrecode-chat-bridge.<account>.workers.dev), or the routed server that holds Discord’s Gateway or receives Slack’s events (https://<that server>/chat-bridge/relay). https only, but for http to this machine itself (127.0.0.1, localhost): the bridge refuses plain http to another machine and says so in `notre chat-bridge status`.',
+        'The relay the relay transport dials: the Cloudflare chat-bridge Worker (https://notrecode-chat-bridge.<account>.workers.dev), or the routed server that holds Discord’s Gateway or receives Slack’s events (https://<that server>/chat-bridge/relay). https only, but for http to this machine itself (127.0.0.1, localhost): plain http to another machine is refused when written, and one already written is refused by the bridge, which says so in `notre chat-bridge status`.',
     }),
   ),
   relayToken: Schema.optionalKey(

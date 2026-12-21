@@ -13,7 +13,11 @@ const ErrorShape = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
   hint: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.Unknown),
 })
+
+/** The operation's own error a call by id (`invokeById`) gets inside `OperationFailed`, whose top level has no message. */
+const WrappedShape = Schema.Struct({ message: Schema.optionalKey(Schema.String), reason: Schema.optionalKey(Schema.String) })
 
 /**
  * The tags this page has words of its own for: the transport's and the kernel's invoke errors, plus the operation
@@ -74,7 +78,8 @@ const unfiled: DescribedError = { text: 'Request failed; retry, or reload the pa
  * errors all end up here, so the UI never shows `[object Object]`.
  *
  * A wire error may carry an empty `message` beside its `reason` (a `Schema.TaggedError` without one) and may send only
- * the word `failed`, so the first message-or-reason with words of its own wins and `failed` alone counts as none. A tag
+ * the word `failed`, so the first message-or-reason with words of its own wins and `failed` alone counts as none; an
+ * `OperationFailed` (a call by id) has none of its own, so its wrapped error's come after. A tag
  * in `remedies` has a remedy this page can act on, which replaces the server's CLI-shaped hint: a first turn with no
  * model used to print a config command nobody reading the thread can run.
  */
@@ -82,7 +87,12 @@ export const explainError = (error: unknown): DescribedError => {
   const decoded = Schema.decodeUnknownOption(ErrorShape)(error)
   if (Option.isNone(decoded)) return unfiled
   const { _tag: tag, hint } = decoded.value
-  const first = [decoded.value.message, decoded.value.reason].find(candidate => candidate !== undefined && candidate.trim() !== '')?.trim()
+  // M67: a call by id fails with `OperationFailed` around the operation's error; its words are the wrapped error's, as the
+  // CLI prints them. Without them Settings › Profiles said what to revoke but not what still shares.
+  const wrapped = Option.getOrUndefined(Schema.decodeUnknownOption(WrappedShape)(decoded.value.error))
+  const first = [decoded.value.message, decoded.value.reason, wrapped?.message, wrapped?.reason]
+    .find(candidate => candidate !== undefined && candidate.trim() !== '')
+    ?.trim()
   const said = first === undefined || first === 'failed' ? '' : first
   const step = remedies.get(tag) ?? (hint?.trim() === '' ? undefined : hint?.trim())
   if (said === '') return { text: step ?? `Something went wrong — ${nextStep}`, tag }

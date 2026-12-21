@@ -146,4 +146,51 @@ describe('notre share-links: read-only public links', () => {
     // Six commands, each booting the CLI runtime in-process with the share plugin's migrations.
     60_000,
   )
+
+  // Multiplayer M67 (VISION §6 item 32): `neverExpires` was read as the command's confirm opt-in, so `--yes` (and a
+  // terminal's "yes") made every page never expire and refused `--expires-in-hours` as both. A terminal and `--yes` take
+  // the same path, so `--yes` stands for both here.
+  it.live(
+    'create takes the default days, --expires-in-hours, or --never-expires, and refuses the last two together',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const withoutToken = (text: string) => text.replaceAll(/msl_[A-Za-z0-9_-]{40,}/gu, 'msl_<token>')
+        const ok = (args: ReadonlyArray<string>) =>
+          Effect.tap(notre(...args), result =>
+            Effect.sync(() => assert.isTrue(result.success, `${args.join(' ')}\n${withoutToken(result.output)}${result.failure?.message ?? ''}`)),
+          )
+        yield* ok(['plugins', 'enable', 'share-links'])
+        const threadId = (yield* ok(['threads', 'new', 'Fix the login redirect'])).stdout.trim().split('\n')[0] ?? ''
+        yield* ok(['threads', 'send', threadId, 'The redirect loops because the cookie path is wrong.'])
+
+        /** The expiry of the one link `create` just made: the newest in the list. */
+        const expiryOfLast = Effect.gen(function* () {
+          const listed = yield* ok(['share-links', 'list', '--json'])
+          // SAFETY: `share-links list --json` prints the operation's own encoded array; only these two fields are read.
+          const links = JSON.parse(listed.stdout) as ReadonlyArray<{ createdAt: number; expiresAt: number | null }>
+          return links.toSorted((a, b) => b.createdAt - a.createdAt)[0]?.expiresAt
+        })
+        const fromNow = (at: number | null | undefined) => (at === null || at === undefined ? at : at - WallClock.currentTimeMillis())
+        const hour = 60 * 60 * 1000
+
+        yield* ok(['share-links', 'create', threadId, '--yes'])
+        const plain = fromNow(yield* expiryOfLast)
+        assert.isNumber(plain, 'a page made with no expiry flag expires, as the Share sheet’s default does')
+        assert.closeTo(plain ?? 0, 7 * 24 * hour, 60_000, 'the default is Public page expiry, 7 days')
+
+        yield* ok(['share-links', 'create', threadId, '--expires-in-hours', '24', '--yes'])
+        assert.closeTo(fromNow(yield* expiryOfLast) ?? 0, 24 * hour, 60_000, '--expires-in-hours 24 is a day')
+
+        yield* ok(['share-links', 'create', threadId, '--never-expires'])
+        assert.isNull(yield* expiryOfLast, '--never-expires is never, for the installation owner')
+
+        const both = yield* notre('share-links', 'create', threadId, '--never-expires', '--expires-in-hours', '24')
+        assert.isFalse(both.success)
+        assert.include(both.failure?.message ?? '', 'cannot both expire and never expire')
+        assert.include(both.failure?.hint ?? '', '--expires-in-hours')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
 })

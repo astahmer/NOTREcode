@@ -4,7 +4,7 @@ import type { ChatAdapter, ChatDelivery } from '@notrecode/chat-bridge/contracts
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { SyncSqlite } from '@notrecode/storage/sync-sqlite'
-import { Effect, type Layer, Option, Path, Ref, Stream } from 'effect'
+import { Effect, type Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loader.ts'
@@ -19,6 +19,13 @@ import { Secrets } from './secrets.ts'
  * heard through the Events API on `/chat-bridge/events/slack` and posted to with the bot token; with
  * `chat-bridge.platforms: [discord, slack]` (M59, D145 PROPOSED) both at once.
  */
+/** The one field a write is checked for (D161); the rest of the config is the Schema's to decode. */
+const RelayField = Schema.Struct({ relayUrl: Schema.optionalKey(Schema.String) })
+
+/** The repair for a plain-http relay address (D159), given at load and, since M67, when the address is written. */
+const plainHttpHint =
+  'Put https in front of that server, then `notre config set chat-bridge.relayUrl https://<that server>/chat-bridge/relay` and restart `notre serve`.'
+
 /** The relay transport when `chat-bridge.transport` is `relay`: its Worker address and resolved token, or what is missing. */
 const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBridgeConfig, instance: { readonly host: string; readonly home: string }) {
   if (config.transport !== 'relay') return { _tag: 'Gateway' } as const
@@ -29,14 +36,19 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
       hint: 'Deploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), or for Slack name the routing server, then `notre config set chat-bridge.relayUrl https://<worker or server>/…` and restart `notre serve`.',
     } as const
   // M66 (D159 PROPOSED): the token rides every pull, so it is never sent over plain http to another machine. Refused
-  // here rather than in the schema, so the installation still starts and the status says what to change.
+  // here rather than in the schema, so the installation still starts and the status says what to change; a write that
+  // sets one is refused by `writeProblems` below (M67, D161).
   const plainHttp = plainHttpRelayProblem(config.relayUrl)
-  if (plainHttp !== undefined)
+  if (plainHttp !== undefined) {
+    // M67: config.json may still hold one written before writes refused it; the server boots and the log says why the
+    // bridge listens to nothing.
+    yield* Effect.logWarning(`chat-bridge.relayUrl ${plainHttp}; the chat bridge listens to nothing until it is https`)
     return {
       _tag: 'Unconfigured',
       problem: `chat-bridge.relayUrl ${plainHttp}`,
-      hint: 'Put https in front of that server, then `notre config set chat-bridge.relayUrl https://<that server>/chat-bridge/relay` and restart `notre serve`.',
+      hint: plainHttpHint,
     } as const
+  }
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
 
@@ -303,6 +315,13 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       'Mirror a notrecode thread into a Discord or Slack thread: its messages go there, replies there come back, and only the owner starts the agent.',
     enabledByDefault: false,
     config: ChatBridgeConfig,
+    // M67 (D161 PROPOSED): a new plain-http relay address to another machine is refused when it is written, with the
+    // message the bridge gives at load (D159). Not in the Schema: one already written keeps the installation booting.
+    writeProblems: config => {
+      const relayUrl = Option.getOrUndefined(Schema.decodeUnknownOption(RelayField)(config))?.relayUrl
+      const problem = relayUrl === undefined ? undefined : plainHttpRelayProblem(relayUrl)
+      return problem === undefined ? [] : [{ field: 'relayUrl', message: problem, hint: plainHttpHint }]
+    },
     manifest: {
       tags: ['collaboration', 'integrations'],
       area: 'general',
