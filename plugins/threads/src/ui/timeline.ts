@@ -12,7 +12,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '../contracts.ts'
-import { DraftCoauthorParts } from '@notrecode/drafts/contracts'
+import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
 import { MailTexts } from './mail-text.ts'
 import { Option, Schema } from 'effect'
