@@ -95,6 +95,50 @@ describe('the sharing TUI screen', () => {
     )
   })
 
+  // M55: the two sets Settings › Sharing lists, read from `sharing.status`, each plugin under its own section and the
+  // person's own switch said where it overrides the set. A row of a set offers no key: it says, it does not switch.
+  it('lists what solo leaves off and what team turns on, with the person’s own switches, after the offers', () => {
+    const sets = [
+      {
+        profile: 'solo',
+        plugins: [
+          { id: 'members', name: 'Members' },
+          { id: 'comments', name: 'Comments', yours: 'on' },
+        ],
+      },
+      {
+        profile: 'team',
+        plugins: [
+          { id: 'members', name: 'Members' },
+          { id: 'presence', name: 'Presence', yours: 'off' },
+        ],
+      },
+    ]
+    const rows = screen.rows({ ...solo, sets } as never)
+    assert.deepStrictEqual(
+      rows.map(row => [row.key, row.label, row.detail, row.section]),
+      [
+        ['state', '○ Solo', 'Solo: only you use this installation', 'this installation'],
+        ['share', 'Share', 'Sign-in links, presence and comments for the people you invite', 'this installation'],
+        ['team', 'Share with a team', 'The team profile: members, invitations, comments, presence and multiplayer', 'this installation'],
+        ['set:solo:members', 'Members', 'solo leaves it off', 'solo leaves off'],
+        ['set:solo:comments', 'Comments', 'stays on: you switched it on', 'solo leaves off'],
+        ['set:team:members', 'Members', 'team turns it on', 'team turns on'],
+        ['set:team:presence', 'Presence', 'stays off: you switched it off', 'team turns on'],
+      ],
+    )
+    assert.deepStrictEqual(
+      keysFor({ ...solo, sets }).map(([, keys]) => keys),
+      ['', 's', 't', '', '', '', ''],
+      'a set row offers no key',
+    )
+    assert.deepStrictEqual(
+      screen.rows({ ...team, sets } as never).map(row => row.key),
+      ['state', 'solo', 'set:solo:members', 'set:solo:comments', 'set:team:members', 'set:team:presence'],
+      'a team home lists the sets too',
+    )
+  })
+
   it('shows only where the host serves sharing.status', () => {
     assert.isTrue(screen.when?.({ channel: 'local', selected: null, tools: null }))
     assert.isFalse(screen.when?.({ channel: 'remote', selected: null, tools: [{ operation: 'threads.list' }] }))

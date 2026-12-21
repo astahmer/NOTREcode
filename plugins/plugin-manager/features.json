@@ -873,7 +873,7 @@
     {
       "id": "team-profile-and-solo-switch",
       "title": "A team profile in one switch, and back to solo",
-      "summary": "`notre sharing start --team`, Turn on for a team in Settings › People & sharing › Sharing, or `t` on the terminal's /sharing screen writes sharing = true and profile.default = team, and loads presence, comments, members, invitations and multiplayer live (sign-in already runs on a solo home). `notre sharing stop`, Switch back to solo or `o` writes sharing = false, removes the team default, and unloads what sharing and the team profile turned on live; a people switch the person wrote in the installation or project file stays as they set it and is listed as kept (M55), and threads, runs and accounts stay. It is refused, naming each, while an organization, member, grant, invitation or share link is stored, another person's server token is configured, or a profile it cannot drop switches a people plugin on, so an owner's live setup reads Shared and stays as it is. sharing.status says solo, shared or team, what still holds it shared, and each profile's set: what solo leaves off and what team turns on that a solo home does not already load, with the person's own switches marked, which `notre sharing status` and Settings list (M55).",
+      "summary": "`notre sharing start --team`, Turn on for a team in Settings › People & sharing › Sharing, or `t` on the terminal's /sharing screen writes sharing = true and profile.default = team, and loads presence, comments, members, invitations and multiplayer live (sign-in already runs on a solo home). `notre sharing stop`, Switch back to solo or `o` writes sharing = false, removes the team default, and unloads what sharing and the team profile turned on live; a people switch the person wrote in the installation or project file stays as they set it and is listed as kept (M55), and threads, runs and accounts stay. It is refused, naming each, while an organization, member, grant, invitation or share link is stored, another person's server token is configured, or a profile it cannot drop switches a people plugin on, so an owner's live setup reads Shared and stays as it is. sharing.status says solo, shared or team, what still holds it shared, and each profile's set: what solo leaves off and what team turns on that a solo home does not already load, with the person's own switches marked, which `notre sharing status`, Settings and the terminal's /sharing screen list (M55).",
       "surfaces": ["web", "cli", "tui", "agent"],
       "operations": ["sharing.status", "sharing.start", "sharing.stop"],
       "settings": ["sharing"],
@@ -1004,6 +1004,11 @@
           "kind": "unit",
           "file": "plugins/plugin-manager/test/tui-sharing.test.ts",
           "test": "lists what holds a shared home shared and offers no back to solo"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/tui-sharing.test.ts",
+          "test": "lists what solo leaves off and what team turns on, with the person’s own switches, after the offers"
         },
         {
           "kind": "unit",
