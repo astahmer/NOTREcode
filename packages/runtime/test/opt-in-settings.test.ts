@@ -71,7 +71,7 @@ describe('opt-in settings the advisor and delegation plugins honour', () => {
       assert.isUndefined(advisor.autoConsult, 'no mode named: the plugin keeps its own default, off')
       assert.isUndefined(advisor.consultTimeoutMillis, 'no timeout named: the plugin keeps its own default')
       const delegation = read(DelegationSettings, yield* decode('delegation', {}))
-      assert.isUndefined(delegation.handbackAdvice, 'no mode named: delegation reads a child answer as the result, off')
+      assert.isUndefined(delegation.handbackAdvice, 'no mode named: the plugin keeps its own default, decide')
       assert.isUndefined(delegation.injectSettled, 'no flag named: no settled-child entry is injected, off')
     }),
   )
@@ -85,16 +85,18 @@ describe('opt-in settings the advisor and delegation plugins honour', () => {
     }),
   )
 
-  it('describes every new field as off by default and token-spending, where the settings catalog shows it', () => {
+  it('describes every new field’s default and what it spends, where the settings catalog shows it', () => {
     for (const [id, field] of [
       ['advisor', 'autoConsult'],
       ['advisor', 'consultTimeoutMillis'],
-      ['delegation', 'handbackAdvice'],
       ['delegation', 'injectSettled'],
     ] as const) {
       const description = descriptionOf(id, field)
       assert.include(description, 'Off by default', `${id}.${field} says it is off by default`)
       assert.include(description, 'tokens', `${id}.${field} says what it spends`)
     }
+    const handback = descriptionOf('delegation', 'handbackAdvice')
+    assert.include(handback, 'On by default', 'delegation.handbackAdvice says it is on by default')
+    assert.include(handback, 'tokens', 'delegation.handbackAdvice says what it spends')
   })
 })

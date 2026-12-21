@@ -9,7 +9,9 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { webAccessRequests, webApproveAccess, webAuthPlugin, webAuthRoute, webGuestLogin, webGuestRemove, webLogin, webSessions } from '../src/index.ts'
+import { webAccessRequests, webApproveAccess, webGuestLogin, webGuestRemove, webLogin, webSessions } from '../src/contracts.ts'
+import { webAuthPlugin } from '../src/plugin.ts'
+import { webAuthRoute } from '../src/route.ts'
 
 /** Alice mints the login link the browser redeems. */
 const alice = human('alice')

@@ -14,6 +14,7 @@ import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Match as EffectMatch, Option, Schema, Stream } from 'effect'
@@ -315,6 +316,8 @@ export const FilesMessage = UiSchema.TaggedEnum({
   Opened: { path: Schema.String, text: Schema.String, bytes: Schema.Int },
   OpenedImage: { path: Schema.String, src: Schema.String, bytes: Schema.Int },
   OpenedBinary: { path: Schema.String },
+  /** The plugin opener that claims the open file's kind (print3d's 3D view for a `.stl`), run on it. */
+  ClickedOpener: {},
   OpenFailed: { path: Schema.String, message: Schema.String },
   ClickedEdit: {},
   TypedDraft: { value: Schema.String },
@@ -2269,6 +2272,20 @@ const viewer = (h: H, model: FilesModel) => {
   )
 }
 
+/** Files' own `PathOpener` command (`filesPathOpener` in `ui-metadata.ts`). */
+const filesOpenCommandId = 'page.toolscore.files.open'
+
+/**
+ * The opener a plugin declares for the open file's kind (`PathOpener` with `extensions`: print3d's 3D view for a `.stl`),
+ * the same one a linked path in an answer runs; Files' own opener is not offered on itself. Only for the file on disk: a
+ * file read at a revision is not what the opener would open.
+ */
+const openerOf = (model: FilesModel) => {
+  if (model.file === '' || model.revision !== '') return undefined
+  const opening = pagePathOpeners.opening({ path: model.file, line: undefined, threadId: model.thread })
+  return opening === undefined || opening.command === filesOpenCommandId ? undefined : opening
+}
+
 const content = (h: H, model: FilesModel) => {
   switch (model.doc) {
     case 'none':
@@ -2277,11 +2294,24 @@ const content = (h: H, model: FilesModel) => {
       return PanelParts.loading(h, { label: `Opening ${model.file}…`, rows: 6 })
     case 'failed':
       return h.div.attr('data-files-open-error', '').children(PanelParts.error(h, { message: model.error }))
-    case 'binary':
+    case 'binary': {
+      // What Files cannot draw, a plugin's own view may (a 3D model).
+      const opener = openerOf(model)
       return h.div
         .attr('data-files-binary', '')
         .class(styles.preview)
-        .children(icon(h, iconMasks.file), h.p.class(styles.note).children('Binary file: it has no text to show.'))
+        .children(
+          icon(h, iconMasks.file),
+          h.p.class(styles.note).children(opener === undefined ? 'Binary file: it has no text to show.' : `Binary file: open it in ${opener.title}.`),
+          opener !== undefined &&
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'binary-opener')
+              .class(buttonClasses.primarySm)
+              .on('click', FilesMessage.ClickedOpener())
+              .children(opener.title),
+        )
+    }
     case 'image':
       return h.div
         .class(styles.preview)
@@ -3439,6 +3469,10 @@ export const FilesNoDeps = FilesDef.make({
     },
     OpenedImage: ($, { path, src, bytes }) => (path === $.model.file ? $.evolve({ doc: 'image', image: src, bytes, text: '', error: '' }) : $),
     OpenedBinary: ($, { path }) => (path === $.model.file ? $.evolve({ doc: 'binary', text: '', bytes: 0, error: '' }) : $),
+    ClickedOpener: $ => {
+      const opener = openerOf($.model)
+      return opener === undefined ? $ : $.emit(IslandEvents.RunCommand({ command: opener.command.replace(/^page\./u, ''), input: opener.input }))
+    },
     OpenFailed: ($, { path, message }) => (path === $.model.file ? $.evolve({ doc: 'failed', error: message }) : $),
     ClickedEdit: $ =>
       $.model.doc === 'text' && !$.model.readOnly

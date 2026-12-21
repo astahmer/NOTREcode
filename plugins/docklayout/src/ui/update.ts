@@ -531,8 +531,11 @@ export interface LayoutPartOptions<R> {
   readonly saveDelay?: number
   /** Every restored or applied layout passes through it before it is shown (see `LayoutOptions.upgrade`). */
   readonly upgrade?: (layout: Layout) => Layout
-  /** What a strip's `+` opens in its group (`RequestedNewTab`). Default: nothing, for a host that answers the `+` itself. */
-  readonly newTab?: { readonly kind: string; readonly params: Panel['params'] }
+  /**
+   * What a strip's `+` opens in its group (`RequestedNewTab`), read at each press so a plugin registered after boot (the
+   * launcher of views) is offered. Default: nothing, for a host that answers the `+` itself.
+   */
+  readonly newTab?: () => { readonly kind: string; readonly params: Panel['params'] } | undefined
   /**
    * Asked before a body that failed to load says so: `retry` loads it once more, `reloading` keeps it loading because the
    * host is about to reload the page (its build changed under it). Default: the failure shows at once.
@@ -1135,7 +1138,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         // A sidebar's new tab is its rail's compact list (Arc's, VS Code's activity bar), never a launcher squeezed into the list.
         const side = Layouts.dockOf(model.layout, message.group)
         if (side !== undefined) return step({ ...model, menu: `add:${side}`, presetName: '', menuText: '' })
-        const newTab = options.newTab
+        const newTab = options.newTab?.()
         if (newTab === undefined || model.layout.groups[message.group] === undefined) return step(model)
         return open(model, LayoutMessage.OpenedPanel({ kind: newTab.kind, params: newTab.params, to: { _tag: 'Center', group: message.group } }))
       },

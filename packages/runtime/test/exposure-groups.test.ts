@@ -350,7 +350,7 @@ const operationsThePageInvokes = Effect.gen(function* () {
 
 /**
  * The page ships to the owner's browser, and the owner's session reaches every operation the server registers
- * (`ownerAuthorityOf`: `server.expose` limits other callers). What is worth pinning is where each id the page invokes
+ * (`OwnerAuthorities.of`: `server.expose` limits other callers). What is worth pinning is where each id the page invokes
  * lives: one in no group at all is reachable by the owner alone and by no paired client, so it belongs in `@ui` (a read)
  * or `@admin` (a write) unless its contract says `ownerOnly: true`. A page control that must stay refused
  * is listed in `refusedByDesign` with its reason.

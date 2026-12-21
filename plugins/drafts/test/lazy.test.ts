@@ -4,6 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, FileSystem, Path } from 'effect'
+import { draftsBuiltin } from '../src/builtin.ts'
 import { draftsCreate, draftsList } from '../src/contracts.ts'
 import { DraftDocuments, draftsPlugin } from '../src/index.ts'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -30,6 +31,16 @@ describe('the CRDT loads lazily', () => {
       const created = yield* kernel.invoke(draftsCreate, { text: 'a plan' }).pipe(withInvocation(alice))
       assert.strictEqual(created.text, 'a plan')
       assert.isTrue(DraftDocuments.loaded(), 'the first operation that owns a document evaluates Yjs')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('the built-in entry loads the plugin without evaluating Yjs', () =>
+    Effect.gen(function* () {
+      DraftDocuments.forgetLoaded()
+      const plugins = yield* Effect.promise(() => draftsBuiltin.load({}))
+      const kernel = yield* makeKernelWithBus(plugins)
+      yield* kernel.invoke(draftsList, {})
+      assert.isFalse(DraftDocuments.loaded(), 'loading the entry and listing drafts evaluates no Yjs')
     }).pipe(Effect.provide(database)),
   )
 

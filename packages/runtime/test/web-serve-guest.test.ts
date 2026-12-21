@@ -16,7 +16,7 @@ import { environment, platform, scratch } from './harness.ts'
 
 /**
  * The `@guest` ceiling the runtime wires for an invitation's browser sessions, over a real `notre serve` server profile in a
- * temp home: `web-app-builtin.ts` hands the resolver its ceiling names, and `server.ts` keeps the ceiling a browser
+ * temp home: `plugins/web-auth/src/builtin.ts` hands the resolver its ceiling names, and `server.ts` keeps the ceiling a browser
  * session brought instead of replacing it with `server.expose`. Neither half alone is safe: without the first a guest
  * cannot sign in at all, and without the second the guest is widened to everything the installation serves.
  */

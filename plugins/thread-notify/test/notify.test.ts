@@ -56,7 +56,7 @@ describe('thread-notify', () => {
             const extension = first.parts.find(part => part._tag === 'Extension' && part.kind === 'thread-notify.turn')
             assert.isDefined(extension, 'the notice carries its typed payload')
             // The notice is not just posted: the creator's thread is woken to read it.
-            const wake = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' })
+            const wake = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }).pipe(Effect.repeat({ until: runs => runs.length >= 1 }))
             assert.isAtLeast(wake.length, 1, 'the creator thread got a turn to read the notice')
 
             // A provider answering plainly: the second turn ends with its own answer, one more notice.

@@ -45,6 +45,11 @@ const TabFacts = Schema.Struct({
   shown: Schema.Boolean,
   /** A view of one thread follows the focused thread or is pinned to one; any other tab is `none`. */
   binding: Schema.Literals(['none', 'follow', 'pinned']),
+  /**
+   * The tab's kind, whose place this device remembers (`panel.places`): Layout › offers Reset to default place for it, as
+   * the context column's places chevron does (a kind with no place kept changes nothing). `''` for a thread tab.
+   */
+  placeKind: Schema.String,
   /** The plugins' `tab` menu entries, filled from this tab (`pageMenuItems`), after its own Copy and before Close. */
   pluginEntries: Schema.Array(
     Schema.Struct({
@@ -146,6 +151,7 @@ const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
       facts.place === 'left'
         ? { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'sidebar' }
         : { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'sidebar' },
+      ...resetEntries(facts),
     ]
   const floating = facts.place === 'floating'
   return [
@@ -156,8 +162,16 @@ const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
     { value: 'layout:zen', label: 'Zen mode', icon: 'expand' },
     { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'sidebar' },
     { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'sidebar' },
+    ...resetEntries(facts),
   ]
 }
+
+/**
+ * Reset to default place: the kind forgets where this device put it, so its next open lands where its view declares
+ * (owner 2026-12-21: a tab's menu had only the moves, and a place remembered from an old declaration kept winning).
+ */
+const resetEntries = (facts: TabFacts): ReadonlyArray<Entry> =>
+  facts.placeKind === '' ? [] : [{ value: 'place:reset', label: 'Reset to default place', icon: 'refresh' }]
 
 /** The tab is a sidebar's rail item. */
 const rail = (facts: TabFacts): boolean => facts.place === 'left' || facts.place === 'right'
@@ -273,6 +287,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('panel.open', { kind: option, params: thread })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
+    case 'place':
+      return facts.placeKind === '' ? undefined : run('panel.place.reset', { kind: facts.placeKind })
     case 'sidebar':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option === 'left' ? 'toLeft' : 'toRight' })
     case 'plugin': {

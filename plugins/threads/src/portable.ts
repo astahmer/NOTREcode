@@ -635,6 +635,8 @@ export const makePortableThreadsPlugin = (
 
               return {
                 ...counts,
+                // Nothing runs without the agent loop: every unread thread is answered until it says otherwise.
+                answered: counts.unread,
                 working: 0,
                 attention: 0,
                 settleAfter: settleMillis,
@@ -1303,11 +1305,19 @@ export const makePortableThreadsPlugin = (
         // an around, so every implementation (SQLite, a paired server's, a shared thread's) waits its turn the same way.
         // Keyed by thread, so a burst queued on one thread does not hold another thread's first page behind all of it.
         contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.withPermit(input.thread)(next(input)) }),
-        // A finalize, so every implementation (a paired server's, a shared thread's) answers the text view the same way.
+        // A finalize, so every implementation (a paired server's, a shared thread's) answers the text and page views the
+        // same way. `page` cuts a tool payload body over `pageBodyBytes` and counts what it left out, which is what a tab
+        // draws from before the person opens a call.
         contribute(messagesList).finalize({
           name: 'text-view',
           map: (page, input) =>
-            Effect.succeed(input.view === 'text' ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) } : page),
+            Effect.succeed(
+              input.view === 'text'
+                ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) }
+                : input.view === 'page'
+                  ? { ...page, messages: page.messages.map(message => MessageViews.page(message)) }
+                  : page,
+            ),
         }),
         // A reader that says how many bytes it can hold gets a page that weighs that: a page of 500 messages of 20 kB
         // answers 10 MB, and a caller that only wants a tail has no other way to bound what it receives.
@@ -1390,6 +1400,19 @@ export const makePortableThreadsPlugin = (
             ),
         }),
 
+        // The same page view on the live stream: a tab that opens on the newest page (and every delta after it) carries no
+        // tool payload body over the bound, so one message is read again when the person opens the call.
+        contribute(messagesWatch).finalize({
+          name: 'page-view',
+          map: (event, input) =>
+            Effect.succeed(
+              input.view !== 'page'
+                ? event
+                : event._tag === 'Snapshot'
+                  ? { ...event, messages: event.messages.map(message => MessageViews.page(message)) }
+                  : { ...event, message: MessageViews.page(event.message) },
+            ),
+        }),
         contribute(presenceGet).impl({
           name: 'actor',
           strength: 'default',

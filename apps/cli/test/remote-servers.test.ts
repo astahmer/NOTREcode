@@ -183,7 +183,9 @@ describe('an unreachable server is reported as the server it is', () => {
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
           JSON.stringify(
-            { plugins: { builtin: { 'web-app': { config: { servers: [{ name: 'vps', url: 'http://127.0.0.1:49998', token: 'secret:SERVER_VPS' }] } } } } },
+            {
+              plugins: { builtin: { 'paired-servers': { config: { servers: [{ name: 'vps', url: 'http://127.0.0.1:49998', token: 'secret:SERVER_VPS' }] } } } },
+            },
             null,
             2,
           ),
@@ -217,7 +219,7 @@ describe('an address a pairing already holds is reachable advice, not a config e
             plugins: {
               builtin: {
                 'secret-stores': { config: { writeTo: 'file' } },
-                'web-app': { config: { servers: [{ name: 'vps', url, token: 'secret:SERVER_VPS' }] } },
+                'paired-servers': { config: { servers: [{ name: 'vps', url, token: 'secret:SERVER_VPS' }] } },
               },
             },
           },
@@ -313,7 +315,7 @@ describe('two names for one address are shown as two, and the list says which fl
           plugins: {
             builtin: {
               'secret-stores': { config: { writeTo: 'file' } },
-              'web-app': {
+              'paired-servers': {
                 config: {
                   servers: [
                     { name: 'box2', url: 'http://127.0.0.1:49997', token: 'secret:SERVER_BOX2' },

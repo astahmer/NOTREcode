@@ -8,9 +8,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsList } from '@notrecode/models/contracts'
 import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
-import { webAppPlugin } from '@notrecode/web-app'
+import { pairedServersPlugin } from '@notrecode/paired-servers'
 import { Effect, Exit } from 'effect'
-import { FleetCatalog } from '@notrecode/web-app/fleet-catalog'
+import { FleetCatalog } from '@notrecode/paired-servers/fleet-catalog'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**
@@ -38,7 +38,7 @@ describe("an open fleet thread's model picker", () => {
       Effect.gen(function* () {
         const b = yield* served(yield* makeKernel([bModels]), 'b-token', [modelsList.id])
         const a = yield* makeKernel([
-          webAppPlugin({
+          pairedServersPlugin({
             servers: [{ name: 'build-box', url: b.url, token: 'secret:SERVER_BuildBox' }],
             resolveSecret: ref => (ref === 'secret:SERVER_BuildBox' ? Effect.succeed('b-token') : Effect.fail({ message: `no secret ${ref}` })),
           }),

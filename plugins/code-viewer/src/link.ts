@@ -2,7 +2,7 @@ import type { ViewerLocation } from './contracts.ts'
 import { encodeSource } from './source-param.ts'
 
 /** The plugin id the page namespaces the viewer's link parameters under (`p.code-viewer.<name>`). */
-export const viewerPlugin = 'code-viewer'
+const viewerPlugin = 'code-viewer'
 
 /** The viewer's panel kind, as layouts and `?view=` name it. */
 export const viewerPanelKind = 'viewer'

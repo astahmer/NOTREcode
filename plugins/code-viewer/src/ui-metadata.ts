@@ -14,7 +14,7 @@ import { ViewerGotoCommandInput, ViewerOpenCommandInput, ViewerPullRequestComman
  * One source per panel: a second link or command naming the same `source` focuses the open panel and moves it to the
  * new place (`retargets`), another source opens another panel. `source` is the compact text of `source-param.ts`.
  */
-export const viewerPanel = {
+const viewerPanel = {
   _tag: 'PanelKind',
   plugin: 'code-viewer',
   id: 'viewer',
@@ -33,7 +33,7 @@ export const viewerPanel = {
 } satisfies UiContribution
 
 /** Opens a viewer panel when `viewer.open` finds none to reuse; it draws nothing. */
-export const viewerOpener = {
+const viewerOpener = {
   _tag: 'SlotItem',
   plugin: 'code-viewer',
   slot: 'shell.overlays',
@@ -51,7 +51,7 @@ export const viewerOpener = {
 export const viewerOpenEvent = 'notre:code-viewer.open'
 
 /** `page.codeviewer.open` and `page.codeviewer.goto`: what the palette, WebMCP, replay and the menus below run. */
-export const viewerPageCommands = [
+const viewerPageCommands = [
   {
     _tag: 'PageCommand',
     plugin: 'code-viewer',
@@ -124,7 +124,7 @@ export const viewerPageCommands = [
 ] satisfies ReadonlyArray<UiContribution>
 
 /** A thread's change set in the viewer, from its row's menu (GitHub's "Files changed"). */
-export const openChangeSetEntry = {
+const openChangeSetEntry = {
   _tag: 'MenuItem',
   plugin: 'code-viewer',
   id: 'open-change-set',
@@ -137,7 +137,7 @@ export const openChangeSetEntry = {
 } satisfies UiContribution
 
 /** A changed or produced file of a thread, at its place in the thread's change set. */
-export const openFileEntry = {
+const openFileEntry = {
   _tag: 'MenuItem',
   plugin: 'code-viewer',
   id: 'open-file',

@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { chatBridgeBuiltin } from '@notrecode/chat-bridge/builtin'
 import { chatBridgeEvents, chatBridgeRelay, chatBridgeStatus } from '@notrecode/chat-bridge/contracts'
 import type { ChatBridgeConfig } from '@notrecode/chat-bridge/config'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -51,10 +52,8 @@ describe('the chat bridge built-in', () => {
  * the secrets are stored is acknowledged and never read: the repair has to say to restart, as Discord's does.
  */
 describe('the chat bridge built-in on Slack', () => {
-  it('describes itself for either platform, since Settings and the reference show it on a Slack install too', async () => {
-    // Loaded here, after the runtime: the built-in module is part of the runtime's own import cycle.
-    const { chatBridgeBuiltin } = await import('../src/chat-bridge-builtin.ts')
-    const description = chatBridgeBuiltin().description
+  it('describes itself for either platform, since Settings and the reference show it on a Slack install too', () => {
+    const description = chatBridgeBuiltin.description
     assert.notInclude(description, 'into a Discord thread')
     assert.include(description, 'Discord or Slack')
   })

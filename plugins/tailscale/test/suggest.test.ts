@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { makeTailscalePlugin } from '@notrecode/tailscale'
-import { serversSuggest, webAppPlugin } from '@notrecode/web-app'
+import { pairedServersPlugin } from '@notrecode/paired-servers'
+import { serversSuggest } from '@notrecode/paired-servers/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { fakeTailscale } from './fake-tailscale.ts'
 
@@ -25,7 +26,7 @@ describe('tailscale › servers.suggest', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const fake = yield* fakeTailscale({ status: yield* fixture('status.json') })
-          const kernel = yield* makeKernel([webAppPlugin(), makeTailscalePlugin({ binary: fake.binary, timeoutSeconds: 5 })])
+          const kernel = yield* makeKernel([pairedServersPlugin(), makeTailscalePlugin({ binary: fake.binary, timeoutSeconds: 5 })])
           const answer = yield* kernel.invoke(serversSuggest, {})
           assert.deepStrictEqual(answer.notes, [])
           assert.deepStrictEqual(
@@ -37,7 +38,7 @@ describe('tailscale › servers.suggest', () => {
             'phone-a (iOS) and this machine (box-a) are not offered',
           )
 
-          const missing = yield* makeKernel([webAppPlugin(), makeTailscalePlugin({ binary: '/nonexistent/tailscale', timeoutSeconds: 5 })])
+          const missing = yield* makeKernel([pairedServersPlugin(), makeTailscalePlugin({ binary: '/nonexistent/tailscale', timeoutSeconds: 5 })])
           const degraded = yield* missing.invoke(serversSuggest, {})
           assert.deepStrictEqual(degraded.machines, [])
           assert.strictEqual(degraded.notes.length, 1)
@@ -51,7 +52,7 @@ describe('tailscale › servers.suggest', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const fake = yield* fakeTailscale({ status: yield* fixture('status.json') })
-        const kernel = yield* makeKernel([webAppPlugin(), makeTailscalePlugin({ binary: fake.binary, notrePort: 7444 })])
+        const kernel = yield* makeKernel([pairedServersPlugin(), makeTailscalePlugin({ binary: fake.binary, notrePort: 7444 })])
         const answer = yield* kernel.invoke(serversSuggest, {})
         assert.isTrue(answer.machines.length > 0 && answer.machines.every(machine => machine.url.endsWith(':7444')))
       }),

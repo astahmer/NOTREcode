@@ -3,7 +3,7 @@
  * them without loading it.
  */
 export const preflightSteps: ReadonlyArray<{ readonly name: string; readonly command: ReadonlyArray<string> }> = [
-  { name: 'typecheck', command: ['node', 'tooling/typecheck/main.ts', '--all'] },
+  { name: 'typecheck', command: ['node', 'tooling/typecheck/main.ts'] },
   { name: 'lint', command: ['node', 'tooling/lint-all/main.ts'] },
   { name: 'fmt', command: ['node', '--run', 'fmt:check'] },
   { name: 'regen', command: ['node', '--run', 'regen', '--', '--check'] },

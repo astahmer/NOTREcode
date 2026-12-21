@@ -10,15 +10,8 @@ import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  type WebAuthPluginOptions,
-  webAccessRequests,
-  webAuthPlugin,
-  webApproveAccess,
-  webDenyAccess,
-  webRequestAccess,
-  webRequestStatus,
-} from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
+import { webAccessRequests, webApproveAccess, webDenyAccess, webRequestAccess, webRequestStatus } from '../src/contracts.ts'
 import { webAccessRequestKind } from '../src/notification.ts'
 
 const owner = human('owner')

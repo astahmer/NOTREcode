@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { parse, parseSync, Visitor } from 'oxc-parser'
-import { Frozen, type Offenders } from './frozen.ts'
+import { Frozen, type Offenders, type Reported } from './frozen.ts'
 import { CompositionImports, type PluginPackage, type SourceFile } from './imports.ts'
 import { Tree } from './tree.ts'
 import { CompositionWorkspace } from './workspace.ts'
@@ -33,11 +33,7 @@ export interface Guard {
   readonly judge?: (options: { readonly root: string; readonly frozen: Offenders }) => Effect.Effect<Verdict, unknown, Requirements>
 }
 
-interface Verdict {
-  readonly found: Offenders
-  readonly grown: ReadonlyArray<string>
-  readonly stale: ReadonlyArray<string>
-}
+type Verdict = Reported
 
 const isSource = (path: string) => /\.tsx?$/u.test(path) && !path.endsWith('.d.ts')
 
@@ -544,7 +540,7 @@ const judge = Effect.fn('composition guard judge')(function* (options: { readonl
   // A list guard freezes keys: a key found twice (a type and a value import of one specifier) is one entry.
   const found: Offenders = options.guard.counted ? scanned : new Map([...scanned.keys()].map(key => [key, 1] as const))
 
-  return { found, ...Frozen.verdict({ found, frozen, counted: options.guard.counted }) }
+  return { found, ...Frozen.compare({ found, frozen, counted: options.guard.counted }) }
 })
 
 /** The composition guards, their pure scanners (for fixture tests) and the judge a test runs. */
@@ -574,10 +570,9 @@ const program = Effect.gen(function* () {
   const verdicts = yield* Effect.forEach(selected, guard => Effect.map(judge({ root, guard }), verdict => ({ guard, verdict })), { concurrency: 4 })
   for (const { guard, verdict } of verdicts) {
     if (write) {
-      yield* Frozen.write({ file: frozenFile({ root, guard }), found: verdict.found, counted: guard.counted, regenerate: regenerate(guard) })
-      yield* Console.log(
-        `${guard.row} ${guard.id}: froze ${verdict.found.size} key(s), ${[...verdict.found.values()].reduce((sum, count) => sum + count, 0)} offence(s)`,
-      )
+      const frozen = yield* Frozen.read(frozenFile({ root, guard }))
+      const written = yield* Frozen.write({ file: frozenFile({ root, guard }), frozen, verdict, counted: guard.counted, regenerate: regenerate(guard) })
+      yield* Console.log(`${guard.row} ${guard.id}: froze ${written.size} key(s), ${[...written.values()].reduce((sum, count) => sum + count, 0)} offence(s)`)
       continue
     }
     yield* Console.log(`${guard.row} ${guard.id}: ${verdict.found.size} key(s), ${verdict.grown.length} grown, ${verdict.stale.length} stale`)

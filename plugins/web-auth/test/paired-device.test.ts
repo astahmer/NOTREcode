@@ -8,7 +8,9 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
+import { WebSessions } from '../src/resolver.ts'
+import { webLogin, webRedeem, webRevoke, webSessions } from '../src/contracts.ts'
 
 const owner = human('owner')
 const start = 1_000_000

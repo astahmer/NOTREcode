@@ -3,7 +3,7 @@
 │● Review the parser   ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│ ┌─ Review · thread · 1 ────────────────────────────────────────────────────┐ │
+│ ┌─ Changes · thread · 1 ───────────────────────────────────────────────────┐ │
 │ │ › ○ no changed files the workspace matches its base main                 │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
@@ -15,7 +15,7 @@
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ context ────────────────────────────────────────────┐
 │                      ││ Changes · main · 0 to land                           │
-│                      ││ Branch map · 0 live · 0 parked                       │
+│                      ││ Branch map · # live · # parked                       │
 │                      ││ Where · <machine> · notrecode-review-empty-repo-<id… │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

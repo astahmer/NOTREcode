@@ -211,17 +211,17 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
           ),
         )
         if (target.scope !== 'installation') return Option.some(document)
-        // A home written before fleet, compute and federation became built-in entries, or under a built-in's former id:
-        // moved once, the old file kept beside it, so the server starts on it instead of refusing the key (owner 2026-12-14).
+        // A home written before a built-in entry took its keys over (fleet, compute, federation; the paired servers), or
+        // under a built-in's former id: moved once, the old file kept beside it, so the server starts on it instead of
+        // refusing the key (owner 2026-12-14).
         const legacy = LegacyConfig.migrate(document)
         if (legacy.moved.length === 0) return Option.some(document)
-        yield* fs.writeFileString(`${file}.before-builtin-entries.bak`, text)
+        const backup = `${file}.${legacy.backup ?? 'before-builtin-entries'}.bak`
+        yield* fs.writeFileString(backup, text)
         const temporary = `${file}.${WallClock.randomId()}.tmp`
         yield* fs.writeFileString(temporary, encode(legacy.document))
         yield* fs.rename(temporary, file)
-        yield* Effect.logWarning(
-          `moved ${legacy.moved.join(', ')} to their current plugins.builtin entries in ${file}; the previous file is ${file}.before-builtin-entries.bak`,
-        )
+        yield* Effect.logWarning(`moved ${legacy.moved.join(', ')} to their current plugins.builtin entries in ${file}; the previous file is ${backup}`)
 
         return Option.some(legacy.document)
       }).pipe(Effect.catchTag('PlatformError', failure(location(target), 'read'))),

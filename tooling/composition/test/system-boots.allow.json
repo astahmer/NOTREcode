@@ -63,7 +63,6 @@
     "apps/web/test/external-runtime-settle.system.test.ts": 1,
     "apps/web/test/file-reveal.system.test.ts": 2,
     "apps/web/test/first-send-route.system.test.ts": 1,
-    "apps/web/test/first-view.system.test.ts": 2,
     "apps/web/test/fleet-add-machine.system.test.ts": 1,
     "apps/web/test/fleet-hosts-manage.system.test.ts": 2,
     "apps/web/test/harnesses.system.test.ts": 2,

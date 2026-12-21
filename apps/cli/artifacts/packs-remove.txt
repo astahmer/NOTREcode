@@ -7,7 +7,7 @@ removed pack review-kit
   removed  trigger pack.review-kit.review-kit-posttooluse-hook-1-fs-edit
   removed  mcp docs
   removed  mcp linter
-  removed  skill changelog
+  removed  skill release-notes
   removed  files review-kit
   restored plugin prompt-stash
   restored plugin external-hooks

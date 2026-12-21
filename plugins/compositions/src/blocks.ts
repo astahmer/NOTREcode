@@ -1,6 +1,8 @@
 import { type Contribution, Verdict } from '@notrecode/kernel/contribution'
 import { type AnyOperation } from '@notrecode/kernel/operation'
+import { contributionPoint } from '@notrecode/runtime-contracts/contributions'
 import { Effect, Schema } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { BlockPhase } from './format.ts'
 
 /** What a block builds for one operation: a contribution spec without its meta (the composition adds name, band, match). */
@@ -89,3 +91,8 @@ const askBlock = defineBlock({
 })
 
 export const coreBlocks: ReadonlyArray<CompositionBlock> = [denyBlock, askBlock]
+
+/** A block another package offers compositions (its entry's `offers`), made for the directory its commands run in. */
+export type OfferedBlock = (input: { readonly cwd: string }) => CompositionBlock<ChildProcessSpawner.ChildProcessSpawner>
+
+export const offeredBlocks = contributionPoint<OfferedBlock>('compositions.blocks')

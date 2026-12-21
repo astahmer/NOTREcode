@@ -20,7 +20,7 @@ import { httpMounts } from './http-mounts.gen.ts'
 import { httpStreamsRoute } from './http-streams-mount.ts'
 import { type LocalCredential, type LocalMode, LocalSignIn } from './local-sign-in.ts'
 import { adminExposure, exposureOf, toolsExposure } from '@notrecode/runtime-contracts/exposure-groups'
-import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
+import { OwnerAuthorities, type OwnerAuthority } from '@notrecode/runtime-contracts/owner-authority'
 import { withLocalParticipant } from './participant.ts'
 import { loadPluginEffect } from './plugin-load.ts'
 import { Secrets } from './secrets.ts'
@@ -233,7 +233,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
    * The installation owner's own credential: the token `notre serve` minted, or a browser session speaking for that
    * participant. `server.expose` limits what *other* callers may call, so this one is served every operation the local
    * CLI reaches, and hands the kernel no `CallerGrant` — the same standing as a call in this process. A bind anyone can
-   * reach has no owner authority at all (`ownerAuthorityOf`).
+   * reach has no owner authority at all (`OwnerAuthorities.of`).
    */
   const isOwner = (participant: Participant) => live.owner !== undefined && live.owner.participantId === participant.id
   /**
@@ -369,7 +369,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const tools = settings.config.server.expose.includes(toolsExposure)
       const audiences = audiencesOf({ entries, operations: yield* options.kernel.operations })
       const granted = grantOf({ expose: audiences.expose, tools, exposedTools: live.exposedTools, admin: audiences.admin })
-      const owner = ownerAuthorityOf(settings.config)
+      const owner = OwnerAuthorities.of(settings.config)
 
       return {
         tokens,

@@ -146,6 +146,7 @@ describe('local profile', () => {
               'tui-mcp',
               'web',
               'web-app',
+              'paired-servers',
               'web-auth',
               'compositions',
               'agent-plan',

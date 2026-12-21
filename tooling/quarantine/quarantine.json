@@ -84,7 +84,7 @@
       "file": "plugins/thread-notify/test/mute.test.ts",
       "name": "a muted subscription records the turn but wakes nobody, and unmuting wakes again",
       "owner": "web-ux lead",
-      "since": "2026-12-07",
+      "since": "2026-12-21",
       "reason": "The case boots real SQLite and scripted turns live and hits its own 10 s ceiling under load: 9.6 s for the case on cachyos at load 32, and it also timed out on main at 00:24 when run beside other suites. Alone the file passes (2/2, 15.9 s on cachyos; 2/2 on the Mac), so the work is a deterministic clock or a signal instead of the wall clock, not a logic fix.",
       "issue": "plans/17-verification-debt.md Q5"
     },

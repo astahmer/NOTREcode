@@ -87,7 +87,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/compute-microvm', subpath: 'contracts' },
   { package: '@notrecode/watchtower', subpath: 'contracts', array: 'watchtowerOperations' },
   { package: '@notrecode/webmcp', subpath: 'contracts' },
-  { package: '@notrecode/web-app', subpath: 'contracts', values: ['serversCheck', 'serversAdd', 'serversSuggest'] },
+  { package: '@notrecode/paired-servers', subpath: 'contracts', values: ['serversCheck', 'serversAdd', 'serversSuggest'] },
   { package: '@notrecode/sessions', subpath: 'contracts' },
   { package: '@notrecode/sessions', subpath: 'settings-contracts' },
   { package: '@notrecode/triggers', subpath: 'contracts' },
@@ -138,9 +138,11 @@ const picked = (module: ContractModule) =>
  */
 const printWidth = 160
 
-/** The helper a wide values row names: the package and subpath, camel-cased, so two rows never share one. */
+/** The helper a wide values row names: the package, then the subpath unless it is the usual `contracts`, camel-cased, so two rows never share one and the row stays one line. */
 const helperNameOf = (module: ContractModule): string =>
-  `${module.package.replace('@notrecode/', '')}-${module.subpath}`.replace(/[^a-zA-Z0-9]+(.)/g, (_, letter: string) => letter.toUpperCase()).concat('Values')
+  `${module.package.replace('@notrecode/', '')}${module.subpath === 'contracts' ? '' : `-${module.subpath}`}`
+    .replace(/[^a-zA-Z0-9]+(.)/g, (_, letter: string) => letter.toUpperCase())
+    .concat('Values')
 
 /** The row as one line, when it fits. */
 const inlineRowOf = (module: ContractModule): string =>

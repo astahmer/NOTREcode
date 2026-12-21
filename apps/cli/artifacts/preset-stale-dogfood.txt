@@ -53,7 +53,7 @@ $ notre presets catalog --json   # <scratch>/presets.json holds quiet-desk: agen
       "web-tools",
       "carrier-lan",
       "carrier-iroh",
-      "discovery",
+      "federation-discovery",
       "relay"
     ],
     "applied": false,

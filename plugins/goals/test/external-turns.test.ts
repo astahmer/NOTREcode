@@ -11,9 +11,9 @@ import { type Goal, goalsComplete, goalsContinue, goalsCreate, goalsGet } from '
 import { goalWhere, session, supervise } from './harness.ts'
 
 /**
- * S1 of `plans/work/goals-bind-cli-runtime.md`: a thread a CLI runtime drives journals its turns as
- * `agent.external.<agent>` runs, so a goal that only counted `agent.turn` runs never advanced a round while the
- * thread worked. A CLI turn is a goal turn; the background work a warm session keeps (`…background`) is not.
+ * A thread a CLI runtime drives journals its turns as `agent.external.<agent>` runs, so a goal that only counted
+ * `agent.turn` runs never advanced a round while the thread worked. A CLI turn is a goal turn; the background work a
+ * warm session keeps (`…background`) is not.
  */
 
 const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-cli-' }))

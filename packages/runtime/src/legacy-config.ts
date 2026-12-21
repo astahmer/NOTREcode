@@ -123,22 +123,37 @@ const mergeEntry = (merged: JsonObject, [id, entry]: readonly [string, JsonObjec
   return { ...merged, [id]: isObject(current) ? fillIn(current, entry) : entry }
 }
 
+/** The keys `web-app` kept for the paired servers before they became the `paired-servers` built-in. */
+const pairedServerKeys = ['servers', 'serverThreads']
+
+/** `plugins.builtin` of a document, or nothing. */
+const builtinOf = (document: JsonObject): JsonObject => {
+  const plugins = isObject(document['plugins']) ? document['plugins'] : {}
+  return isObject(plugins['builtin']) ? plugins['builtin'] : {}
+}
+
+const withBuiltin = (document: JsonObject, builtin: JsonObject): JsonObject => ({
+  ...document,
+  plugins: { ...(isObject(document['plugins']) ? document['plugins'] : {}), builtin },
+})
+
+interface Migrated {
+  readonly document: JsonObject
+  /** The legacy keys that were moved (`fleet`, `plugins.builtin.discovery`, `web-app.servers`); empty when the document had none. */
+  readonly moved: ReadonlyArray<string>
+  /** The previous file's suffix, one per migration, so a later move never overwrites an earlier backup. */
+  readonly backup?: string
+}
+
 /**
  * An installation document written before fleet, compute and federation became built-in entries (d01f656f): their
  * top-level sections move into `plugins.builtin.<id>`, each value kept, so the server still starts on it. An entry stored
  * under a built-in's former id moves to its current one the same way. A value already set at the new place wins.
  * Unchanged when the document has none of them.
  */
-interface Migrated {
-  readonly document: JsonObject
-  /** The legacy keys that were moved (`fleet`, `plugins.builtin.discovery`); empty when the document had none. */
-  readonly moved: ReadonlyArray<string>
-}
-
-const migrate = (document: JsonObject): Migrated => {
+const moveBuiltinEntries = (document: JsonObject): Migrated => {
   const { fleet: _fleet, federation: _federation, ...kept } = document
-  const plugins = isObject(kept['plugins']) ? kept['plugins'] : {}
-  const builtin = isObject(plugins['builtin']) ? plugins['builtin'] : {}
+  const builtin = builtinOf(kept)
   const legacy = ['fleet', 'federation'].filter(key => key in document)
   const merged = entriesOf(document).reduce(mergeEntry, builtin)
   const renamed = [...renamedEntries].flatMap(([id, rename]) => {
@@ -154,10 +169,44 @@ const migrate = (document: JsonObject): Migrated => {
       mergeEntry,
       Record.filter(merged, (_, id) => !formerIds.includes(id)),
     )
-  return { document: { ...kept, plugins: { ...plugins, builtin: next } }, moved: [...legacy, ...formerIds.map(id => `plugins.builtin.${id}`)] }
+  return { document: withBuiltin(kept, next), moved: [...legacy, ...formerIds.map(id => `plugins.builtin.${id}`)] }
 }
 
-/** Settings written under a retired layout or a built-in's former id, read the way they are kept now. */
+/**
+ * `web-app.servers` and `web-app.serverThreads` move to `paired-servers.*`; a value already set there wins. The rest of
+ * the `web-app` entry (its switch) stays.
+ */
+const movePairedServers = (document: JsonObject): Migrated => {
+  const builtin = builtinOf(document)
+  const webApp = builtin['web-app']
+  const config = isObject(webApp) && isObject(webApp['config']) ? webApp['config'] : undefined
+  const keys = config === undefined ? [] : pairedServerKeys.filter(key => key in config)
+  if (config === undefined || keys.length === 0 || !isObject(webApp)) return { document, moved: [] }
+  const legacy = Record.filter(config, (_value, key) => keys.includes(key))
+  const keptConfig = Record.filter(config, (_value, key) => !keys.includes(key))
+  const { config: _config, ...keptEntry } = webApp
+  const paired = builtin['paired-servers']
+  const pairedEntry = isObject(paired) ? paired : {}
+  const pairedConfig = isObject(pairedEntry['config']) ? pairedEntry['config'] : {}
+  return {
+    document: withBuiltin(document, {
+      ...builtin,
+      'web-app': Object.keys(keptConfig).length === 0 ? keptEntry : { ...keptEntry, config: keptConfig },
+      'paired-servers': { ...pairedEntry, config: fillIn(pairedConfig, legacy) },
+    }),
+    moved: keys.map(key => `web-app.${key}`),
+  }
+}
+
+/** Every move in order: the built-in entries first, then the paired servers out of `web-app`. */
+const migrate = (document: JsonObject): Migrated => {
+  const entries = moveBuiltinEntries(document)
+  const paired = movePairedServers(entries.document)
+  const backup = entries.moved.length > 0 ? 'before-builtin-entries' : 'before-paired-servers'
+  return { document: paired.document, moved: [...entries.moved, ...paired.moved], backup }
+}
+
+/** Settings written under a retired layout, a built-in's former id or before a built-in took them over, read the way they are kept now. */
 export class LegacyConfig {
   static readonly migrate = migrate
   static readonly currentIds = currentIds

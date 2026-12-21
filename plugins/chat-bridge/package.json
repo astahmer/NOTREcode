@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
     "./ui/thread-card": "./src/ui/thread-card.ts",
@@ -17,7 +18,9 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/chat-relay": "workspace:*",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runs": "workspace:*",

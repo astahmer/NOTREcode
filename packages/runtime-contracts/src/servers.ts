@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  * `web.open` reach the same entries from the web UI. Name, address and a `secret:ALIAS` reference; never a token value.
  *
  * This lives in a contract package, not in the plugin that owns the setting: the CLI decodes a pairing before any
- * plugin boots, and reaching into `@notrecode/web-app/settings` for it would make every remote call pay for the web app.
+ * plugin boots, and reaching into `@notrecode/paired-servers/settings` for it would make every remote call pay for that plugin.
  */
 
 /** An http(s) URL, as a string (the contract crosses processes; the route and the CLI carry the text). */
@@ -42,14 +42,14 @@ export type WebServer = typeof WebServer.Type
 export const sameAddress = (left: string, right: string) => left.replace(/\/+$/u, '') === right.replace(/\/+$/u, '')
 
 /** The setting `notre servers` writes and `--server` reads: the same entries `web.servers` lists and `web.open` signs into. */
-export const serversConfigKey = 'web-app.servers'
+export const serversConfigKey = 'paired-servers.servers'
 
 /** That setting's value: the list, and an absent or null setting is none. */
 export const ServerList = Schema.Array(WebServer)
 
 /**
- * The `servers` arm of the web-app plugin's own config: what an installation without the web app loaded can still read
- * to answer for `--server`, and what the setting above is stored as (`plugins.builtin.web-app.config.servers`).
+ * The `servers` arm of the paired-servers plugin's own config: what an installation without that plugin loaded can still read
+ * to answer for `--server`, and what the setting above is stored as (`plugins.builtin.paired-servers.config.servers`).
  */
 export const PairedServers = Schema.Struct({
   servers: Schema.optionalKey(Schema.Array(WebServer).check(Schema.isMaxLength(32))),

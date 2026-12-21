@@ -1,4 +1,4 @@
-import { FleetLinks } from '@notrecode/web-app/fleet-link'
+import { FleetLinks } from '@notrecode/paired-servers/fleet-link'
 import { fleetLink } from '@notrecode/web-plugin/fleet-link'
 
 /**

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect, Option } from 'effect'
+import { ConfigProvider, Effect, Option } from 'effect'
 import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
@@ -91,6 +91,19 @@ describe('fs.read', () => {
       const write = yield* Effect.flip(kernel.invoke(fsWrite, { path: piece, content: 'changed' }))
       assert.isTrue(write._tag === 'PathOutsideWorkspace' && write.hint.includes('Only reads reach other folders'))
       assert.strictEqual(yield* fs.readFileString(piece), 'piece')
+    }),
+  )
+  it.live('reads `~/…` in the home folder, as a shell would', () =>
+    Effect.gen(function* () {
+      const { fs, path } = yield* workspace()
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-home-' })
+      yield* fs.makeDirectory(path.join(home, 'code/piece'), { recursive: true })
+      yield* fs.writeFileString(path.join(home, 'code/piece/notes.txt'), 'piece')
+      const { kernel } = yield* workspace({ tools: { readRoots: [home] } })
+      const read = yield* kernel
+        .invoke(fsRead, { path: '~/code/piece/notes.txt' })
+        .pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { HOME: home } })))
+      assert.strictEqual(read.content, '1: piece')
     }),
   )
 })

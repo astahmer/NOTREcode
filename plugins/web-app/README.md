@@ -4,39 +4,6 @@ A server serves the whole NOTREcode web UI itself: `notre serve` answers `/` wit
 and each plugin's `/ui/frame/*` document under its own narrow policy). How a browser signs in is `web-auth`'s
 ([plugins/web-auth/README.md](../web-auth/README.md)).
 
-- `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`),
-  and a fresh link minted by asking that server (`notre web open worker-a`). A stored token stays server-side.
-- `web.serverInvoke` / `web.serverStart`: the new-thread page's start bar reads a paired server's folders and start
-  options, and starts a thread there, with the token this installation keeps for it.
-- Fleet threads: `threads.list` adds each paired server's threads as `server:<name>/<id>` rows, and `threads.facts`
-  reads their row facts there with `host` set to the server's name. Only a caller rooted at the owner gets them. One
-  WebSocket per paired server is dialed on first use and redials by itself; a server that misses the 1.5 s budget keeps
-  its last-known rows, and `web.servers` says how each link stands. A forwarded list asks `localOnly`, so two servers
-  paired both ways never loop. A paired server is the owner's fleet: no share step, and no thread is copied here. The
-  list merges each link's `threads.watch`, so a thread started there appears without a reload, and `web.serverTurns`
-  (each link's `agent.events` without deltas), so its row moves to Working or Waiting for you as there; a thread on a machine
-  that is off keeps its last screen and its composer says `<machine> is offline · last answered …`. Opening such a row
-  routes `threads.get`, `threads.access`, `messages.list|watch|send`, `runs.list|get|watch|approve|reject` and
-  `agent.run|steer|interrupt|events`, `usage.threadRoutes`, `presence.list` and `host.where` (no editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`; streams
-  resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
-  that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
-  `pnpm exec vitest run --project system plugins/web-app/test/server-threads.system.test.ts apps/web/test/fleet-catalog.system.test.ts`.
 - The rail foot's Copy the NOTREcode URL puts this server's address (`runtime.info`) on the clipboard.
 
-## Configuration
-
-`plugins.builtin.web-app.config`:
-
-| Field           | Default | Meaning                                                                                                    |
-| --------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `servers`       | `[]`    | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `notre web open` use. |
-| `serverThreads` | on      | List the paired servers' threads beside this server's own; `false` dials nothing.                          |
-
-## Operations
-
-| Operation          | Kind     | Exposure        | Purpose                                                                                                       |
-| ------------------ | -------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `web.servers`      | query    | `@admin`        | The configured servers: names, URLs and how each link stands.                                                 |
-| `web.open`         | mutation | `@admin`        | A fresh login link from a configured server.                                                                  |
-| `web.serverInvoke` | mutation | none (Internal) | One allowlisted read on a paired server: the start bar, Settings › Secrets and a fleet thread's model picker. |
-| `web.serverStart`  | mutation | `@admin`        | Start a thread on a paired server and return the link that opens it.                                          |
+The servers this installation signs into are `paired-servers`' ([plugins/paired-servers/README.md](../paired-servers/README.md)).

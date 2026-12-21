@@ -18,7 +18,7 @@ describe('a picked project with no list head', () => {
     Effect.gen(function* () {
       // The list opens on the project, as a link or the rail leaves it.
       ListUrl.write({ project: '/h/dev/notrecode' })
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -47,12 +47,16 @@ describe("an item in the list's head", () => {
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
       ListUrl.write({ project })
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       const asked = IslandEvents.RunCommand({ command: 'thread.new', input: { project } })
       s.childEmit(slotItemChild('threads.list-head', 'demo-head', { project }), 'threads.list-head:demo-head', asked).emitted(asked)
+      // A head that shows the list's project names the list's tab after it (the Discord layout's project panel); the list
+      // gave its tab its own title back as it mounted, so a head that is gone leaves no stale name behind.
+      const named = IslandEvents.TitleChanged({ title: 'notrecode' })
+      s.childEmit(slotItemChild('threads.list-head', 'demo-head', { project }), 'threads.list-head:demo-head', named).emitted(named)
     }).pipe(Effect.scoped),
   )
 })

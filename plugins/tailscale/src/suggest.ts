@@ -1,6 +1,6 @@
 import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { serversSuggest } from '@notrecode/web-app/contracts'
+import { serversSuggest } from '@notrecode/paired-servers/contracts'
 import { Effect } from 'effect'
 import type { Machine, TailscaleUnavailable } from './contracts.ts'
 
@@ -16,7 +16,7 @@ const suggestionOf = (machine: Machine, notrePort: number) => ({
 })
 
 /**
- * Wraps web-app's `servers.suggest` (only while web-app is loaded): appends this tailnet's computers, already sorted
+ * Wraps paired-servers' `servers.suggest` (only while paired-servers is loaded): appends this tailnet's computers, already sorted
  * online first, and turns an unavailable tailscale into one note with its hint. No peer is probed: Test connection does
  * that once the person picks one.
  */

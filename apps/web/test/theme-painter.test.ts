@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { uiModule } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
+import { uiModule } from '@notrecode/runtime-contracts/ui'
 import { pageThemeDecorations } from '@notrecode/web-plugin/page-sources'
 import { ThemePart } from '@notrecode/web-plugin/theme-part'
 import { themeCatalog } from '@notrecode/themes'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect } from 'effect'
-import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
+import { SceneKernel } from '@notrecode/web-testing/scene'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**

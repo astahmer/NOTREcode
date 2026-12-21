@@ -57,6 +57,10 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ],
   ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],
   [
+    'apps/web/src/web/views/sync-inspector.ts',
+    'the dev-only sync inspector keeps a transient debugging filter over the transport cache; it is gone when the panel closes',
+  ],
+  [
     'plugins/policies/src/ui/policies.ts',
     "the tester's operation picker is a popover over a pending choice; its search is cleared when it opens or a pick closes it",
   ],

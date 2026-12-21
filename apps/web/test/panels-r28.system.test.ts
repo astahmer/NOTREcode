@@ -42,7 +42,7 @@ describe('web: the round-28 panels', () => {
             yield* invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: 'The login test fails one run in five.' }] })
             // A paired server that does not answer: Running elsewhere has a place to report as unreachable.
             yield* request('config.set', {
-              key: 'web-app.servers',
+              key: 'paired-servers.servers',
               value: [{ name: 'build-box', url: 'http://127.0.0.1:9', token: 'secret:BuildBox_TOKEN' }],
             })
             yield* Effect.promise(() => page.close())

@@ -36,11 +36,6 @@
   ],
   "runtimeStatic": [
     {
-      "file": "packages/runtime/src/doctor-plugin.ts",
-      "specifier": "@notrecode/observability/health",
-      "reason": "The doctor contributes an implementation for `health.list`, so it names the operation definition; that definition lives in `health`, not `contracts`."
-    },
-    {
       "file": "packages/runtime/src/home-sharing.ts",
       "specifier": "@notrecode/storage-sqlite",
       "reason": "The CLI's pre-boot sharing guard opens the database read-only with the same SQLite driver the boot composes (`profiles.ts`), so its answer never disagrees with the boot's."

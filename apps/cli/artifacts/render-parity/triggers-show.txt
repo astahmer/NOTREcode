@@ -33,6 +33,9 @@ $ notre triggers show <trg>
   "updatedAt": <ms>,
   "summary": "after 30 minutes",
   "fires": 0,
-  "lastFiredAt": null
+  "lastFiredAt": null,
+  "title": "Check the deploy.",
+  "nextAt": <ms>,
+  "nextText": "in 29m"
 }
 

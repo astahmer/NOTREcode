@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { recordOutput, runCliIn, scratch, withScript } from './harness.ts'
+import { recordOutput as recordOutputIn } from '@notrecode/cli-plugin/testing/recording'
+import { runCliIn, scratch, withScript } from './harness.ts'
 import { scrub } from './scrub.ts'
 
 /**
@@ -17,13 +18,16 @@ const recording = (options: {
   readonly replace: ReadonlyArray<readonly [string, string]>
 }) =>
   Effect.gen(function* () {
-    yield* recordOutput(options)
+    const path = yield* Path.Path
+    const directory = ['backlog-list', 'backlog-move', 'backlog-sync'].includes(options.name)
+      ? path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'backlog', 'artifacts')
+      : path.resolve(import.meta.dirname, '..', 'artifacts')
+    yield* recordOutputIn({ ...options, directory })
     const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
     if (capture === '1') return
     const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
     const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none())))
-    const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'artifacts', `${options.name}.txt`))
+    const committed = yield* fs.readFileString(path.join(directory, `${options.name}.txt`))
     assert.strictEqual(
       committed,
       `$ ${options.command}\n${scrub({ text: options.text, replace: options.replace, home })}`,

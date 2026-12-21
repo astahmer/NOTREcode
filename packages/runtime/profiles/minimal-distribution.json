@@ -8,6 +8,7 @@
     "@notrecode/checkpoints",
     "@notrecode/cli-repl",
     "@notrecode/config",
+    "@notrecode/doctor",
     "@notrecode/events-bus",
     "@notrecode/federation",
     "@notrecode/inbox",

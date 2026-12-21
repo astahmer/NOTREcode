@@ -2,25 +2,14 @@
   "regenerate": "node tooling/composition/guards.ts --write plugins-without-builtin",
   "offenders": [
     "plugins/acp",
-    "plugins/artifacts",
     "plugins/assist",
-    "plugins/backlog",
-    "plugins/backup",
-    "plugins/cache",
-    "plugins/chat-bridge",
-    "plugins/chat-discord",
-    "plugins/chat-slack",
     "plugins/cli-chat",
     "plugins/cli-headless",
-    "plugins/compositions",
-    "plugins/drafts",
     "plugins/events-bus",
     "plugins/observability",
     "plugins/pairing",
     "plugins/storage-libsql",
     "plugins/storage-sqlite",
-    "plugins/toolchain",
-    "plugins/web-app",
-    "plugins/web-auth"
+    "plugins/toolchain"
   ]
 }

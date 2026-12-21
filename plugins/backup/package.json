@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/backup-contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/backup": "./src/ui/backup.ts"

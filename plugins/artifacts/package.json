@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./http-mount": "./src/http-mount.ts",
     "./image": "./src/image.ts",
@@ -17,9 +18,11 @@
     "./ui/render-card": "./src/ui/render-card.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/models": "workspace:*",

@@ -935,7 +935,7 @@ describe('profiles.export scrub', () => {
       assert.strictEqual(yield* scopeOf('plugins.load'), 'installation')
       assert.strictEqual(yield* scopeOf('server.port'), 'installation')
       assert.strictEqual(yield* scopeOf('web.theme'), 'installation', 'a built-in declares its machine fields')
-      assert.strictEqual(yield* scopeOf('web-app.servers'), 'installation')
+      assert.strictEqual(yield* scopeOf('paired-servers.servers'), 'installation')
       assert.strictEqual(yield* scopeOf('web.toolCalls'), 'profile')
 
       assert.strictEqual((yield* fixture.config.set({ key: 'backlog.enabled', value: true })).scope, 'profile')

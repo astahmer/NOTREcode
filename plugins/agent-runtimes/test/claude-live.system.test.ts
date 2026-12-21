@@ -15,6 +15,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { Host } from '@notrecode/host'
 import { ClaudeSessions } from '../src/claude-session.ts'
+import { heldContinuation } from '../src/process.ts'
 import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
 import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
@@ -527,7 +528,13 @@ describe('background tasks of a warm Claude Code session', () => {
           )
           const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
           // While the task ran the thread had a run of its own saying so; the task's end settled it.
-          const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id })
+          const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id }).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('50 millis'),
+              until: runs => runs.length > 0 && runs.every(run => run.state !== 'running'),
+            }),
+            Effect.timeout('20 seconds'),
+          )
           const settledFirst = (yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id })).find(
             run => run.runId === first.runId,
           )
@@ -970,25 +977,67 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
-  live('a session keeper that died before the answer leaves the turn delivery uncertain', () =>
+  /** The server, then keeper and CLI, die before the answer (a reboot after a hand-over): the next drive resumes the run. */
+  const keeperDiesBeforeAnswer = (dirs: Scratch, environment: Readonly<Record<string, string>>) =>
     Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* reapedAtEnd(dirs.home)
       const host = yield* Host
+      const fs = yield* FileSystem.FileSystem
       const files = yield* filesOf(dirs)
-      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate })
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs, ...environment })
       const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
       const crashed = yield* session(options, serverDiesMidTurn('lost', 'never answered'))
       const record = yield* sessionKeeper(dirs.home)
+      // The CLI started the message and printed part of its answer before it died: its session holds it, and the
+      // next drive replaces this keeper.
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('echo: never answered')))),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: printed => printed }),
+        Effect.timeout('10 seconds'),
+      )
       yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
       yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
       yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
-      const run = yield* session(
+      yield* fs.writeFileString(files.gate, '')
+      const resumed = yield* session(
         options,
-        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsResume, { runId: crashed.runId })),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+
+          return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
       )
-      assert.strictEqual(run.state, 'failed')
-      assert.include(run.reason ?? '', 'delivery uncertain')
+
+      return { ...resumed, spawns: yield* spawnsOf(files.spawns) }
+    })
+
+  live('a session keeper that died before the answer resumes its session, which answers a message it does not hold', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const resumed = yield* keeperDiesBeforeAnswer(dirs, {})
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      assert.lengthOf(resumed.spawns, 2)
+      assert.include(resumed.spawns[1] ?? '', '--resume warm-1', 'the next drive resumed the session, not a fresh one')
+      assert.strictEqual(resumed.text.split('echo: never answered').length - 1, 2, "the dead CLI's partial answer, then the resumed session's one answer")
+    }),
+  )
+
+  live('a session keeper that died before the answer resumes its session, and a message it holds gets a continuation, not a resend', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const resumed = yield* keeperDiesBeforeAnswer(dirs, { FAKE_WARM_HELD: files.inputs })
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      assert.lengthOf(resumed.spawns, 2)
+      assert.include(resumed.spawns[1] ?? '', '--resume warm-1')
+      assert.strictEqual(
+        resumed.text.split('echo: never answered').length - 1,
+        1,
+        "only the dead CLI's partial answer: the held message was not answered again",
+      )
+      assert.strictEqual(resumed.text.split(`echo: ${heldContinuation}`).length - 1, 1, 'the continuation was answered once')
     }),
   )
 

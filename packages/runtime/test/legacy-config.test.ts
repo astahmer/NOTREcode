@@ -150,3 +150,37 @@ describe('a config written before fleet, compute and federation became built-in 
       }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+/** The paired servers left `web-app` for the `paired-servers` built-in: a home paired before keeps its pairing. */
+describe('a config written while web-app kept the paired servers', () => {
+  const pairing = { name: 'vps', url: 'https://box.tail1234.ts.net:7340', token: 'secret:SERVER_VPS' }
+
+  it.effect('moves web-app.servers and serverThreads to paired-servers, and keeps the old file beside it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: { builtin: { 'web-app': { enabled: true, config: { servers: [pairing], serverThreads: false } } } },
+      })
+      const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepStrictEqual(config.plugins.builtin['paired-servers']?.config, { servers: [pairing], serverThreads: false })
+      assert.deepStrictEqual(config.plugins.builtin['web-app'], { enabled: true })
+      const written = JSON.parse(yield* fs.readFileString(dirs.installationFile))
+      assert.notProperty(written.plugins.builtin['web-app'], 'config')
+      assert.include(yield* fs.readFileString(`${dirs.installationFile}.before-paired-servers.bak`), '"web-app"')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('keeps the paired-servers list when both places name one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const current = { name: 'box', url: 'https://box-b.tail1234.ts.net:7340', token: 'secret:SERVER_BOX' }
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: { builtin: { 'web-app': { config: { servers: [pairing] } }, 'paired-servers': { config: { servers: [current] } } } },
+      })
+      const config = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.deepStrictEqual(config.plugins.builtin['paired-servers']?.config, { servers: [current] })
+      assert.notProperty(config.plugins.builtin['web-app'] ?? {}, 'config')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})

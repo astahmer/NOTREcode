@@ -99,6 +99,7 @@ export const migrations: ReadonlyArray<Migration> = [
   },
   // Goals named their trigger from an objective clipped on a space (2026-12-21): a name `Trigger` refuses broke triggers.list.
   {
+    // migration-guard-allow: triggers holds one row per configured trigger, so trimming them in one statement stays small
     id: '005-trigger-names-trimmed',
     run: statements(`UPDATE triggers SET name = trim(name, ' ' || char(9, 10, 13)) WHERE name <> trim(name, ' ' || char(9, 10, 13))`),
   },

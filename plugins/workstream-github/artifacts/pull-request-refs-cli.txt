@@ -1,0 +1,6 @@
+$ notre vcs pull-request refs --help
+DESCRIPTION
+  Fetches a pull request's head and base into `refs/pr/<number>/head` and `refs/pr/<number>/base` and answers their commit ids, their merge base and the pull request's title, author, state and whether it comes from a fork.
+
+USAGE
+  notre vcs pull-request refs [flags]

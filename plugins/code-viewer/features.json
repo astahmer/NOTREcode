@@ -6,6 +6,16 @@
       "title": "Read changes, a revision, a range or a pull request as code",
       "summary": "The viewer panel lists the source's files as a tree, opens the first one and shows base and head side by side or in one column. j and k step through the files the filter keeps, v marks one viewed and u goes to the next unviewed one.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-01-range-tree.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-01-vcs-open-in-viewer.png"
+          ],
+          "recordings": []
+        }
+      },
       "operations": ["vcs.resolveSource", "vcs.file"],
       "proof": [
         {
@@ -27,12 +37,22 @@
       "title": "Filter the files with tokens",
       "summary": "The tree's filter reads status:, lang:, path:, is:unviewed, changed:only and generated:hide next to plain words; each token shows as a chip and an unknown one says what it expects.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-01-range-tree.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-01-vcs-open-in-viewer.png"
+          ],
+          "recordings": []
+        }
+      },
       "operations": [],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/code-viewer/test/viewer.effect.test.ts",
-          "test": "a filter token narrows the tree, shows as a chip and goes with the chip"
+          "test": "a filter token narrows the tree, and the filter menu clears it"
         },
         { "kind": "unit", "file": "plugins/code-viewer/test/filter.test.ts", "test": "names what an unknown key or value should be" }
       ]
@@ -42,6 +62,16 @@
       "title": "Go to definition, references, hover and outline at the viewed commit",
       "summary": "gd, gr, K and o ask code-intel at the viewed side's commit; one definition jumps there and Alt+Left comes back. Without code-intel the sheet names the plugin and the command that turns it on.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-02-hover-card.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-02-references.png"
+          ],
+          "recordings": []
+        }
+      },
       "operations": ["code.definition", "code.references", "code.hover", "code.outline"],
       "proof": [
         {
@@ -57,6 +87,17 @@
       "title": "Open in viewer from an agent, the CLI, MCP or the palette",
       "summary": "viewer.open reuses the one open panel, opens one through the page when none is open, and names every open panel when several are; viewer.goto moves a panel and keeps the place it left.",
       "surfaces": ["web", "cli", "mcp", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-03-branch-map-entry.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-01-vcs-open-in-viewer.png"
+          ],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/code-viewer/artifacts/viewer-cli.txt"] }
+      },
       "operations": ["viewer.open", "viewer.goto"],
       "proof": [
         {
@@ -82,6 +123,17 @@
       "title": "Open in viewer from a revision, a range, a thread's changes, a pull request or a file link",
       "summary": "The history's row menu and detail offer Open in viewer and Open changes since trunk in viewer; a pull request row and the thread header menu open the pull request or the thread's changes; a file link pinned to a revision opens the viewer there; the palette lists the thread's changes and each pull request; notre viewer open takes rev:, range:, changeset:, pr: or file: text. Without the workspace plugin the viewer names notre plugins enable workspace.",
       "surfaces": ["web", "cli", "mcp", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-03-branch-map-entry.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-01-vcs-open-in-viewer.png"
+          ],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/code-viewer/artifacts/viewer-cli.txt"] }
+      },
       "operations": ["viewer.open"],
       "proof": [
         {
@@ -126,6 +178,16 @@
       "title": "Two viewer panels keep their own state",
       "summary": "Each panel registers under its own id and keeps its own filter, address-bar names and layout.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-01-range-tree.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-01-vcs-open-in-viewer.png"
+          ],
+          "recordings": []
+        }
+      },
       "operations": ["viewer.open"],
       "proof": [
         {
@@ -140,6 +202,16 @@
       "title": "Trust a fork's head before language servers run on it",
       "summary": "A pull request from a fork shows a banner; trusting its head commit lets navigation run.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-02-hover-card.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-02-references.png"
+          ],
+          "recordings": []
+        }
+      },
       "operations": ["vcs.source.trust"],
       "proof": [
         {
@@ -154,6 +226,16 @@
       "title": "The viewer on a phone",
       "summary": "Below 700 px the panel is unified, the tree is a drawer and a bottom bar holds the main actions at 44 px.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["code-viewer-populated"],
+          "screenshots": [
+            "plugins/code-viewer/artifacts/code-viewer-desktop-01-range-tree.png",
+            "plugins/code-viewer/artifacts/code-viewer-phone-01-vcs-open-in-viewer.png"
+          ],
+          "recordings": []
+        }
+      },
       "operations": [],
       "proof": [{ "kind": "unit", "file": "plugins/code-viewer/test/viewer.effect.test.ts", "test": "a narrow panel is unified and its tree is a drawer" }]
     }

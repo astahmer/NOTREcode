@@ -56,6 +56,8 @@ interface FanInVerdict {
   readonly found: ReadonlyMap<string, number>
   readonly grown: ReadonlyArray<string>
   readonly stale: ReadonlyArray<string>
+  readonly grownKeys: ReadonlySet<string>
+  readonly staleKeys: ReadonlySet<string>
 }
 
 const percent = (value: number) => `${(value * 100).toFixed(1)} %`
@@ -73,6 +75,8 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
   const testFiles = new Set(options.graph.tests.map(at => options.graph.modules[at]))
   /** A frozen count in today's suite: the same share of a suite that grew or shrank. */
   const scaled = (value: number) => (frozenTests === 0 ? value : Math.round((value * tests) / frozenTests))
+  /** A today count back at the frozen suite size, which `--write` keeps so adding tests never rewrites the denominator. */
+  const atFrozenSuite = (value: number) => (frozenTests === 0 ? value : Math.round((value * frozenTests) / tests))
   /**
    * The witness: a chain from a unit file through the module's most widely loaded importer, the edge that gives it its
    * reach (a shortest chain would usually be one test that imports it directly).
@@ -100,6 +104,8 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
 
   const grown: Array<string> = []
   const stale: Array<string> = []
+  const grownKeys = new Set<string>()
+  const staleKeys = new Set<string>()
   const found = new Map<string, number>()
   const candidates = new Set([...counts.byModule.keys(), ...options.frozen.keys()])
   for (const module of [...candidates].toSorted()) {
@@ -112,6 +118,7 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
     if (before === undefined) {
       if (count <= boarding) continue
       grown.push(label(boarding))
+      grownKeys.add(module)
       // Only a first freeze (no list yet) takes today's hubs; after it, accepting a new hub is a reviewed edit of the list.
       if (options.frozen.size === 0) found.set(module, count)
       continue
@@ -119,26 +126,35 @@ const judgeFanIn = (options: { readonly graph: ImportGraph; readonly frozen: Fro
     const allowed = scaled(before)
     if (movedFrom !== undefined) {
       stale.push(`${movedFrom}: moved to ${module}, ${count} of ${tests} unit files: --write carries its cap`)
-      found.set(module, Math.min(count, allowed))
+      staleKeys.add(movedFrom)
+      staleKeys.add(module)
+      found.set(module, atFrozenSuite(Math.min(count, allowed)))
       continue
     }
     if (count > allowed + drift) {
       grown.push(label(allowed + drift))
+      grownKeys.add(module)
       found.set(module, before)
       continue
     }
-    if (count < allowed - drift || count < dropping) stale.push(`${module}: ${count} of ${tests} unit files, frozen ${before} of ${frozenTests}`)
-    if (count >= dropping) found.set(module, Math.min(count, allowed))
+    const shrunk = count < allowed - drift || count < dropping
+    if (shrunk) {
+      stale.push(`${module}: ${count} of ${tests} unit files, frozen ${before} of ${frozenTests}`)
+      staleKeys.add(module)
+    }
+    if (count >= dropping) found.set(module, shrunk ? atFrozenSuite(count) : Math.min(count, allowed))
   }
 
   const mean = Math.round(counts.meanClosure * 10) / 10
   const frozenMean = options.frozen.get(meanKey)
-  if (frozenMean !== undefined && mean > frozenMean * (1 + meanDrift))
+  if (frozenMean !== undefined && mean > frozenMean * (1 + meanDrift)) {
     grown.push(`${meanKey}: ${mean}, frozen ${frozenMean} (+${percent(meanDrift)} allowed): the suite as a whole loads more per file`)
+    grownKeys.add(meanKey)
+  }
   found.set(meanKey, frozenMean === undefined ? mean : Math.min(mean, frozenMean))
   found.set(suiteKey, tests)
 
-  return { found, grown, stale }
+  return { found, grown, stale, grownKeys, staleKeys }
 }
 
 /** G15's threshold, drift, meta keys and judge. */

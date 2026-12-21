@@ -106,7 +106,7 @@ pairing plugin and `notre assist` / `notre get-help` all landed (see plan 17's A
    live log; **Stop** revokes, closes the socket and drops the handle.
 3. Scope is `files` only (`read` optional). No `shell.*` or `processes.*` is registered at all.
 4. **Write guard (new, `files` scope):** writes under `.git/` and edits to files that run code later (`package.json`
-   scripts, `.envrc`, `Makefile`, `*.sh`, `.vscode/tasks.json`, `.github/workflows/*`, `.husky/*`) are always asked,
+   scripts, `.envrc`, `Makefile`, `*.sh`, a VS Code tasks file, `.github/workflows/*`, `.husky/*`) are always asked,
    never covered by "always": the helper could plant a hook the host's real shell runs later.
 5. **Page origin** (`OPEN`): the page code holds the folder handle and enforces approval, so a helper-hosted page
    protects the host only from the helper's agent, not from the helper's own deploy. Recommended: one canonical

@@ -91,6 +91,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // Its row kind: Mod+. on a thread row lists the operations that take a thread.
         'threads.thread',
         'threads:landing',
+        // Its setup-project command: start a thread in a fresh project folder.
+        'threads.setup-project',
         // Its thread header breadcrumb: the parent, the sub-threads and the work the thread is linked to.
         'threads.breadcrumb',
         // Its command palette tabs: Threads and Messages.
@@ -124,6 +126,11 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'agent-loop.turn-work',
         // The loop's context card.
         'context',
+        // The loop's page commands for a parked approval.
+        'page.agentloop.approve',
+        'page.agentloop.remember',
+        'page.agentloop.reject',
+        'page.agentloop.interrupt',
         // The Questions panel and the thread's Questions card (thread-questions, slice 3), the bare Ask row and its card.
         'questions.questions',
         'questions',

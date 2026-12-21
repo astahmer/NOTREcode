@@ -19,10 +19,9 @@ const userAsked = 'Runs only when the user asked.'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** `b:<id>` without the prefix: 4–5 lowercase Crockford base32 characters with at least one letter. */
-export const ItemId = Schema.String.check(
+const ItemId = Schema.String.check(
   Schema.isPattern(/^(?=[0-9a-z]*[a-z])[0-9a-hjkmnp-tv-z]{4,5}$/u, { message: 'an item id is 4 or 5 base32 characters such as k3f9 (written b:k3f9)' }),
 )
-export type ItemId = typeof ItemId.Type
 
 const ColumnId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u, { message: 'a column id is lowercase letters, digits and "-"' }))
 
@@ -44,8 +43,7 @@ export type Priority = typeof Priority.Type
  * Why an item wants a person: `needs-input` (a question), `blocked` (a run failed or a review rejected it), `review` (a
  * run is held in review), `tracker` (the tracker disagrees: closed, reopened or deleted there; never applied silently).
  */
-export const Attention = Schema.Literals(['none', 'needs-input', 'blocked', 'review', 'tracker'])
-export type Attention = typeof Attention.Type
+const Attention = Schema.Literals(['none', 'needs-input', 'blocked', 'review', 'tracker'])
 
 export const Principal = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.NonEmptyString })
 export type Principal = typeof Principal.Type
@@ -66,8 +64,7 @@ export const Link = Schema.Struct({
 export type Link = typeof Link.Type
 
 /** A lease: the holder owns the item until `until`; nobody else can claim or start it before then. */
-export const Claim = Schema.Struct({ holder: Principal, at: Count, until: Count })
-export type Claim = typeof Claim.Type
+const Claim = Schema.Struct({ holder: Principal, at: Count, until: Count })
 
 /** The tracker issue an item mirrors. `state` and `version` are what the last sync saw, so a change on either side is detectable. */
 export const ExternalRef = Schema.Struct({
@@ -89,7 +86,7 @@ const Tags = Schema.Array(Tag).check(Schema.isMaxLength(20))
 /** Points, as Linear counts them (any of its scales: 1–5, 1/2/3/5/8, 1/2/4/8/16…); the board sums them per group. */
 const Estimate = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
 /** A calendar day, never a timestamp: a due date has no time zone. */
-export const DueDay = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/u, { message: 'a due day is YYYY-MM-DD' }))
+const DueDay = Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/u, { message: 'a due day is YYYY-MM-DD' }))
 
 export const Item = Schema.Struct({
   id: ItemId,
@@ -426,7 +423,7 @@ export const backlogTitling = defineOperation({
   output: Schema.Struct({ configured: Schema.Boolean }),
 })
 
-export const TriageOutcome = Schema.Literals(['accepted', 'kept', 'duplicate', 'skipped'])
+const TriageOutcome = Schema.Literals(['accepted', 'kept', 'duplicate', 'skipped'])
 
 export const TriageEntry = Schema.Struct({ id: ItemId, outcome: TriageOutcome, reason: Schema.String })
 export type TriageEntry = typeof TriageEntry.Type
@@ -610,14 +607,13 @@ export const SyncReport = Schema.Struct({
 })
 export type SyncReport = typeof SyncReport.Type
 
-export const ReconcileReport = Schema.Struct({
+const ReconcileReport = Schema.Struct({
   /** Items whose run ended without a review (moved to review) or failed (flagged). */
   runs: Schema.Array(ReconcileFlag),
   /** Claims whose lease ended and whose run is not active. */
   expired: Schema.Array(ItemId),
   sources: Schema.Array(SyncReport),
 })
-export type ReconcileReport = typeof ReconcileReport.Type
 
 export const backlogReconcile = defineOperation({
   id: 'backlog.reconcile',
@@ -671,8 +667,7 @@ export const TrackerSource = Schema.Struct({
 })
 export type TrackerSource = typeof TrackerSource.Type
 
-export const TrackerComment = Schema.Struct({ id: Schema.String, author: Schema.String, body: Schema.String, at: Count })
-export type TrackerComment = typeof TrackerComment.Type
+const TrackerComment = Schema.Struct({ id: Schema.String, author: Schema.String, body: Schema.String, at: Count })
 
 export const TrackerIssue = Schema.Struct({
   key: Schema.NonEmptyString,
@@ -826,8 +821,7 @@ export const backlogDispatchOrder = defineOperation({
 })
 
 /** What one import did to a source item: created here, already there, or (on a dry run) what it would do. */
-export const ImportedItemState = Schema.Literals(['created', 'existing', 'would-create'])
-export type ImportedItemState = typeof ImportedItemState.Type
+const ImportedItemState = Schema.Literals(['created', 'existing', 'would-create'])
 
 export const ImportedItem = Schema.Struct({
   /** The source's own item id (DSH's ULID). */

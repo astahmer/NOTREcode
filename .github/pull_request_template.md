@@ -10,7 +10,13 @@
 
 ## Verification
 
-<!-- One line per check: the narrowest command, then its result. A check that fails before the fix says so. -->
+<!-- One line per check: the narrowest command, then its result. A check that fails before the fix says so. Paste both required verdicts, or name each red that was already red on main. -->
+
+- `node --run preflight` →
+- `node --run check` →
+- [ ] I ran both on this branch's head after the last rebase on main
+
+Other checks:
 
 - `command` → result
 

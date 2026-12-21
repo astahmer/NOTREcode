@@ -62,6 +62,7 @@ export const reviewMigrations: ReadonlyArray<Migration> = [
   {
     // A Viewed mark is keyed by the hash of the file's hunks (the code viewer's slice 4 names it so); the stored values
     // already are that hash, so the marks keep their meaning under the new name.
+    // migration-guard-allow: viewed_files holds one row per viewed file per thread; the column rename keeps every mark
     id: '005-viewed-hunk-hash',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE viewed_files RENAME COLUMN fingerprint TO hunk_hash`)),
   },

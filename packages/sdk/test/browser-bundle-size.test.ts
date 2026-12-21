@@ -88,7 +88,11 @@ import { rolldown } from 'rolldown'
 // Kept at 82 600 (M65): the presence line (M11–M35: focus, following, presenting, agent faces, visibility, overview,
 // here, typing) pushed it to 83 614 on cachyos. Presence and MCP now split their contracts by audience behind
 // `"sideEffects": false` barrels, so the client bundles only the heartbeat, `tools.search` and `events.*`: 81 542.
-const budgetGzipBytes = 82_600
+// 82 600 → 83 100 (2026-12-21): main@origin 39096c8345 measures 82 959 B gz on emi (Linux) and 82 845 here, over 82 600
+// since #66/#77/#79 and #86 added generated operation table rows (plugins.followRevert, threads.adopt, skills.diff,
+// skills.history) and the skills pack's Repository contract type. No module entered the chunk: the client decodes those
+// generated contract entries, so no lazy split applies.
+const budgetGzipBytes = 83_100
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

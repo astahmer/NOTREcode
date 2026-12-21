@@ -76,7 +76,7 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   { namespace: 'ui', entries: ['inspect', 'ui-host'], reason: 'the web shell surface: status items and the element inspector' },
   {
     namespace: 'web',
-    entries: ['web', 'web-app', 'web-auth', 'web-tools'],
+    entries: ['paired-servers', 'web', 'web-auth', 'web-tools'],
     reason: 'the web channel (open, sign in) and, for now, the agent web tools (`web.fetch`, `web.search`)',
   },
   {

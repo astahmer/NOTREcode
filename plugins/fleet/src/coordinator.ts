@@ -299,7 +299,7 @@ export interface CoordinatorOptions {
 }
 
 /** The default `streamWindow`: the window `packages/transport` grants a stream, at most 64 pipe reads (~4 MiB) per stream. */
-export const defaultStreamWindow = 64
+const defaultStreamWindow = 64
 
 /**
  * Frames a stream may hold beyond its credit: the one-off frames no credit gates (`Collected`, `Changed`, the worker's

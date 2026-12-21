@@ -3,10 +3,10 @@ $ notre packs list
     plugins: models, tools, instructions, memory, workspace, checkpoints, agent-loop
 ○ multiplayer-server  (builtin)  A shared server: threads, durable runs, the attention inbox, usage and guard decisions, and the MCP endpoint for remote callers.
     plugins: threads, runs, inbox, usage, decisions, mcp
-● review-kit@1.2.0  (installed)  installed 2026-11-24  Code review helpers: a reviewer agent, a changelog skill, review commands and a lint hook.
+● review-kit@1.2.0  (installed)  installed 2026-11-24  Code review helpers: a reviewer agent, a release-notes skill, review commands and a lint hook.
     plugins: prompt-stash, external-hooks
     agents: reviewer, scribe
-    skills: changelog
+    skills: release-notes
     triggers: review-kit PostToolUse hook 1 fs.edit, review-kit PostToolUse hook 1 fs.write, review-kit Stop hook 1
     mcp: linter, docs
     prompts: /git:summary — Summarize recent commits, /review — Review the current diff

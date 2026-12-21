@@ -33,7 +33,7 @@ describe('line comment anchors', () => {
     assert.deepStrictEqual(reanchor({ line: 9, lineHash: '' }, file), { _tag: 'Anchored', line: 9 })
   })
 
-  it.effect('the drafts kept before anchors are hashed in place by the migration, and a new one keeps its revision', () =>
+  it.live('the drafts kept before anchors are hashed in place by the migration, and a new one keeps its revision', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'annotations', migrations: migrations.slice(0, 3) })

@@ -5,7 +5,7 @@ import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path,
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
 import type { HotGate } from './hot-gate.ts'
-import { startHotTypecheck } from './hot-typecheck.ts'
+import { isHotSourceFile, startHotTypecheck, typecheckSavedFile } from './hot-typecheck.ts'
 import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
@@ -132,8 +132,6 @@ const stampModule = (module: Record.ReadonlyRecord<string, unknown>, stamp: stri
 
 /* oxlint-enable antislop/no-unknown-parameters, antislop/no-unknown-returns, antislop/no-known-value-widening, antislop/no-unsafe-dictionary-type */
 
-const isSourceFile = (file: string) => /\.(?:ts|tsx|mts)$/u.test(file) && !/\.test\.tsx?$/u.test(file) && !file.split('/').some(part => part.startsWith('.'))
-
 /** Every built-in package this process imports from a checkout: its entry is a `.ts` file under a package with a `src/`. */
 const hotPackages = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -189,7 +187,7 @@ const coreSources = Effect.fn('hot core sources list')(function* (packages: Read
   const watched: Array<{ readonly directory: string; readonly recursive: boolean; readonly matches: (file: string) => boolean }> = sources.map(directory => ({
     directory,
     recursive: true,
-    matches: file => isSourceFile(path.relative(directory, file)),
+    matches: file => isHotSourceFile(path.relative(directory, file)),
   }))
   if (yield* fs.exists(path.join(root, 'pnpm-lock.yaml')).pipe(Effect.orElseSucceed(() => false)))
     watched.push({ directory: root, recursive: false, matches: file => path.basename(file) === 'pnpm-lock.yaml' })
@@ -448,7 +446,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
             Effect.orElseSucceed((): ReadonlyArray<string> => []),
             Effect.flatMap(names =>
               Effect.filter(
-                names.filter(isSourceFile).map(name => path.join(hot.source, name)),
+                names.filter(isHotSourceFile).map(name => path.join(hot.source, name)),
                 file =>
                   fs.stat(file).pipe(
                     Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= since)),
@@ -499,8 +497,10 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
     const handedOver = yield* Ref.make(false)
     /** What the last handover started from: when, and every core file then. */
     const baseline = yield* Ref.make<Baseline | undefined>(undefined)
-    const handOver = (file: string) =>
+    const handOver = (files: ReadonlyArray<string>) =>
       Effect.gen(function* () {
+        yield* Effect.forEach(files, each => typecheckSavedFile({ root: cores.root, file: path.resolve(cores.root, each), typecheck }), { discard: true })
+        const [file = ''] = files
         if (options.onCoreEdit === undefined) return yield* options.report(`hot: ${file} is core code; it applies after notre serve --restart`)
         if (yield* Ref.getAndSet(handedOver, true)) return
         const since = yield* Clock.currentTimeMillis
@@ -538,7 +538,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       return Option.fromNullishOr(saved[0])
     })
     const replay = (from: Baseline) =>
-      changedSince(from).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: file => handOver(path.relative(cores.root, file)) })))
+      changedSince(from).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: file => handOver([path.relative(cores.root, file)]) })))
     // A successor that died (or was rolled back) leaves this server serving: it watches core saves again, serves the ones it
     // ignored meanwhile, and its memory bound holds again (the next reload past it hands over once more).
     if (options.servingAgain !== undefined)
@@ -570,14 +570,14 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       { concurrency: 'unbounded' },
     ).pipe(
       Stream.groupedWithin(1_000, '300 millis'),
-      Stream.runForEach(batch => Effect.flatMap(gateHeld, held => (held ? Effect.void : handOver(path.relative(cores.root, batch[0] ?? cores.root))))),
+      Stream.runForEach(batch => Effect.flatMap(gateHeld, held => (held ? Effect.void : handOver(batch.map(file => path.relative(cores.root, file)))))),
       Effect.forkScoped,
     )
     yield* Stream.mergeAll(
       packages.map(hot =>
         watchTree({ root: hot.source, recursive: true, onReady }).pipe(
           Stream.map(event => ({ hot, file: path.isAbsolute(event.path) ? event.path : path.join(hot.source, event.path) })),
-          Stream.filter(event => isSourceFile(path.relative(hot.source, event.file))),
+          Stream.filter(event => isHotSourceFile(path.relative(hot.source, event.file))),
           // A package whose directory cannot be watched is left out and said so; the others keep reloading.
           Stream.catch(error =>
             Stream.fromEffect(options.report(`hot: ${hot.name} is not watched (${error.message}); its edits need notre serve --restart`)).pipe(

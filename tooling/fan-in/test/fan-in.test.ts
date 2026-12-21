@@ -204,6 +204,20 @@ describe('G15: no module becomes a hub of the unit test files', () => {
     assert.isFalse(verdict.found.has('packages/hub/src/core.ts'))
   })
 
+  it('stores a lowered count at the frozen suite scale so a kept suite size does not loosen the cap', () => {
+    const files = [
+      { path: 'packages/hub/src/core.ts', text: 'export const core = 1' },
+      ...Array.from({ length: 120 }, (_, index) => testFile(index, index < 60 ? "import '../../hub/src/core.ts'" : '')),
+    ]
+    const frozen = new Map([
+      [suiteKey, 100],
+      ['packages/hub/src/core.ts', 80],
+    ])
+    const verdict = judgeFanIn({ graph: graphOf(files), frozen })
+    assert.include(verdict.stale.join('\n'), 'packages/hub/src/core.ts: 60 of 120 unit files, frozen 80 of 100')
+    assert.strictEqual(verdict.found.get('packages/hub/src/core.ts'), 50, 'stored at 100 unit files, not at 120')
+  })
+
   it('treats a copy and a move that also grows as new hubs, not moves', () => {
     const frozen = frozenBase()
     const copied = [...base(), { path: 'packages/hub/src/kernel.ts', text: 'export const core = 1' }].map(file =>

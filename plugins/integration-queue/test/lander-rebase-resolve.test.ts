@@ -5,8 +5,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * A lander rebase that stops on routine conflicts resolves them exactly as land-line does (one-landing-path P16, the
- * conflict loop of `stage` in land-git.sh): classify.ts names each path's rule, main's side for a size budget, the
- * word-level Markdown merge for plans, and anything unhandled stays a real conflict.
+ * conflict loop of `stage` in land-git.sh): classify.ts names each path's rule, main's side for a size budget and for
+ * pnpm-lock.yaml when it is the only conflict (flagged LOCKFILE=1 so the gate rebuilds it), the word-level Markdown merge
+ * for plans, and anything unhandled stays a real conflict, with the lockfile beside it.
  */
 
 const budget = 'apps/web/src/bundle-size.ts'
@@ -28,7 +29,7 @@ const run = (input: { readonly args: ReadonlyArray<string>; readonly cwd: string
   })
 
 describe('lander rebase-resolve', () => {
-  it.effect('takes main for a budget file and merges plans Markdown, and leaves an unhandled path a conflict', () =>
+  it.effect('takes main for a budget file and a lone lockfile, merges plans Markdown, and leaves an unhandled path and its lockfile conflicts', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -56,11 +57,14 @@ describe('lander rebase-resolve', () => {
       const unmerged = () => git('diff', '--name-only', '--diff-filter=U').pipe(Effect.map(result => result.stdout.trim()))
 
       yield* git('init', '-q', '-b', 'main')
-      yield* commit({ [budget]: 'export const cap = 1\n', 'plans/notes.md': '# Notes\n\n- one\n', 'src/x.ts': 'export const x = 1\n' }, 'base')
+      yield* commit(
+        { [budget]: 'export const cap = 1\n', 'plans/notes.md': '# Notes\n\n- one\n', 'src/x.ts': 'export const x = 1\n', 'pnpm-lock.yaml': 'effect: 4.1.7\n' },
+        'base',
+      )
       yield* git('checkout', '-q', '-b', 'line')
       yield* commit({ [budget]: 'export const cap = 3\n', 'plans/notes.md': '# Notes\n\n- one\n- from the line\n' }, 'line')
       yield* git('checkout', '-q', 'main')
-      yield* commit({ [budget]: 'export const cap = 2\n', 'plans/notes.md': '# Notes\n\n- one\n- from main\n' }, 'main')
+      yield* commit({ [budget]: 'export const cap = 2\n', 'plans/notes.md': '# Notes\n\n- one\n- from main\n', 'pnpm-lock.yaml': 'effect: 4.1.8\n' }, 'main')
       yield* git('checkout', '-q', 'line')
       assert.notStrictEqual((yield* git('rebase', '-q', 'main')).code, 0)
 
@@ -72,14 +76,22 @@ describe('lander rebase-resolve', () => {
       assert.include(notes, '- from the line')
       yield* git('rebase', '--abort')
 
+      yield* git('checkout', '-q', '-b', 'deps', 'main~1')
+      yield* commit({ 'pnpm-lock.yaml': 'effect: 4.2.1\n' }, 'line deps')
+      assert.notStrictEqual((yield* git('rebase', '-q', 'main')).code, 0)
+      assert.deepStrictEqual(yield* lander(), { stdout: 'LOCKFILE=1\n', code: 0 })
+      assert.strictEqual(yield* unmerged(), '')
+      assert.strictEqual(yield* fs.readFileString(path.join(work, 'pnpm-lock.yaml')), 'effect: 4.1.8\n')
+      yield* git('rebase', '--abort')
+
       yield* git('checkout', '-q', '-b', 'code', 'main~1')
-      yield* commit({ 'src/x.ts': 'export const x = 3\n' }, 'line code')
+      yield* commit({ 'src/x.ts': 'export const x = 3\n', 'pnpm-lock.yaml': 'effect: 4.2.1\n' }, 'line code')
       yield* git('checkout', '-q', 'main')
       yield* commit({ 'src/x.ts': 'export const x = 2\n' }, 'main code')
       yield* git('checkout', '-q', 'code')
       assert.notStrictEqual((yield* git('rebase', '-q', 'main')).code, 0)
       assert.deepStrictEqual(yield* lander(), { stdout: '', code: 1 })
-      assert.strictEqual(yield* unmerged(), 'src/x.ts')
+      assert.strictEqual(yield* unmerged(), 'pnpm-lock.yaml\nsrc/x.ts')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

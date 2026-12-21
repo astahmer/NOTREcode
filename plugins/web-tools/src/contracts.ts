@@ -70,10 +70,14 @@ export class WebFetchFailed extends Schema.TaggedError<WebFetchFailed>()('WebFet
 }) {}
 
 export const SearchInput = Schema.Struct({
-  query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000)),
+  query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000)).annotate({
+    description: 'The search text, at most 1 000 characters.',
+  }),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxSearchResults }))),
   /** One provider id (`web.providers`); omitted tries the configured providers in order until one answers. */
-  provider: Schema.optionalKey(Schema.NonEmptyString),
+  provider: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'One provider id (`web.providers`); omitted tries the configured providers in order until one answers.',
+  }),
 })
 export type SearchInput = typeof SearchInput.Type
 

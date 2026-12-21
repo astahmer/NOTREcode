@@ -284,6 +284,61 @@ const LandingEntry = Schema.Struct({
 })
 export type LandingEntry = typeof LandingEntry.Type
 
+/** One configured fleet lander host and what it is doing now, from `landq.conf` and the ledger. */
+const LandingLander = Schema.Struct({
+  name: Schema.String,
+  ssh: Schema.String,
+  config: Schema.String,
+  command: Schema.String,
+  /** Listed in `never=`: the consumer skips it as a landing candidate. */
+  never: Schema.Boolean,
+  /** `running` when the ledger's last event for a line names this lander, else `idle`. */
+  state: Schema.Literals(['idle', 'running']),
+  /** The running line's ledger number, null while idle. */
+  seq: Schema.NullOr(Schema.Int),
+  /** The running line's fleet bookmark, null while idle. */
+  bookmark: Schema.NullOr(Schema.String),
+  /** The lane the running line holds, null while idle or when the event names none. */
+  lane: Schema.NullOr(Schema.Int),
+  /** When the running event was written, as the ledger writes it; null while idle. */
+  since: Schema.NullOr(Schema.String),
+  /** The running event's whole detail; null while idle. */
+  detail: Schema.NullOr(Schema.String),
+})
+export type LandingLander = typeof LandingLander.Type
+
+/** Verdict counts over the newest settled rows, with the median gate time of the rows that name one. */
+const LandingStats = Schema.Struct({
+  /** How many verdicts were counted: the newest `limit`, or every one the ledger holds when fewer. */
+  total: Schema.Int,
+  pushed: Schema.Int,
+  refused: Schema.Int,
+  hostFailed: Schema.Int,
+  cancelled: Schema.Int,
+  /** Median `gate 3m00s` time among the counted verdicts, in seconds; null when none names one. */
+  medianGateSeconds: Schema.NullOr(Schema.Number),
+  /** The same median as the ledger writes it (`3m00s`), so a channel prints one word for it; null with it. */
+  medianGateText: Schema.NullOr(Schema.String),
+})
+export type LandingStats = typeof LandingStats.Type
+
+/** What `landing.wait` answers: a settled verdict, or `pending` while the line has none. */
+const LandingWait = Schema.Struct({
+  /** The settled verdict state, else `pending`. */
+  status: Schema.Literals(['pending', 'pushed', 'refused', 'host-failed', 'cancelled']),
+  /** `landq.sh wait`'s exit code: 0 pushed, 1 refused, 2 anything else (pending, host-failed, cancelled, unknown). */
+  exitCode: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
+  /** False when the ledger holds no such seq or bookmark; the line is still `pending` with exitCode 2. */
+  known: Schema.Boolean,
+  /** The ledger number asked for or the line's newest queued seq, null when unknown. */
+  seq: Schema.NullOr(Schema.Int),
+  /** The fleet bookmark asked for or the seq's bookmark, null when unknown. */
+  bookmark: Schema.NullOr(Schema.String),
+  /** The settled verdict row, with gate time, first failing test, lane and lander; null while pending. */
+  verdict: Schema.NullOr(LandingHistoryRow),
+})
+export type LandingWait = typeof LandingWait.Type
+
 /** The queue files are not pointed at, or one of them is gone: the plugin's fleet view is off until they are. */
 export class LandingQueueUnavailable extends Schema.TaggedError<LandingQueueUnavailable>()('LandingQueueUnavailable', {
   message: Schema.String,
@@ -540,7 +595,7 @@ export const integrationsDismiss = defineOperation({
   error: IntegrationStorageFailure,
 })
 
-const ReadDefaults = { limit: 20 } as const
+const ReadDefaults = { limit: 20, statsLimit: 120 } as const
 
 export const landingQueue = defineOperation({
   id: 'landing.queue',
@@ -694,6 +749,45 @@ export const landingLog = defineOperation({
   error: LandingError,
 })
 
+export const landingLanders = defineOperation({
+  id: 'landing.landers',
+  kind: 'query',
+  description:
+    'The configured fleet landers from `landq.conf`, in candidate order, each with its host transport and what the ledger says it is doing now: `idle`, or `running` with the seq, bookmark and lane it holds. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(LandingLander),
+  error: LandingError,
+})
+
+export const landingStats = defineOperation({
+  id: 'landing.stats',
+  kind: 'query',
+  description:
+    'Verdict counts over the newest settled verdicts of the fleet ledger (default 120): pushed, refused, host-failed and cancelled, plus the median gate time when the detail names one. Read-only.',
+  input: Schema.Struct({
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({
+        description: `How many newest verdicts to count. Default ${ReadDefaults.statsLimit}.`,
+      }),
+    ),
+  }),
+  output: LandingStats,
+  error: LandingError,
+})
+
+export const landingWait = defineOperation({
+  id: 'landing.wait',
+  kind: 'query',
+  description:
+    'One fleet line’s settled verdict, by ledger number or bookmark, without blocking: the verdict row when it settled, else `pending` (with `known: false` when the ledger holds no such line), and the `landq.sh wait` exit code as `exitCode`: 0 pushed, 1 refused, 2 anything else. Read-only.',
+  input: Schema.Struct({
+    seq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The ledger number `landq.sh enqueue` printed.' })),
+    bookmark: Schema.optionalKey(FleetBookmark.annotate({ description: 'The fleet bookmark of the line.' })),
+  }).check(Schema.makeFilter(input => (input.seq === undefined) !== (input.bookmark === undefined) || 'name either seq or bookmark')),
+  output: LandingWait,
+  error: LandingError,
+})
+
 export const operations = [
   integrationsEnqueue,
   integrationsList,
@@ -711,4 +805,7 @@ export const operations = [
   landingRequeue,
   landingFleetSetup,
   landingLog,
+  landingLanders,
+  landingStats,
+  landingWait,
 ] as const

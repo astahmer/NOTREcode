@@ -1,0 +1,118 @@
+{
+  "name": "@notrecode/paired-servers",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/plugin.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./settings": "./src/settings.ts",
+    "./cli/servers": "./src/cli/servers.ts",
+    "./add-machine": "./src/ui/add-machine.ts",
+    "./fleet-link": "./src/ui/fleet-link.ts",
+    "./fleet-catalog": "./src/ui/fleet-catalog.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/ai-accounts": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/host-open": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/presence": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "paired-servers",
+    "cli": [
+      {
+        "path": [
+          "servers",
+          "add"
+        ],
+        "summary": "Pair a remote `notre serve`: redeem the one-time code from its `notre web login` for a token stored through the secret store, recorded in paired-servers.servers.",
+        "module": "./cli/servers",
+        "export": "addCommand",
+        "operations": [
+          "servers.add",
+          "config.get",
+          "config.set",
+          "secrets.set"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{name, url, reference} (never the token)",
+        "remote": {
+          "localOnly": "edits this installation's server list"
+        },
+        "replaces": [
+          "servers.add"
+        ]
+      },
+      {
+        "path": [
+          "servers",
+          "list"
+        ],
+        "summary": "The servers `--server <name>` can reach, with their addresses; never their tokens.",
+        "module": "./cli/servers",
+        "export": "listCommand",
+        "operations": [
+          "config.get"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{servers: [{name, url}]}",
+        "remote": {
+          "localOnly": "edits this installation's server list"
+        }
+      },
+      {
+        "path": [
+          "servers",
+          "remove"
+        ],
+        "summary": "Forget a paired server and delete the secret its token lived in; asks first, or takes --yes.",
+        "module": "./cli/servers",
+        "export": "removeCommand",
+        "operations": [
+          "config.get",
+          "config.set",
+          "config.unset",
+          "secrets.remove"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{name, removed: true}",
+        "remote": {
+          "localOnly": "edits this installation's server list"
+        }
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "servers"
+        ],
+        "summary": "Servers this CLI can reach: pair a remote `notre serve` with a one-time code so `--server <name>` sends its calls there with that server’s token."
+      }
+    ]
+  }
+}

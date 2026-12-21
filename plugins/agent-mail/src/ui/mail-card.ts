@@ -106,7 +106,7 @@ export const MailCardNoDeps = Def.make({
           .attr('data-mail-call-to', call.to)
           .class(styles.to)
           .children(call.to === 'reply' ? 'Reply' : call.to === '' ? 'Mail' : `To ${call.to}`),
-        h.span.attr('data-mail-call-line', '').class(classes(styles.text, truncate)).attr('title', call.line).children(call.line),
+        h.span.attr('data-mail-call-line', '').class(classes(styles.text, truncate)).attr('data-tip', call.line).children(call.line),
         h.span
           .attr('data-mail-state', call.state)
           .class(call.state === 'sending' ? panelClasses.chip : stateChip[call.state])

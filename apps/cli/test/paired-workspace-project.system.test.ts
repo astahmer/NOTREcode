@@ -139,7 +139,7 @@ const paired = Effect.gen(function* () {
   assert.isTrue(Option.isSome(ready), `notre serve printed no address: ${yield* server.stderr}`)
   const url = Option.getOrThrow(ready)
   yield* Effect.addFinalizer(() => server.stop)
-  // The pairing `notre servers add` records: one `web-app.servers` entry and the token it names, in this home's own 0600
+  // The pairing `notre servers add` records: one `paired-servers.servers` entry and the token it names, in this home's own 0600
   // secret file. Written here rather than redeemed from a one-time code, so this file proves the workspace commands and
   // not the login exchange, which `servers add`'s own test covers.
   yield* fs.writeFileString(
@@ -148,7 +148,7 @@ const paired = Effect.gen(function* () {
       plugins: {
         builtin: {
           'secret-stores': { config: { writeTo: 'file' } },
-          'web-app': { config: { servers: [{ name: 'vps', url, token: 'secret:VPS' }] } },
+          'paired-servers': { config: { servers: [{ name: 'vps', url, token: 'secret:VPS' }] } },
         },
       },
     }),

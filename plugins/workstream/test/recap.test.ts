@@ -198,7 +198,7 @@ describe('WorkstreamRecap.compute', () => {
 
   it('reports an ask a landed trailer advanced or finished as work, not as an unknown id', () => {
     const asks = file(
-      'captured/maocode-asks.md',
+      'captured/notrecode-asks.md',
       [
         '---',
         'work: workstream',

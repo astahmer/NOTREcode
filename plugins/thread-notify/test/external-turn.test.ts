@@ -68,7 +68,7 @@ describe('thread-notify: a CLI runtime turn', () => {
             const notice = textOf(yield* nextNotice(feed))
             assert.include(notice, 'status: completed')
             assert.include(notice, 'SOURCE-ENDED', 'the notice quotes the external turn’s answer')
-            const woken = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' })
+            const woken = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }).pipe(Effect.repeat({ until: runs => runs.length >= 1 }))
             assert.lengthOf(woken, 1, 'the notice woke the subscriber once')
           }),
         )

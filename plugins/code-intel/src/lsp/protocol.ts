@@ -63,8 +63,8 @@ const nextHeaderStart = (buffer: Uint8Array, from: number): number => {
 }
 
 /** A 0-based LSP position; `character` counts UTF-16 units (the only encoding this client advertises). */
-export const Position = Schema.Struct({ line: Schema.Int, character: Schema.Int })
-export type Position = typeof Position.Type
+const Position = Schema.Struct({ line: Schema.Int, character: Schema.Int })
+type Position = typeof Position.Type
 
 export const Range = Schema.Struct({ start: Position, end: Position })
 export type Range = typeof Range.Type

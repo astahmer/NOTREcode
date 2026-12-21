@@ -189,7 +189,6 @@ const theme = EditorView.theme({
     color: 'var(--notre-color-fg-muted)',
     padding: '0 8px 0 18px',
     '&:before, &:after': { content: 'none' },
-    '&:hover': { background: 'var(--notre-color-bg-hover)', color: 'var(--notre-color-fg)' },
   },
   '.cm-foldPlaceholder': { backgroundColor: 'var(--notre-color-bg-muted)', border: 'none', color: 'var(--notre-color-fg-muted)' },
   '.cm-diffLineNumbers .cm-gutterElement': { minWidth: '3ch', paddingInline: '3px 5px', textAlign: 'right' },

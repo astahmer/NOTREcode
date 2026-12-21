@@ -556,10 +556,49 @@ describe('features:check', () => {
       expect(report.findings.filter(finding => !finding.message.includes('surface evidence')).map(finding => [finding.kind, finding.message])).toEqual([
         ['broken', 'operation backlog.teleport is in no feature-map row'],
         ['broken', 'VISION.md line 9.9 does not exist'],
-        ['uncovered', '1 operation(s) of the backlog feature-map row belong to no feature: backlog.move'],
+        ['uncovered', '1 operation(s) backlog defines belong to no feature: backlog.move'],
       ])
       expect(report.findings.find(finding => finding.message.includes('backlog.teleport'))?.fix).toContain('feature-map.md')
       expect(Features.exitWorthy(report)).toBe(true)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an operation counts for the plugin whose contract defines it, not for the row of its namespace', () =>
+    Effect.gen(function* () {
+      const shared = `# Feature map
+
+## Map
+
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| backlog | \`plugins/backlog\` \`plugins/archive\` | \`backlog.list\` \`backlog.move\` \`backlog.archive\` | \`notre ops run backlog.list\` | \`plugins/backlog/test/\` |
+`
+      const archive = (operations: ReadonlyArray<string>) => ({
+        'plugins/archive/src/contracts.ts': "export const archiveItem = { id: 'backlog.archive' }\n",
+        'plugins/archive/features.json': JSON.stringify({
+          plugin: 'archive',
+          features: [
+            {
+              id: 'archive',
+              title: 'Archive an item',
+              summary: 'An archived item leaves the board.',
+              surfaces: [],
+              operations,
+              proof: [{ kind: 'unit', file: 'plugins/backlog/test/backlog.test.ts', test: 'moves an item to done' }],
+            },
+          ],
+        }),
+        '.agents/skills/verify-notrecode/references/feature-map.md': shared,
+      })
+      const uncovered = (report: {
+        readonly findings: ReadonlyArray<{ readonly plugin: string; readonly feature: string; readonly kind: string; readonly message: string }>
+      }) => report.findings.filter(finding => finding.kind === 'uncovered' && finding.feature === '').map(finding => [finding.plugin, finding.message])
+
+      const named = yield* Features.run({ repoRoot: yield* repository({ features: JSON.stringify(feature()), files: archive(['backlog.archive']) }) })
+      expect(uncovered(named)).toEqual([])
+
+      const unnamed = yield* Features.run({ repoRoot: yield* repository({ features: JSON.stringify(feature()), files: archive([]) }) })
+      expect(uncovered(unnamed)).toEqual([['archive', '1 operation(s) archive defines belong to no feature: backlog.archive']])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

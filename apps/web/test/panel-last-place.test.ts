@@ -118,22 +118,25 @@ describe('the last place a panel kind was opened', () => {
     })
   })
 
-  it("records a move of an open tab: where the kind sits when it opens again is this device's place", () => {
+  it('a tab of the kind left elsewhere never decides: a plain open goes where the last active tab stood, else where the view declares', () => {
     nothingPlaced()
     withKind('right', kind => {
       const openedModel = applied(bootModel(), ran('panel.open', bootModel(), { kind })).model
       const panel = Object.values(openedModel.panels.layout.panels).find(candidate => candidate.kind === kind)
       if (panel === undefined) throw new Error('the kind did not open')
-      // The person drags it to the bottom panel (the layout's own move): the open is where the place is read again, so it
-      // is recorded then, and the plain open that follows keeps the tab where the drag left it.
+      // The person drags it to the bottom panel (the layout's own move). The shell records where a focused tab stands
+      // (`panel-place`), not the open: until then, the tab sitting there does not pull the next open with it.
       const moved = shell.update(
         openedModel,
         ShellMessage.GotPanelsMessage({ message: LayoutMessage.MovedPanel({ panel: panel.id, to: { _tag: 'Bottom', index: 0 } }) }),
       ).model
+      assert.strictEqual(PanelPlacesStore.placeOf(moved.panels.layout, panel.id), 'bottom')
+      assert.strictEqual(opened(ran('panel.open', moved, { kind })).to?._tag, 'Dock')
       assert.deepStrictEqual(PanelPlacesStore.read(), {})
+      // Once recorded (the tab took the focus there), the kind opens there, the tab closed or not.
+      placed({ [kind]: 'bottom' })
       // A bottom place names the dock's last tab, so the index follows how many tabs it holds.
-      assert.strictEqual(opened(ran('panel.open', moved, { kind })).to?._tag, 'Bottom')
-      assert.deepStrictEqual(PanelPlacesStore.read(), { [kind]: 'bottom' })
+      assert.strictEqual(opened(ran('panel.open', openedModel, { kind })).to?._tag, 'Bottom')
     })
   })
 

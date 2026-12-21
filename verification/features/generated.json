@@ -1830,6 +1830,20 @@
         ]
       }
     },
+    "paired-servers/add-machine": {
+      "cli": {
+        "files": [
+          "apps/cli/artifacts/generated/servers.check.txt",
+          "apps/cli/artifacts/generated/servers.add.txt",
+          "apps/cli/artifacts/generated/servers.suggest.txt"
+        ],
+        "from": [
+          "op:servers.check",
+          "op:servers.add",
+          "op:servers.suggest"
+        ]
+      }
+    },
     "participants/avatars": {
       "cli": {
         "files": [
@@ -2883,20 +2897,6 @@
         "from": [
           "op:watchtower.scan",
           "op:watchtower.sources"
-        ]
-      }
-    },
-    "web-app/add-machine": {
-      "cli": {
-        "files": [
-          "apps/cli/artifacts/generated/servers.check.txt",
-          "apps/cli/artifacts/generated/servers.add.txt",
-          "apps/cli/artifacts/generated/servers.suggest.txt"
-        ],
-        "from": [
-          "op:servers.check",
-          "op:servers.add",
-          "op:servers.suggest"
         ]
       }
     },

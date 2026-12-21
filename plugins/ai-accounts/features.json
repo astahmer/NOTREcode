@@ -31,7 +31,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/first-view.system.test.ts",
+          "file": "plugins/ai-accounts/test/first-view.system.test.ts",
           "test": "adopts the login found on this machine from inside the first-run card, at ${viewport.width} px"
         },
         {

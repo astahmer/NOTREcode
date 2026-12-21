@@ -1,6 +1,5 @@
 {
   "externalNames": [
-    ".agents/skills/quality-session/references/setup.md",
     ".github/workflows/release-cli.yml",
     "plans/work/chat-bots.md",
     "plugins/chat-bridge/artifacts/live-2026-12-05-cli.txt",

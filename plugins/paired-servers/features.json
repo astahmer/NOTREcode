@@ -1,0 +1,96 @@
+{
+  "plugin": "paired-servers",
+  "features": [
+    {
+      "id": "server-start",
+      "title": "Start a new thread on a paired server",
+      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `notre web start <server> \"<title>\" --text \"…\"`.",
+      "surfaces": ["web"],
+      "operations": ["web.serverInvoke", "web.serverStart"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/paired-servers/test/server-start.system.test.ts",
+          "test": "asks the paired server what a folder there can start from, with the kept token"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/paired-servers/test/server-start.system.test.ts",
+          "test": "starts a thread in a new workspace there, runs it and links to it signed in"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/paired-servers/artifacts/new-thread-r13/desktop-01-empty-page.png",
+          "phone": "plugins/paired-servers/artifacts/new-thread-r13/phone-01-empty-page.png"
+        }
+      ]
+    },
+    {
+      "id": "add-machine",
+      "title": "Add a machine from the Runs on menu",
+      "summary": "Runs on › Add a machine… pairs another `notre serve` without a terminal here: paste its address or the link `notre web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `notre servers check <url>`, then `notre servers add <name> <link>`. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["servers.check", "servers.add", "servers.suggest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/servers-pairing.test.ts",
+          "test": "add redeems the link, stores the token as a reference and records the server; the token is never answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/servers-pairing.test.ts",
+          "test": "check reads /health only, says the link carries its code and names the pairing after the host"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/add-machine.effect.test.ts",
+          "test": "a pasted pairing link is tested, named after its host and paired without asking for a code"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/paired-servers/artifacts/r21-add-machine-dialog-desktop.png",
+          "phone": "plugins/paired-servers/artifacts/r21-add-machine-dialog-phone.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/paired-servers/artifacts/servers-check.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/add-machine.effect.test.ts",
+          "test": "pressing a tailnet row fills address and name and tests the connection"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/add-machine.effect.test.ts",
+          "test": "two open instances keep their own address, checks and error"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/paired-servers/artifacts/add-machine-suggestions-desktop.png",
+          "phone": "plugins/paired-servers/artifacts/add-machine-suggestions-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "machine-suggestions",
+      "title": "Suggested machines in Add a machine…",
+      "summary": "servers.suggest is the seam Add a machine… reads for machines worth pairing: on its own it answers none, and a plugin that knows machines (tailscale) wraps it, appending its machines and one note per source that could not answer.",
+      "surfaces": ["server", "agent"],
+      "operations": ["servers.suggest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/servers-suggest.test.ts",
+          "test": "with no contributor, `servers.suggest` answers no machines and no notes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/servers-suggest.test.ts",
+          "test": "a contributor appends its machines and notes after what came before it"
+        }
+      ]
+    }
+  ]
+}

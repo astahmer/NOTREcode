@@ -206,7 +206,8 @@ describe('the glyphs plugins declare', () => {
       const icons = yield* declaredIcons
       const iconOf = (id: string) => icons.find(entry => entry.tag === 'PanelKind' && entry.id === id)?.icon
       assert.strictEqual(iconOf('backlog.board'), 'kanban')
-      const rail = ['usage', 'goals', 'deliverables', 'vcs-history', 'compositions', 'integration-queue', 'activity', 'backlog.board', 'traces']
+      // The Goals and Activity panels were removed (their readings live elsewhere), so the rail no longer carries them.
+      const rail = ['usage', 'deliverables', 'vcs-history', 'compositions', 'integration-queue', 'backlog.board', 'traces']
       const glyphs = rail.map(iconOf)
       assert.deepStrictEqual(
         rail.filter((_, index) => glyphs.indexOf(glyphs[index]) !== index),

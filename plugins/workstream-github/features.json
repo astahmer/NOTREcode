@@ -6,6 +6,9 @@
       "title": "A GitHub pull request is fetched into refs/pr/<n> for the code viewer",
       "summary": "`vcs.pullRequest.refs` reads the pull request with `gh pr view`, fetches `refs/pull/<n>/head` and the base branch into `refs/pr/<n>/head` and `refs/pr/<n>/base` (no branch, bookmark or working copy touched), checks the fetched head against GitHub's, and answers the merge base. A missing pull request, an unfetchable head (fork deleted, wrong remote) and a gh failure each come back typed with the next command in the hint.",
       "surfaces": ["cli", "agent", "mcp"],
+      "evidence": {
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/workstream-github/artifacts/pull-request-refs-cli.txt"] }
+      },
       "operations": ["vcs.pullRequest.refs"],
       "proof": [
         {
@@ -35,6 +38,9 @@
       "title": "A closed pull request's refs are a leftover",
       "summary": "Every fetch is recorded under the installation's home; `leftovers.list` lists the refs of a closed or merged pull request, or one nobody read for the grace period, under the `pull-request-ref` kind, and removing it deletes the two refs with `git update-ref -d`.",
       "surfaces": ["cli", "agent"],
+      "evidence": {
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/workstream-github/artifacts/pull-request-refs-cli.txt"] }
+      },
       "operations": ["leftovers.scan", "leftovers.reap"],
       "proof": [
         {

@@ -234,5 +234,3 @@ export const makeRegistry = Effect.fn('viewer registry make')(function* (options
     registrations: PubSub.subscribe(registered),
   }
 })
-
-export type Registry = Effect.Success<ReturnType<typeof makeRegistry>>

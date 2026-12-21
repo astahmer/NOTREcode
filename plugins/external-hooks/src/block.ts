@@ -1,4 +1,4 @@
-import { defineBlock } from '@notrecode/compositions/blocks'
+import { defineBlock, offeredBlocks } from '@notrecode/compositions/blocks'
 import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { HookEventSchema } from './format.ts'
@@ -59,3 +59,6 @@ export const commandHookBlock = (options: { readonly cwd: string }) =>
         }
       }),
   })
+
+/** What this package offers compositions (`external-hooks` entry `offers`): the block, for compositions' working directory. */
+export const commandHookOffer = offeredBlocks.offer(commandHookBlock)

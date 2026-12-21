@@ -621,7 +621,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
   rm -rf docs/site/src/generated apps/*/dist
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
   [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
-  MEMBERS=(); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
+  MEMBERS=(); TESTS=""; REGEN=0; LOCKFILE=0; BUDGETS=0; BTOUCH=0
   local base
   for b in "$@"; do
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
@@ -641,6 +641,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     while [ $ok = 0 ]; do
       out=$(lander rebase-resolve "$classify" "$W/tooling/land-line/merge-tool.ts" $BUDGET_FILES); rc=$?
       case $out in *REGEN=1*) REGEN=1 ;; esac
+      case $out in *LOCKFILE=1*) LOCKFILE=1 ;; esac
       case $out in *BUDGETS=1*) BUDGETS=1 ;; esac
       [ "$rc" = 0 ] || break
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
@@ -779,6 +780,16 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   done
   if [ -n "$missing" ]; then FAILGATE=host; FAILLINE="missing gate scripts in the gated tree:$missing"; return 1; fi
   RERUN_ALONE=${LAND_RERUN_ALONE:-$(helper rerun-alone.ts tooling/land-shard)}
+  # A pnpm-lock.yaml conflict took main's lockfile (classify.ts `lockfile`): rebuild it from the batch's merged manifests
+  # before the frozen install reads it, so two lines that both bump a dependency land without a hand rebase (2026-12-21:
+  # the effect 4.2 bump was refused five times on this one file).
+  LOCKNOTE=""
+  if [ "${LOCKFILE:-0}" = 1 ]; then
+    timeout 900 pnpm install --lockfile-only --prefer-offline >"$G/lockfile.log" 2>&1 || { FAILGATE=install; FAILLINE="pnpm install --lockfile-only: $(grep -m1 -E 'ERR|rror' "$G/lockfile.log" | cut -c1-180)"; return 1; }
+    LOCKNOTE="; pnpm-lock.yaml conflicted: took main's, rebuild left it unchanged"
+    [ -n "$(git status --porcelain -- pnpm-lock.yaml)" ] && git add -- pnpm-lock.yaml && git commit -q -m "build(deps): rebuild pnpm-lock.yaml from the batch's merged manifests" -m "The landing batch rebased lines whose lockfiles conflicted; main's lockfile rebuilt from the merged package.json files and catalog is the deterministic resolution." \
+      && LOCKNOTE="; pnpm-lock.yaml conflicted: rebuilt in $(git rev-parse --short=12 HEAD)"
+  fi
   timeout 900 pnpm install --frozen-lockfile --prefer-offline >"$G/install.log" 2>&1; IRC=$?; echo $(($(date +%s) - GATESTART)) >"$G/install.secs"
   [ "$IRC" = 0 ] || { FAILGATE=install; FAILLINE=$(grep -m1 -E 'ERR|rror' "$G/install.log" | cut -c1-200); return 1; }
   if [ "${REGEN:-0}" = 1 ]; then
@@ -1059,13 +1070,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt'
+GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt tests.host shards.out'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
   mkdir -p "$a" || return 0
   cp "$G"/*.log "$a"/ 2>/dev/null
   for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
+  [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/rc "$G"/shards/*.log "$a/shards/" 2>/dev/null
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
@@ -1098,11 +1110,11 @@ land() { # land <branch>...
       { cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | grep -xF -f "$G/reds.main" 2>/dev/null; kr_reds; } | sort -u | sed "s/^/red /"; } >"$KR.tmp"; mv "$KR.tmp" "$KR"
     echo "LANDED ${LANDQ_TOKEN:-direct} $sha"
     fi
-    gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}" >"$G/gate.out" 2>&1
+    gate_record "VERDICT agent-imp-${MEMBERS[0]} READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}${LOCKNOTE:-}" >"$G/gate.out" 2>&1
     local slow; slow=$(grep -v '^GATE_RECORD ' "$G/gate.out" | head -1)
     cat "$G/gate.out"
     regate_on && for b in "${MEMBERS[@]}"; do regate clear --branch "$b" >/dev/null 2>&1; done
-    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}$PRECHECKNOTE${slow:+; $slow}"; done
+    for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b READY (git batch of ${#MEMBERS[@]}) $sha $GATETIME$TESTNOTE$FRAMESNOTE${NOTESNOTE:-}${LOCKNOTE:-}$PRECHECKNOTE${slow:+; $slow}"; done
     return
   fi
   if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them

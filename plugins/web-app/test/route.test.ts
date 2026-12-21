@@ -4,7 +4,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { loadAssetsFrom, type WebAssets, webAppRoute } from '../src/index.ts'
+import { loadAssetsFrom, type WebAssets } from '../src/assets-source.ts'
+import { webAppRoute } from '../src/route.ts'
 
 const indexHtml =
   '<!doctype html><html><head><meta charset="utf-8"><title>notrecode</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>'

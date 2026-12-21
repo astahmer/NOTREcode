@@ -1,0 +1,6 @@
+$ notre viewer open --help
+DESCRIPTION
+  Shows a source in the code viewer: a thread's changes, a revision, a range, a pull request or a file at a revision (`source`, or `sourceText` such as `rev:main`), optionally at a file, side and line.
+
+USAGE
+  notre viewer open [flags] [<source-text>]

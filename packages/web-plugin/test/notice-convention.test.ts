@@ -25,6 +25,7 @@ const drawnBy = {
  * that gains a Notice must leave it, and a new view that instructs without one fails.
  */
 const textOnly = {
+  'packages/web-plugin/src/theme-painter.ts': 'a toast carries no buttons: the page painter names the install command when a theme is missing',
   'plugins/models/src/ui/picker.ts': 'the CLI fallback after the same write failed: Retry is the action',
   'plugins/plugin-manager/src/ui/discover/builder.ts': 'the CLI preview of a change the builder applies itself',
 }

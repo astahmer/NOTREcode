@@ -612,7 +612,7 @@ const program = Effect.gen(function* () {
   if (command === 'static-shadow-record') return yield* staticShadowRecord({ step: first, rc: Number(second), gates: third, time: rest.join(' ') })
   if (command === 'rebase-resolve') {
     const resolved = yield* LanderRebase.resolve({ work: '.', classify: first, mergeTool: second, budgetFiles: [third, ...rest].filter(file => file !== '') })
-    yield* printLines([...(resolved.regen ? ['REGEN=1'] : []), ...(resolved.budgets ? ['BUDGETS=1'] : [])])
+    yield* printLines([...(resolved.regen ? ['REGEN=1'] : []), ...(resolved.lockfile ? ['LOCKFILE=1'] : []), ...(resolved.budgets ? ['BUDGETS=1'] : [])])
     if (!resolved.handled)
       return yield* new LanderRefused({ gate: 'rebase', hint: 'A conflict classify.ts does not resolve: the line refuses with CONFLICTS.' })
 

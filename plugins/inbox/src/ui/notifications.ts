@@ -244,8 +244,15 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg', textDecoration: 'underline' },
   }),
-  /** The row's body, indented under the title; flush left once its pane is as narrow as a phone, whatever the window. */
-  body: css.class({ display: 'grid', gap: 0.5, minWidth: 0, paddingLeft: 5, '@container (inline-size < 48rem)': { paddingLeft: 0 } }),
+  /** The row's body, indented under the title; flush left in the phone layout and once its pane is as narrow as a phone, whatever the window. */
+  body: css.class({
+    display: 'grid',
+    gap: 0.5,
+    minWidth: 0,
+    paddingLeft: 5,
+    phoneLayout: { paddingLeft: 0 },
+    '@container (inline-size < 48rem)': { paddingLeft: 0 },
+  }),
   choices: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1 }),
   skip: css.class({ alignSelf: 'center', flexShrink: 0, color: 'fg-muted', '&:is(:enabled, :disabled)': { borderColor: 'border' } }),
   age: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),

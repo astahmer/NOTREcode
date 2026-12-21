@@ -457,6 +457,12 @@ export const ThreadViewModel = Schema.Struct({
    * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
    */
   earlier: Schema.NullOr(Schema.Number),
+  /**
+   * The newest seq this tab drew of this thread before it opened it: the page kept from the last mount
+   * (`RecentThread`), which `messages.watch` resumes from so a reopen asks only for what came after it. `0` on a thread
+   * the page holds nothing of, which opens on the newest page instead.
+   */
+  since: Schema.Number,
   /** Find in thread: an open bar reads the whole thread, then matches over every message (`find-in-thread.ts`). */
   find: FindState,
   /**
@@ -488,7 +494,7 @@ export const ThreadViewModel = Schema.Struct({
   hostMenuOpened: Schema.Number,
   /** What this page's person may do on the thread (`thread-rights.ts`); null offers every action. */
   rights: ThreadRights,
-  /** The link to the machine a paired server's thread lives on (`@notrecode/web-app/fleet-link`); null for a thread of this server. */
+  /** The link to the machine a paired server's thread lives on (`@notrecode/paired-servers/fleet-link`); null for a thread of this server. */
   fleetLink: Schema.NullOr(FleetLink),
   /**
    * Replay mode (`@notrecode/threads/web/thread-replay`): the thread as it was at a playhead, read-only, with the scrubber in the
@@ -561,6 +567,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
+  /**
+   * One message read whole, for a call whose payload body the page left out (`dropped`): the person opened it. Carries
+   * the open it was asked under, so an answer for a tab that moved on is dropped.
+   */
+  ReceivedWhole: { threadId: Schema.String, opened: Schema.Number, seq: Schema.Number, messages: Schema.Array(ThreadMessageSchema) },
   /** The answers the pages of `threadId` held were dropped: the next read of any of them asks the server. */
   InvalidatedMessages: { threadId: Schema.String },
   /**
@@ -852,8 +863,29 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
       const client = yield* KernelClient
 
       return ({ threadId, cursor, opened }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }, messagesOnce).pipe(
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage, view: 'page' }, messagesOnce).pipe(
           Effect.map(page => ThreadViewMessage.ReceivedEarlier({ threadId, opened, cursor, messages: [...page.messages], next: page.next })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/**
+ * The one message a call's payload body was dropped from (`dropped`), read whole: the person opened the call, so the row
+ * draws its body. A page keeps a body up to `pageBodyBytes`; this is the read that answers the rest.
+ */
+class LoadMessage extends Command.Service<LoadMessage>()('LoadMessage', {
+  args: { threadId: Schema.String, opened: Schema.Number, seq: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, opened, seq }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor: seq + 1, limit: 1 }, messagesOnce).pipe(
+          Effect.map(page => ThreadViewMessage.ReceivedWhole({ threadId, opened, seq, messages: [...page.messages] })),
           Effect.catch(failed),
         )
     }),
@@ -1662,6 +1694,7 @@ const layer = Layer.mergeAll(
   ResolveNames.layer,
   LoadPicture.layer,
   LoadEarlier.layer,
+  LoadMessage.layer,
   InvalidateMessages.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
@@ -1693,6 +1726,7 @@ type ThreadViewServices =
   | ResolveNames
   | LoadPicture
   | LoadEarlier
+  | LoadMessage
   | LoadThumb
   | SteerQueued
   | RestoreCopied
@@ -1786,6 +1820,21 @@ const upsertAll = (messages: ReadonlyArray<ThreadMessage>, arrived: ReadonlyArra
   const byId = new Map(messages.map(message => [message.id, message]))
   for (const next of arrived) byId.set(next.id, next)
   return [...byId.values()].sort((left, right) => left.seq - right.seq)
+}
+
+/**
+ * The messages of the calls a person opened whose payload body the page left out (`dropped`): a row draws its body only
+ * once opened, so that one message is read whole then. A call the page holds whole asks for nothing, and `messagesOnce`
+ * answers a second open of the same call from the client.
+ */
+const wholeBodies = (model: ThreadViewModel) => {
+  const opened = new Set(model.expanded)
+  const seqs = new Set<number>()
+  for (const message of model.messages)
+    for (const part of message.parts)
+      if ((part._tag === 'ToolCall' || part._tag === 'ToolResult') && part.dropped !== undefined && opened.has(part.callId)) seqs.add(message.seq)
+
+  return [...seqs].map(seq => LoadMessage.make({ threadId: model.threadId, opened: model.opened, seq }))
 }
 
 const steerOrder = { queued: 0, delivered: 1, applied: 2 } as const
@@ -2908,6 +2957,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
       return findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }))
     },
+    // The one message a call's body was dropped from, read whole: the same open's answer only, and it replaces the cut
+    // copy it was asked for so the row draws its body.
+    ReceivedWhole: (message): ThreadViewStep =>
+      message.threadId !== model.threadId || message.opened !== model.opened
+        ? only(model)
+        : findAfterLoad(withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), error: '' }, message.messages)),
     // The pages were already dropped by the call that asked; the watch's own commands carry on from here.
     InvalidatedMessages: (): ThreadViewStep => only(model),
     ReceivedAgentEvent: (message): ThreadViewStep => {
@@ -2959,22 +3014,28 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           })
         : only(model),
     ReceivedMirroredWork: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, mirrored: message.work }) : only(model)),
-    ToggledTool: (message): ThreadViewStep =>
-      only({
+    ToggledTool: (message): ThreadViewStep => {
+      const next = {
         ...model,
         expanded: model.expanded.includes(message.callId) ? model.expanded.filter(open => open !== message.callId) : [...model.expanded, message.callId],
-      }),
+      }
+      return { model: next, commands: wholeBodies(next) }
+    },
     ToggledCalls: (message): ThreadViewStep => {
       const group = CallGroups.of(rowsOf(model), message.callId)
       if (group === undefined) return only(model)
-      if (!group.open) return only({ ...model, expanded: [...model.expanded, group.key] })
+      if (!group.open)
+        return {
+          ...only({ ...model, expanded: [...model.expanded, group.key] }),
+          commands: wholeBodies({ ...model, expanded: [...model.expanded, group.key] }),
+        }
       const closing = new Set([group.key, ...group.calls.map(call => call.callId)])
       return only({ ...model, expanded: model.expanded.filter(open => !closing.has(open)) })
     },
-    RevealedTool: (message): ThreadViewStep => ({
-      model: model.expanded.includes(message.callId) ? model : { ...model, expanded: [...model.expanded, message.callId] },
-      commands: [RevealCall.make({ root: message.root, callId: message.callId })],
-    }),
+    RevealedTool: (message): ThreadViewStep => {
+      const next = model.expanded.includes(message.callId) ? model : { ...model, expanded: [...model.expanded, message.callId] }
+      return { model: next, commands: [RevealCall.make({ root: message.root, callId: message.callId }), ...wholeBodies(next)] }
+    },
     RevealedTurn: (message): ThreadViewStep => ({ model, commands: [RevealTurn.make({ root: message.root, runId: message.runId })] }),
     RevealedMessage: (message): ThreadViewStep =>
       seekMessage(
@@ -3077,16 +3138,24 @@ const lingerFor = (replay: boolean, key: string) => (replay ? {} : { linger: { k
 /**
  * `prefix` is the panel's (`subscriptions`): each panel counts its own opens, so a thread another panel showed a moment
  * ago under the same count must not hand this panel that panel's queue, whose snapshot was already read there.
+ *
+ * `since` is the newest seq the tab already drew of this thread (`ThreadViewModel.since`): a reopen resumes the watch
+ * after it, so the server sends what came after the kept page instead of that page again. A thread the page holds
+ * nothing of opens on the newest page (`tail`).
  */
-const watchMessages = (threadId: string, opened: number, replay: boolean, prefix = '') =>
+const watchMessages = (threadId: string, opened: number, replay: boolean, since: number, prefix = '') =>
   Stream.unwrap(
     KernelClient.use(client =>
-      // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
-      // recorded before paging stays replayable byte for byte.
+      // A live open reads the newest page, or only what follows the page this tab kept; a replay asks for exactly what
+      // its recording asked for, so an archive recorded before paging stays replayable byte for byte.
       Effect.succeed(
         client.stream(
           messagesWatch,
-          replay ? { thread: threadId } : { thread: threadId, tail: timelinePage },
+          replay
+            ? { thread: threadId }
+            : since > 0
+              ? { thread: threadId, cursor: since, view: 'page' }
+              : { thread: threadId, tail: timelinePage, view: 'page' },
           lingerFor(replay, `${prefix}messages:${opened}`),
         ),
       ),
@@ -3369,8 +3438,8 @@ const subscriptions = <M>(
     ...(model.threadId === ''
       ? []
       : [
-          Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay], ([threadId, opened, replay]) =>
-            watchMessages(threadId, opened, replay, prefix).pipe(Stream.map(wrap)),
+          Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay, model.since], ([threadId, opened, replay, since]) =>
+            watchMessages(threadId, opened, replay, since, prefix).pipe(Stream.map(wrap)),
           ),
           Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) =>
             watchAgent(threadId, replay, prefix).pipe(Stream.map(wrap)),
@@ -3494,6 +3563,7 @@ const emptyModel: ThreadViewModel = {
   answerWait: false,
   answering: '',
   earlier: null,
+  since: 0,
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
   replay: false,
   project: '',
@@ -3553,8 +3623,12 @@ export const openThread = (
     pending: kept?.pending ?? [],
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
+    // The page this tab drew of the thread last time, with the seqs it spans: it is drawn at once, a reopen resumes the
+    // watch after its newest message and the page before its oldest is still one read away. A page that starts at the
+    // thread's first message leaves nothing to page back to (`earlier: null`, as the server's own snapshot says).
     messages: shown?.messages ?? [],
     earlier: shown?.earlier ?? null,
+    since: shown?.messages.at(-1)?.seq ?? 0,
     thumbs: shown?.thumbs ?? {},
     recent,
     opened: current.opened + 1,
@@ -3673,7 +3747,7 @@ export const Recording = {
     replay: true,
   }),
   streams: (model: ThreadViewModel): ReadonlyArray<RecordedStream> => [
-    { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
+    { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay, model.since) },
     { operation: agentEventsOperation, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
     { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
     { operation: 'config.get', stream: readModelRoute(model.threadId, false) },

@@ -61,6 +61,8 @@ const fixture = Effect.gen(function* () {
       '    tok=$LANDQ_TOKEN; [ "$(cat ' + `'${root}/scenario'` + ')" = mismatch ] && tok=foreign',
       '    echo "LANDED $tok $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
       '  refused) echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$1 NOT_PUSHED agent-imp-$1 gate=tests first=reds" ;;',
+      '  bisect-slow) echo "BATCH_FAILED gate=tests {}"; sleep 2',
+      '    for b in "$@"; do echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$b NOT_PUSHED agent-imp-$b gate=tests first=reds"; sleep 2; done ;;',
       '  silent) exit 255 ;;',
       `  slow) : >'${gates}/typecheck.cmd'; : >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; exec sleep 30 ;;`,
       `  red-slow) : >'${gates}/system.cmd'; echo 1 >'${gates}/system.rc'; printf ' FAIL  |system| p/a.system.test.ts > a > b\\n FAIL  p/c.system.test.ts > c 12ms\\n' >'${gates}/system.log'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
@@ -324,6 +326,21 @@ describe('fleet lane', () => {
         ])
         const [failed = ''] = yield* events(7)
         assert.match(failed, /^host-failed gate over its 1 s budget, /u)
+      }),
+    ),
+  )
+
+  it.live('a batch that splits gives each bisection gate its own budget instead of killing the gates after the first', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('bisect-slow')
+        yield* (yield* lane({ budget: 3, pollSeconds: 0, graceSeconds: 0 })).land('selected', [
+          { seq: 11, branch: 'l-k' },
+          { seq: 12, branch: 'l-l' },
+        ])
+        assert.deepStrictEqual(yield* events(11), ['refused NOT_PUSHED (full reds: landq.sh log 11) agent-imp-l-k gate=tests first=reds'])
+        assert.deepStrictEqual(yield* events(12), ['refused NOT_PUSHED (full reds: landq.sh log 12) agent-imp-l-l gate=tests first=reds'])
       }),
     ),
   )

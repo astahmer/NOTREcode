@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, runKind, runsGet, runsList, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
-import { messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
 import { Deferred, Effect, Ref, Schema, type Scope } from 'effect'
@@ -50,19 +50,25 @@ describe('threads.facts', () => {
           assert.strictEqual(byId.get(quick.id)?.model, 'scripted/default', 'the row names the model its last turn ran')
           assert.deepInclude(byId.get(held.id), { state: 'working', activity: 'Using fixture.wait' })
           assert.deepInclude(byId.get('no-such-thread'), { state: 'idle', unread: false }, 'a missing thread keeps the defaults')
-          // The list's counts, over every thread: one works, both have news since their reader's place, and marks move them.
+          // The list's counts, over every thread: one works, both have news since their reader's place, only the finished one
+          // is answered, and marks move them.
           assert.deepStrictEqual(yield* kernel.invoke(threadsCounts, {}), {
             all: 2,
             archived: 0,
             pinned: 0,
             done: 0,
             unread: 2,
+            answered: 1,
             working: 1,
             attention: 0,
             settleAfter: 21_600_000,
             sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
             activeSubagents: [],
           })
+          // Reading the finished thread's reply clears it; the working one stays unread, never answered.
+          const [reply] = (yield* kernel.invoke(messagesList, { thread: quick.id, order: 'desc', limit: 1 })).messages
+          yield* kernel.invoke(threadsSee, { thread: quick.id, seq: reply?.seq ?? 0 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { unread: 1, answered: 0, working: 1 })
           yield* kernel.invoke(threadsMark, { thread: quick.id, done: true })
           yield* kernel.invoke(threadsMark, { thread: held.id, pinned: true })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { pinned: 1, done: 1 })

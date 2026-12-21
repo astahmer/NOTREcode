@@ -13,15 +13,15 @@ export interface ContractRow {
   readonly operations: () => Promise<ReadonlyArray<AnyOperation>>
 }
 
-/** The `@notrecode/web-app/contracts` exports `notre ops` lists one by one, kept off the row that names them. */
-const webAppContractsValues = (module: typeof import('@notrecode/web-app/contracts')): ReadonlyArray<AnyOperation> => [
+/** The `@notrecode/paired-servers/contracts` exports `notre ops` lists one by one, kept off the row that names them. */
+const pairedServersValues = (module: typeof import('@notrecode/paired-servers/contracts')): ReadonlyArray<AnyOperation> => [
   module.serversCheck,
   module.serversAdd,
   module.serversSuggest,
 ]
 
 /** The `@notrecode/ai-accounts/contracts` exports `notre ops` lists one by one, kept off the row that names them. */
-const aiAccountsContractsValues = (module: typeof import('@notrecode/ai-accounts/contracts')): ReadonlyArray<AnyOperation> => [
+const aiAccountsValues = (module: typeof import('@notrecode/ai-accounts/contracts')): ReadonlyArray<AnyOperation> => [
   module.accountsList,
   module.accountsAdd,
   module.accountsLogin,
@@ -81,7 +81,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/compute-microvm', operations: () => import('@notrecode/compute-microvm/contracts').then(module => module.operations) },
   { package: '@notrecode/watchtower', operations: () => import('@notrecode/watchtower/contracts').then(module => module.watchtowerOperations) },
   { package: '@notrecode/webmcp', operations: () => import('@notrecode/webmcp/contracts').then(module => module.operations) },
-  { package: '@notrecode/web-app', operations: () => import('@notrecode/web-app/contracts').then(module => webAppContractsValues(module)) },
+  { package: '@notrecode/paired-servers', operations: () => import('@notrecode/paired-servers/contracts').then(module => pairedServersValues(module)) },
   { package: '@notrecode/sessions', operations: () => import('@notrecode/sessions/contracts').then(module => module.operations) },
   { package: '@notrecode/sessions', operations: () => import('@notrecode/sessions/settings-contracts').then(module => module.operations) },
   { package: '@notrecode/triggers', operations: () => import('@notrecode/triggers/contracts').then(module => module.operations) },
@@ -96,5 +96,5 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/agent-runtimes', operations: () => import('@notrecode/agent-runtimes/warm-unposted').then(module => module.warmUnpostedOperations) },
   { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/provision-contracts').then(module => module.provisionOperations) },
   { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/panel-contracts').then(module => module.accountPanelOperations) },
-  { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/contracts').then(module => aiAccountsContractsValues(module)) },
+  { package: '@notrecode/ai-accounts', operations: () => import('@notrecode/ai-accounts/contracts').then(module => aiAccountsValues(module)) },
 ]

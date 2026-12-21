@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IslandEvents } from '@notrecode/web-plugin'
 import type { Thread } from '../src/contracts.ts'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -52,7 +53,7 @@ const scene = (scope: string | undefined, threads: ReadonlyArray<Thread> = [], v
     else root().setAttribute(scopedProjectAttribute, scope)
     if (view === undefined) root().removeAttribute(layoutProjectsAttribute)
     else root().setAttribute(layoutProjectsAttribute, JSON.stringify(view))
-    const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+    const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
     s.expectHas(
       LoadThreadsPage.make(
         scope !== undefined && scope !== '' ? { append: false, project: scope } : view === undefined ? { append: false } : { append: false, projects: view },

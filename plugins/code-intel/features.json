@@ -194,7 +194,10 @@
       "id": "navigation",
       "title": "Go to definition, references, hover and outline at any commit",
       "summary": "code.definition, code.references, code.hover and code.outline answer for one side of a source (a thread's change set, a revision, a range, a pull request or one file at a revision) in a snapshot folder vcs.snapshot exports, and every answer names the commit it is true at and whether its dependencies differ (`partial`). Paths come back relative to the repository, a library's file as an absolute path marked `external`. A snapshot's servers live in their own pool capped by `code-intel.navigation.maxServers` and `maxMemoryMb`, cold base sides stop before warm heads, and they never stop a live workspace server. Code from an untrusted fork, an untrusted project, a missing server or a server without the feature answers with a note and the one next step instead of failing.",
-      "surfaces": ["agent", "cli", "mcp", "web"],
+      "surfaces": ["agent", "cli", "mcp"],
+      "evidence": {
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/code-intel/artifacts/navigation-cli.txt"] }
+      },
       "operations": ["code.definition", "code.references", "code.hover", "code.outline"],
       "settings": ["code-intel.navigation", "code-intel.servers"],
       "proof": [

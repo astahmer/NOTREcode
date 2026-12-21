@@ -1,0 +1,6 @@
+$ notre code definition --help
+DESCRIPTION
+  Where the symbol at a position of one side of a source is defined (LSP `textDocument/definition`), read at that side's commit: a thread's changes, a revision, a range, a pull request or a file at a revision, never the moving working copy.
+
+USAGE
+  notre code definition [flags]

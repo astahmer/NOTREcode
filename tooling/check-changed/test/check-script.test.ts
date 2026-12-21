@@ -28,7 +28,7 @@ const scriptNames = (sentence: string): ReadonlyArray<string> => {
 
 /** The parenthesized clause of the Toolchain item that starts at `node --run check`, and nothing else in the file. */
 const checkSentence = (agentsMd: string): string => {
-  const line = agentsMd.split('\n').find(text => text.includes('`node --run check`'))
+  const line = agentsMd.split('\n').find(text => text.includes('(`node --run check`'))
   expect(line, 'AGENTS.md must have a Toolchain item that names `node --run check`').toBeDefined()
   const start = (line ?? '').indexOf('(`node --run check`')
   expect(start, 'the item must open the focused-checks clause with `node --run check` in parentheses').toBeGreaterThan(-1)

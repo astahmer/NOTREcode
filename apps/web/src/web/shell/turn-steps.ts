@@ -1,6 +1,6 @@
 import { agentEvents, isAgentProgress, type AgentEvent } from '@notrecode/agent-loop/contracts'
 import { type RunEvent, RunStates, runsGet, runsWatch } from '@notrecode/runs/contracts'
-import { webServerTurns } from '@notrecode/web-app/contracts'
+import { webServerTurns } from '@notrecode/paired-servers/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageTurns, type TurnStep } from '@notrecode/web-plugin/page-sources'
 import { Effect, Result, Stream } from 'effect'

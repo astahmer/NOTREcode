@@ -48,7 +48,7 @@ const sweepEveryMs = 10 * 60 * 1000
 const threadlessOwnerMaxAgeMs = 24 * 60 * 60 * 1000
 
 /** One changed path of `git diff -z --name-status -M`. */
-export interface NameStatus {
+interface NameStatus {
   readonly status: SourceFile['status']
   readonly path: string
   readonly oldPath: string | null
@@ -78,7 +78,7 @@ const parseNameStatus = (output: string): ReadonlyArray<NameStatus> => {
 }
 
 /** One file's line counts; a binary file has none. */
-export interface LineCounts {
+interface LineCounts {
   readonly additions: number | null
   readonly deletions: number | null
   readonly binary: boolean

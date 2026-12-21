@@ -4,13 +4,14 @@ import { Schema } from 'effect'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
- * Where each panel kind was last put on this device (owner ask00012/ask00037, VS Code's view containers): a kind a
- * person moved, or opened in a place, opens there next time; its declared `opensIn` stands in until then and again once
- * the places chevron's Reset to default place forgets it. Device-local presentation state, kept with the context
- * column's (`context-column-state.ts`), never the URL and never the installation's config.
+ * Where each panel kind was last put on this device (owner ask00012/ask00037, VS Code's view containers): a kind opens
+ * where its last active tab stood, even closed since (owner 2026-12-21: a move then a close counts, a tab forgotten in a
+ * rail never decides); its declared `opensIn` stands in until then and again once Reset to default place (the places
+ * chevron's, or a tab menu's Layout ›) forgets it. Device-local presentation state, kept with the context column's
+ * (`context-column-state.ts`), never the URL and never the installation's config.
  *
- * This module loads with the page's actions chunk, not with the entry: the places are read when a kind opens and written
- * by that open (the place picked) or by the next one (a move the person made in the layout).
+ * Written by the shell as a tab takes the focus or moves (`shell-subscriptions.ts` `panel-place`) and by an open that
+ * picks a place; read when a kind opens and by the tab menu.
  */
 
 const PanelPlaces = Schema.Record(Schema.String, PanelPlacement)
@@ -57,6 +58,15 @@ export class PanelPlacesStore {
   /** Puts `kind` in `place`, every other kind's own place untouched (two kinds never share a row). */
   static readonly remember = (input: { readonly kind: string; readonly place: PanelPlacement }): void => {
     PanelPlacesStore.store.write({ ...PanelPlacesStore.store.read(), [input.kind]: input.place })
+  }
+
+  /** Records where the layout's focused tab stands for its kind, unless it is `skip` (a thread) or floats. */
+  static readonly rememberFocused = (layout: Layout, skip: string): void => {
+    const group = layout.active === null ? undefined : layout.groups[layout.active]
+    const panel = group === undefined ? undefined : layout.panels[group.active]
+    if (panel === undefined || panel.kind === skip) return
+    const place = placeIn(layout, panel.id)
+    if (place !== undefined && PanelPlacesStore.remembered(panel.kind) !== place) PanelPlacesStore.remember({ kind: panel.kind, place })
   }
 
   /** Forgets `kind`: its next open goes where its view declares. Every other kind keeps its place. */

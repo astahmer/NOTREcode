@@ -940,10 +940,16 @@ const styles = {
       backgroundPositionX: '8px',
     },
     // The row owns its selected look: a second class setting the same background loses to atomic class order.
-    '&[aria-current="true"], &[aria-current="true"]:hover': {
+    '&[aria-current="true"]': {
       backgroundColor: 'accent-subtle',
       fontWeight: 'semibold',
       $raw: { boxShadow: 'inset 3px 0 0 var(--notre-color-accent)' },
+    },
+    hoverable: {
+      '&[aria-current="true"]:hover': {
+        backgroundColor: 'accent-subtle',
+        fontWeight: 'semibold',
+      },
     },
   }),
   rowName: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -1874,7 +1880,7 @@ export const CodeViewerNoDeps = ViewerDef.make({
                   // Cut from the left, so the file name stays when the path is long (VS Code's breadcrumbs).
                   h.span
                     .attr('data-code-viewer-file-path', '')
-                    .attr('title', model.path)
+                    .attr('data-tip', model.path)
                     .class(styles.filePath)
                     .children(h.bdi.children(current?.oldPath === null || current === undefined ? model.path : `${current.oldPath} → ${model.path}`)),
                   h.button

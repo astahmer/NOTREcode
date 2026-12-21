@@ -1,3 +1,4 @@
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { Effect, Schema, Stream } from 'effect'
 import type { Socket } from 'effect/socket'
 
@@ -101,9 +102,18 @@ const encoder = new TextEncoder()
  * line. Bound to the caller's scope, like the socket's own reader and writer.
  */
 export const socketLines = Effect.fn('keeper socket open')(function* (socket: Socket.Socket) {
+  const reader = yield* socket.reader.pipe(
+    Effect.mapError(
+      error =>
+        new ExternalAgentFailure({
+          message: `the keeper socket could not open: ${String(error)}`,
+          hint: 'Retry the run. If it keeps failing, look for `notre keeper` processes left running, or run `notre doctor`.',
+        }),
+    ),
+  )
   const writer = yield* socket.writer
 
-  const lines = Stream.unwrap(Effect.map(socket.reader, reader => Stream.fromEffectRepeat(reader.pull))).pipe(
+  const lines = Stream.fromEffectRepeat(reader.pull).pipe(
     Stream.flattenIterable,
     Stream.map(chunk => (typeof chunk === 'string' ? encoder.encode(chunk) : chunk)),
     Stream.decodeText(),

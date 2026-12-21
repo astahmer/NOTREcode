@@ -37,10 +37,15 @@ node apps/cli/build.ts                    # bundle (apps/cli/dist/notre.mjs) and
 
 ## Checks
 
-1. `node --run check`: the focused checks for what your stack touches (typecheck, changed-file lint, related tests),
-   stopping at the first red.
+Before every push to a branch (and before opening or updating a pull request), run both checks and make sure each is
+green, or name each red that is already red on main (run the check on main to compare):
+
+1. `node --run check`: the focused checks for what your stack touches (typecheck, changed-file lint, the scoped related
+   tests), stopping at the first red.
 2. `node --run preflight`: every static step a landing gate runs, each to its end, one verdict naming every red step.
-   Run it before you queue; `node --run test:remote -- preflight` runs it on a fleet worker.
+   It runs static checks only, no tests, and typechecks the affected packages like the gate (falling back to the whole
+   repository only when a change sits outside every package). It runs locally with no secrets or extra setup, so it is
+   the default for contributors. `node --run test:remote -- preflight` runs it on a fleet worker.
 3. Test batches, whole-repository typechecks and land gates go to the fleet, never local on the M4 orchestrator:
    `node --run test:remote -- unit --changed --typecheck` (or `unit <files>`, `typecheck`, `preflight`). The workers
    come from the untracked `.notrecode/test-workers.json` (`{ "workers": [{ "name": "w", "ssh": "you@w" }] }`);

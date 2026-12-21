@@ -3,8 +3,11 @@
 Status: `OPEN` — S1 repo side built; the repo's `land-line.sh` became `landq.sh stage`
 ([instructions](../../tooling/land-line/README.md)). 2026-12-21: the private wrapper stages through `landq.sh stage` and
 waits on its seq; the runner and after-land probes look for the staging process; the deployer's probe was already gone.
-Resume here: retire the lead's `land-line.sh`, `classify.sh`, `resolve.sh`, `merge-tool.ts` (and `stamps-*.py`, the
-`.bak-*` copies) once the owner approves the deletion. S2 next.
+The 52 retired lead files are archived in `lead-tools/archive/s1-retired-2026-12-21.tgz`; deleting the originals waits
+on a permitted run. 2026-12-21: S2 rules in `AGENTS.md` (Delegation and recovery 5–8) and `fleet-machine-change`; S3
+`docs/incidents/README.md`, the quality-report rule (Plans 8) and the two 12-12 reports moved; S4 and S5 were already
+on main. Resume here: S6 (lock and untracked-dir repair as `notre doctor` rows); S7 lives in
+[integration-queue-step2](integration-queue-step2.md), S8 follows it.
 
 `lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three

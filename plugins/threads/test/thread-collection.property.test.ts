@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
@@ -77,7 +78,7 @@ describe('the thread list as one collection', () => {
           { discard: true },
         )
 
-        const s = yield* Story.make(ThreadListNoDeps, {})
+        const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
         const deliver = (events: ReadonlyArray<ThreadsEvent>) => {
           for (const event of events) {
             settle()
@@ -192,7 +193,7 @@ describe('the thread list as one collection', () => {
         title => createThread(kernel, { title }),
         { discard: true },
       )
-      const s = yield* Story.make(ThreadListNoDeps, {})
+      const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       const pull = yield* watch(kernel, undefined)
       yield* readUntil(pull, events => events.length > 0)
       s.resolve(LoadThreadsPage, yield* answer(kernel, { append: false }))
@@ -226,7 +227,7 @@ describe('the thread list as one collection', () => {
         title => createThread(kernel, { title }),
         { discard: true },
       )
-      const s = yield* Story.make(ThreadListNoDeps, {})
+      const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       const pages = () => s.pending.filter(entry => entry.command.name === pageName).map(entry => pageArgs(entry.command.args))
       const settleClock = () => {
         while (s.pending.some(entry => entry.command.name === clockName || entry.command.name === slowName))

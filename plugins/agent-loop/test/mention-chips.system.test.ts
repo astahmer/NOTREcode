@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { composerValue, fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, fill, notreCli, openSession, platform, press, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Owner rounds 11 and 13 (r11-img1, r13-img14/15): the composer showed `@thread:f10d4d36-… @skill:… @agent:… @file:…` as

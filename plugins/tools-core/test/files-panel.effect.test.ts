@@ -31,7 +31,7 @@ import { FilesText } from '../src/ui/files-text.ts'
 import { filesGoToFileCommand, filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
-import { pathOpening } from '@notrecode/web-plugin/path-openers'
+import { pagePathOpeners, pathOpening } from '@notrecode/web-plugin/path-openers'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 
 /**
@@ -189,6 +189,53 @@ describe('the Files panel', () => {
 
   // GitHub's code view and VS Code put the tree beside the file; a narrow pane (a phone, a thin dock) shows one at a
   // time, as GitHub mobile does: a file replaces the tree, Back returns to it.
+  // A plugin that declares a view for a kind of file (print3d's 3D view for `.stl`) is offered where Files cannot draw it.
+  it.effect('offers the plugin view that claims a binary file it cannot draw, and runs it on the file', () =>
+    Effect.gen(function* () {
+      const opener = {
+        _tag: 'PathOpener',
+        plugin: 'print3d',
+        id: 'model',
+        title: '3D view',
+        command: 'page.print3d.view',
+        input: { path: '{path}', threadId: '{threadId}' },
+        extensions: ['stl'],
+        priority: 5,
+      } as const
+      yield* Effect.acquireRelease(
+        Effect.sync(() => pagePathOpeners.provide(() => [opener, filesPathOpener])),
+        () => Effect.sync(() => pagePathOpeners.provide(() => [])),
+      )
+      const s = yield* opened()
+      s.click(Locator.attr('data-files-folder', 'src'))
+        .resolve(
+          ListFolder,
+          FilesMessage.Listed({
+            path: 'src',
+            entries: [
+              { name: 'photo.raw', kind: 'file', ignored: false },
+              { name: 'plate.stl', kind: 'file', ignored: false },
+            ],
+            truncated: false,
+          }),
+        )
+        .click(Locator.attr('data-files-file', 'src/photo.raw'))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.OpenedBinary({ path: 'src/photo.raw' }))
+        .expect(Locator.attr('data-files-binary'))
+        .toExist()
+        .expect(Locator.attr('data-files-action', 'binary-opener'))
+        .toBeAbsent()
+        .click(Locator.attr('data-files-file', 'src/plate.stl'))
+        .resolve(filesUrl.writing, undefined)
+        .resolve(OpenFile, FilesMessage.OpenedBinary({ path: 'src/plate.stl' }))
+        .expect(Locator.attr('data-files-action', 'binary-opener'))
+        .toHaveText('3D view')
+        .click(Locator.attr('data-files-action', 'binary-opener'))
+        .emitted(IslandEvents.RunCommand({ command: 'print3d.view', input: { path: 'src/plate.stl', threadId: 't1' } }))
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('shows the file beside the tree, and in a narrow pane takes turns with it: a file replaces the tree, Back returns', () =>
     Effect.gen(function* () {
       const s = yield* opened()

@@ -27,7 +27,7 @@ const thread = (id: string, updatedAt: number): Thread => ({
 })
 
 const loadedScene = Effect.gen(function* () {
-  const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+  const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
 
   s.resolve(
     LoadThreadsPage,
@@ -91,7 +91,7 @@ describe('the thread list is one Tab stop', () => {
   // 2026-12-16: every message moved a thread to the top of the list and re-read the facts of all rows with it.
   it.effect('a refreshed page that only reorders its rows keeps the same facts subscription', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ThreadListNoDeps, {})
+      const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.resolve(
         LoadThreadsPage,
         ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),

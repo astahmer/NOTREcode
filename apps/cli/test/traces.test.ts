@@ -47,7 +47,7 @@ describe('traces, run inspector and health on the CLI', () => {
         assert.include(inspected.stdout, `run ${runId} · agent.turn · completed`)
         assert.include(inspected.stdout, 'timeline')
         assert.include(inspected.stdout, 'op usage.record')
-        assert.include(inspected.stdout, 'scripted')
+        assert.include(inspected.stdout, 'default  2 call(s)')
 
         const healthy = yield* notre('health', 'list')
         assert.isTrue(healthy.success, healthy.output)

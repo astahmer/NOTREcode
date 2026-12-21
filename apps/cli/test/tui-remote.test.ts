@@ -13,7 +13,7 @@ const alias = 'SERVER_VPS'
 /**
  * `notre tui --url` against a server `notre servers add` paired (QA remote #2): the pairing's own token is used, so no
  * `NOTRECODE_TOKEN` is needed, and a refused credential or an absent server reads as the command's own words instead of a
- * stack trace. The pairing lives in `web-app.servers` (the one `notre servers add` writes) and its token in the secret
+ * stack trace. The pairing lives in `paired-servers.servers` (the one `notre servers add` writes) and its token in the secret
  * store, exactly as that command leaves them.
  */
 const pairedHome = (options: { readonly url: string; readonly token: string }) =>
@@ -26,7 +26,7 @@ const pairedHome = (options: { readonly url: string; readonly token: string }) =
       JSON.stringify(
         {
           plugins: {
-            builtin: { 'web-app': { enabled: true, config: { servers: [{ name: 'vps', url: options.url, token: `secret:${alias}` }] } } },
+            builtin: { 'paired-servers': { enabled: true, config: { servers: [{ name: 'vps', url: options.url, token: `secret:${alias}` }] } } },
           },
         },
         null,

@@ -12,6 +12,7 @@
     "@notrecode/memory",
     "@notrecode/models",
     "@notrecode/observability",
+    "@notrecode/paired-servers",
     "@notrecode/processes",
     "@notrecode/runs",
     "@notrecode/terminal",

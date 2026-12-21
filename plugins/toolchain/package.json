@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./plugin": "./src/plugin.ts",
     "./toolchain": "./src/toolchain.ts"
   },
   "dependencies": {
@@ -15,6 +15,10 @@
     "effect": "catalog:"
   },
   "notrecode": {
-    "id": "toolchain"
+    "id": "toolchain",
+    "extends": [
+      "./plugin",
+      "./toolchain"
+    ]
   }
 }

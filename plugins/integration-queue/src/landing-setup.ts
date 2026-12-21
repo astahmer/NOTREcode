@@ -30,15 +30,17 @@ const ancestors = (path: Path.Path, cwd: string): ReadonlyArray<string> => {
 
 const absolute = (path: Path.Path, cwd: string, file: string) => (path.isAbsolute(file) ? file : path.join(cwd, file))
 
-/** The conf files this host could hold, nearest first: env, the fleet folder, then cwd and its ancestors. */
+/** The conf files this host could hold, nearest first: env, the fleet folder, the folders beside a queue or ledger, then cwd and its ancestors. */
 const confCandidates = (input: DetectionInput): ReadonlyArray<string> => {
   const { path } = input
   const configured = input.env('LANDQ_CONFIG')?.trim() ?? ''
   const fleet = input.env('NOTRECODE_FLEET_DIR')?.trim() ?? ''
   const folders = ancestors(path, input.cwd)
+  const beside = (input.beside ?? []).flatMap(dir => [path.join(dir, 'landq.conf'), path.join(dir, '..', 'landq.conf')])
   const candidates = [
     configured,
     fleet === '' ? '' : path.join(fleet, 'landq.conf'),
+    ...beside,
     ...folders.flatMap(folder => [path.join(folder, 'landq.conf'), path.join(folder, 'tooling', 'land-queue', 'landq.conf')]),
   ].filter(candidate => candidate !== '')
 
@@ -49,6 +51,14 @@ const existing = (input: DetectionInput, file: string) => input.fs.exists(file).
 
 /** Whether each path exists, in the order asked. */
 const present = (input: DetectionInput, files: ReadonlyArray<string>) => Effect.forEach(files, file => existing(input, file), { concurrency: 'unbounded' })
+
+/** The first `landq.conf` that exists, or undefined when none does. */
+export const findConf = Effect.fn('fleet setup conf find')(function* (input: DetectionInput) {
+  const candidates = confCandidates(input)
+  const found = yield* present(input, candidates)
+
+  return candidates.find((_, index) => found[index] === true)
+})
 
 /** `queue=` in the conf, else the fleet's `landq/land-queue.txt` (beside the ledger) when present, else `land-queue.txt` beside it. */
 const queueOf = Effect.fn('fleet setup queue')(function* (input: DetectionInput, fleet: Option.Option<string>, configured: Option.Option<string>) {
@@ -100,6 +110,8 @@ interface DetectionInput {
   readonly path: Path.Path
   readonly cwd: string
   readonly env: (name: string) => string | undefined
+  /** Folders whose `landq.conf`, and the parent's `landq.conf`, are candidates too: the configured queue and ledger folders. */
+  readonly beside?: ReadonlyArray<string>
 }
 
 /** The queue and ledger paths to prefill: from the first landq.conf found, else the known defaults that exist. */

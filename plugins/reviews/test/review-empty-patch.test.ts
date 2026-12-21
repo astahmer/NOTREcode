@@ -132,6 +132,8 @@ const clean = (text: string) =>
     .replace(/[0-9a-f]{8,}(?:-[0-9a-f]{2,})*/gu, '<id>')
     // Independent context items can arrive in either order; the frame keeps the column's own order, Changes above Where.
     .replace(/([^\n]*│ Where ·[^\n]*\n)([^\n]*│ Changes ·[^\n]*\n)/gu, '$2$1')
+    // Branch counts depend on the local jj version (a fresh workspace is a branch on 0.48, not on 0.47).
+    .replace(/Branch map · \d+ live · \d+ parked/gu, 'Branch map · # live · # parked')
 
 /** A frame's text with its borders and wrapping folded, for a sentence the pager wraps across rows. */
 const oneLine = (text: string) => text.replace(/[│┌┐└┘─]/gu, ' ').replace(/\s+/gu, ' ')

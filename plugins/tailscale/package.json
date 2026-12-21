@@ -14,8 +14,8 @@
   "dependencies": {
     "@notrecode/drop": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/paired-servers": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/web-app": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

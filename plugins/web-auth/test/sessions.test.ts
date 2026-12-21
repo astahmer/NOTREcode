@@ -10,7 +10,9 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLogin, webPublicOrigin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
+import { WebSessions } from '../src/resolver.ts'
+import { webExtend, webLogin, webPublicOrigin, webRedeem, webRevoke, webSessions } from '../src/contracts.ts'
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
 const alice = human('alice')

@@ -16,8 +16,8 @@ error: setup is not complete: 2 required steps left
 hint: Do the next one: notre accounts adopt. Run `notre setup` on a terminal to be walked through them in order, or `notre --json setup` for the whole list.
 $ notre -p "What does this project do?"
 # exit 1
-error: AgentModelMissing (agent default)
-hint: Run `notre setup` to connect a model, or `notre config set agent-loop.defaultModel <provider/model>` (`notre models list` shows the ids); a call may also pass model.
+error: TurnRouteMissing (thread <id>)
+hint: Run `notre setup` to connect a model, then pick it in the composer (Use for new threads in its model picker keeps it), or name one: `--model <provider/model>` or `--agent <id>` (`notre models list`, `notre agents list`).
 $ notre threads list
 <id>	<time>	What does this project do?
 $ notre guide start
@@ -54,28 +54,28 @@ accounts.provision.plan	mutation	Plans putting one AI account on another enrolle
 accounts.provision.receive	mutation	The target machine's side of a provisioning: opens the sealed delivery a transport carried here, writes the credential to this machine's secret store under the alias the plan named, records the arrival and answers only the receipt — never a secret value. A delivery that was sealed for another machine, or that is past its lifetime, is refused and nothing is written. Called by a provisioning transport (`ProvisionTransport`) on the machine the delivery is for, so it runs only when the user started that provisioning.
 accounts.provision.revoke	mutation	Withdraws a provisioning. A planned or approved one never leaves this machine; a sent one is dropped and its approval stops counting. Destructive: requires confirm: true. A credential already received somewhere cannot be recalled — remove it on that machine instead. Runs only when the user asked.
 accounts.provision.send	mutation	Releases one approved provisioning for delivery to its target, re-checking the credential policy, the approval and the target’s enrollment first. Without a provisioning transport loaded it refuses `transport` and nothing leaves this machine; the approval stays valid until the plan expires. Runs only when the user asked.
-accounts.quota	query	Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing. Spends no tokens.
+accounts.quota	query	Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing, each window naming the routes it gates. Spends no tokens.
 accounts.recovery	query	The enabled accounts routing skips right now and how each recovers: spent ones with the reset that frees them, signed-out ones with the sign-in to run. `account` narrows to one. Reads stored state only; no CLI runs.
 accounts.refresh	query	Re-reads auth status and quota through the official CLIs for enabled accounts whose reading is stale (older than the TTL, or a plan window has reset since), concurrently and at most one read per account at a time; fresh and exhausted ones run nothing. Spends no tokens. Returns the accounts with their readings.
 accounts.remove	mutation	Forgets an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile directory notrecode created (never an adopted one), which signs that CLI profile out for good. Runs only when the user asked.
 accounts.status	query	Checks whether an account is signed in by asking its official CLI (`claude auth status`, `codex login status`, `opencode auth list`), or whether an API key's secret resolves. Bounded: a CLI that does not answer within the plugin's probeTimeoutMs (default 5 s) answers `unknown` with the command to run by hand. Records the result. Never reads token files.
-accounts.update	mutation	Renames an account (`displayName`) or changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`). Reverse by calling it again with the old value. Runs only when the user asked.
+accounts.update	mutation	Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.
 activity.list	query	What happened recently in this installation: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, one timeline newest first, with the kinds that could not be read. Read-only. Kinds you may not read are reported withheld.
-agent.children	query	The subagents a thread delegated to: their run state, whether they reported back, and their latest result.
+agent.children	query	The subagents a thread delegated to, the newest `limit` (default 20) oldest first: their run state, whether they reported back, their task and latest result, clipped.
 agent.context	query	The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate, the newest step that broke that prefix and which section moved first, and what compaction would drop. Read-only.
 agent.context.inject	query	Collect this model step’s current runtime context. Plugin finalizers may append typed contributions. Only the agent loop can invoke it.
 agent.delegate	mutation	Starts subagents: one child thread and agent turn per task, in the background. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every child’s result (`wake: "all"`, default) or one message per child (`wake: "each"`). Check progress with agent.children. Runs only when the user or agent asked.
 agent.events	subscription	Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind.
 agent.external.sessions.unposted	query	The answers each warm Claude Code session printed after the last line a server read: turns the CLI started on its own (a background task ended) that never reached the thread. Reads the keepers' spools, or the one `spool` file named; changes nothing. `agent.external.sessions.wake` posts them.
 agent.external.sessions.wake	mutation	Posts a warm Claude Code session's unposted answers on its thread. A session whose keeper still runs gets a wake run from the last line a server read, which posts the next answer and follows the later ones; a keeper that is gone, an ended session or a `spool` file has each unposted answer posted as the agent's message, once, with no new model turn. Runs only when the user asked; without `confirm: true` it answers what it would do and changes nothing.
-agent.interrupt	mutation	Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. Runs only when the user asked; agent.run starts a new turn.
+agent.interrupt	mutation	Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Runs only when the user asked; agent.run starts a new turn.
 agent.mode	mutation	Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. `toggle` switches to the other mode. Without `mode` it reports the current one. Runs only when the user asked.
 agent.plan.approve	mutation	Approves the agent's latest plan on a thread: switches the thread back to `build` mode, posts the plan as the user's instruction and (unless `run: false`) starts a turn that implements it. Runs only when the user asked.
-agent.run	mutation	Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session.
-agent.steer	mutation	Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread's queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked.
+agent.run	mutation	Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash), e.g. from a trigger's Invoke action.
+agent.steer	mutation	Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread's queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked. `attachments` (pictures, files, annotations, as agent.queue.add takes them) are posted with the text.
+agent.threadRoute	mutation	Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when the call names one, else the thread's own, else its creator's: a person's Use for new threads, the route an agent's own turn runs on. An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves.
 agent.tools	query	An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded. With `threadId`, the agent of that thread's next turn (its own unless `agent` names another) under the thread's preset: what that turn is offered.
 agents.enable	mutation	Turns a saved agent on or off. An agent that is off is left out of the `@` menu and mentions; a turn that names it explicitly still runs. Runs only when the user asked.
-agents.events	query	An agent’s history, newest first: created, edited (which fields), turned on or off, removed, and each thread it started. At most 200 are kept per agent. Read-only.
 …
 $ notre plugins list
 ● threads               builtin  0.3.0           enabled Threads, messages and…
@@ -98,6 +98,8 @@ $ notre plugins list
 ● host-open             builtin  0.1.0           enabled The thread header's Op…
 ● project-scripts       builtin  0.1.0           enabled A project's run action…
 ● host-monitor          builtin  0.1.0           enabled The Host panel: this m…
+● branch-map            builtin  0.1.0           enabled The Branch map panel:…
+● guards                builtin  0.1.0           enabled Guards: "done when" co…
 ○ advisor               builtin  -               disabled Ask a second model fo…
 ● reviews               builtin  0.1.0           enabled Review gates (a run en…
 ○ relay                 builtin  -               disabled Reach this installati…
@@ -114,10 +116,8 @@ $ notre plugins list
 ○ swarm                 builtin  -               disabled Plan, start, accept a…
 ○ agent-browser         builtin  -               disabled A browser per thread:…
 ○ integration-queue     builtin  -               disabled Serialize thread land…
-○ cache                 builtin  -               disabled A shared result cache…
+○ cache                 builtin  -               disabled Lets your machines re…
 ● agent-mail            builtin  0.1.0           enabled Agents message each ot…
-● thread-notify         builtin  0.1.0           enabled A thread an agent crea…
-○ thread-titles         builtin  -               disabled Generated thread titl…
 …
 $ notre threads list
 <id>	<time>	What does this project do?
@@ -147,7 +147,7 @@ Installation
   project   <project>
   who       local (human)
   plugins   off: no plugin files load
-  builtins  67 (--verbose lists them)
+  builtins  68 (--verbose lists them)
   trust     trusted
 
 Model & approvals
@@ -160,7 +160,7 @@ Elsewhere
   not checked (notre servers list, notre harness peers)
 $ notre serve --help
 DESCRIPTION
-  Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. Ctrl-C (or SIGTERM) stops it after its turns; the process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.
+  Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. Ctrl-C (or SIGTERM, or `notre serve stop`) stops it at once, and warm CLI turns stay with their keepers; `notre serve stop --drain` lets runs finish their step first. The process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.
 
 --json: {url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves this build; {previousPid, nextPid, url, log, previousVersion, nextVersion} after a takeover
 
@@ -186,3 +186,5 @@ GLOBAL FLAGS
 
 SUBCOMMANDS
   install    Install `notre serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.
+  status     Show this home's `notre serve` without starting anything: its address, pid, build and whether a terminal, an agent or a service unit runs it. A pid the record names but the lock does not is reported, never trusted.
+  stop       Stop this home's `notre serve`, as Ctrl-C does: at once, warm CLI turns stay with their keepers. --drain stops starting work and exits once every run finished its current step. Under a service unit it stops through systemctl or launchctl so the unit does not start it again until the next login or boot. Signals only a pid both the record and the lock name.

@@ -2,6 +2,10 @@
 
 Plugin-first coding and multi-agent harness. Every piece of business logic is an operation that plugins replace, guard, decorate or observe. Read [README.md](README.md) and [plans/README.md](plans/README.md) before architectural work; the plans hold the status-tagged decisions. The global contract (`$DSH_HOME/AGENTS.md`) holds harness-neutral defaults; this file holds notrecode rules.
 
+## Before you push or open a pull request
+
+Run `node --run preflight` (static only, no tests: every static landing check, one verdict, typecheck of the affected packages like the gate) and `node --run check` (scoped checks and the related tests) on the branch head after its last rebase on main. Both must be green; if a red is already red on main, run it on main to confirm and name that red in the pull request. They run locally with no secrets or extra setup. Paste both verdict lines into the pull request's Verification section.
+
 ## Baseline rules
 
 These apply even without the global contract.
@@ -128,6 +132,7 @@ Claims about speed or memory need numbers from a command you ran, on named hardw
 5. Long runs keep a progress table with a "Resume here" line in the relevant plan; commit after each milestone.
 6. `poc/` holds proofs of concept. Each has a README with what it proves, measured numbers and limitations. A PoC is evidence, not product code: port what survives into `packages/`.
 7. Finish partial plans before starting new ones. When a plan's last slice lands, its living facts go into docs or the plugin README, its deferrals into [plans/31-deferred.md](plans/31-deferred.md), and the plan file is deleted (no skill does it for you: no shared skill of that name exists any more).
+8. A quality-session report lands in `verification/quality/` as `qs-<date>.md`, and its open findings become rows in [plans/17](plans/17-verification-debt.md). An incident that cost shared state gets a file in `docs/incidents/` ([template](docs/incidents/README.md)).
 
 ## Skills
 
@@ -161,3 +166,7 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 2. After an interruption, inspect the workspace and transcript before resuming. Re-dispatch only work that actually stopped, with non-overlapping scope.
 3. Agents often share one working copy. Never kill processes by pattern (`pkill -f`, `killall`): stop only the PIDs you started, and bind dev servers to an ephemeral port (`--port 0`).
 4. Delegate execution work with NOTREcode's `agent_delegate` on the `executor` agent (Flash), not Opus subagents; use a Claude subagent only when the task needs one.
+5. A script or tool reads paths (a checkout, the fleet folder, a home directory) from config or a named environment variable, never a hard-coded home path; a missing one fails with an error that names the setup command.
+6. A cleanup deletes only from an explicit allow-list of paths, never "everything except a keep list". Before removing a workspace, check that no process has its working directory there (`lsof`) and no live thread owns it.
+7. Run a test batch with your own workspace's `node_modules` binaries, from that workspace, and check the root the runner prints: another checkout's binaries test another tree.
+8. Never interrupt a running landing (its lander, gate or staging process). Stop the queue with the `integration-queue.paused` setting or cancel that one run.

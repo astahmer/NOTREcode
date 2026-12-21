@@ -50,7 +50,7 @@ interface FillRun {
 interface FillState {
   readonly runs: Array<FillRun>
   load: number | null
-  readonly ready: ReadonlyArray<{ readonly id: string; readonly tag?: string }>
+  readonly ready: ReadonlyArray<{ readonly id: string; readonly tag?: string; readonly createdBy?: { readonly id: string; readonly kind: string } }>
   readonly starts: Array<string>
   readonly failOn?: string
 }
@@ -59,7 +59,7 @@ const readyIds = ['aaaa', 'aaab', 'aaac', 'aaad', 'aaae', 'aaaf', 'aaag', 'aaah'
 
 const activeRuns = (count: number): Array<FillRun> => Array.from({ length: count }, (_, index) => ({ threadId: `thread-${index}` }))
 
-const itemOf = (id: string, tag?: string): Item => ({
+const itemOf = (id: string, tag?: string, createdBy: Item['createdBy'] = { id: 'local', kind: 'human' }): Item => ({
   id,
   title: `Item ${id}`,
   body: '',
@@ -78,7 +78,7 @@ const itemOf = (id: string, tag?: string): Item => ({
   dueOn: null,
   rank: 0,
   revision: 1,
-  createdBy: { id: 'local', kind: 'human' },
+  createdBy,
   createdAt: 1,
   updatedAt: 1,
 })
@@ -130,7 +130,7 @@ const fixture = (state: FillState) =>
         run: input =>
           Effect.succeed({
             columns: [],
-            items: state.ready.filter(entry => input.tag === undefined || entry.tag === input.tag).map(entry => itemOf(entry.id, entry.tag)),
+            items: state.ready.filter(entry => input.tag === undefined || entry.tag === input.tag).map(entry => itemOf(entry.id, entry.tag, entry.createdBy)),
           }),
       }),
       contribute(backlogStart).impl({
@@ -232,6 +232,31 @@ describe('delegation.fill', () => {
           assert.strictEqual(new Set(started.map(entry => entry.itemId)).size, 4)
           assert.deepStrictEqual(state.starts, readyIds.slice(0, 4))
           assert.deepStrictEqual(answers.map(answer => answer.refused).toSorted(), ['atTarget', 'none'])
+        }),
+      )
+    }),
+  )
+
+  live('starts only items made on this board, never an imported or tracker-synced one', () =>
+    Effect.gen(function* () {
+      const state: FillState = {
+        runs: activeRuns(8),
+        load: 1,
+        ready: [
+          { id: 'aaaa', createdBy: { id: 'agent-1', kind: 'agent' } },
+          { id: 'aaab', tag: 'dshfiles', createdBy: { id: 'dshfiles', kind: 'service' } },
+        ],
+        starts: [],
+      }
+      yield* session(
+        state,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel.invoke(delegationFill, fillInput()).pipe(withInvocation(agent('executor', { correlationId: 'test-fill-own' })))
+
+          assert.deepStrictEqual(answer.started, [{ itemId: 'aaaa', threadId: 'thread-aaaa' }])
+          assert.strictEqual(answer.ready, 1)
+          assert.deepStrictEqual(state.starts, ['aaaa'])
         }),
       )
     }),

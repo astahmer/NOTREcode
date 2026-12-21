@@ -81,7 +81,7 @@ describe('tab operations', () => {
 const host = (options: { readonly phone?: boolean; readonly labelled?: string; readonly newTab?: boolean } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
-  const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: { kind: 'thread', params: { threadId: 't9' } } })
+  const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: () => ({ kind: 'thread', params: { threadId: 't9' } }) })
   const view = makeLayoutView(registry)
   const Host = Html.component({ name: 'TabStripHost', model: LayoutModel, message: LayoutMessage }).make({
     init: $ => {

@@ -6,25 +6,32 @@ import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
   type LandingHistoryRow,
+  type LandingLander,
   LandingNotFound,
+  type LandingStats,
+  type LandingWait,
   landingDrop,
   landingEnqueue,
   landingEntry,
   landingFleetSetup,
   landingHistory,
+  landingLanders,
   landingLog,
   landingQueue,
   landingReorder,
   landingRequeue,
+  landingStats,
+  landingWait,
   LandingQueueBusy,
   LandingQueueUnavailable,
   LandingWriteFailed,
 } from './contracts.ts'
+import { configEnvironmentNames, QueueConfigRules } from './landing-config.ts'
 import { type FleetEvent, LandingQueueFiles } from './landing-fleet.ts'
 import { unpushedBranches } from './landing-host-steps.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
-import { detectFleetSetup } from './landing-setup.ts'
+import { detectFleetSetup, findConf } from './landing-setup.ts'
 import { landedElsewhere } from './landed-elsewhere.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -365,21 +372,17 @@ const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, boo
   return yield* entriesNow(deps)
 })
 
+/** Every `landq.conf` / `LANDQ_*` variable the queue config decoder reads, from this host's environment. */
 const setupEnv = Effect.gen(function* () {
-  const names = ['LANDQ_CONFIG', 'NOTRECODE_FLEET_DIR', 'LANDQ_DIR', 'LANDQ_STATE'] as const
-  const pairs = yield* Effect.forEach(
-    names,
-    name =>
-      Config.option(Config.String(name)).pipe(
-        Effect.orElseSucceed(() => Option.none<string>()),
-        Effect.map(value => [name, Option.getOrUndefined(value)] as const),
-      ),
-    { concurrency: 'unbounded' },
-  )
+  const found = yield* Config.all(configEnvironmentNames.map(name => Config.String(name).pipe(Config.option)))
+  const env = new Map<string, string>()
+  configEnvironmentNames.forEach((name, index) => {
+    const value = found[index]
+    if (value !== undefined && Option.isSome(value)) env.set(name, value.value)
+  })
 
-  const env: Record<string, string | undefined> = Object.fromEntries(pairs)
   return env
-})
+}).pipe(Effect.orElseSucceed(() => new Map<string, string>()))
 
 interface HistoryAnswer {
   readonly rows: ReadonlyArray<LandingHistoryRow>
@@ -445,6 +448,176 @@ const historyAnswer = Effect.fn(function* (options: {
   return answer
 })
 
+const statsLimitDefault = 120
+
+const queueConfigOf = Effect.fn('fleet queue config')(function* (deps: LandingDeps) {
+  const fleet = yield* fleetOf(deps)
+  const env = yield* setupEnv
+  const conf = yield* findConf({
+    fs: deps.fs,
+    path: deps.path,
+    cwd: deps.path.resolve('.'),
+    env: name => env.get(name),
+    beside: [deps.path.dirname(fleet.ledger), deps.path.dirname(fleet.queue)],
+  })
+  if (conf === undefined)
+    return yield* Effect.fail(
+      new LandingQueueUnavailable({
+        message: 'the fleet landing queue config (landq.conf) was not found',
+        hint: 'Write landq.conf with node tooling/land-queue/setup-lander.ts --queue --host <name>,config=…,cmd=…, or point LANDQ_CONFIG at it.',
+      }),
+    )
+  const text = yield* deps.fs.readFileString(conf).pipe(
+    Effect.mapError(
+      () =>
+        new LandingQueueUnavailable({
+          message: `the fleet landing queue config ${conf} could not be read`,
+          hint: 'Check that this host can read it, or point LANDQ_CONFIG at the landq.conf to read.',
+        }),
+    ),
+  )
+  const decoded = QueueConfigRules.decode(conf, text, name => Option.fromNullishOr(env.get(name)))
+  if (QueueConfigRules.problem(decoded))
+    return yield* Effect.fail(
+      new LandingQueueUnavailable({
+        message: decoded.message,
+        hint: 'Write landq.conf with node tooling/land-queue/setup-lander.ts --queue, or point LANDQ_CONFIG at a usable one.',
+      }),
+    )
+
+  return { fleet, config: decoded }
+})
+
+interface RunningLander {
+  readonly seq: number
+  readonly bookmark: string
+  readonly lane: number | null
+  readonly since: string
+  readonly detail: string
+}
+
+/** Each lander whose line's last ledger event is `running`, with the seq, bookmark and lane it holds. */
+const runningLanders = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, RunningLander> => {
+  const latestBySeq = new Map<number, FleetEvent>()
+  for (const event of events) if (event.n !== null) latestBySeq.set(event.n, event)
+  const running = new Map<string, RunningLander>()
+  for (const event of latestBySeq.values()) {
+    if (event.state !== 'running' || event.n === null) continue
+    const lander = /batch of \d+ on ([A-Za-z0-9._-]+)/u.exec(event.detail)?.[1]
+    if (lander === undefined) continue
+    const lane = /\(lane (\d+)\)/u.exec(event.detail)?.[1]
+    running.set(lander, {
+      seq: event.n,
+      bookmark: event.bookmark,
+      lane: lane === undefined ? null : Number.parseInt(lane, 10),
+      since: event.at,
+      detail: event.detail,
+    })
+  }
+
+  return running
+}
+
+const landersNow = Effect.fn('fleet landers read')(function* (deps: LandingDeps) {
+  const { fleet, config } = yield* queueConfigOf(deps)
+  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+  const running = runningLanders(LandingQueueFiles.parseLedger(ledger))
+
+  return config.landers.map((name): LandingLander => {
+    const host = config.hosts.get(name) ?? { name, ssh: name, config: '', command: '' }
+    const busy = running.get(name)
+    return {
+      name,
+      ssh: host.ssh,
+      config: host.config,
+      command: host.command,
+      never: config.never.includes(name),
+      state: busy === undefined ? 'idle' : 'running',
+      seq: busy?.seq ?? null,
+      bookmark: busy?.bookmark ?? null,
+      lane: busy?.lane ?? null,
+      since: busy?.since ?? null,
+      detail: busy?.detail ?? null,
+    }
+  })
+})
+
+const gateTextOf = (seconds: number | null) => {
+  if (seconds === null) return null
+  const total = Math.round(seconds)
+  if (total < 60) return `${String(total)}s`
+
+  return `${String(Math.floor(total / 60))}m${String(total % 60).padStart(2, '0')}s`
+}
+
+const medianOf = (values: ReadonlyArray<number>): number | null => {
+  if (values.length === 0) return null
+  const sorted = values.toSorted((left, right) => left - right)
+  const middle = Math.floor(sorted.length / 2)
+  if (sorted.length % 2 === 1) return sorted[middle] ?? null
+
+  return ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+}
+
+const statsNow = Effect.fn('fleet stats read')(function* (deps: LandingDeps, input: { readonly limit?: number | undefined }) {
+  const fleet = yield* fleetOf(deps)
+  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+  const rows = LandingQueueFiles.historyRows({ events: LandingQueueFiles.parseLedger(ledger), limit: input.limit ?? statsLimitDefault }).rows
+  const counts = { pushed: 0, refused: 0, hostFailed: 0, cancelled: 0 }
+  for (const row of rows) {
+    if (row.verdict === 'pushed') counts.pushed += 1
+    else if (row.verdict === 'refused') counts.refused += 1
+    else if (row.verdict === 'host-failed') counts.hostFailed += 1
+    else counts.cancelled += 1
+  }
+  const gates = rows.flatMap(row => (row.gateSeconds === null ? [] : [row.gateSeconds]))
+  const median = medianOf(gates)
+  const answer: LandingStats = { total: rows.length, ...counts, medianGateSeconds: median, medianGateText: gateTextOf(median) }
+
+  return answer
+})
+
+const waitNow = Effect.fn('fleet wait read')(function* (
+  deps: LandingDeps,
+  input: { readonly seq?: number | undefined; readonly bookmark?: string | undefined },
+) {
+  const fleet = yield* fleetOf(deps)
+  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+  const events = LandingQueueFiles.parseLedger(ledger)
+  const history = LandingQueueFiles.historyRows({ events, limit: Number.MAX_SAFE_INTEGER })
+  const verdictOf = (event: FleetEvent | undefined): LandingHistoryRow | null => {
+    if (event === undefined) return null
+    if (event.state !== 'pushed' && event.state !== 'refused' && event.state !== 'host-failed' && event.state !== 'cancelled') return null
+    return (
+      history.rows.find(row => row.bookmark === event.bookmark && row.n === event.n && row.verdict === event.state) ??
+      history.rows.find(row => row.bookmark === event.bookmark && row.at === event.at && row.verdict === event.state) ??
+      null
+    )
+  }
+  const answer = (line: {
+    readonly seq: number | null
+    readonly bookmark: string | null
+    readonly known: boolean
+    readonly event: FleetEvent | undefined
+  }): LandingWait => {
+    const verdict = verdictOf(line.event)
+    const status = verdict === null ? 'pending' : verdict.verdict
+    const exitCode = status === 'pushed' ? 0 : status === 'refused' ? 1 : 2
+
+    return { status, exitCode, known: line.known, seq: line.seq, bookmark: line.bookmark, verdict }
+  }
+  if (input.seq !== undefined) {
+    const last = events.filter(event => event.n === input.seq).at(-1)
+    if (last === undefined) return answer({ seq: input.seq, bookmark: null, known: false, event: undefined })
+    return answer({ seq: input.seq, bookmark: last.bookmark, known: true, event: last })
+  }
+  const bookmark = input.bookmark ?? ''
+  const last = events.filter(event => event.bookmark === bookmark).at(-1)
+  if (last === undefined) return answer({ seq: null, bookmark, known: false, event: undefined })
+
+  return answer({ seq: last.n, bookmark, known: true, event: last })
+})
+
 export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => {
   const readHistory = makeHistoryReader(deps)
 
@@ -467,7 +640,8 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     contribute(landingRequeue).impl({ name: 'ledger', run: input => requeueLine(deps, input.bookmark) }),
     contribute(landingFleetSetup).impl({
       name: 'detect',
-      run: () => setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env[name] }))),
+      run: () =>
+        setupEnv.pipe(Effect.flatMap(env => detectFleetSetup({ fs: deps.fs, path: deps.path, cwd: deps.path.resolve('.'), env: name => env.get(name) }))),
     }),
     contribute(landingLog).impl({
       name: 'fleet-log',
@@ -478,5 +652,8 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
           return yield* readFleetLog({ fs: deps.fs, path: deps.path, fleet, bookmark: input.bookmark, gate: input.gate })
         }),
     }),
+    contribute(landingLanders).impl({ name: 'fleet-config', run: () => landersNow(deps) }),
+    contribute(landingStats).impl({ name: 'fleet-ledger', run: input => statsNow(deps, input) }),
+    contribute(landingWait).impl({ name: 'fleet-ledger', run: input => waitNow(deps, input) }),
   ]
 }

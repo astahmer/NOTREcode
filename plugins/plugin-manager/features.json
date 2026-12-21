@@ -312,7 +312,7 @@
       "title": "Go back to the version that worked",
       "summary": "Every loaded plugin version is recorded by content hash, so plugins.history shows what served and plugins.revert goes back to an earlier entry, live and after a restart: the files on disk are written back and served, a revert that does not load keeps serving what it had, and a version that throws during probation is reverted alone without dragging plugins changed with it.",
       "surfaces": ["web", "agent", "mcp"],
-      "operations": ["plugins.history", "plugins.revert", "plugins.forget"],
+      "operations": ["plugins.history", "plugins.revert", "plugins.followRevert", "plugins.forget"],
       "proof": [
         {
           "kind": "unit",
@@ -338,6 +338,11 @@
           "kind": "unit",
           "file": "plugins/plugin-manager/test/manager-revert.effect.test.ts",
           "test": "scene: Revert on the older version asks first, and only a yes sends the revert once"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/lock-pin.system.test.ts",
+          "test": "a revert writes the lock entry of the version it serves again"
         }
       ]
     },

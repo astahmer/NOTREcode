@@ -18,12 +18,12 @@ import { runsPlugin } from '../src/index.ts'
 /** A fresh SQLite file per test, from a temp directory the scope removes: the runs plugin journals through it. */
 const database = temporaryDatabase('runs.sqlite')
 
-/** What `config.get` answers for `web-app.servers`: two paired servers, one of them with a token reference. */
+/** What `config.get` answers for `paired-servers.servers`: two paired servers, one of them with a token reference. */
 const serversAnswer = {
   settings: [
     {
-      key: 'web-app.servers',
-      plugin: 'web-app',
+      key: 'paired-servers.servers',
+      plugin: 'paired-servers',
       // The address and the token are here, which is exactly why `runs.elsewhere` keeps only the name.
       value: [
         { name: 'linux', url: 'https://linux.example:3000', token: 'secret:VPS' },
@@ -87,7 +87,7 @@ const targets = [
 const configGet = defineOperation({
   id: 'config.get',
   kind: 'query',
-  description: 'The `web-app.servers` setting, as the config plugin answers a read of it.',
+  description: 'The `paired-servers.servers` setting, as the config plugin answers a read of it.',
   input: Schema.Struct({ key: Schema.optionalKey(Schema.String) }),
   output: Schema.Unknown,
 })

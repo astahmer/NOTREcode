@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts"
   },
   "dependencies": {
     "@notrecode/chat-bridge": "workspace:*",

@@ -4,6 +4,7 @@ import { BootTrace } from '@notrecode/kernel/boot-trace'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
 import type { NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
+import type { ContributionOffer, Contributions } from '@notrecode/runtime-contracts/contributions'
 import type { DecisionRing, UsageStore } from '@notrecode/observability'
 import { Effect, type FileSystem, type Path, Record, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -12,22 +13,12 @@ import { distributionProfile, invalidConfig, type NotrecodeConfig } from './conf
 import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
-import { backlogBuiltin } from './backlog-builtin.ts'
-import { cacheBuiltin } from './cache-builtin.ts'
-import { artifactsBuiltin } from './artifacts-builtin.ts'
-import { backupBuiltin } from './backup-builtin.ts'
-import { doctorBuiltin } from './doctor-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
 import { UsageSettings } from '@notrecode/observability/settings'
-import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
 import type { SharingHold, SharingState } from './sharing.ts'
-import { compositionsBuiltin } from './compositions-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { webBuiltin } from './web-builtin.ts'
-import { webAppBuiltin } from './web-app-builtin.ts'
-import { webAuthBuiltin } from './web-auth-builtin.ts'
-import { draftsBuiltin } from './drafts-builtin.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 
@@ -51,6 +42,7 @@ export type RuntimeServices =
   | RelayPortals
   | EventBus
   | NotificationInstallation
+  | Contributions
 
 /** What a built-in says about itself beyond its id, description and config: requirements, capabilities, onboarding. */
 export type BuiltinManifest = Omit<PluginManifest, 'id' | 'entry' | 'config'>
@@ -107,6 +99,11 @@ export interface BuiltinPlugin {
    * or not the entry is enabled, so the package declares them and the runtime names no plugin package.
    */
   readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
+  /**
+   * What the entry's package hands another package's contribution point (`Contributions`): read whether or not the entry
+   * is enabled, before any setup, so the owner of the point imports no package that offers to it.
+   */
+  readonly offers?: () => Promise<ReadonlyArray<ContributionOffer>>
   /**
    * What a new value of the entry's config must also pass when `config.*` writes it, beyond its Schema: checked only for
    * a field the write changes, never at boot, so a value an older binary accepted keeps the installation booting and the
@@ -214,26 +211,9 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
   tracingBuiltin(),
   healthBuiltin(),
-  // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
-  backlogBuiltin(),
-  // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
-  cacheBuiltin(),
-  // After threads: it stores messages.send attachments in a prepare step.
-  artifactsBuiltin(),
-  // Off by default: when on it holds a resident Discord Gateway connection under the installation's bot token.
-  chatBridgeBuiltin(),
-  backupBuiltin(),
-  doctorBuiltin(),
-  // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
-  draftsBuiltin(),
   builtin(uiHostBuiltin),
   webBuiltin(),
-  // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
-  // changing the UI's theme. How a browser signs in to it is `web-auth`, which a loopback server may switch off.
-  webAppBuiltin(),
-  webAuthBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
-  compositionsBuiltin(),
 ]
 
 /**

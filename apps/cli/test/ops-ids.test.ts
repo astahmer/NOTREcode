@@ -253,10 +253,13 @@ landing.enqueue
 landing.entry
 landing.fleetSetup
 landing.history
+landing.landers
 landing.log
 landing.queue
 landing.reorder
 landing.requeue
+landing.stats
+landing.wait
 mcp.approvals.grant
 mcp.approvals.list
 mcp.approvals.revoke

@@ -11,7 +11,6 @@ import { TestClock } from 'effect/testing'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { deviceOf } from '../src/device.ts'
 import {
-  webAuthPlugin,
   webGuestCode,
   webGuestDecide,
   webGuestLogin,
@@ -20,7 +19,8 @@ import {
   webGuestSessions,
   webRedeem,
   webRequestStatus,
-} from '../src/index.ts'
+} from '../src/contracts.ts'
+import { webAuthPlugin } from '../src/plugin.ts'
 
 /**
  * A named person's link (VISION §5.14, D65–D69): single use, bound to the first browser, which waits for the sharer with

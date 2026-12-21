@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { startHotTypecheck, watchHotTypecheck } from '@notrecode/runtime/hot-typecheck'
 import type { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -49,8 +50,22 @@ export const watchHotWeb = (options: {
     /** The failure `notre health list` shows now, answered by the next build that completes. */
     let failing: string | undefined
     // By id: the health plugin may be off, and the CLI imports no plugin's runtime (a missing one is only not recorded).
-    const health = (input: { readonly source: string; readonly problem: string; readonly hint: string; readonly status?: 'recovered' }) =>
-      options.kernel.invokeEncoded('health.report', input).pipe(Effect.ignore)
+    const health = (input: {
+      readonly source: string
+      readonly problem: string
+      readonly hint: string
+      readonly error?: string
+      readonly status?: 'recovered'
+    }) => options.kernel.invokeEncoded('health.report', input).pipe(Effect.ignore)
+    // Web sources are outside the runtime's built-in watch (`hot-plugins.ts`); the CLI checks the web package on its saves.
+    const root = path.resolve(path.dirname(script), '..', '..', '..')
+    const typecheck = yield* startHotTypecheck({ root, report: options.report, reportHealth: health })
+    const webSources = path.join(root, 'apps', 'web', 'src')
+    if (yield* fs.exists(webSources))
+      yield* watchHotTypecheck({ root, directory: webSources, typecheck }).pipe(
+        Effect.catch(error => options.report(`hot: apps/web/src type checks stopped (${error.message})`)),
+        Effect.forkScoped,
+      )
     const fail = (input: { readonly problem: string; readonly shown: string; readonly hint: string }) => {
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `failing` is replaced on the next line
       const previous = failing

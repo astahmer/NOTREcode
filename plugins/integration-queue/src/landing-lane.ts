@@ -139,6 +139,15 @@ export class LaneGate {
     return `gate over its ${String(budget)} s budget, ${at}, after landing what it had`
   }
 
+  /**
+   * The gates a batch has finished so far: the failed batch gate (`BATCH_FAILED`) and each bisection gate's record. Each
+   * one starts the next gate's budget, so a batch that splits is not killed after its first lone gate (2026-12-21: 31 of
+   * the last 120 verdicts were host failures of that kind).
+   */
+  static finishedGates(output: string) {
+    return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || line.startsWith('GATE_RECORD ')).length
+  }
+
   /** The gate's command line on the lander, byte for byte as the shell builds it. */
   static command(input: {
     readonly token: string
@@ -220,6 +229,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           ),
         )
         let polled = started
+        let gateStarted = started
+        let finished = 0
         let deadlineAt = 0
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a poll: each tick reads the gate's state after the previous one
         while (true) {
@@ -229,7 +240,14 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
-          if (now - started <= budget || Option.isSome(yield* Ref.get(done))) continue
+          if (deadlineAt === 0) {
+            const count = LaneGate.finishedGates(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
+            if (count > finished) {
+              finished = count
+              gateStarted = now
+            }
+          }
+          if (now - gateStarted <= budget || Option.isSome(yield* Ref.get(done))) continue
           if (deadlineAt === 0) {
             deadlineAt = now + limits.graceSeconds
             yield* input.run(`: >'${gates}/landq.deadline'`)

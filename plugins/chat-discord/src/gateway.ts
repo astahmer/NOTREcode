@@ -3,7 +3,7 @@ import { Socket } from 'effect/socket'
 import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-relay/discord-message'
 
 /** Discord's Gateway address, version 10 with JSON frames. */
-export const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
+const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
 
 /**
  * The intents a mirror asks for, and nothing more: guilds (to see threads), guild messages, and the privileged Message
@@ -44,14 +44,14 @@ const fatalCloses = new Map([
 ])
 
 /** The Gateway closed for good: no reconnect will fix it, and `hint` says what will. */
-export class DiscordGatewayRefused extends Schema.TaggedError<DiscordGatewayRefused>()('DiscordGatewayRefused', {
+class DiscordGatewayRefused extends Schema.TaggedError<DiscordGatewayRefused>()('DiscordGatewayRefused', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
 /** The connection dropped or Discord asked for a new one: the caller reconnects. */
 // audit-justified error-hint: a reconnect signal the gateway loop retries on; it never reaches a person, DiscordGatewayRefused does
-export class DiscordGatewayDropped extends Schema.TaggedError<DiscordGatewayDropped>()('DiscordGatewayDropped', {
+class DiscordGatewayDropped extends Schema.TaggedError<DiscordGatewayDropped>()('DiscordGatewayDropped', {
   message: Schema.String,
 }) {}
 
@@ -99,7 +99,7 @@ const autocomplete = 4
  * A slash command in a guild channel or thread, sent (`run`) or still being typed (`suggest`), or a button pressed under
  * a bot message (`press`, whose `name` is the button's `custom_id`).
  */
-export interface DiscordInteraction {
+interface DiscordInteraction {
   readonly id: string
   readonly token: string
   readonly kind: 'run' | 'suggest' | 'press'
@@ -121,7 +121,7 @@ export interface DiscordMessage {
   readonly content: string
 }
 
-export interface GatewayOptions {
+interface GatewayOptions {
   readonly socket: Socket.Socket
   readonly token: Redacted.Redacted<string>
   /** Whether a guild's messages and commands reach the handlers: the servers mirrors live in. */

@@ -9,7 +9,9 @@ import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { migrationLedger, migrations } from '../src/store.ts'
-import { webAuthPlugin, WebSessions, webLogin, webRedeem } from '../src/index.ts'
+import { webLogin, webRedeem } from '../src/contracts.ts'
+import { webAuthPlugin } from '../src/plugin.ts'
+import { WebSessions } from '../src/resolver.ts'
 
 /**
  * Upstream's `005-web-devices` reached this fork after its own `006` and `007` had run on a live home. The runner

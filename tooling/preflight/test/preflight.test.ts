@@ -43,6 +43,10 @@ describe('the preflight verdict', () => {
   it('runs the gate static steps, then the whole-tree guards the gate would otherwise only run as tests', () => {
     expect(Preflight.steps.map(step => step.name)).toEqual(['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'agents', 'guards'])
   })
+
+  it('typechecks the affected packages like the gate, instead of forcing the whole repository', () => {
+    expect(Preflight.steps.find(step => step.name === 'typecheck')?.command).toEqual(['node', 'tooling/typecheck/main.ts'])
+  })
   it('keeps the head of a long red output, where a ratchet names the rule over its cap', () => {
     const output = ['over cap: rule-a 3 > 2', ...Array.from({ length: 60 }, (_, index) => `  finding ${index}`), 'lint: 1 of 6 steps red: ratchet'].join('\n')
     const lines = Preflight.excerpt(output).split('\n')

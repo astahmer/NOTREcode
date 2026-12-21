@@ -1,0 +1,42 @@
+# Static checks for pull requests from forks and contributors.
+#
+# `.github/ci-provider` selects circleci, so `.github/workflows/ci.yml` skips every job after `changes` on GitHub, and
+# CircleCI does not build fork pull requests: without this file a contributor PR merged with no checks at all.
+# GitHub-hosted, no secrets, `pull_request` only; it reports without blocking any merge (no branch protection change).
+name: pr-static
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-static-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Preflight
+        run: node --run preflight

@@ -107,7 +107,7 @@ const counts = (input: {
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
 const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null) =>
   Effect.gen(function* () {
-    const s = yield* Story.make(ThreadListNoDeps, {})
+    const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
 
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
     // Two clock reads wait here: the init's own, and the one the received page asks for to keep the row ages honest.
@@ -127,7 +127,7 @@ beforeEach(() => {
 
 const loadedScene = (threads: ReadonlyArray<Thread>, options: { readonly facts: 'read' | 'pending' } = { facts: 'read' }) =>
   Effect.gen(function* () {
-    const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+    const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
 
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -1030,11 +1030,11 @@ describe('the thread list saved views', () => {
         s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       }
-      const landing = yield* Story.make(ThreadListLandingNoDeps, {})
+      const landing = (yield* Story.make(ThreadListLandingNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       settle(landing)
       assert.strictEqual(landing.model.filter, '')
       assert.notInclude(globalThis.location.search, 'archived')
-      const dock = yield* Story.make(ThreadListNoDeps, {})
+      const dock = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       settle(dock)
       assert.strictEqual(dock.model.filter, 'archived', 'the dock list still starts on it')
     }),
@@ -1534,7 +1534,7 @@ describe('the row hover card', () => {
 describe('the thread list empty drafts', () => {
   it.effect('scene: a page that names its empty threads draws a draft in Empty drafts on the first draw, under Earlier never', () =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       // The page is read before any fact: a thread nothing was sent in is already known to be a draft.
       s.resolve(
         LoadThreadsPage,
@@ -1565,7 +1565,7 @@ describe('the thread list empty drafts', () => {
 
   it.effect('scene: a thread with a running turn or an agent message is never drawn as an empty draft', () =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(
         LoadThreadsPage,
         ThreadListMessage.ReceivedPage({
@@ -1596,7 +1596,7 @@ describe('the thread list empty drafts', () => {
 
   it.effect('a refreshed page drops a thread that gained a message from Empty drafts', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ThreadListNoDeps, {})
+      const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.resolve(
         LoadThreadsPage,
         ThreadListMessage.ReceivedPage({
@@ -2381,7 +2381,7 @@ describe('the thread list puts the rows a run is working on first', () => {
   // threads.watch had already put the row's new age in place; the step itself says the draft was used.
   it.effect("a turn's first step and its end change the rows in place and never read the page again", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ThreadListNoDeps, {})
+      const s = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('draft', 2), thread('b', 1)], next: null, append: false, empty: ['draft'] }))
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -3077,7 +3077,7 @@ describe('the thread list reads only what it draws', () => {
   /** A first page in a scene, with the settle delay known (5 s at a clock of 10 s) and its facts answered. */
   const pagedScene = (threads: ReadonlyArray<Thread>, facts: ReadonlyArray<ReturnType<typeof fact>>, next: string | null = null) =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -3170,7 +3170,7 @@ describe('the thread list reads only what it draws', () => {
 describe('the thread list first paint and subagent toggles', () => {
   it.effect('scene: holds the skeleton until the rows’ facts and the counts are read, then draws each row once in its place', () =>
     Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       // Both reads start before the first page lands.
       s.subscription(Subscription.keyOf('facts', ['', 0]), ThreadListMessage.ReadingFacts({ wanted: '', version: 0 }))

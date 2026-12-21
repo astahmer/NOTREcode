@@ -159,10 +159,26 @@ const designRows = {
     raw: 'catalog',
     why: 'The running subagents of up to 100 threads, the snapshot the thread list draws under each row; `notre delegation turn-children` reads one turn.',
   },
+  'delegation.resolve': {
+    raw: 'machine',
+    why: 'The resolved child thread id and the moment it closed: an id and timestamp a coordinator or script reads, never a human report.',
+  },
+  'delegation.unresolved': {
+    raw: 'catalog',
+    why: 'The failed or cancelled subagents still open for one thread, each with its title, state and reason: the list `delegation.resolve` acts on.',
+  },
   'operations.explain': { raw: 'catalog', why: 'An operation’s winning implementation and the contributions around it, as the plan a plugin author diffs.' },
   'operations.options': {
     raw: 'catalog',
     why: 'The options the active composition sets for one operation, each with the layer that set it: read by plugins, not people.',
+  },
+  'memory.history': {
+    raw: 'machine',
+    why: 'The content-free audit rows of one note: action, actor, timestamp, proposal and text hash, read by operators and scripts rather than people.',
+  },
+  'memory.pin': {
+    raw: 'document',
+    why: 'The stored note document after pinning or unpinning, the same shape the Memory panel and `memory.list` read back.',
   },
   'plugins.asset': {
     raw: 'document',

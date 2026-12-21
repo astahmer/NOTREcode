@@ -8,7 +8,9 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLogin, webRedeem, webSessions } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
+import { WebSessions } from '../src/resolver.ts'
+import { webExtend, webLogin, webRedeem, webSessions } from '../src/contracts.ts'
 import { resolveWebAuthOptions } from '../src/settings.ts'
 
 /**
@@ -58,7 +60,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([webAuthPlugin(options)])
         const sql = yield* SqlClient.SqlClient
-        // The host wires the same idle window into the resolver the transport asks (`web-auth-builtin`).
+        // The host wires the same idle window into the resolver the transport asks (`src/builtin.ts`).
         const credentials = yield* WebSessions.fromSql({ sql, idleHours: resolveWebAuthOptions(options).sessionIdleHours })
         yield* body({ kernel, credentials })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))

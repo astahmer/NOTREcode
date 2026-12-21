@@ -21,10 +21,6 @@
       "reason": "static import: packages/runtime/src/profiles.ts \u2192 @notrecode/relay/carrier"
     },
     {
-      "package": "@notrecode/runs",
-      "reason": "static import: plugins/backlog/src/executor-dispatch.ts \u2192 @notrecode/runs/authoring"
-    },
-    {
       "package": "@notrecode/skills",
       "reason": "static import: plugins/plugin-manager/src/claude-code.ts \u2192 @notrecode/skills/frontmatter"
     },

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IslandEvents } from '@notrecode/web-plugin'
 import { assert, afterEach, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
 import { Effect, type Scope } from 'effect'
@@ -88,7 +89,7 @@ const threadList = (): Surface => {
     placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
-        let list = yield* Story.make(ThreadListNoDeps, {})
+        let list = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
         list = list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
         list = list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
         list = list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/adapter.ts",
+    "./builtin": "./src/builtin.ts",
     "./events": "./src/events.ts",
     "./signature": "./src/signature.ts",
     "./web-api": "./src/web-api.ts"

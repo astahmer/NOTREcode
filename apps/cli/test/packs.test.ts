@@ -62,9 +62,9 @@ describe('notre packs and skills', () => {
 
         const skillsArgs = ['skills', 'list']
         const skills = yield* notre(...skillsArgs)
-        assert.include(skills.stdout, 'changelog  (installed, pack review-kit)  Write a changelog entry in Keep a Changelog format.')
+        assert.include(skills.stdout, 'release-notes  (installed, pack review-kit)  Write a changelog entry in Keep a Changelog format.')
         yield* record('skills-list', skillsArgs, skills)
-        const show = yield* notre('skills', 'show', 'changelog')
+        const show = yield* notre('skills', 'show', 'release-notes')
         assert.include(show.stdout, 'Use templates/entry.md')
 
         const exportArgs = ['packs', 'export', 'team', '--include', 'agents,skills', '--version', '1.0.0']
@@ -87,9 +87,9 @@ describe('notre packs and skills', () => {
         const removed = yield* notre(...removeArgs)
         assert.isTrue(removed.success, removed.output)
         assert.include(removed.stdout, 'removed  agent reviewer')
-        assert.include(removed.stdout, 'removed  skill changelog')
+        assert.include(removed.stdout, 'removed  skill release-notes')
         yield* record('packs-remove', removeArgs, removed)
-        assert.include((yield* notre('skills', 'list')).stdout, 'no skills')
+        assert.notInclude((yield* notre('skills', 'list')).stdout, 'release-notes')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Eleven full CLI boots (every capability), each with SQLite stores and a plugin generation per change.
     30_000,

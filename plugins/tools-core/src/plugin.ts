@@ -14,9 +14,11 @@ import {
 } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { invoke } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
-import { Effect, Option, Record } from 'effect'
+import { threadsGet } from '@notrecode/threads/contracts'
+import { Effect, Exit, Option, Record } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { anyPathOperations, shellEnvironment, shellGuardOperations, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
@@ -33,6 +35,15 @@ import { type ShellOptions, shellContributions } from './shell.ts'
 import { shellGuardContribution } from './shell-guard.ts'
 import { folderAsk, toolBodies, toolViews } from './tool-views.ts'
 import { makeResolver, Workspace } from './workspace.ts'
+
+/** The project a thread was started in, read from its record; none when the thread or the threads plugin is not there. */
+const threadProject = (thread: string | undefined) =>
+  thread === undefined
+    ? Effect.succeed(undefined)
+    : invoke(threadsGet, { thread }).pipe(
+        Effect.exit,
+        Effect.map(exit => (Exit.isSuccess(exit) ? (exit.value.project ?? undefined) : undefined)),
+      )
 
 export interface ToolsCoreOptions {
   readonly limits?: Partial<ToolLimits>
@@ -100,13 +111,19 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const resolve = yield* makeResolver
       // A thread started in a folder (`threads.create` with an absolute project, checked there) works in that folder;
       // every other call works in the installation's own root. A folder deleted since makes the tools refuse with a
-      // recovery hint, never fall back to another directory.
+      // recovery hint, never fall back to another directory. A call that names a thread works in the project the thread's
+      // record names: the page's Files panel reads `{ thread }` with the server's own project in its scope (the shared
+      // server's token), and showed the installation's checkout for a thread started in another project. A turn's scope
+      // already carries its thread's project, so it reads the same folder.
       const root = contribute(workspaceRoot).impl({
         name: 'installation-root',
         strength: 'default',
         run: () =>
-          Effect.map(CurrentInvocation, invocation => {
-            const project = invocation.scope.project
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const recorded = yield* threadProject(invocation.scope.thread)
+
+            const project = recorded !== undefined && recorded.startsWith('/') ? recorded : invocation.scope.project
             return { root: project !== undefined && project.startsWith('/') ? project : workspace.root }
           }),
       })

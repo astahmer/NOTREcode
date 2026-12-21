@@ -572,6 +572,7 @@
     "fleet.run",
     "fs.reveal",
     "fs.write",
+    "guards.compile",
     "harness.fleetPlan",
     "harness.fleetUpdate",
     "harness.grant",

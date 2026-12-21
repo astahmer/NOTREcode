@@ -280,6 +280,7 @@ export type Compiled = typeof Compiled.Type
 export const guardsCompile = defineOperation({
   id: 'guards.compile',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Compile a sentence into a guard in one model turn, over the query operations named. The spec is refused like `guards.create`; a stored guard is trusted only when it decides the compiler's positive, negative, empty and incomplete fixtures as expected. Spends money: runs only when asked.",
   input: Schema.Struct({

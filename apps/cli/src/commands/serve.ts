@@ -10,8 +10,7 @@ import {
   OwnerTokens,
   RestartFailures,
   notreCommandFor,
-  ownerAuthorityOf,
-  ownerNamedLan,
+  OwnerAuthorities,
   Runtime,
   type RuntimeShape,
   runtimePaths,
@@ -85,7 +84,7 @@ const uiExposureHint = 'the served page needs "@ui" in server.expose: notre conf
  * owner credential `notre serve` minted on a loopback or tailnet bind (its sessions carry the owner's groups).
  */
 const uiServed = (runtime: RuntimeShape) =>
-  runtime.config.server.expose.includes(uiExposure) || ownerAuthorityOf(runtime.config)?.participantId === runtime.config.participant.id
+  runtime.config.server.expose.includes(uiExposure) || OwnerAuthorities.of(runtime.config)?.participantId === runtime.config.participant.id
 
 /** `notre serve :7340` for a bound server: the port is what tells two of them apart in a process list. */
 const serveTitle = (url: string) => {
@@ -133,7 +132,7 @@ const announceEndpoints = Effect.fn('announce endpoints')(function* (options: { 
 
 /** The Wi-Fi origins a LAN bind the owner turned on answers at: what a phone on the same network opens. No credential. */
 const lanOriginsOf = Effect.fn('serve lan origins')(function* (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape }) {
-  if (!ownerNamedLan(options.runtime.config.server)) return []
+  if (!OwnerAuthorities.namedLan(options.runtime.config.server)) return []
   const answer = yield* options.kernel.invoke(webOrigins, {}).pipe(Effect.option)
   if (Option.isNone(answer)) return []
 

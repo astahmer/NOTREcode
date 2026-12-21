@@ -4,6 +4,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { fsList, fsMentions, fsReadText, fsWatch, fsWrite, workspaceRoot } from '../src/contracts.ts'
+import { threadsGet, ThreadNotFound } from '@notrecode/threads/contracts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /**
@@ -67,6 +68,58 @@ describe('fs.list', () => {
       assert.strictEqual(read.text, 'from b')
       const agent = yield* kernel.invoke(fsList, { thread: 'thread-b' }).pipe(withInvocation(agentIn('thread-a')))
       assert.deepStrictEqual(agent.entries, [])
+    }),
+  )
+
+  // A thread started in another project, with no per-thread workspace: the page's Files names only the thread, and the
+  // default root reads the project from the thread's record instead of showing the installation's checkout.
+  it.live('lists the named thread’s project for a page call, over the server project its scope carries', () =>
+    Effect.gen(function* () {
+      const other = yield* workspace({ files: { 'only-project.txt': '' } })
+      const main = yield* other.fs.makeTempDirectoryScoped({ prefix: 'tools-core-main-' })
+      yield* other.fs.writeFileString(other.path.join(main, 'only-main.txt'), '')
+      const threads = definePlugin({
+        id: 'threads-record',
+        version: '1.0.0',
+        operations: [threadsGet],
+        setup: Effect.succeed([
+          contribute(threadsGet).impl({
+            name: 'record',
+            run: ({ thread }) =>
+              thread === 'thread-b'
+                ? Effect.succeed({
+                    id: thread,
+                    title: 'b',
+                    project: other.root,
+                    createdBy: { id: 'alice', kind: 'human' as const, installation: null },
+                    createdAt: 0,
+                    updatedAt: 0,
+                    archivedAt: null,
+                    forkedFrom: null,
+                    importedFrom: null,
+                  })
+                : Effect.fail(new ThreadNotFound({ thread, hint: 'notre threads list' })),
+          }),
+        ]),
+      })
+      const { kernel } = yield* workspace({ plugins: [threads], root: main })
+      const listed = yield* kernel.invoke(fsList, { thread: 'thread-b' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        listed.entries.map(entry => entry.name),
+        ['only-project.txt'],
+      )
+      // The shared server's page carries the server's own project in its scope: the thread's still wins.
+      const page = { ...alice, scope: { project: main } }
+      const fromPage = yield* kernel.invoke(fsList, { thread: 'thread-b' }).pipe(withInvocation(page))
+      assert.deepStrictEqual(
+        fromPage.entries.map(entry => entry.name),
+        ['only-project.txt'],
+      )
+      const unknown = yield* kernel.invoke(fsList, { thread: 'thread-x' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        unknown.entries.map(entry => entry.name),
+        ['only-main.txt'],
+      )
     }),
   )
 

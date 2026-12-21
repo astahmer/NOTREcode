@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IslandEvents } from '@notrecode/web-plugin'
 import { assert, afterEach, describe, it, vi } from '@effect/vitest'
 import type { Command, Component } from '@effect/ui'
 import { SettingsSectionsMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
@@ -36,7 +37,7 @@ afterEach(() => {
 describe('a view writes the choice it owns to the URL', () => {
   it.effect('the thread list sort and filter', () =>
     Effect.gen(function* () {
-      const list = yield* Story.make(ThreadListNoDeps, {})
+      const list = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
@@ -51,7 +52,7 @@ describe('a view writes the choice it owns to the URL', () => {
 
   it.effect('the thread list search, once typing stops', () =>
     Effect.gen(function* () {
-      const list = yield* Story.make(ThreadListNoDeps, {})
+      const list = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))

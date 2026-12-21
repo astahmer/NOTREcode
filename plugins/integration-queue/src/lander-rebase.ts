@@ -90,6 +90,8 @@ const resolve = Effect.fn('lander rebase resolve')(function* (input: {
       const kind = yield* classify(file)
       const target = { work: input.work, file }
       if (kind === 'main' || kind === 'capture' || kind === 'main-regen') return { kind, handled: yield* takeMain(target) }
+      // Rebuilding the lockfile is only safe when it is the stop's one conflict: beside another path it stays a refusal.
+      if (kind === 'lockfile') return { kind, handled: unmerged.length === 1 && (yield* takeMain(target)) }
       if (kind === 'line') return { kind, handled: yield* takeLine(target) }
       if (kind === 'merge' || kind === 'stamps') return { kind, handled: yield* mergeMarkdown({ ...target, mergeTool: input.mergeTool }) }
 
@@ -103,6 +105,7 @@ const resolve = Effect.fn('lander rebase resolve')(function* (input: {
   return {
     handled: unmerged.length > 0 && outcomes.every(outcome => outcome.handled) && stampsTaken.every(Boolean),
     regen: outcomes.some(outcome => outcome.kind === 'main-regen' && outcome.handled),
+    lockfile: outcomes.some(outcome => outcome.kind === 'lockfile' && outcome.handled),
     budgets,
   }
 })

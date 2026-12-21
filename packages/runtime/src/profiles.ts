@@ -83,6 +83,7 @@ import { makeLockAdmit } from './content-hash.ts'
 import { ConfigStores } from './config-store.ts'
 import { installedNotificationKinds, KindDeclarations, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
+import { Contributions, makeContributions } from '@notrecode/runtime-contracts/contributions'
 import { HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { makeWebAppMount } from './web-mount.ts'
 import { LiveConfigRules, type LiveState } from './live-config.ts'
@@ -599,6 +600,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
         notificationInstallationLayer({ currentConfig, catalog, distribution, pluginFiles: pluginFileKinds.kinds }),
+        // What the carried entries offer each other's contribution points, read once by the first setup that asks.
+        Layer.succeed(
+          Contributions,
+          makeContributions(() => Promise.all(catalog.map(entry => entry.offers?.() ?? Promise.resolve([]))).then(offers => offers.flat())),
+        ),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
         // every process on this home (a CLI sees what `notre serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),

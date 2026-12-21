@@ -87,6 +87,3 @@ export const cacheStats = defineOperation({
   output: CacheStats,
   error: CacheStorageFailure,
 })
-
-/** The operations this plugin defines, for a built-in entry that lists them without loading the module. */
-export const operations = [cacheGet, cachePut, cacheDelete, cacheStats] as const

@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Queue, Schema } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { BuildInputs, inputsFile } from './build-inputs.ts'
@@ -112,17 +112,53 @@ const ErrorPlace = Schema.Struct({
 const BuildFailure = Schema.Struct({ message: Schema.String, errors: Schema.optionalKey(Schema.Array(ErrorPlace)) })
 const decodeFailure = Schema.decodeUnknownOption(BuildFailure)
 const decodePlace = Schema.decodeUnknownOption(ErrorPlace)
+const PackageManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.String, exports: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)) }))
+const decodePackageManifest = Schema.decodeUnknownOption(PackageManifest)
+const unresolvedIslandImport = /^\[vite\]: Rolldown failed to resolve import "([^"]+)" from "([^"]+)"\.?$/u
+
+/** The source file an unresolved import from the generated table names, through its package's `exports`. */
+const pluginIslandSourcePath = Effect.fn('web build plugin island source')(function* (input: { readonly specifier: string; readonly importer: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const table = path.join('apps', 'web', 'src', 'web', 'plugin-islands.gen.ts')
+  if (!input.importer.endsWith(`${path.sep}${table}`)) return undefined
+  const root = input.importer.slice(0, -(table.length + 1))
+  const parts = input.specifier.split('/')
+  const nameLength = input.specifier.startsWith('@') ? 2 : 1
+  if (parts.length <= nameLength) return undefined
+  const packageName = parts.slice(0, nameLength).join('/')
+  const exportKey = `./${parts.slice(nameLength).join('/')}`
+  for (const folder of ['plugins', 'packages']) {
+    const directory = path.join(root, folder)
+    const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    for (const entry of entries) {
+      const json = yield* fs.readFileString(path.join(directory, entry, 'package.json')).pipe(Effect.option)
+      if (Option.isNone(json)) continue
+      const manifest = decodePackageManifest(json.value)
+      if (Option.isNone(manifest) || manifest.value.name !== packageName) continue
+      const target = manifest.value.exports?.[exportKey]
+      return typeof target === 'string' ? path.relative(root, path.join(directory, entry, target)) : undefined
+    }
+  }
+
+  return undefined
+})
 
 /** `<file>:<line>:<column> <first line of the message>`, the place first so a terminal makes it a link. */
-const describeBuildError = (error: Error) => {
+export const describeBuildError = Effect.fn('web build describe error')(function* (error: Error) {
   const aggregate = decodeFailure(error)
   const first = aggregate._tag === 'Some' ? aggregate.value.errors?.[0] : undefined
   const place = first ?? Option.getOrUndefined(decodePlace(error))
   const text = (place?.message ?? error.message).split('\n')[0] ?? ''
   const file = place?.loc?.file ?? place?.id
   const at = place?.loc === undefined ? '' : `:${place.loc.line}:${place.loc.column}`
-  return file === undefined ? text : `${file}${at} ${text}`
-}
+  const described = file === undefined ? text : `${file}${at} ${text}`
+  const unresolved = unresolvedIslandImport.exec(text)
+  if (unresolved === null) return described
+  const source = yield* pluginIslandSourcePath({ specifier: unresolved[1] ?? '', importer: unresolved[2] ?? '' })
+
+  return source === undefined ? described : `${source}: ${described}`
+})
 
 /** Vite answered a one-shot build where `build.watch` asked for a watcher: a Vite that no longer watches this way. */
 class WebWatchUnavailable extends Schema.TaggedError<WebWatchUnavailable>()('WebWatchUnavailable', { hint: Schema.String }) {}
@@ -153,6 +189,11 @@ const watchWeb = (options: { readonly outDir: string }) =>
       const directoryIdentities = new Map<string, string>()
       /** When each run ended. */
       const ends = yield* Queue.unbounded<number>()
+      const failures = yield* Queue.unbounded<Error>()
+      yield* Stream.fromQueue(failures).pipe(
+        Stream.runForEach(error => describeBuildError(error).pipe(Effect.flatMap(line => Effect.sync(() => console.log(`web build failed: ${line}`))))),
+        Effect.forkScoped,
+      )
       const watcher = yield* Effect.promise(() =>
         build({
           ...config,
@@ -189,7 +230,7 @@ const watchWeb = (options: { readonly outDir: string }) =>
         }
         if (event.code === 'ERROR') {
           failed = true
-          console.log(`web build failed: ${describeBuildError(event.error)}`)
+          Queue.offerUnsafe(failures, event.error)
           return event.result.close()
         }
       })

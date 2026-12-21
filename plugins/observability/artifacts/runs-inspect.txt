@@ -101,4 +101,4 @@ decisions
   (no guard verdicts recorded)
 
 usage
-  scripted/default  2 call(s)  in 22 out 7  $0.00
+  default  2 call(s)  in 22 out 7  $0.00

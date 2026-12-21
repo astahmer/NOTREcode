@@ -21,7 +21,7 @@ import { Effect, Stream } from 'effect'
  * draw, never with this chunk.
  */
 const loadCloneDialog = () => import('@notrecode/workspace/clone-dialog')
-const loadAddMachineDialog = () => import('@notrecode/web-app/add-machine')
+const loadAddMachineDialog = () => import('@notrecode/paired-servers/add-machine')
 const loadQueue = () => import('@notrecode/agent-loop/web/message-queue')
 const loadThreadContext = () => import('@notrecode/agent-loop/web/thread-context')
 const loadContextColumn = () => import('../views/context-column-component.ts')

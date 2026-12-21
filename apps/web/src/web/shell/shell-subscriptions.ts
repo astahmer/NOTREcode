@@ -2,6 +2,7 @@ import { Subscription } from '@effect/ui'
 import type { TransportClient } from '@notrecode/transport/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
+import { Layouts } from '@notrecode/runtime-contracts/layout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import {
@@ -31,7 +32,7 @@ import { ChromeParts } from './chrome-parts.ts'
 import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { Regions } from './regions.ts'
-import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
+import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -130,6 +131,21 @@ const presetDue = (profile: string, layout: string): boolean => {
 
 /** One message once, for a request the update left in the Model: the key restarts it for the next request. */
 const once = (message: ShellMessage | null) => (message === null ? Stream.empty : Stream.make(message))
+
+/** The places store loads with its first write, not with the page's entry. */
+const panelPlaces = loadChunk(() => import('./panel-places.ts'))
+
+/**
+ * The focused tab and where it stands (its group, its dock), `''` for a thread tab or a layout not restored yet: the place
+ * a kind opens in next is where its last active tab stood (owner 2026-12-21), so a tab moved then closed still counts.
+ */
+const focusedSpot = (model: ShellModel): string => {
+  if (!model.panels.restored) return ''
+  const layout = model.panels.layout
+  const focused = ShellRead.focusedPanel(layout)
+  if (focused === undefined || focused.kind === shellKinds.thread || layout.active === null) return ''
+  return [focused.id, layout.active, Layouts.dockOf(layout, layout.active) ?? '', Layouts.mainGroups(layout).indexOf(layout.active)].join('\n')
+}
 
 const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
 
@@ -645,6 +661,17 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         composerRequests.pipe(
           Stream.flatMap(request => (request._tag === 'RunPage' ? Stream.make(ShellMessage.PaletteCommandRan({ command: request.command })) : Stream.empty)),
         ),
+      ),
+      // A tab took the focus or moved: its kind opens there next time (`panel.places`, this device's memory).
+      Subscription.make('panel-place', focusedSpot(model), spot =>
+        spot === ''
+          ? Stream.empty
+          : Stream.fromEffect(
+              panelPlaces.pipe(
+                Effect.map(module => module.PanelPlacesStore.rememberFocused(model.panels.layout, shellKinds.thread)),
+                Effect.ignore,
+              ),
+            ).pipe(Stream.drain),
       ),
       // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
       Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),

@@ -93,7 +93,9 @@ export const CodeIntelSettings = Schema.Struct({
   servers: Schema.optionalKey(Schema.Array(LanguageServerSpec)).annotate({
     description: 'Language servers; an entry with the same `language` replaces that default.',
   }),
-  navigation: Schema.optionalKey(NavigationSettings),
+  navigation: Schema.optionalKey(NavigationSettings).annotate({
+    description: 'Language servers that navigate a snapshot of a revision: enable, pool size, memory cap, idle timeout and request timeout.',
+  }),
   /** Language whose server answers `code.symbols`. Defaults to `typescript`. */
   symbolsLanguage: Schema.optionalKey(Schema.String).annotate({ description: 'Language whose server answers `code.symbols`. Defaults to `typescript`.' }),
 })
@@ -337,7 +339,7 @@ export const codeApplyAction = defineOperation({
  */
 const PositionFields = {
   source: CodeSource,
-  side: SourceSide,
+  side: SourceSide.annotate({ description: 'Which side of the source: `base` is what the change started from, `head` what it made.' }),
   path: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096)).annotate({
     description: 'A file, relative to the repository root, `/`-separated.',
   }),
@@ -414,7 +416,9 @@ export const codeReferences = defineOperation({
   input: Schema.Struct({
     ...PositionFields,
     /** Count the declaration as a reference. Defaults to true. */
-    includeDeclaration: Schema.optionalKey(Schema.Boolean),
+    includeDeclaration: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Count the declaration as a reference. Defaults to true.',
+    }),
     /** Most references returned. Defaults to 500. */
     limit: Schema.optionalKey(Positive),
   }),
@@ -476,7 +480,7 @@ export const codeOutline = defineOperation({
 })
 
 /** The navigation operations on the position contract (slice 2), served by `navigation.ts`. */
-export const codeNavigationOperations = [codeDefinition, codeReferences, codeHover, codeOutline] as const
+const codeNavigationOperations = [codeDefinition, codeReferences, codeHover, codeOutline] as const
 
 export const codeIntelOperations = [
   codeDiagnostics,

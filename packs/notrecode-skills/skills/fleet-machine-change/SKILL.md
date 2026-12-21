@@ -30,6 +30,8 @@ a self-hosted runner because hosted CI was blocked.
    2. No process of the tool being replaced runs there (ignore unrelated matches such as browser extensions).
    3. Never restart the `notre-live` tmux on the Linux lander.
    4. Never apply on the owner's Mac unless he asks; his next `nixapply` picks up main. Leave the spare box alone.
+   5. Never interrupt a running landing on the host: wait for it, or pause the queue first.
+   6. Keep a `.bak` of each fleet script you change on the host, next to it, until the change is proven there.
 2. Push the commit as a branch into the host's nixfiles clone, then `nh home switch <clone>?rev=<commit> -c
    <config>` (`<linux-host> -c <linux-config>`, `<mac-host> -b <mac-config>`). The Linux host is Arch with standalone Home Manager,
    not NixOS: services are Home Manager user units.

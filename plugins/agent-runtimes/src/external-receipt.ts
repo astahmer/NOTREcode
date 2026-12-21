@@ -68,7 +68,13 @@ export type ExternalTurnIntent = typeof ExternalTurnIntent.Type
 const ExternalTurnLaunch = Schema.Struct({ nonce: Schema.String })
 type ExternalTurnLaunch = typeof ExternalTurnLaunch.Type
 
-export const ExternalWarmTurn = Schema.Struct({ keeperId: Schema.String, after: Schema.Int, uuids: Schema.Array(Schema.String) })
+export const ExternalWarmTurn = Schema.Struct({
+  keeperId: Schema.String,
+  after: Schema.Int,
+  uuids: Schema.Array(Schema.String),
+  /** The turn resumed its CLI session on a new keeper after the first one died unanswered; it does so once. */
+  retry: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+})
 export type ExternalWarmTurn = typeof ExternalWarmTurn.Type
 
 /**

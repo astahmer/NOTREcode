@@ -1,8 +1,15 @@
-import type { Message, messagesList } from './contracts.ts'
+import type { Message, MessagePart, messagesList } from './contracts.ts'
 import { quotePartKind } from './quotes.ts'
 
 /** How much of a tool call's input or result the text view keeps. */
 const toolBytes = 240
+
+/**
+ * How much of one string a tool payload body keeps on a page: what an opened row draws before the person opens it, and
+ * what the page answer can afford. A file read of a long module or a command's stdout is one such string; everything
+ * else the timeline reads (a picture's reference, a path, an exit code) is far under it and stays.
+ */
+const pageBodyBytes = 2_000
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -14,7 +21,56 @@ const clip = (text: string) => {
   return `${decoder.decode(bytes.subarray(0, toolBytes - 3)).replace(/\uFFFD$/u, '')}…`
 }
 
+/** The first `limit` bytes of `text`, on a code-point boundary, and the bytes that left out; undefined when it fits. */
+const cutBytes = (text: string, limit: number) => {
+  const bytes = encoder.encode(text)
+  if (bytes.length <= limit) return undefined
+  return { text: `${decoder.decode(bytes.subarray(0, limit - 1)).replace(/\uFFFD$/u, '')}…`, dropped: bytes.length - limit }
+}
+
 type ToolJson = Extract<Message['parts'][number], { readonly _tag: 'ToolCall' }>['input']
+
+/** A payload as a compact view answers it, with the bytes it left out (`0` when it is whole). */
+type CutPayload = {
+  readonly value: ToolJson
+  readonly dropped: number
+}
+
+const cutValue = (value: ToolJson): CutPayload => {
+  if (typeof value === 'string') {
+    const cut = value.startsWith('data:') ? undefined : cutBytes(value, pageBodyBytes)
+    return cut === undefined ? { value, dropped: 0 } : { value: cut.text, dropped: cut.dropped }
+  }
+  if (Array.isArray(value)) {
+    const clipped = value.map(cutValue)
+    return { value: clipped.map(each => each.value), dropped: clipped.reduce((total, each) => total + each.dropped, 0) }
+  }
+  if (typeof value !== 'object' || value === null) return { value, dropped: 0 }
+  let dropped = 0
+  const cutEntries = Object.entries(value).map(([key, each]) => {
+    const clipped = cutValue(each)
+    dropped += clipped.dropped
+    return [key, clipped.value] as const
+  })
+
+  return { value: Object.fromEntries(cutEntries), dropped }
+}
+
+/**
+ * A tool part whose payload body a page keeps only up to `pageBodyBytes`, and which says how much it left out. The key
+ * is written by this view alone: no stored part and no other view ever carries it.
+ */
+const pagePart = (part: MessagePart): MessagePart => {
+  if (part._tag === 'ToolCall') {
+    const clipped = cutValue(part.input)
+    return clipped.dropped === 0 ? part : { ...part, input: clipped.value, dropped: clipped.dropped }
+  }
+  if (part._tag === 'ToolResult') {
+    const clipped = cutValue(part.output)
+    return clipped.dropped === 0 ? part : { ...part, output: clipped.value, dropped: clipped.dropped }
+  }
+  return part
+}
 
 const flat = (value: ToolJson) => clip(typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -37,6 +93,13 @@ const text = (message: Message): Message | null => {
 /** One page of `messages.list`: the messages it carries and the cursor the next one starts at. */
 type MessagePage = typeof messagesList.output.Type
 
+/**
+ * A message as the timeline draws it: every part whole but a tool payload body over `pageBodyBytes`, cut and counted
+ * (`dropped`). A thread's newest page held eight 24 kB tool results, so the page answer was 232.6 kB; a tab draws a row's
+ * body only when the person opens it, and reads that one message again for the whole body then.
+ */
+const page = (message: Message): Message => ({ ...message, parts: message.parts.map(pagePart) })
+
 export class MessageViews {
   static readonly text = text
 
@@ -57,4 +120,5 @@ export class MessageViews {
     const messages = page.messages.slice(0, kept)
     return { messages, next: messages.at(-1)?.seq ?? page.next }
   }
+  static readonly page = page
 }

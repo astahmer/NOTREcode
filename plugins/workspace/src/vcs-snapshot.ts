@@ -297,5 +297,3 @@ export const snapshotStore = ({ fs, path, git }: SnapshotStoreDependencies, cach
     ownedCommits,
   }
 }
-
-export type SnapshotStore = ReturnType<typeof snapshotStore>

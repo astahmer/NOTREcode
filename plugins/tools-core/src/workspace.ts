@@ -1,5 +1,5 @@
 import { invoke } from '@notrecode/kernel/kernel-service'
-import { Context, Effect, FileSystem, Layer, Path, type PlatformError } from 'effect'
+import { Config, Context, Effect, FileSystem, Layer, Option, Path, type PlatformError } from 'effect'
 import { FsFailure, PathOutsideWorkspace, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 
@@ -25,7 +25,8 @@ export type Access = 'read' | 'write'
  * Resolves a tool path against the calling thread's workspace root. The lexical check refuses `..` and foreign absolute
  * paths; the real-path check refuses a symbolic link (also a dangling one) that leads outside the root. A `read` outside
  * the root is accepted inside a read root, except under a hidden folder at its top (`~/.ssh`) or in a `.env` file; its
- * `relative` is then the absolute path, since no workspace path names it.
+ * `relative` is then the absolute path, since no workspace path names it. `~` and `~/…` name the user's home, as in a
+ * shell, so a path an agent writes the way a person would still resolves.
  */
 /**
  * `absolute` as `/`-separated segments of `root` (`.` for the root itself), or `undefined` outside it. Lexical: the
@@ -106,9 +107,18 @@ export const makeResolver = Effect.gen(function* () {
       return undefined
     })
 
+  /** `~` or `~/…` against `HOME`; anything else, or no home (a page, a worker), unchanged. */
+  const expandHome = Effect.fnUntraced(function* (input: string) {
+    if (input !== '~' && !input.startsWith('~/')) return input
+    const home = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
+    return Option.isSome(home) && home.value !== '' ? home.value + input.slice(1) : input
+  })
+
   return Effect.fn('workspace resolve')(function* (input: string, access: Access = 'write') {
     const root = (yield* invoke(workspaceRoot, {})).root
-    const absolute = path.isAbsolute(input) ? path.normalize(input) : path.resolve(root, input)
+    const expanded = yield* expandHome(input)
+    const absolute = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(root, expanded)
     const relative = inside(root, absolute)
     const elsewhere = Effect.gen(function* () {
       const target = access === 'read' ? yield* inReadRoot(absolute) : undefined

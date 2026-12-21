@@ -1,5 +1,5 @@
 import type { PinRef } from '@notrecode/kernel/kernel-service'
-import { type Migration, transaction } from '@notrecode/storage'
+import { type Migration, rewriteInBatches, transaction } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalRemember } from './approval.ts'
@@ -203,12 +203,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`,
     ),
   },
-  {
-    // When a run last did new work: a step it had not reported before. A re-drive's claim and its replayed steps
-    // leave it, unlike `updated_at`, which every claim bumps.
+  // When a run last did new work: a step it had not reported before. A re-drive's claim and its replayed steps
+  // leave it, unlike `updated_at`, which every claim bumps. The backfill rewrites the runs table in rowid batches.
+  rewriteInBatches({
     id: '016-run-last-activity',
-    run: statements('ALTER TABLE runs ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0', 'UPDATE runs SET last_activity_at = updated_at'),
-  },
+    table: 'runs',
+    prepare: statements('ALTER TABLE runs ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0'),
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        sql`UPDATE runs SET last_activity_at = updated_at WHERE rowid > ${after} AND rowid <= ${upTo}`.pipe(Effect.asVoid),
+      ),
+  }),
 ]
 
 const RunRow = Schema.Struct({

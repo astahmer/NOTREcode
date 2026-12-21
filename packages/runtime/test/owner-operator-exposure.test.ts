@@ -2,7 +2,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { OwnerTokens, ownerAuthorityOf, Runtime, server } from '../src/index.ts'
+import { OwnerAuthorities, OwnerTokens, Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 import { expand } from './distributed-operations.ts'
 
@@ -56,7 +56,7 @@ describe('the operations the minted owner credential reaches', () => {
     for (const expose of [['@default'], ['@default', '@ui'], ['@ui'], ['@admin'], ['@default', '@tools']]) {
       // Passed as a whole, so the exposure list is present in the config and visibly unread.
       const payoff = { server: { host: '127.0.0.1', expose, tokens: [{ token: OwnerTokens.reference, participant: { id: 'owner' } }] } }
-      assert.deepStrictEqual(ownerAuthorityOf(payoff), { participantId: 'owner' }, `a loopback serve mints the owner for ${expose.join(',')}`)
+      assert.deepStrictEqual(OwnerAuthorities.of(payoff), { participantId: 'owner' }, `a loopback serve mints the owner for ${expose.join(',')}`)
     }
     // The assignment, not just the outcome: a write is an owner decision, a read is a full-client read, and neither is a
     // `@default` call, so a paired phone on `@default` never reaches one.
@@ -90,7 +90,7 @@ describe('the minted owner credential over HTTP', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // The owner credential `notre serve` mints: no `expose` key, so `ownerAuthorityOf` applies and the token carries
+          // The owner credential `notre serve` mints: no `expose` key, so `OwnerAuthorities.of` applies and the token carries
           // `@default`, `@ui` and `@admin`.
           yield* dirs.writeJson(dirs.installationFile, {
             participant: { id: 'owner', kind: 'human' },

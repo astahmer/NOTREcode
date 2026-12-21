@@ -273,7 +273,7 @@ describe('notre status', () => {
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
           JSON.stringify({
-            plugins: { builtin: { 'web-app': { config: { servers: [{ name: 'linux', url: 'https://linux.example:3000', token: 'secret:VPS' }] } } } },
+            plugins: { builtin: { 'paired-servers': { config: { servers: [{ name: 'linux', url: 'https://linux.example:3000', token: 'secret:VPS' }] } } } },
           }),
         )
         const paired = yield* notre(['status'])

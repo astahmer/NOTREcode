@@ -201,6 +201,12 @@
         "chat-bridge": {
           "source": "notrecode:standard"
         },
+        "chat-discord": {
+          "source": "notrecode:standard"
+        },
+        "chat-slack": {
+          "source": "notrecode:standard"
+        },
         "backup": {
           "source": "notrecode:standard"
         },
@@ -263,6 +269,9 @@
           "source": "notrecode:standard"
         },
         "web-app": {
+          "source": "notrecode:standard"
+        },
+        "paired-servers": {
           "source": "notrecode:standard"
         },
         "web-auth": {

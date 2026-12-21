@@ -1,17 +1,4 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write runtime-builtins",
-  "offenders": [
-    "packages/runtime/src/artifacts-builtin.ts",
-    "packages/runtime/src/backlog-builtin.ts",
-    "packages/runtime/src/backup-builtin.ts",
-    "packages/runtime/src/cache-builtin.ts",
-    "packages/runtime/src/chat-bridge-builtin.ts",
-    "packages/runtime/src/compositions-builtin.ts",
-    "packages/runtime/src/doctor-builtin.ts",
-    "packages/runtime/src/drafts-builtin.ts",
-    "packages/runtime/src/observability-builtin.ts",
-    "packages/runtime/src/web-app-builtin.ts",
-    "packages/runtime/src/web-auth-builtin.ts",
-    "packages/runtime/src/web-builtin.ts"
-  ]
+  "offenders": ["packages/runtime/src/observability-builtin.ts", "packages/runtime/src/web-builtin.ts"]
 }

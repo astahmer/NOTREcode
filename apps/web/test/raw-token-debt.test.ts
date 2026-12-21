@@ -706,7 +706,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   },
   {
     file: '../../plugins/code-viewer/src/ui/viewer.ts',
-    recipe: 'styles.row.&[aria-current="true"], &[aria-current="true"]:hover',
+    recipe: 'styles.row.&[aria-current="true"]',
     property: 'boxShadow',
     value: 'inset 3px 0 0 var(--notre-color-accent)',
     count: 1,

@@ -22,11 +22,13 @@ import {
  */
 
 /** Which side of a source a position or a snapshot is on: `base` is what the change started from, `head` what it made. */
-export const SourceSide = Schema.Literals(['base', 'head'])
+export const SourceSide = Schema.Literals(['base', 'head']).annotate({
+  description: 'Which side of the source: `base` is what the change started from, `head` what it made.',
+})
 export type SourceSide = typeof SourceSide.Type
 
 /** A pull request number on the repository's forge. */
-export const PullRequestNumber = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000_000 })).annotate({
+const PullRequestNumber = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000_000 })).annotate({
   description: 'The pull request number, as the forge shows it (`#123` is 123).',
 })
 
@@ -206,13 +208,13 @@ export const vcsResolveSource = defineOperation({
 /** Who keeps a snapshot alive; the sweep removes a snapshot whose owners are all gone. */
 export const SnapshotOwner = Schema.Struct({
   /** The thread that asked, when one did. */
-  thread: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String).annotate({ description: 'The thread that asked for the snapshot, or null when no thread did.' }),
   /** What holds it: a viewer panel instance, `code-intel`, an agent tool call. */
-  by: Schema.String,
+  by: Schema.String.annotate({ description: 'What holds the snapshot: a viewer panel instance, `code-intel` or an agent tool call.' }),
 })
 export type SnapshotOwner = typeof SnapshotOwner.Type
 
-export const VcsSnapshot = Schema.Struct({
+const VcsSnapshot = Schema.Struct({
   root: Schema.String,
   vcs: VcsKind,
   commitId: Schema.String,
@@ -229,7 +231,7 @@ export const VcsSnapshot = Schema.Struct({
   /** The leftovers ledger key that owns the export; null for a live checkout, which nothing removes. */
   owner: Schema.NullOr(Schema.String),
 })
-export type VcsSnapshot = typeof VcsSnapshot.Type
+type VcsSnapshot = typeof VcsSnapshot.Type
 
 export const vcsSnapshot = defineOperation({
   id: 'vcs.snapshot',
@@ -255,7 +257,9 @@ export const vcsSnapshotRelease = defineOperation({
   description:
     "Drops one owner of a commit's snapshot; the export is removed when no owner is left (a live checkout is never removed). Language servers running in it are stopped first. Releasing an unknown snapshot changes nothing. Writes only notrecode's cache folder.",
   input: Schema.Struct({
-    commitId: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+    commitId: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
+      description: 'The commit whose snapshot is released, as `vcs.snapshot` answered its commit id.',
+    }),
     owner: SnapshotOwner,
   }),
   output: Schema.Struct({

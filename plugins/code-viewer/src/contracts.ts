@@ -12,7 +12,7 @@ import { Schema } from 'effect'
 const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 /** One viewer panel instance, as the page named it when it opened. */
-export const ViewerPanelId = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80)).annotate({
+const ViewerPanelId = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80)).annotate({
   description: 'A viewer panel instance, as `viewer.open` answered it.',
 })
 

@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { watchTree } from '@notrecode/plugin-host'
 import { Effect, Path, Queue, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -26,6 +27,57 @@ export interface TypecheckedPackage {
   readonly root: string
   readonly name: string
 }
+
+/** Queues packages for the one checker fiber this server runs. */
+type HotTypecheck = (packages: ReadonlyArray<TypecheckedPackage>) => Effect.Effect<void>
+
+/** A workspace package root is `<area>/<name>`: the first two segments of a file's checkout path. */
+const packageAreas = new Set(['apps', 'packages', 'plugins'])
+
+/** The source files a save may touch: TypeScript and its variants, never tests or hidden paths. */
+export const isHotSourceFile = (file: string) =>
+  /\.(?:ts|tsx|mts)$/u.test(file) && !/\.test\.tsx?$/u.test(file) && !file.split(/[\\/]/u).some(part => part.startsWith('.'))
+
+/**
+ * The workspace package a saved file belongs to, named by its checkout directory (`packages/runtime`, `apps/web`);
+ * `undefined` for a file outside one (the lockfile).
+ */
+const typecheckedPackageOf = Effect.fn('hot typecheck package of')(function* (input: { readonly root: string; readonly file: string }) {
+  const path = yield* Path.Path
+  const [area, name] = path.relative(input.root, input.file).split(path.sep)
+  if (area === undefined || name === undefined || !packageAreas.has(area) || name === '..') return undefined
+
+  return { root: path.resolve(input.root, area, name), name: `${area}/${name}` } satisfies TypecheckedPackage
+})
+
+/** Queues the package a saved file touched, when it belongs to one. */
+export const typecheckSavedFile = Effect.fn('hot typecheck saved file')(function* (input: {
+  readonly root: string
+  readonly file: string
+  readonly typecheck: HotTypecheck
+}) {
+  const packageToCheck = yield* typecheckedPackageOf({ root: input.root, file: input.file })
+  if (packageToCheck === undefined) return
+  yield* input.typecheck([packageToCheck])
+})
+
+/** Watches one source directory and queues the package of every save under it. */
+export const watchHotTypecheck = Effect.fn('hot typecheck watch')(function* (options: {
+  readonly root: string
+  readonly directory: string
+  readonly typecheck: HotTypecheck
+  readonly onReady?: (() => void) | undefined
+}) {
+  const path = yield* Path.Path
+  yield* watchTree({
+    root: options.directory,
+    recursive: true,
+    ...(options.onReady === undefined ? {} : { onReady: options.onReady }),
+  }).pipe(
+    Stream.filter(event => isHotSourceFile(path.relative(options.directory, event.path))),
+    Stream.runForEach(event => typecheckSavedFile({ root: options.root, file: event.path, typecheck: options.typecheck })),
+  )
+})
 
 /** One tsrs diagnostic line: `plugins/a/src/b.ts(12,3): error TS2322: …`, relative to the checkout. */
 const diagnosticLine = /^([^\s(][^(]*)\((\d+),(\d+)\): error (TS\d+): (.*)$/u
@@ -105,5 +157,5 @@ export const startHotTypecheck = Effect.fn('hot typecheck start')(function* (opt
     }
   }).pipe(Effect.forkScoped)
 
-  return (packages: ReadonlyArray<TypecheckedPackage>) => Effect.sync(() => void Queue.offerAllUnsafe(saved, packages))
+  return ((packages: ReadonlyArray<TypecheckedPackage>) => Effect.sync(() => void Queue.offerAllUnsafe(saved, packages))) satisfies HotTypecheck
 })

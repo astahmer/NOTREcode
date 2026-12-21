@@ -14,7 +14,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * row before every call on the connection it opened, so `web.revoke` cuts a live socket on its next call.
  */
 
-export interface WebCredentialsOptions {
+interface WebCredentialsOptions {
   readonly store: WebStore
   /** SHA-256 hex of the presented token: the same hash the store keyed the session by. */
   readonly hash: (value: string) => Effect.Effect<string>
@@ -88,7 +88,7 @@ const ceilingOfSession = (options: WebCredentialsOptions, ceiling: string | null
 }
 
 /** The resolver the transport asks after `server.tokens` misses; `None` for an unknown, revoked or expired session. */
-export const webCredentials =
+const webCredentials =
   (options: WebCredentialsOptions) =>
   (token: string): Effect.Effect<Option.Option<Authenticated>> =>
     Effect.gen(function* () {

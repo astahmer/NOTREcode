@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Schema, type Scope } from 'effect'
-import { OwnerTokens, ownerAuthorityOf } from '../src/index.ts'
+import { OwnerAuthorities, OwnerTokens } from '../src/index.ts'
 import { layerEnvSecrets, Secrets } from '../src/secrets.ts'
 import { scratch } from './harness.ts'
 
@@ -34,22 +34,22 @@ describe('who the minted owner credential is', () => {
 
   it('is the owner participant on a reachable-only bind, whatever server.expose says', () => {
     for (const expose of [['@default'], ['@default', '@ui'], ['@ui'], ['@admin'], ['@default', '@tools'], ['@default', 'agent.run']])
-      assert.deepStrictEqual(ownerAuthorityOf(minted('127.0.0.1', expose)), { participantId: 'owner' }, expose.join(','))
+      assert.deepStrictEqual(OwnerAuthorities.of(minted('127.0.0.1', expose)), { participantId: 'owner' }, expose.join(','))
 
-    for (const host of ['localhost', '::1', '100.64.0.2', 'box.tail1234.ts.net']) assert.isDefined(ownerAuthorityOf(minted(host)), host)
-    for (const host of ['0.0.0.0', '192.168.1.5', '10.0.0.1', 'example.com']) assert.isUndefined(ownerAuthorityOf(minted(host)), host)
+    for (const host of ['localhost', '::1', '100.64.0.2', 'box.tail1234.ts.net']) assert.isDefined(OwnerAuthorities.of(minted(host)), host)
+    for (const host of ['0.0.0.0', '192.168.1.5', '10.0.0.1', 'example.com']) assert.isUndefined(OwnerAuthorities.of(minted(host)), host)
     assert.isUndefined(
-      ownerAuthorityOf({ server: { ...minted('127.0.0.1').server, tokens: [{ token: 'secret:ALICE', participant: owner }] } }),
+      OwnerAuthorities.of({ server: { ...minted('127.0.0.1').server, tokens: [{ token: 'secret:ALICE', participant: owner }] } }),
       'no minted owner token',
     )
   })
 
   it('keeps the owner on the LAN address the owner turned on (server.lan), and only there', () => {
     const lan = (host: string, enabled: boolean, lanHost = '0.0.0.0') => ({ server: { ...minted(host).server, lan: { enabled, host: lanHost } } })
-    assert.deepStrictEqual(ownerAuthorityOf(lan('0.0.0.0', true)), { participantId: 'owner' })
-    assert.isDefined(ownerAuthorityOf(lan('192.168.1.5', true, '192.168.1.5')))
-    assert.isUndefined(ownerAuthorityOf(lan('0.0.0.0', false)), 'LAN listening off: a wildcard bind is a public bind')
-    assert.isUndefined(ownerAuthorityOf(lan('203.0.113.7', true)), 'another address than the LAN one the owner named')
+    assert.deepStrictEqual(OwnerAuthorities.of(lan('0.0.0.0', true)), { participantId: 'owner' })
+    assert.isDefined(OwnerAuthorities.of(lan('192.168.1.5', true, '192.168.1.5')))
+    assert.isUndefined(OwnerAuthorities.of(lan('0.0.0.0', false)), 'LAN listening off: a wildcard bind is a public bind')
+    assert.isUndefined(OwnerAuthorities.of(lan('203.0.113.7', true)), 'another address than the LAN one the owner named')
   })
 })
 

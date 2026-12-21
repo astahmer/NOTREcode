@@ -104,13 +104,13 @@ const probeEndpoint = Effect.fn('endpoint probe')(function* (options: {
 })
 
 /**
- * One configuration document, in the one path this probe reads: `plugins.builtin.web-app.config.servers`. Decoded with the
+ * One configuration document, in the one path this probe reads: `plugins.builtin.paired-servers.config.servers`. Decoded with the
  * same contract `notre servers` writes, so a document that names anything else is no pairs at all.
  */
 const SettingsDocument = Schema.Struct({
   plugins: Schema.optionalKey(
     Schema.Struct({
-      builtin: Schema.optionalKey(Schema.Struct({ 'web-app': Schema.optionalKey(Schema.Struct({ config: Schema.optionalKey(PairedServers) })) })),
+      builtin: Schema.optionalKey(Schema.Struct({ 'paired-servers': Schema.optionalKey(Schema.Struct({ config: Schema.optionalKey(PairedServers) })) })),
     }),
   ),
 })
@@ -126,7 +126,7 @@ const pairedServers = Effect.fn('paired servers')(function* (store: Installation
   if (Option.isNone(document)) return []
   const decoded = Schema.decodeUnknownOption(SettingsDocument)(document.value)
   if (Option.isNone(decoded)) return []
-  return decoded.value.plugins?.builtin?.['web-app']?.config?.servers ?? []
+  return decoded.value.plugins?.builtin?.['paired-servers']?.config?.servers ?? []
 })
 
 /**

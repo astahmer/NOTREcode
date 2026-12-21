@@ -11,12 +11,14 @@ import { Effect, FileSystem, Schema, Stdio } from 'effect'
  *               that commit: the group reads stale, and main retakes it after the push (`land-queue/retake-main.sh`)
  *   main-regen  take main's side, then regenerate once (generated files: research index, scene index, feature map,
  *               `*.gen.*`)
+ *   lockfile    take main's `pnpm-lock.yaml`, then rebuild it from the merged manifests (`pnpm install --lockfile-only`): a
+ *               lockfile is derived from every `package.json` and the catalog, so its text merge is never the answer
  *   line        take the line's side (render-parity recordings, TUI frames: the gate's tests re-run and judge them)
  *   merge       the conflict resolver (`tooling/land-line/resolve-conflict.ts`): a keyed Markdown union for docs of
  *               every kind (plans, docs, skill references, READMEs, `VISION.md`), stamps on a still-flat tree
  *   unhandled   a real conflict: the landing stops and names the file
  */
-const Classification = Schema.Literals(['main', 'capture', 'main-regen', 'line', 'merge', 'unhandled'])
+const Classification = Schema.Literals(['main', 'capture', 'main-regen', 'lockfile', 'line', 'merge', 'unhandled'])
 type Classification = typeof Classification.Type
 
 const budgetFiles: ReadonlySet<string> = new Set([
@@ -47,6 +49,7 @@ export const classifyPath = (input: { readonly path: string; readonly captureSta
   if (isCapturePath(input.path)) return 'capture'
   if (isLinePath(input.path)) return 'line'
   if (isMainRegenPath(input.path)) return 'main-regen'
+  if (input.path === 'pnpm-lock.yaml') return 'lockfile'
   if (input.path === captureStampsFile) return input.captureStampsSplit ? 'unhandled' : 'merge'
   if (input.path.endsWith('.md')) return 'merge'
   return 'unhandled'

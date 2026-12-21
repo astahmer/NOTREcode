@@ -124,7 +124,7 @@ default because it spends model tokens on every stall.
    existing `goals.complete` / `goals.extend` with these rules) and its session-event listener (the trigger already
    sees every turn end). An objective that writes its done-when list in prose (`(1)`, `(2)`, … after "Done when") makes
    an agent cite every item as `(k)` or `goals.complete` refuses and names the missing ones, while a person still
-   completes at once (S3 of `plans/work/goals-bind-cli-runtime.md`).
+   completes at once (design decision 7).
 8. **Side effects before watchers.** A transition persists, disables or enables the trigger and notifies the inbox,
    then publishes; whoever sees `paused` also finds the notification.
 

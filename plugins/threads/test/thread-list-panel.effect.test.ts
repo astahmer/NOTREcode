@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { IslandEvents } from '@notrecode/web-plugin'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -28,8 +29,8 @@ describe('the thread list is the threads plugin’s panel', () => {
   // Writing-plugins rule 7: two panels of the kind keep their own read and their own failure.
   it.effect('two lists keep their own state: a failed read in one leaves the other’s rows alone', () =>
     Effect.gen(function* () {
-      const first = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
-      const second = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
+      const first = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
+      const second = (yield* HtmlScene.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' })).mounted(RowPrefetch)
       first.resolve(LoadThreadsPage, ThreadListMessage.Failed({ message: 'boom' }))
       first.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       // Two clock reads wait on a page: the init's own, and the one the received page asks for.

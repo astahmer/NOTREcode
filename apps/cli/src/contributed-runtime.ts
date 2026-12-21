@@ -20,7 +20,7 @@ import {
 import { TuiLoopHost } from '@notrecode/cli-plugin/tui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { ownerAuthorityOf, Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
+import { OwnerAuthorities, Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
 import type { NotrecodeConfig } from '@notrecode/runtime/config'
 import { ConfigProvider, Effect, FileSystem, Option, Path, Redacted, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -209,10 +209,10 @@ const liveServe = Effect.fn('live serve')(function* () {
         sameOrigin(found.url, live.value.url),
       )
   // The token the target carries is the first of `server.tokens`; it is the owner's when it names the participant the
-  // minted owner credential names, on the bind the serve itself holds, where that credential holds (`ownerAuthorityOf`).
+  // minted owner credential names, on the bind the serve itself holds, where that credential holds (`OwnerAuthorities.of`).
   const owner = Option.exists(disk, found => {
     const host = Option.getOrUndefined(Option.map(record, address => address.explicitHost)) ?? found.config.server.host
-    const authority = ownerAuthorityOf({ ...found.config, server: { ...found.config.server, host } })
+    const authority = OwnerAuthorities.of({ ...found.config, server: { ...found.config.server, host } })
     return authority !== undefined && found.config.server.tokens[0]?.participant.id === authority.participantId
   })
   const safe = Option.exists(record, address => address.safe)

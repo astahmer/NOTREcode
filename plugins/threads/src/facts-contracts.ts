@@ -76,7 +76,8 @@ export const threadsFacts = defineOperation({
 
 /**
  * How many threads each of the thread list's presets and sections holds for the caller, over every thread (not one
- * page): the threads plugin counts all, archived, pinned, done and unread; the agent loop fills `working` and `attention` in a finalize.
+ * page): the threads plugin counts all, archived, pinned, done and unread; the agent loop fills `working` and `attention`
+ * and takes the threads still working out of `answered`, in a finalize.
  * Pinned wins over done, so a thread is counted in one of them.
  */
 export const ThreadCounts = Schema.Struct({
@@ -85,6 +86,8 @@ export const ThreadCounts = Schema.Struct({
   pinned: Schema.Number,
   done: Schema.Number,
   unread: Schema.Number,
+  /** Unread threads where nothing runs any more: a finished turn's reply the caller has not read (a rail's badge). */
+  answered: Schema.Number,
   working: Schema.Number,
   /** Threads blocked on the caller: a turn waiting for an approval or a question waiting for an answer (Discord's mentions). */
   attention: Schema.Number,
@@ -125,7 +128,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. Read-only.",
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, answered (unread and nothing running: a reply the caller has not read), working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only, `startedBy` the threads those participants started, as `threads.list` reads it. Read-only.",
   input: CountsInput,
   output: ThreadCounts,
   error: ReadError,

@@ -4,7 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
-import { Duration, Effect, Schema, Stream } from 'effect'
+import { Duration, Effect, Schema, Scope, Stream } from 'effect'
 import { type HostStatusReading, hostStatus } from '../contracts.ts'
 import { HostFormat } from './format.ts'
 
@@ -76,18 +76,36 @@ const metersKey = 'host-monitor.statusMeters'
 const metersByDefault = false
 const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
-/** The item's feed: the meters setting once, then each reading the server pushes, only while the page is shown. */
+/**
+ * The meters setting once, then each reading the server pushes: one feed per page that every item shares, opened with
+ * the first item and closed after the last (each item opening its own was 3 streams and 3 setting reads per page).
+ */
+const feeds = new WeakMap<KernelClient['Service'], Stream.Stream<{ readonly status: HostStatusReading; readonly meters: boolean }, unknown>>()
+const feedScope = Scope.makeUnsafe()
+const feedOf = Effect.fn(function* (client: KernelClient['Service']) {
+  const known = feeds.get(client)
+  if (known !== undefined) return known
+  const source = Stream.unwrap(
+    // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
+    client.invokeById('config.get', { key: metersKey }, { readOnly: true }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+      Effect.map(found => found.settings[0]?.value === true),
+      Effect.orElseSucceed(() => metersByDefault),
+      Effect.map(meters => client.stream(hostStatus, {}).pipe(Stream.map(status => ({ status, meters })))),
+    ),
+  )
+  const shared = yield* Stream.share(source, { capacity: 1, strategy: 'sliding', replay: 1 }).pipe(Scope.provide(feedScope))
+  feeds.set(client, shared)
+
+  return shared
+})
+
+/** The item's feed, only while the page is shown. */
 const follow = (metric: Metric) =>
   PageVisibility.follow(
     Stream.unwrap(
       KernelClient.use(client =>
-        // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
-        client.invokeById('config.get', { key: metersKey }, { readOnly: true }).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-          Effect.map(found => found.settings[0]?.value === true),
-          Effect.orElseSucceed(() => metersByDefault),
-          Effect.map(meters => client.stream(hostStatus, {}).pipe(Stream.map(reading => Message.Seen({ reading: readingOf(metric, reading), meters })))),
-        ),
+        Effect.map(feedOf(client), shared => shared.pipe(Stream.map(feed => Message.Seen({ reading: readingOf(metric, feed.status), meters: feed.meters })))),
       ),
     ),
   ).pipe(

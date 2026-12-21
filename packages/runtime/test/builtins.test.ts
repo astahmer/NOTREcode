@@ -188,6 +188,7 @@ describe('built-in plugins', () => {
               'tui-mcp',
               'web',
               'web-app',
+              'paired-servers',
               'web-auth',
               'compositions',
               'agent-plan',

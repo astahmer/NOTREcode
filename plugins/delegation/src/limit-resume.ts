@@ -53,7 +53,7 @@ const resetStamp = /\buntil (\d{4}-\d{2}-\d{2}T\d{2}(?::\d{2}(?::\d{2}(?:\.\d+)?
 /** `it asked to wait 300 min, over the 10 min limit`: no reset named, a wait named. */
 const askedWait = /asked to wait (\d+) min/u
 
-/** `account opencode-go-alex-1 is spent`: the account a routing refusal blames. */
+/** `account opencode-go-1 is spent`: the account a routing refusal blames. */
 const blamedAccount = /\baccount ([\w.:-]+) (?:is spent|is exhausted)/u
 
 /** A stamp with no timezone offset is UTC: the provider wrote it, and the sliced forms keep it that way. */

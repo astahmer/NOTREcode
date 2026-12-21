@@ -25,6 +25,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   copiable: false,
   shown: true,
   binding: 'none',
+  placeKind: '',
   pluginEntries: [],
   threadViews: [],
   ...over,
@@ -76,6 +77,23 @@ describe("a tab's menu opens where it was asked for", () => {
       const keyed = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: null })
       keyed.expect(Locator.attr('data-tab-menu', 'p1')).toExist()
       assert.isUndefined(keyed.current.get(Locator.attr('data-tab-menu', 'p1')).attrs?.['data-menu-point'], 'no pointer: on its tab')
+    }),
+  )
+
+  it.effect('a tab whose kind has a remembered place offers Reset to default place, which forgets it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TabMenuView, {
+        facts: facts({ threadId: '', place: 'left', placeKind: 'scene3d.studio' }),
+        submenu: '',
+        header: false,
+        point: null,
+      })
+      s.expect(Locator.attr('data-tab-menu-item', 'place:reset'))
+        .toHaveText('Reset to default place')
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'place:reset' }))
+        .emitted({ _tag: 'Ran', command: { id: 'page.panel.place.reset', input: { kind: 'scene3d.studio' } } })
+      const none = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', place: 'left' }), submenu: '', header: false, point: null })
+      none.expect(Locator.attr('data-tab-menu-item', 'place:reset')).toBeAbsent()
     }),
   )
 })

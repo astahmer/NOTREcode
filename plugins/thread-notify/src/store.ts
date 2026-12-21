@@ -171,10 +171,12 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
       Effect.mapError(failure('change a subscription’s events')),
     ),
   unsubscribe: input =>
-    sql`DELETE FROM thread_turn_watches WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target}`.pipe(
+    Effect.flatMap(
+      sql`DELETE FROM thread_turn_watches WHERE subscriber_thread = ${input.subscriber} AND target_thread = ${input.target} RETURNING subscriber_thread`,
+      decodeInserted,
+    ).pipe(
+      Effect.map(rows => rows.length > 0),
       Effect.mapError(failure('remove a turn-end subscription')),
-      Effect.flatMap(() => sql<{ readonly changes: number }>`SELECT changes() AS changes`.pipe(Effect.mapError(failure('read the deleted count')))),
-      Effect.map(rows => (rows[0]?.changes ?? 0) > 0),
     ),
   claimNotice: input =>
     Effect.flatMap(

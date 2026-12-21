@@ -685,17 +685,16 @@ const openPanel = (
       }),
     ]
   }
-  // Where this device last put the kind, and where a move left it: the place the person picked wins, then the remembered
-  // place, then where the kind sits now, then what the view declares. A wide view that declares the main area leaves a
-  // sidebar's rail wherever it sits (shown 240 px wide it is unreadable). The places are this command's own device state,
-  // so it writes them here: a pick at once, a move the next time its kind opens (where it sits is read then).
+  // Where the kind's last active tab stood, even closed since (the shell records it as tabs take the focus, owner
+  // 2026-12-21): the place the person picked wins, then that one, then what the view declares. Another tab of the kind
+  // left open elsewhere never decides. A wide view that declares the main area leaves a sidebar's rail wherever it sits
+  // (shown 240 px wide it is unreadable).
   const remembered = PanelPlacesStore.remembered(kind.id)
   const sitting = PanelPlacesStore.openPlace(call.model.panels.layout, kind.id, call.model.currentPanel)
   const enforced = kind.opensIn === 'main' && (sitting === 'left' || sitting === 'right') ? 'main' : undefined
-  const place = chosen ?? remembered ?? enforced ?? sitting ?? kind.opensIn
-  // Where this open actually leaves the kind: a pick, the readability move, or the place a move left it in. A kind opened
-  // fresh where its view declares is not recorded, so a view's new declared place still shows.
-  const landed = chosen ?? enforced ?? sitting
+  const place = chosen ?? enforced ?? remembered ?? kind.opensIn
+  // Where this open actually leaves the kind: a pick, or the readability move.
+  const landed = chosen ?? enforced
   if (landed !== undefined && landed !== remembered) PanelPlacesStore.remember({ kind: kind.id, place: landed })
   const flags = {
     ...(extra.background === true ? { background: true } : {}),

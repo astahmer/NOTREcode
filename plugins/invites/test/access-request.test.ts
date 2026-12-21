@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { messagesList, threadsGet } from '@notrecode/threads/contracts'
-import { webAccessRequests, webApproveAccess, webRequestAccess, webRequestStatus } from '@notrecode/web-auth'
+import { webAccessRequests, webApproveAccess, webRequestAccess, webRequestStatus } from '@notrecode/web-auth/contracts'
 import { Effect, Exit } from 'effect'
 import { invitesList } from '../src/index.ts'
 import {

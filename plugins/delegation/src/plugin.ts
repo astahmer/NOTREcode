@@ -246,7 +246,7 @@ const HostLoad = Schema.Struct({ load: Schema.NullOr(Schema.Struct({ one: Schema
 const decodeHostLoad = Schema.decodeUnknownOption(HostLoad)
 const hostLoadOf = (answer: Schema.Json) => Option.flatMap(decodeHostLoad(answer), decoded => Option.fromUndefinedOr(decoded.load?.one))
 
-const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
+const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.optionalKey(Schema.String) })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
@@ -325,7 +325,8 @@ const FillRun = Schema.Struct({
 })
 const decodeFillRuns = Schema.decodeUnknownEffect(Schema.Array(FillRun))
 const decodeFillLoad = Schema.decodeUnknownOption(Schema.Struct({ load: Schema.optionalKey(Schema.NullOr(Schema.Struct({ one: Schema.Number }))) }))
-const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+const FillItem = Schema.Struct({ id: Schema.String, createdBy: Schema.Struct({ id: Schema.String, kind: Schema.String }) })
+const decodeFillItems = Schema.decodeUnknownEffect(Schema.Struct({ items: Schema.Array(FillItem) }))
 const decodeFillStart = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String }))
 
 /** The run states a run never leaves: a child in one of them is done working. */
@@ -764,11 +765,25 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         )
       }
 
-      /** Wakes the coordinator with the agent and model it delegated from: the run it started, `null` when it was left asleep. */
+      /** Wakes the coordinator with the agent and model of its latest turn (any runtime): the run it delegated from, `null` when it was left asleep. */
       const wakeCoordinator = (parentThreadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: parentThreadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
+          // A CLI runtime's turn runs as `agent.external.<agent>`, not `agent.turn`: reading only the native kind left an
+          // idle Claude Code coordinator looking agentless, and the wake fell to the native loop which cannot run it.
+          const turnKinds = (yield* kernel.invoke(runsKinds, {}).pipe(Effect.orElseSucceed(() => [])))
+            .filter(entry => entry.startOperation === 'agent.run')
+            .map(entry => entry.kind)
+          const kinds = turnKinds.length === 0 ? ['agent.turn'] : turnKinds
+          const candidates = yield* Effect.forEach(
+            kinds,
+            kind => kernel.invoke(runsList, { kind, threadId: parentThreadId, limit: 8 }).pipe(Effect.orElseSucceed(() => [])),
+            { concurrency: 'unbounded' },
+          )
+          const [latest] = candidates
+            .flat()
+            .filter(run => !run.runId.startsWith('wake-'))
+            .toSorted((left, right) => right.updatedAt - left.updatedAt)
           // A coordinator parked on a person (an approval card, a pause) is never woken: the results message already sits
           // in its thread for when the wait resolves, and starting or joining a turn beside the decision it owes steals it.
           if (latest !== undefined && (latest.state === 'waitingApproval' || latest.state === 'paused')) return null
@@ -777,7 +792,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const woken = yield* kernel
             .invokeEncoded('agent.run', {
               threadId: parentThreadId,
-              ...Option.match(remembered, { onNone: () => ({}), onSome: value => ({ agent: value.agent, model: value.model }) }),
+              ...Option.match(remembered, {
+                onNone: () => ({}),
+                onSome: value => ({ agent: value.agent, ...(value.model === undefined ? {} : { model: value.model }) }),
+              }),
             })
             .pipe(
               Effect.flatMap(decodeAgentRun),
@@ -1958,16 +1976,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.map(list => list.items),
               Effect.mapError(failure('reading the ready queue')),
             )
+            const ready = items.filter(item => item.createdBy.kind !== 'service')
             const plan = planFill({
               active,
               target: input.target,
               load,
               loadBelow: input.loadBelow,
-              ready: items.length,
+              ready: ready.length,
               max: input.max,
             })
             const outcomes = yield* Effect.forEach(
-              items.slice(0, plan.start),
+              ready.slice(0, plan.start),
               item =>
                 kernel
                   .invokeEncoded('backlog.start', {
@@ -1999,7 +2018,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               started.push({ itemId: item.id, threadId: read.value.threadId })
             }
 
-            return { active, load, ready: items.length, started, refused: plan.refused, failed }
+            return { active, load, ready: ready.length, started, refused: plan.refused, failed }
           }),
         )
       const handle = yield* KernelHandle

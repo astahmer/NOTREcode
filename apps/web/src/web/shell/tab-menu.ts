@@ -77,6 +77,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     copiable: Bodies.copiable(pageRegistry.kind(panel.kind), panel.params),
     shown: group.active === panel.id && (dock === undefined || !Layouts.docksOf(layout)[dock].collapsed),
     binding: bindingOf(panel),
+    placeKind: panel.kind === shellKinds.thread ? '' : panel.kind,
     pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
     threadViews:
       threadId === ''

@@ -7,7 +7,7 @@ import { TailscaleOptions } from './options.ts'
 /**
  * The `tailscale` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`).
  * Off by default (writing plugins, rule 1): it spawns a CLI and reads the owner's tailnet, so it turns on when asked, not
- * at boot. Nothing else imports this package: drop and web-app expose generic seams it contributes to.
+ * at boot. Nothing else imports this package: drop and paired-servers expose generic seams it contributes to.
  */
 export const tailscaleBuiltin = {
   id: 'tailscale',

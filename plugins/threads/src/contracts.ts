@@ -130,13 +130,23 @@ export const Thread = Schema.Struct({
 export type Thread = typeof Thread.Type
 
 /**
+ * How much of a tool payload body a part left out: the bytes the page view cut (`MessageViews.page`), so a tab knows to
+ * read that one message again when the person opens the call. Absent when the part is whole, which is every stored part.
+ */
+const droppedBytes = Schema.optionalKey(
+  Schema.Int.annotate({
+    description: 'Bytes of this part’s payload a compact page left out; read the message again to draw it whole.',
+  }),
+)
+
+/**
  * What a message carries. A tagged union so the agent loop can store whole turns; `Extension` holds kinds this
  * contract does not know yet (`kind` names it, `data` is any JSON), so a plugin adds a part kind without a fork.
  */
 export const MessagePart = Schema.Union([
   Schema.TaggedStruct('Text', { text: Schema.String }),
-  Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
-  Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
+  Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json, dropped: droppedBytes }),
+  Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean, dropped: droppedBytes }),
   Schema.TaggedStruct('AttachmentRef', {
     uri: Schema.String,
     mediaType: Schema.String,
@@ -870,9 +880,9 @@ export const messagesList = defineOperation({
     extension: Schema.optionalKey(Schema.String).annotate({
       description: 'Only messages with an extension part of this kind.',
     }),
-    view: Schema.optionalKey(Schema.Literals(['full', 'text'])).annotate({
+    view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. Default `full`.',
     }),
   }),
   output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
@@ -905,6 +915,10 @@ export const messagesWatch = defineOperation({
           'Open on the newest N messages instead of every message after `cursor`. The snapshot then carries `earlier`, the seq to page backwards from. Omit it for the whole history.',
       }),
     ),
+    view: Schema.optionalKey(Schema.Literals(['full', 'page'])).annotate({
+      description:
+        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. Default `full`.',
+    }),
   }),
   output: MessagesEvent,
   error: ReadError,

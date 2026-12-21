@@ -110,10 +110,14 @@ export const skillsGet = defineOperation({
  * (`https`, `ssh` or `git@` only: the URL is untrusted input), the skill's folder inside it, and the commit installed.
  */
 export const SkillSource = Schema.Struct({
-  repository: Schema.String.check(Schema.isPattern(/^(?:https:\/\/|ssh:\/\/|git@)[^\s]+$/u)),
+  repository: Schema.String.check(Schema.isPattern(/^(?:https:\/\/|ssh:\/\/|git@)[^\s]+$/u)).annotate({
+    description: 'The repository URL the pack declares (`https://`, `ssh://` or `git@`).',
+  }),
   /** The skill's folder inside the repository: relative, no `..`, no backslash. */
-  path: Schema.String.check(Schema.isPattern(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\\]*$/u)),
-  commit: Schema.NullOr(Schema.String),
+  path: Schema.String.check(Schema.isPattern(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\\]*$/u)).annotate({
+    description: 'The skill folder inside the repository: relative, with no `..` and no backslash.',
+  }),
+  commit: Schema.NullOr(Schema.String).annotate({ description: 'The commit installed, or null when the pack named none.' }),
 })
 export type SkillSource = typeof SkillSource.Type
 
@@ -128,7 +132,9 @@ export const skillsAdd = defineOperation({
     /** The pack installing it, shown by skills.list. */
     pack: Schema.optionalKey(Schema.String),
     /** The repository the pack declares for it: what `skills.history` reads when the folder is in no checkout. */
-    source: Schema.optionalKey(SkillSource),
+    source: Schema.optionalKey(
+      SkillSource.annotate({ description: 'The repository the pack declares for it: what `skills.history` reads when the folder is in no checkout.' }),
+    ),
     replace: Schema.optionalKey(Schema.Boolean),
   }),
   output: SkillSummary,
@@ -234,7 +240,10 @@ export const skillsHistory = defineOperation({
   exposure: ['default'],
   description:
     'The recent commits that changed one skill, newest first (commit, title, author, time), read from the checkout its folder lives in, else from the repository its pack declared (a read-only partial clone). A skill with neither answers `source: unknown` with the reason, never an empty list. Read-only.',
-  input: Schema.Struct({ name: Schema.String, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'The skill name, as `skills.list` prints it.' }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })).annotate({ description: 'Most commits to list (1–200).' })),
+  }),
   output: SkillHistory,
   error: Schema.Union([SkillNotFound, SkillsStorageFailure]),
 })
@@ -248,7 +257,10 @@ export const skillsDiff = defineOperation({
   exposure: ['default'],
   description:
     "What one commit changed in one skill's folder, as a unified patch limited to that folder's files (`truncated` says a file's patch was cut). Take the commit from skills.history. Read-only.",
-  input: Schema.Struct({ name: Schema.String, commit: Schema.String }),
+  input: Schema.Struct({
+    name: Schema.String.annotate({ description: 'The skill name, as `skills.list` prints it.' }),
+    commit: Schema.String.annotate({ description: 'The commit id `skills.history` lists.' }),
+  }),
   output: SkillDiff,
   error: Schema.Union([SkillNotFound, SkillsStorageFailure]),
 })

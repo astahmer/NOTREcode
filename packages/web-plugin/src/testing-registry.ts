@@ -172,6 +172,8 @@ interface WebBoot {
   readonly pairedTools: (page: Page, viewport: Viewport) => WebEffect<SeamPageTools>
   readonly pageCaller: (page: Page) => WebEffect<SeamCaller>
   readonly notreCli: (home: string, args: ReadonlyArray<string>) => WebEffect<string>
+  /** Puts a session's home back to a first run: unsets the `approvals.mode` a dev config answers, so the first-run card shows. */
+  readonly clearApprovalsChoice: (home: string) => WebEffect<string>
   readonly runPageCommand: (options: { readonly page: Page; readonly command: string; readonly input?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly openPanel: (options: { readonly page: Page; readonly kind: string; readonly params?: Schema.Json }) => WebEffect<SeamToolResult>
   readonly servedBundle: WebEffect<string>

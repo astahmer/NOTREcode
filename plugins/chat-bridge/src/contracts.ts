@@ -1,5 +1,10 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Schema, type Scope, Stream } from 'effect'
+import type { RoutedIdentity } from '@notrecode/chat-relay/relay'
+import type { RelayPeer } from '@notrecode/chat-relay/relay-peer'
+import type { HubOptions } from '@notrecode/chat-relay/relay-serve'
+import type { RoutedHub } from '@notrecode/chat-relay/routed-hub'
+import { contributionPoint } from '@notrecode/runtime-contracts/contributions'
+import { Effect, type Redacted, Schema, type Scope, Stream } from 'effect'
 
 /** A chat request this installation will not do as asked; `hint` is the one next step, in the user's words. */
 export class ChatBridgeRefused extends Schema.TaggedError<ChatBridgeRefused>()('ChatBridgeRefused', {
@@ -39,7 +44,7 @@ export type ChatConnection = typeof ChatConnection.Type
  * The Cloudflare relay as its object reports it, when the bridge hears the platform through one: how many notrecode
  * servers hold its socket (the one listening, wherever it runs), the places it reads and the events not acked yet.
  */
-export const ChatRelayStatus = Schema.Struct({
+const ChatRelayStatus = Schema.Struct({
   url: Schema.String,
   servers: Schema.Int,
   places: Schema.Int,
@@ -48,7 +53,7 @@ export const ChatRelayStatus = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
   hint: Schema.NullOr(Schema.String),
 })
-export type ChatRelayStatus = typeof ChatRelayStatus.Type
+type ChatRelayStatus = typeof ChatRelayStatus.Type
 
 /** A channel the bot can view and post in, as the platform names it: what the channel picker offers. */
 export const ChatChannelOption = Schema.Struct({
@@ -113,7 +118,7 @@ export interface ChatHubRequest {
 }
 
 /** One earlier message of a chat thread (M60): who wrote it, what, and whether it was the bot (a mirrored notrecode line). */
-export interface ChatEarlierMessage {
+interface ChatEarlierMessage {
   readonly id: string
   readonly authorName: string
   readonly text: string
@@ -284,6 +289,65 @@ export interface ChatAdapter {
     readonly limit: number
   }) => Effect.Effect<ReadonlyArray<ChatEarlierMessage>, ChatAdapterFailed>
 }
+
+/** A relay the platform pulls from: the Worker's or a NOTREcode hub's address, its resolved token, and this server's route name. */
+interface ChatPlatformRelay {
+  readonly url: string
+  readonly token: Redacted.Redacted<string>
+  /** `chat-bridge.routing: routed` (M45, D117 PROPOSED): this server's name and priority among the others. */
+  readonly routed?: RoutedIdentity | undefined
+}
+
+/**
+ * What the bridge's routing gives either platform (M60, M66, M70): the hub it runs for the other servers, the hub or pull
+ * loop it shares with the other platform, and nothing when this server listens alone.
+ */
+interface ChatPlatformRouting {
+  /** This server routes for the others on its own (M60, D146 PROPOSED; M66, D158 for Slack). */
+  readonly hub?: HubOptions | undefined
+  /** One hub routes both platforms (M70, D166 PROPOSED). */
+  readonly routedHub?: RoutedHub | undefined
+  /** One pull loop pulls both platforms from that hub (M70). */
+  readonly relayPeer?: RelayPeer | undefined
+}
+
+/** What the bridge's settings give Discord to connect with: its resolved token, where to mirror, and this server. */
+interface DiscordPlatformInput extends ChatPlatformRouting {
+  readonly token: Redacted.Redacted<string>
+  readonly guildId: string
+  readonly channelId: string
+  readonly lockChannelId?: string | undefined
+  readonly baseUrl?: string | undefined
+  /** Where avatars are fetched from (M57); Discord's CDN unless a test stands in for it. */
+  readonly cdn?: string | undefined
+  /** The Gateway's address: Discord's unless a fake Gateway stands in for it (M60). */
+  readonly gatewayUrl?: string | undefined
+  /** `chat-bridge.transport: relay`: the Worker's or hub's address and resolved token. */
+  readonly relay?: ChatPlatformRelay | undefined
+  /** This server, as the platform's single-listener lock names it. */
+  readonly instance: { readonly host: string; readonly home: string; readonly id: string }
+}
+
+/** What the bridge's settings give Slack to connect with (M57, D140 PROPOSED): both secrets resolved, and its one channel. */
+interface SlackPlatformInput extends ChatPlatformRouting {
+  readonly token: Redacted.Redacted<string>
+  readonly signingSecret: Redacted.Redacted<string>
+  readonly channelId: string
+  readonly teamId?: string | undefined
+  readonly baseUrl?: string | undefined
+  /** `transport: relay` with `routing: routed` (M66): the hub's relay route this server pulls Slack's events from. */
+  readonly relay?: (ChatPlatformRelay & { readonly routed: RoutedIdentity }) | undefined
+}
+
+/**
+ * A chat platform a `chat-<platform>` package offers the bridge (its entry's `offers`), so the bridge imports none:
+ * Discord (`chat-discord`) or Slack (`chat-slack`), each built from what the bridge's settings resolve for it.
+ */
+export type ChatPlatform =
+  | { readonly platform: 'discord'; readonly make: (input: DiscordPlatformInput) => Effect.Effect<ChatAdapter> }
+  | { readonly platform: 'slack'; readonly make: (input: SlackPlatformInput) => Effect.Effect<ChatAdapter> }
+
+export const chatPlatforms = contributionPoint<ChatPlatform>('chat-bridge.platforms')
 
 /** An adapter for an installation that enabled the bridge without configuring a platform: every call says how to. */
 export const unconfiguredAdapter = (input: { readonly problem: string; readonly hint: string }): ChatAdapter => {

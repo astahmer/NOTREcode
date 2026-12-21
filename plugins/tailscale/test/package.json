@@ -10,11 +10,11 @@
     "@notrecode/drop": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/paired-servers": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/tailscale": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/web-app": "workspace:*",
     "effect": "catalog:"
   }
 }

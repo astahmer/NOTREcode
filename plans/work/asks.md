@@ -138,3 +138,79 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Goal ref in chat: a thread running under a goal shows the goal reference (id/title, link to the goal) in the chat view (owner, 2026-12-21).
 - [ ] Hot env leak: the live --hot successor sets NOTRECODE_HOT_SINCE and never clears it, so every agent session inherits it and any `notre serve --hot` an agent starts hands over at boot. Fix: delete it from process.env once the successor has read it (packages/runtime/src/hot-plugins.ts:608), or scrub it from the agent spawn env (thread b6b03aff, 2026-12-21).
 - [ ] vibe lostDispatch auto-retry: a vibe run whose dispatch was lost is not retried automatically (thread b6b03aff, 2026-12-21).
+- [ ] Fast mode toggle inside the model picker ^ask00038 state:open owner:agent
+- [ ] Smart backlog resolution when a linked thread finishes ^ask00039 state:open owner:agent
+- [ ] Cmd+W closes the PWA window instead of the current tab ^ask00040 state:open owner:agent
+- [ ] Allow deleting manually added models from AI Accounts ^ask00041 state:open owner:agent
+- [ ] Configurable keybindings for any operation or composition (megacook) ^ask00042 state:open owner:agent
+- [ ] Backlog issue versioning ^ask00043 state:open owner:agent
+- [ ] Integrate work onto a branch other than main (for a long-lived branch), and recognize workspaces integrated into other bookmarks ^ask00044 state:open owner:agent
+- [ ] Super easy way to add a project on a remote host (t3code-style setup) ^ask00045 state:open owner:agent
+- [ ] Make jj workspace deletion async with a task trail so the person does not wait on it ^ask00046 state:open owner:agent
+- [ ] Link the version number to our version and latest, with pretty release timestamps for both ^ask00047 state:open owner:agent
+- [ ] Backlog always keeps the composer at the bottom to add more quickly ^ask00048 state:open owner:agent
+- [ ] Right-click permanent delete on multi-selected backlog items does nothing and the dialog closes too quickly ^ask00049 state:open owner:agent
+- [ ] When a thread workspace was removed, open the jj graph on the project instead of the removed workspace folder ^ask00050 state:open owner:agent
+- [ ] Collapsed sidebar shows active threads and threads needing attention ^ask00051 state:open owner:agent
+- [ ] /settle command in the chat thread composer, and a settle entry in the context menu ^ask00052 state:open owner:agent
+- [ ] Resize the content width to whatever the person wants ^ask00053 state:open owner:agent
+- [ ] Backlog item replies accept images, including an image-only reply ^ask00054 state:open owner:agent
+- [ ] Multi-select backlog items: create one thread referencing all of them, or one thread per item ^ask00055 state:open owner:agent
+- [ ] Make dragging on the revision graph feel fast ^ask00056 state:open owner:agent
+- [ ] Cmd+Shift+T reopens the last closed tab in the installed app ^ask00057 state:open owner:agent
+- [ ] Tab fixed-width style and tab quality-of-life ^ask00058 state:open owner:agent
+- [ ] Builtin long-turn alert fires for completed long turns ^ask00059 state:open owner:agent
+- [ ] Board view of the thread list modeled on the backlog board ^ask00060 state:open owner:agent
+- [ ] Creating a thread from a backlog item does not open the new tab or redirect unless configured to (default no) ^ask00061 state:open owner:agent
+- [ ] Number hints on backlog tabs while holding Cmd ^ask00062 state:open owner:agent
+- [ ] Horizontally stacked thread navigation icons in the collapsed sidebar ^ask00063 state:open owner:agent
+- [ ] Bound browser memory: cap resident per-session state in the browser tab ^ask00064 state:open owner:agent
+- [ ] Diffmap-style design reviews for agent changes ^ask00065 state:open owner:agent
+- [ ] Let agents send documents to an inbox for async review ^ask00066 state:open owner:agent
+- [ ] Measure the cost of a parent thread that waits on subagents ^ask00067 state:open owner:agent
+- [ ] Show what the agent understood before the prompt is sent ^ask00068 state:open owner:agent
+- [ ] Make the Jujutsu source control view easier to read ^ask00069 state:open owner:agent
+- [ ] Graph view of agent memory ^ask00070 state:open owner:agent
+- [ ] Meeting-notes layout for thread summaries ^ask00071 state:open owner:agent
+- [ ] A More actions list for the selected palette result ^ask00072 state:open owner:agent
+- [ ] Background compaction weaker than t3code and opencode: compact in bounded-concurrency chunks and compare model-driven in-place compaction with context compaction ^ask00073 state:open owner:agent
+- [ ] Test important skills in fresh sessions ^ask00074 state:open owner:agent
+- [ ] Contributor avatars on the revision graph ^ask00075 state:open owner:agent
+- [ ] Drag selection with stacked delete and undo animation ^ask00076 state:open owner:agent
+- [ ] Allow attachments in question answers (mentions already work in the lent composer) ^ask00077 state:open owner:agent
+- [ ] Policy editor with conditions, effects and an impact preview ^ask00078 state:open owner:agent
+- [ ] Accept Scrawl screen-recording bundles as thread input ^ask00079 state:open owner:agent
+- [ ] Let an agent download a video from a web page ^ask00080 state:open owner:agent
+- [ ] Scrubbable timeline for jj revisions and file history ^ask00081 state:open owner:agent
+- [ ] Hover and batch actions on revisions, as in jj-view ^ask00082 state:open owner:agent
+- [ ] Generative UI: explore generative UI for merge conflicts and let Jev pick a ready-made UI from the composer input ^ask00083 state:open owner:agent
+- [ ] Show agent checkpoints as a branching timeline ^ask00084 state:open owner:agent
+- [ ] Dot-based chart components in plugin-ui ^ask00085 state:open owner:agent
+- [ ] Estimate the value of a subscription from real usage ^ask00086 state:open owner:agent
+- [ ] Evals for agent tool descriptions, and cut their context cost ^ask00087 state:open owner:agent
+- [ ] Step-by-step walkthrough for toolbars and new features ^ask00088 state:open owner:agent
+- [ ] Show the call path of a change as a tree in code review ^ask00089 state:open owner:agent
+- [ ] Reasoning effort, provider and workspace in the persona prompt (optional) ^ask00090 state:open owner:agent
+- [ ] Tab switcher that shows tab previews ^ask00091 state:open owner:agent
+- [ ] Audit log flow with charts in the activity timeline ^ask00092 state:open owner:agent
+- [ ] Run parallel browser test agents on a project ^ask00093 state:open owner:agent
+- [ ] Show backlog dependencies on a timeline (Gantt) ^ask00094 state:open owner:agent
+- [ ] Decide whether to cache resolved secrets to avoid slow keychain reads (secret-stores, not prio) ^ask00095 state:open owner:agent
+- [ ] New-tab palette input is not focused (regression; a fix is in flight) ^ask00096 state:open owner:agent
+- [ ] idea: Explore an OpenCode v2 plugin compatibility layer (not prio) ^ask00097 state:open owner:agent
+- [ ] idea: Scope a new backlog item (from the composer) to a project, with a quick project combobox ^ask00098 state:open owner:agent
+- [ ] idea: Evaluate group commit for session persistence ^ask00099 state:open owner:agent
+- [ ] idea: Let agents control the user's own Chrome, like Playwriter ^ask00100 state:open owner:agent
+- [ ] idea: Computer use: let agents operate desktop apps (evaluate agent-desktop) ^ask00101 state:open owner:agent
+- [ ] idea: Let agent threads run on a sandboxed computer, like Cua Spaces ^ask00102 state:open owner:agent
+- [ ] idea: Mission timeline: the agent fleet on one live timeline ^ask00103 state:open owner:agent
+- [ ] idea: Explore a node canvas for the thread composer ^ask00104 state:open owner:agent
+- [ ] idea: Temporary chat? ^ask00105 state:open owner:agent
+- [ ] idea: Recreate a UI animation from a video or GIF ^ask00106 state:open owner:agent
+- [ ] idea: Take ideas from a minimalist workflow builder UI ^ask00107 state:open owner:agent
+- [ ] idea: Explore a group chat where several agents talk in one thread ^ask00108 state:open owner:agent
+- [ ] idea: Choose an agent and model for each feature, with fallback ^ask00109 state:open owner:agent
+- [ ] idea: Thread summary with key moments ^ask00110 state:open owner:agent
+- [ ] idea: Request-log plugin to inspect page-to-Host calls ^ask00111 state:open owner:agent
+- [ ] idea: Use webpro-nl/unbash to display bash commands and drive jev with it ^ask00112 state:open owner:agent
+- [ ] idea: Animate the steps of a running job, like a release pipeline ^ask00113 state:open owner:agent

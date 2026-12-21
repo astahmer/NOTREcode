@@ -107,6 +107,11 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
             return yield* refuse(2, `${bookmark}: UNHANDLED ${file} in ${first}${why}`, 'A real conflict: resolve it on the line, then stage it again.')
           })
         if (kind === 'main' || kind === 'main-regen') yield* jj('restore', '--from', 'main@origin', file)
+        // A lockfile alone is derived from the manifests: main's copy, rebuilt from the line's merged package.json files.
+        else if (kind === 'lockfile' && files.length === 1) {
+          yield* jj('restore', '--from', 'main@origin', file)
+          if (!(yield* run('pnpm', ['install', '--lockfile-only', '--prefer-offline'])).ok) return yield* unhandled(' (pnpm install --lockfile-only failed)')
+        }
         // Main's picture no longer matches the line's stamps: they go back to main's, and main retakes the group.
         else if (kind === 'capture') yield* jj('restore', '--from', 'main@origin', file, 'apps/web/artifacts/capture-stamps')
         else if (kind === 'line') yield* jj('resolve', '-r', first, '--tool', ':theirs', file)

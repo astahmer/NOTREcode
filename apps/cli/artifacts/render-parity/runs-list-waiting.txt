@@ -1,4 +1,4 @@
 $ notre runs list --state waitingApproval --thread <id>
-RUN       STATE            KIND        THREAD    UPDATED
-<id>  waitingApproval  agent.turn  <id>  <time>
+RUN       STATE            KIND        THREAD    ACCOUNT  MODEL             UPDATED
+<id>  waitingApproval  agent.turn  <id>  -        scripted/default  <time>
 

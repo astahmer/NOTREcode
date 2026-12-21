@@ -3,10 +3,10 @@ import { HttpClient, HttpClientRequest } from 'effect/http'
 import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-relay/discord-message'
 
 /** Discord's REST root; a test points the client at its own loopback fixture instead. */
-export const discordApi = 'https://discord.com/api/v10'
+const discordApi = 'https://discord.com/api/v10'
 
 /** Discord's limit on ordinary message text: a longer one is cut with an ellipsis, never refused. */
-export const maxContent = 2_000
+const maxContent = 2_000
 
 /** Discord's limit on a thread name. */
 const maxThreadName = 100
@@ -84,7 +84,7 @@ const maxRateLimitWaits = 5
  * A Discord call failed. `message` says what Discord answered (status and its own code, never the token or the text sent)
  * and `hint` names the one repair: invite the bot, grant a permission, or store the token again.
  */
-export class DiscordRequestFailed extends Schema.TaggedError<DiscordRequestFailed>()('DiscordRequestFailed', {
+class DiscordRequestFailed extends Schema.TaggedError<DiscordRequestFailed>()('DiscordRequestFailed', {
   message: Schema.String,
   hint: Schema.String,
   status: Schema.Int,

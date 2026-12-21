@@ -13,6 +13,7 @@
     "./content-hash": "./src/content-hash.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./distribution-entries": "./src/distribution-entries.ts",
+    "./hot-typecheck": "./src/hot-typecheck.ts",
     "./hosted": "./src/hosted.ts",
     "./plugin-api": "./src/plugin-api.ts",
     "./plugin-api-modules": "./src/plugin-api-modules.ts",
@@ -29,19 +30,11 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/agent-runtimes": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
-    "@notrecode/backlog": "workspace:*",
-    "@notrecode/backup": "workspace:*",
     "@notrecode/cache": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
-    "@notrecode/chat-discord": "workspace:*",
-    "@notrecode/chat-relay": "workspace:*",
-    "@notrecode/chat-slack": "workspace:*",
     "@notrecode/comments": "workspace:*",
-    "@notrecode/compositions": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
-    "@notrecode/drafts": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
-    "@notrecode/external-hooks": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -57,12 +50,9 @@
     "@notrecode/share-links": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/toolchain": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/triggers": "workspace:*",
-    "@notrecode/web-app": "workspace:*",
-    "@notrecode/web-auth": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -75,6 +65,7 @@
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/team": "workspace:*",
-    "@notrecode/threads": "workspace:*"
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-auth": "workspace:*"
   }
 }

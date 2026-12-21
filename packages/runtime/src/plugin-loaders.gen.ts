@@ -6,20 +6,8 @@
  * `packages/runtime/distribution.json` decides what may be listed: a package it does not ship cannot appear here.
  */
 export type PluginModules = {
-  '@notrecode/artifacts': typeof import('@notrecode/artifacts')
-  '@notrecode/backlog': typeof import('@notrecode/backlog')
-  '@notrecode/backup': typeof import('@notrecode/backup')
-  '@notrecode/cache': typeof import('@notrecode/cache')
-  '@notrecode/chat-bridge': typeof import('@notrecode/chat-bridge')
-  '@notrecode/chat-discord': typeof import('@notrecode/chat-discord')
-  '@notrecode/chat-slack': typeof import('@notrecode/chat-slack')
-  '@notrecode/compositions': typeof import('@notrecode/compositions')
-  '@notrecode/drafts': typeof import('@notrecode/drafts')
   '@notrecode/mcp': typeof import('@notrecode/mcp')
   '@notrecode/observability': typeof import('@notrecode/observability')
-  '@notrecode/toolchain': typeof import('@notrecode/toolchain')
-  '@notrecode/web-app': typeof import('@notrecode/web-app')
-  '@notrecode/web-auth': typeof import('@notrecode/web-auth')
 }
 
 /** A plugin package the core may load: one key of the generated table. */
@@ -29,20 +17,8 @@ export type PluginPackageName = keyof PluginModules
 type PluginLoaders = { [Name in PluginPackageName]: () => Promise<PluginModules[Name]> }
 
 export const pluginLoaders: PluginLoaders = {
-  '@notrecode/artifacts': () => import('@notrecode/artifacts'),
-  '@notrecode/backlog': () => import('@notrecode/backlog'),
-  '@notrecode/backup': () => import('@notrecode/backup'),
-  '@notrecode/cache': () => import('@notrecode/cache'),
-  '@notrecode/chat-bridge': () => import('@notrecode/chat-bridge'),
-  '@notrecode/chat-discord': () => import('@notrecode/chat-discord'),
-  '@notrecode/chat-slack': () => import('@notrecode/chat-slack'),
-  '@notrecode/compositions': () => import('@notrecode/compositions'),
-  '@notrecode/drafts': () => import('@notrecode/drafts'),
   '@notrecode/mcp': () => import('@notrecode/mcp'),
   '@notrecode/observability': () => import('@notrecode/observability'),
-  '@notrecode/toolchain': () => import('@notrecode/toolchain'),
-  '@notrecode/web-app': () => import('@notrecode/web-app'),
-  '@notrecode/web-auth': () => import('@notrecode/web-auth'),
 }
 
 /** The packages `notre serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */

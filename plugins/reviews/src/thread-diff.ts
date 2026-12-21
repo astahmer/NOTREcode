@@ -68,8 +68,8 @@ export const reviewsThreadDiff = defineOperation({
 })
 
 /** One file's Viewed mark as stored: the version of its change it was set on. */
-export const ViewedMark = Schema.Struct({ path: Schema.String, hunkHash: Schema.String, viewed: Schema.Boolean })
-export type ViewedMark = typeof ViewedMark.Type
+const ViewedMark = Schema.Struct({ path: Schema.String, hunkHash: Schema.String, viewed: Schema.Boolean })
+type ViewedMark = typeof ViewedMark.Type
 
 export const reviewsMarkViewed = defineOperation({
   id: 'reviews.markViewed',

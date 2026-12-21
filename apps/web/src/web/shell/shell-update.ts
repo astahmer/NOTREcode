@@ -568,6 +568,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     recoverLoad: BuildSkew.recoverLoad,
     // The project the bubbles chose (views-and-projects VP21), read at each open: a view that opens on it takes it.
     scopedProject: () => (typeof document === 'undefined' ? undefined : (document.documentElement.getAttribute(scopedProjectAttribute) ?? undefined)),
+    // A strip's `+`: the launcher of views when a plugin offers one, else the new-thread page (read at each press).
+    newTab: () => {
+      const launcher = registry.kinds().find(kind => kind.newTab === true)
+      return launcher === undefined ? { kind: shellKinds.thread, params: { threadId: '' } } : { kind: launcher.id, params: {} }
+    },
   })
 
   /** Pins or unpins every thread panel `pins` names, without moving the focus (a list press keeps the caret in the list). */
@@ -1317,8 +1322,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       GotPanelsMessage: (message): ShellStep => {
         const drop = layout.helpers.droppedSource(model.panels, message.message)
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
-        // A strip's `+` is a new tab in that group: a plugin's launcher of views when one is on, else New thread.
-        if (message.message._tag === 'RequestedNewTab') return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
+        // A strip's `+` runs the `tab.new` command once the command catalog is here; before then the layout opens the new tab
+        // itself through `newTab`, so the first click does not wait on the palette's lazy chunk.
+        if (message.message._tag === 'RequestedNewTab' && options.shellActions.loaded() !== undefined)
+          return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
         if (message.message._tag === 'RequestedRailOrganize') {
           const closed = layout.layoutUpdate(model.panels, message.message)
           return runCommand(

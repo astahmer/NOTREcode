@@ -1,4 +1,4 @@
-import type { Migration } from '@notrecode/storage'
+import { type Migration, rewriteInBatches } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { lineHash } from './anchor.ts'
@@ -48,21 +48,29 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE annotation_drafts ADD COLUMN side TEXT NOT NULL DEFAULT 'new'`),
     ),
   },
-  {
-    // A line comment keeps the revision it was written on and its line's hash, so it is found again after a rewrite
-    // (slice 4 of the code viewer). The drafts already on a file's lines get the hash of the line they quote.
+  // A line comment keeps the revision it was written on and its line's hash, so it is found again after a rewrite
+  // (slice 4 of the code viewer). The drafts already on a file's lines get the hash of the line they quote.
+  rewriteInBatches({
     id: '004-annotation-anchor',
-    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    table: 'annotation_drafts',
+    prepare: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.gen(function* () {
         yield* sql`ALTER TABLE annotation_drafts ADD COLUMN revision TEXT NOT NULL DEFAULT ''`
         yield* sql`ALTER TABLE annotation_drafts ADD COLUMN line_hash TEXT NOT NULL DEFAULT ''`
-        const rows = yield* sql<{ readonly id: string; readonly text: string }>`SELECT id, text FROM annotation_drafts WHERE path <> ''`
+      }),
+    ),
+    rewrite: ({ after, upTo }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const rows = yield* sql<{
+          readonly id: string
+          readonly text: string
+        }>`SELECT id, text FROM annotation_drafts WHERE rowid > ${after} AND rowid <= ${upTo} AND path <> ''`
         yield* Effect.forEach(rows, row => sql`UPDATE annotation_drafts SET line_hash = ${lineHash(row.text)} WHERE id = ${row.id}`, {
           discard: true,
         })
       }),
-    ),
-  },
+  }),
 ]
 
 const DraftRow = Schema.Struct({

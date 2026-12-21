@@ -5,10 +5,13 @@ import {
   landingEntry,
   landingFleetSetup,
   landingHistory,
+  landingLanders,
   landingLog,
   landingQueue,
   landingReorder,
   landingRequeue,
+  landingStats,
+  landingWait,
 } from './contracts.ts'
 
 /**
@@ -70,6 +73,25 @@ const enqueueLines = {
   ],
 } as const
 
+const landerLine = '{name|pad:16} {state|pad:7}[[\t{seq}:{bookmark} lane {lane}]][[\t{never|map:true=never-lands}]]'
+
+const landersLines = {
+  _tag: 'Text',
+  lines: [{ each: '', lines: [landerLine], empty: 'no fleet landers are configured' }],
+} as const
+
+const statsLines = {
+  _tag: 'Text',
+  lines: ['{total} verdicts: {pushed} pushed, {refused} refused, {hostFailed} host-failed, {cancelled} cancelled[[\tmedian gate {medianGateText}]]'],
+} as const
+
+const waitLine = '{bookmark|default:-}\t{status}[[\tgate {verdict.gateText}]][[\t{verdict.firstRed|firstLine|brief:120}]]\texit {exitCode}'
+
+const waitLines = {
+  _tag: 'Text',
+  lines: [waitLine],
+} as const
+
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
@@ -78,6 +100,9 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingRequeue.id, cli: { positional: ['bookmark'] }, render: queueLines },
+  { _tag: 'Tool', operation: landingLanders.id, render: landersLines },
+  { _tag: 'Tool', operation: landingStats.id, render: statsLines },
+  { _tag: 'Tool', operation: landingWait.id, render: waitLines },
   {
     _tag: 'View',
     operation: landingFleetSetup.id,

@@ -74,6 +74,7 @@
     "@notrecode/multiplayer": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/observability": "workspace:*",
+    "@notrecode/paired-servers": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/plans": "workspace:*",
     "@notrecode/plugin-manager": "workspace:*",

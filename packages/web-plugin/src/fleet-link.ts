@@ -18,7 +18,7 @@ interface FleetModel {
 
 /**
  * The link of an open fleet thread, read through that machine's server link while the thread is open: a link drops and
- * comes back on its own, so `watch` re-reads it (the web-app plugin's own module, `@notrecode/web-app/fleet-link`).
+ * comes back on its own, so `watch` re-reads it (the web-app plugin's own module, `@notrecode/paired-servers/fleet-link`).
  */
 interface FleetLinksView {
   watch(threadId: string): Stream.Stream<FleetLink | null, never, KernelClient>

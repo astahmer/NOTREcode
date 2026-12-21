@@ -143,6 +143,39 @@ const catalogs = Effect.fn('features catalogs')(function* (repoRoot: string) {
   return [...found].sort()
 })
 
+/**
+ * The plugin each operation of the map belongs to: the one whose source defines its contract (`id: '<op>'`). A row
+ * names one namespace, and several plugins can define into it (members defines `threads.share`), so a row with more
+ * than one package in its Defined in cell is resolved by reading those packages' sources; any other operation, or one
+ * no source defines, stays with its row's plugin.
+ */
+const definingPlugins = Effect.fn('features defining plugins')(function* (options: {
+  readonly repoRoot: string
+  readonly rows: ReadonlyArray<{ readonly feature: string; readonly definedIn: ReadonlyArray<string>; readonly operations: ReadonlyArray<string> }>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const owners = new Map<string, string>()
+  for (const row of options.rows) {
+    const sources = new Array<{ readonly plugin: string; readonly text: string }>()
+    if (row.definedIn.length > 1)
+      for (const folder of row.definedIn) {
+        const plugin = /^plugins\/([^/]+)\/?$/.exec(folder)?.[1]
+        const src = path.join(options.repoRoot, folder, 'src')
+        if (plugin === undefined || !(yield* fs.exists(src))) continue
+        for (const file of yield* fs.readDirectory(src, { recursive: true }))
+          if (file.endsWith('.ts')) sources.push({ plugin, text: yield* fs.readFileString(path.join(src, file)) })
+      }
+    for (const operation of row.operations)
+      owners.set(
+        operation,
+        sources.find(source => source.text.includes(`id: '${operation}'`) || source.text.includes(`id: "${operation}"`))?.plugin ?? row.feature,
+      )
+  }
+
+  return owners
+})
+
 /** VISION.md's numbered lines: `section.number` → its status glyph and text, so a feature can cite one. */
 const visionLines = (text: string) => {
   const lines = new Map<string, { readonly status: string; readonly text: string }>()
@@ -602,17 +635,16 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
         broken(featuresFile.plugin, id, `${id} appears ${count} times in ${relative}`, 'Feature ids are unique per file: merge the two features or rename one.')
   }
 
+  const owners = yield* definingPlugins({ repoRoot: options.repoRoot, rows: map.rows })
   for (const catalog of decoded) {
-    const row = map.rows.find(each => each.feature === catalog.plugin)
-    if (row === undefined) continue
     const named = new Set(catalog.features.flatMap(feature => feature.operations))
-    const uncovered = row.operations.filter(operation => !named.has(operation))
+    const uncovered = [...owners].filter(([operation, plugin]) => plugin === catalog.plugin && !named.has(operation)).map(([operation]) => operation)
     if (uncovered.length > 0)
       findings.push({
         plugin: catalog.plugin,
         feature: '',
         kind: 'uncovered',
-        message: `${uncovered.length} operation(s) of the ${catalog.plugin} feature-map row belong to no feature: ${uncovered.join(' ')}`,
+        message: `${uncovered.length} operation(s) ${catalog.plugin} defines belong to no feature: ${uncovered.join(' ')}`,
         fix: "Name them in a feature's `operations`, or leave them to the row that owns them.",
       })
   }

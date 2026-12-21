@@ -280,13 +280,12 @@ catalogs:
       specifier: 2.9.1
       version: 2.9.1
     yumcss:
-      specifier: 0.2.2
-      version: 0.2.2
+      specifier: 0.2.3
+      version: 0.2.3
 
 patchedDependencies:
   '@effect/sql-sqlite-node@4.1.7': 600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7
   '@effect/ui': 85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619
-  yumcss@0.2.2: f9f75bde5898fcfab967f91f2f1655e4b8904f3ca6950c6b6fab25958c2abbe1
 
 importers:
 
@@ -512,6 +511,9 @@ importers:
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:../../plugins/paired-servers
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../../plugins/pairing
@@ -590,9 +592,6 @@ importers:
       '@notrecode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
-      '@notrecode/web-app':
-        specifier: workspace:*
-        version: link:../../plugins/web-app
       '@notrecode/web-auth':
         specifier: workspace:*
         version: link:../../plugins/web-auth
@@ -1021,6 +1020,9 @@ importers:
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:../../plugins/paired-servers
       '@notrecode/participants':
         specifier: workspace:*
         version: link:../../plugins/participants
@@ -1161,7 +1163,7 @@ importers:
         version: 4.1.7
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.2(patch_hash=f9f75bde5898fcfab967f91f2f1655e4b8904f3ca6950c6b6fab25958c2abbe1)(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/ui-devtools':
         specifier: 'catalog:'
@@ -1439,7 +1441,7 @@ importers:
     dependencies:
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.2(patch_hash=f9f75bde5898fcfab967f91f2f1655e4b8904f3ca6950c6b6fab25958c2abbe1)(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -1643,45 +1645,21 @@ importers:
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
-      '@notrecode/backlog':
-        specifier: workspace:*
-        version: link:../../plugins/backlog
-      '@notrecode/backup':
-        specifier: workspace:*
-        version: link:../../plugins/backup
       '@notrecode/cache':
         specifier: workspace:*
         version: link:../../plugins/cache
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../../plugins/chat-bridge
-      '@notrecode/chat-discord':
-        specifier: workspace:*
-        version: link:../../plugins/chat-discord
-      '@notrecode/chat-relay':
-        specifier: workspace:*
-        version: link:../chat-relay
-      '@notrecode/chat-slack':
-        specifier: workspace:*
-        version: link:../../plugins/chat-slack
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../plugins/comments
-      '@notrecode/compositions':
-        specifier: workspace:*
-        version: link:../../plugins/compositions
       '@notrecode/docklayout':
         specifier: workspace:*
         version: link:../../plugins/docklayout
-      '@notrecode/drafts':
-        specifier: workspace:*
-        version: link:../../plugins/drafts
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../plugins/events-bus
-      '@notrecode/external-hooks':
-        specifier: workspace:*
-        version: link:../../plugins/external-hooks
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -1727,9 +1705,6 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
-      '@notrecode/toolchain':
-        specifier: workspace:*
-        version: link:../../plugins/toolchain
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
@@ -1739,12 +1714,6 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
-      '@notrecode/web-app':
-        specifier: workspace:*
-        version: link:../../plugins/web-app
-      '@notrecode/web-auth':
-        specifier: workspace:*
-        version: link:../../plugins/web-auth
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -1779,6 +1748,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
+      '@notrecode/web-auth':
+        specifier: workspace:*
+        version: link:../../plugins/web-auth
 
   packages/runtime-contracts:
     dependencies:
@@ -3041,6 +3013,9 @@ importers:
 
   plugins/artifacts:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
@@ -3050,6 +3025,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3892,9 +3870,15 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@notrecode/chat-relay':
+        specifier: workspace:*
+        version: link:../../packages/chat-relay
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5121,7 +5105,41 @@ importers:
         version: 8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.2(patch_hash=f9f75bde5898fcfab967f91f2f1655e4b8904f3ca6950c6b6fab25958c2abbe1)(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+
+  plugins/doctor:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@notrecode/plugin-host':
+        specifier: workspace:*
+        version: link:../../packages/plugin-host
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/toolchain':
+        specifier: workspace:*
+        version: link:../toolchain
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
 
   plugins/drafts:
     dependencies:
@@ -5986,6 +6004,9 @@ importers:
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/host-monitor/test:
     devDependencies:
@@ -7052,6 +7073,117 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+
+  plugins/paired-servers:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@notrecode/ai-accounts':
+        specifier: workspace:*
+        version: link:../ai-accounts
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/host-open':
+        specifier: workspace:*
+        version: link:../host-open
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../members
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@notrecode/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@notrecode/presence':
+        specifier: workspace:*
+        version: link:../presence
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/paired-servers/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@notrecode/members':
+        specifier: workspace:*
+        version: link:../../members
+      '@notrecode/observability':
+        specifier: workspace:*
+        version: link:../../observability
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
 
   plugins/pairing:
     dependencies:
@@ -8373,7 +8505,7 @@ importers:
         version: 21.0.4
       yumcss:
         specifier: 'catalog:'
-        version: 0.2.2(patch_hash=f9f75bde5898fcfab967f91f2f1655e4b8904f3ca6950c6b6fab25958c2abbe1)(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.2.3(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/secret-sharing:
     dependencies:
@@ -9366,12 +9498,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:../paired-servers
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@notrecode/web-app':
-        specifier: workspace:*
-        version: link:../web-app
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9393,6 +9525,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:../../paired-servers
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -9405,9 +9540,6 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
-      '@notrecode/web-app':
-        specifier: workspace:*
-        version: link:../../web-app
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9977,6 +10109,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -10399,57 +10534,15 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
-      '@effect/ui-kit':
-        specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
-      '@notrecode/agent-loop':
-        specifier: workspace:*
-        version: link:../agent-loop
-      '@notrecode/ai-accounts':
-        specifier: workspace:*
-        version: link:../ai-accounts
-      '@notrecode/cli-plugin':
-        specifier: workspace:*
-        version: link:../../packages/cli-plugin
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/host-open':
-        specifier: workspace:*
-        version: link:../host-open
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/members':
-        specifier: workspace:*
-        version: link:../members
-      '@notrecode/models':
-        specifier: workspace:*
-        version: link:../models
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
-      '@notrecode/presence':
-        specifier: workspace:*
-        version: link:../presence
-      '@notrecode/runs':
-        specifier: workspace:*
-        version: link:../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../threads
-      '@notrecode/tools-core':
-        specifier: workspace:*
-        version: link:../tools-core
-      '@notrecode/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -10468,36 +10561,12 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/agent-loop':
-        specifier: workspace:*
-        version: link:../../agent-loop
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../../packages/kernel/test
-      '@notrecode/members':
-        specifier: workspace:*
-        version: link:../../members
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../../observability
-      '@notrecode/runs':
-        specifier: workspace:*
-        version: link:../../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../../threads
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
@@ -10528,6 +10597,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -16610,8 +16682,8 @@ packages:
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
 
-  yumcss@0.2.2:
-    resolution: {integrity: sha512-/dgiEVmJft1reSynrmsuTzrNpR5W2HDl/Sjtfb24uU0hHyUe85VTw3jdyrH0GO/45FKSwE+I6hsItHfGvZvP1Q==}
+  yumcss@0.2.3:
+    resolution: {integrity: sha512-HmtOznwjqnj2QJ4s7+UvOsJR/TShomb4rCFdbUq2L8bSv82h4d51aEdbyN+IX1qbOLD2LKISNm18iXBw4umM4w==}
     engines: {node: '>=22'}
     peerDependencies:
       astro: '>=5.0.0'
@@ -21730,7 +21802,7 @@ snapshots:
       cookie: 1.1.1
       youch-core: 0.3.3
 
-  yumcss@0.2.2(patch_hash=f9f75bde5898fcfab967f91f2f1655e4b8904f3ca6950c6b6fab25958c2abbe1)(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  yumcss@0.2.3(astro@7.3.1(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       csstype: 3.2.3
     optionalDependencies:

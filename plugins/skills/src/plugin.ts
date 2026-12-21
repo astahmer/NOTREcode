@@ -56,7 +56,7 @@ export interface SkillsOptions {
 }
 
 /** The pack name the shipped skills report. */
-export const bundledPack = 'notrecode-skills'
+const bundledPack = 'notrecode-skills'
 
 const failed = (message: string) => (error: { readonly message: string }) =>
   new SkillsStorageFailure({ message: `${message}: ${error.message}`, hint: 'Check the skill folder and the permissions of its directory, then retry.' })

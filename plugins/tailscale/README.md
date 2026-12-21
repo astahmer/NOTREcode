@@ -61,7 +61,7 @@ without reloading the plugin.
 
 ## Add a machine… suggestions (wraps `servers.suggest`)
 
-While web-app is loaded, the plugin wraps its `servers.suggest` and appends this tailnet's computers (macOS, Linux,
+While paired-servers is loaded, the plugin wraps its `servers.suggest` and appends this tailnet's computers (macOS, Linux,
 Windows, FreeBSD; phones and tablets left out) as `http://<dnsName>:<tailscale.notrePort>`, online first. A missing or
 logged-out Tailscale becomes one note carrying its fix, never a failure. No peer is probed: Test connection does that on
 pick. Proof: `test/suggest.test.ts`, `apps/web/test/add-machine-suggestions.system.test.ts`.

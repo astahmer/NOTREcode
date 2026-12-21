@@ -307,10 +307,10 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         open(railed, { threadId: 't2' }),
         [
           ShellMessage.GotPanelsMessage({
-            message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { threadId: 't2' }, to: { _tag: 'Dock', side: 'left', index: 0 } },
+            message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { threadId: 't2' } },
           }),
         ],
-        'another thread than the focused one gets its own, where the kind sits',
+        'another thread than the focused one gets its own, where the view declares: the rail tab of the kind never decides',
       )
       const pinned = Layouts.openPanel(layout, { kind: 'test.graph', params: { threadId: 't1' } })
       const pinnedId = Object.values(pinned.panels).find(panel => panel.kind === 'test.graph' && panel.params['threadId'] === 't1')?.id ?? ''

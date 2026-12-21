@@ -17,7 +17,7 @@ const read = Effect.fn('runs read')(function* <A>(id: string, input: Schema.Json
   )
 })
 
-/** The `web-app.servers` entry as `config.get` answers it: the value, or `null` when nothing sets the setting. */
+/** The `paired-servers.servers` entry as `config.get` answers it: the value, or `null` when nothing sets the setting. */
 const ServersSetting = Schema.Struct({
   settings: Schema.Array(Schema.Struct({ value: Schema.NullOr(Schema.Array(Schema.Struct({ name: Schema.String }))) })),
 })
@@ -29,7 +29,7 @@ const Workers = Schema.Array(Schema.Struct({ id: Schema.String, slots: Schema.In
  * The servers this installation pairs, by name: the setting holds each address and token reference, and a status
  * screen is not a credential store.
  */
-const servers = read('config.get', { key: 'web-app.servers' }, ServersSetting).pipe(
+const servers = read('config.get', { key: 'paired-servers.servers' }, ServersSetting).pipe(
   Effect.map(answer => (answer === null ? null : answer.settings.flatMap(setting => setting.value ?? []))),
 )
 

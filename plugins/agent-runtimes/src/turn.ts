@@ -62,6 +62,7 @@ import { callBound } from './call-bound.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
+import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
@@ -870,6 +871,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const attribution = (account: string | null) => (input.project === undefined ? accountOf(account) : { ...accountOf(account), project: input.project })
 
+    const throughGateway = gatewayCalls(deps.mcpGateway?.name)
     /**
      * Applies a CLI's events in stream order. `live` false replays lines an earlier server already applied (a re-attached
      * keeper): the turn's state is rebuilt, nothing is posted, published or recorded twice. `key` names the line under a
@@ -887,7 +889,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (!live) yield* Ref.set(spanTiming, { started: null, firstPartAt: null })
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-        for (const event of events) {
+        for (const event of events.map(throughGateway)) {
           if (event._tag === 'Session') {
             // A protocol may name its session on every line (opencode does): the marker records a change, not a line.
             const previous = yield* Ref.get(sessionId)
@@ -1319,6 +1321,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * writes a report file writes it beside the keeper's record (`withReportDir`), and a CLI that asks before a call runs
      * under it too: each answer is written to its stdin through the keeper.
      */
+    /** Where a warm turn starts in its session's lines (`warmStep`): what a drive resuming the run reads it from. */
+    const recordWarm = (at: {
+      readonly keeperId: string
+      readonly after: number
+      readonly uuids: ReadonlyArray<string>
+      readonly retry?: boolean | undefined
+    }) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids], retry: at.retry === true })
     /**
      * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
      * unbound turn, and only while the account seam still leases that very account (not refused, spent or disabled).
@@ -1368,7 +1377,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
-              onStart: (at: ExternalWarmTurn) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids] }),
+              onStart: recordWarm,
               adopt: adoptWarm,
             }
       return {
@@ -1395,7 +1404,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       if (input.wake !== undefined) {
         const keeper = yield* KeeperClient.find({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
         if (Option.isSome(keeper))
-          return Option.some(yield* resumedWarm(deps.keeperHome, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [] }, input.wake))
+          return Option.some(
+            yield* resumedWarm(deps.keeperHome, { keeperId: input.wake.keeperId, after: input.wake.after, uuids: [], retry: false }, input.wake),
+          )
         // The keeper is gone too: post what its spool still holds for this wake and settle quietly, never a failure for
         // a background notification.
         const spool = yield* KeeperClient.readSpool({ home: deps.keeperHome, runId: input.wake.keeperId }).pipe(withPlatform)
@@ -1494,6 +1505,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const read = new Set(Option.match(spool, { onNone: () => [], onSome: each => each.lines.flatMap(line => SessionLines.uuidsNamed(line.text)) }))
         const steered = ExternalThreadHistory.steeredFor(history, runId).filter(uuid => read.has(uuid))
         const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
+        // The CLI session the spool names: a turn whose keeper died unanswered resumes it, and never starts a fresh one.
+        const spooledSession = Option.match(spool, { onNone: () => [], onSome: each => each.lines })
+          .flatMap(line => line.text.split('\n'))
+          .flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => []))
+          .findLast(event => event._tag === 'Session')
         const result = yield* runExternalProcess(deps.spawner, {
           binary: deps.binary,
           extraArgs: deps.args,
@@ -1501,7 +1517,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           environment: {},
           protocol: deps.protocol,
           prompt,
-          sessionId: null,
+          sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
           model: runModel,
           exportDir: null,
           fullAccess,
@@ -1524,6 +1540,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               messages: wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
               ...limits,
               resume,
+              onStart: recordWarm,
               ...(wake === undefined
                 ? {}
                 : {

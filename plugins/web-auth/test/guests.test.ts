@@ -29,7 +29,9 @@ import {
 } from '../../threads/src/contracts.ts'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
-import { WebSessions, webAuthPlugin, webGuestLogin, webGuestRemove, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
+import { WebSessions } from '../src/resolver.ts'
+import { webAuthPlugin } from '../src/plugin.ts'
+import { webGuestLogin, webGuestRemove, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/contracts.ts'
 
 /**
  * A browser guest is `guest:<inviteId>:<n>`: the invite plugin shares the thread with the pattern

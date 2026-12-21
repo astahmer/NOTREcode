@@ -15,10 +15,10 @@ import type { SourceFile } from '@notrecode/workspace/vcs-source-contracts'
  * not know is kept as an invalid chip, so a typo shows instead of silently matching nothing.
  */
 
-export const filterKeys = ['status', 'lang', 'path', 'is', 'changed', 'generated'] as const
-export type FilterKey = (typeof filterKeys)[number]
+const filterKeys = ['status', 'lang', 'path', 'is', 'changed', 'generated'] as const
+type FilterKey = (typeof filterKeys)[number]
 
-export interface FilterToken {
+interface FilterToken {
   readonly key: FilterKey | 'text'
   readonly value: string
   readonly negated: boolean

@@ -1,5 +1,5 @@
 $ notre runs list
-RUN       STATE            KIND        THREAD    UPDATED
-<id>  waitingApproval  agent.turn  <id>  <time>
-<id>  completed        agent.turn  <id>  <time>
+RUN       STATE            KIND        THREAD    ACCOUNT  MODEL             UPDATED
+<id>  waitingApproval  agent.turn  <id>  -        scripted/default  <time>
+<id>  completed        agent.turn  <id>  -        scripted/default  <time>
 

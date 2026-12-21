@@ -7,7 +7,9 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { webAuthPlugin, WebSessions, webExtend, webLogin, webRedeem } from '../src/index.ts'
+import { webAuthPlugin } from '../src/plugin.ts'
+import { WebSessions } from '../src/resolver.ts'
+import { webExtend, webLogin, webRedeem } from '../src/contracts.ts'
 import { resolveWebAuthOptions, WebAuthOptions } from '../src/settings.ts'
 
 describe('web app session defaults', () => {

@@ -43,6 +43,7 @@ const rows: ReadonlyArray<{ readonly path: string; readonly expected: string }> 
   { path: 'apps/web/artifacts/scene-x-1280-dark.snap', expected: 'capture' },
   { path: 'docs/reference/commands.md', expected: 'merge' },
   { path: '.agents/skills/verify-notrecode/references/feature-map.md', expected: 'main-regen' },
+  { path: 'pnpm-lock.yaml', expected: 'lockfile' },
   { path: 'apps/web/test/copy-guard.test.ts', expected: 'unhandled' },
   { path: 'plugins/a/src/main.ts', expected: 'unhandled' },
 ]

@@ -8,6 +8,7 @@ import { expand } from './distributed-operations.ts'
  */
 const guest = [
   'runtime.info',
+  'serve.hot',
   'operations.contracts',
   'threads.get',
   'threads.list',

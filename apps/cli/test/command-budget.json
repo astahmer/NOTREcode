@@ -1025,7 +1025,11 @@
     "workspaces changes": "the fixture cannot answer the workspaces.changes operation (not registered in this boot)",
     "workspaces landing": "the fixture cannot answer the workspaces.landing operation (not registered in this boot)",
     "workspaces paths": "the fixture cannot answer the workspaces.paths operation (not registered in this boot)",
-    "workspaces revision": "the fixture cannot answer the workspaces.revision operation (not registered in this boot)"
+    "workspaces revision": "the fixture cannot answer the workspaces.revision operation (not registered in this boot)",
+    "delegation unresolved": "the fixture cannot answer threadId",
+    "memory history": "the fixture cannot answer the memory.history operation (not registered in this boot)",
+    "skills diff": "the fixture cannot answer name, commit",
+    "skills history": "the fixture cannot answer name"
   },
   "tolerant": {
     "installation updates": {

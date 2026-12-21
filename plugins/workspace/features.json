@@ -6,6 +6,13 @@
       "title": "One workspace per thread, beside the project",
       "summary": "Each thread gets its own JJ (or git) workspace beside the project on a branch from `main`, so parallel agents never edit the same checkout; the file and shell tools resolve inside it automatically, and a thread without one says so. Try `notre workspaces create <thread> --base main`, the Workspaces panel, or `/workspaces` in the TUI.",
       "surfaces": ["web", "tui", "cli", "agent"],
+      "evidence": {
+        "tui": {
+          "scenes": ["workspace-populated"],
+          "screenshots": ["plugins/workspace/artifacts/workspaces-02-rows-desktop.png", "plugins/workspace/artifacts/workspaces-02-rows-phone.png"],
+          "recordings": []
+        }
+      },
       "operations": ["workspaces.create", "workspaces.get", "workspaces.list"],
       "proof": [
         {
@@ -96,6 +103,13 @@
       "title": "See the workspace's revision and the patch it holds",
       "summary": "Status reports the working-copy state and every revision above the base, and the diff reads the thread's whole change as a git patch with a byte cap that cuts at a file boundary. The panel shows the patch under the rows; an empty one says nothing changed instead of drawing an empty block.",
       "surfaces": ["web", "tui", "agent"],
+      "evidence": {
+        "tui": {
+          "scenes": ["workspace-populated"],
+          "screenshots": ["plugins/workspace/artifacts/workspaces-02-rows-desktop.png", "plugins/workspace/artifacts/workspaces-02-rows-phone.png"],
+          "recordings": []
+        }
+      },
       "operations": ["workspaces.status", "workspaces.diff", "workspaces.revision"],
       "proof": [
         {
@@ -158,6 +172,13 @@
       "title": "Remove a workspace, refusing unintegrated work",
       "summary": "Removal needs an explicit confirm, refuses a workspace that still holds unintegrated changes unless forced, and deletes the folder and its record only once; the TUI arms it on the first `x` and runs it on the second. `notre workspaces remove <thread> --yes` does the same.",
       "surfaces": ["web", "tui", "agent"],
+      "evidence": {
+        "tui": {
+          "scenes": ["workspace-populated"],
+          "screenshots": ["plugins/workspace/artifacts/workspaces-02-rows-desktop.png", "plugins/workspace/artifacts/workspaces-02-rows-phone.png"],
+          "recordings": []
+        }
+      },
       "operations": ["workspaces.remove"],
       "proof": [
         {
@@ -292,7 +313,7 @@
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "web": {
-          "scenes": [],
+          "scenes": ["workspace-populated"],
           "screenshots": [
             "plugins/workspace/artifacts/vcs-history/desktop-01-rows.png",
             "plugins/workspace/artifacts/vcs-history/phone-01-rows.png",

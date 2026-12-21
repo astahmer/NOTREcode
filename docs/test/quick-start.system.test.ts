@@ -172,7 +172,11 @@ describe('the Start pages run', () => {
               // so a reader never takes the block for a clean one and the hint it promises is on the evidence too.
               if (block.exit !== 0) {
                 assert.isDefined(result.failure, `${page}:${String(block.line)}: \`${command}\` exits ${String(block.exit)} with a failure`)
-                recorded.push(`# exit ${String(block.exit)}`, `error: ${result.failure.message}`, `hint: ${result.failure.hint}`)
+                recorded.push(
+                  `# exit ${String(block.exit)}`,
+                  `error: ${normalize(result.failure.message, dirs)}`,
+                  `hint: ${normalize(result.failure.hint, dirs)}`,
+                )
               }
             }
           }

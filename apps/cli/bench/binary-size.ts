@@ -39,6 +39,7 @@ const offline = [
   '@notrecode/inbox',
   '@notrecode/processes',
   '@notrecode/terminal',
+  '@notrecode/paired-servers',
   '@notrecode/web-app',
   '@notrecode/web-auth',
   '@notrecode/ui-kit',

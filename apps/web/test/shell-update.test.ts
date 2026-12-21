@@ -1,3 +1,4 @@
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Component } from '@effect/ui'
 import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { Story } from '@effect/ui/testing'
@@ -337,7 +338,7 @@ describe('the thread list: a keystroke refines the entry it types into, a sort i
   it.effect('typing the search adds no entry, and a sort toggle adds one', () =>
     Effect.gen(function* () {
       fresh()
-      const list = yield* Story.make(ThreadListNoDeps, {})
+      const list = (yield* Story.make(ThreadListNoDeps, {})).emitted(IslandEvents.TitleChanged({ title: '' }))
       list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))

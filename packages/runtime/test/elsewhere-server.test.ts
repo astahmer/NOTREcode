@@ -130,7 +130,7 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
             {
               plugins: {
                 builtin: {
-                  'web-app': {
+                  'paired-servers': {
                     config: {
                       servers: [
                         { name: 'idle', url: peers.idle.url, token: 'secret:IDLE' },
@@ -161,7 +161,7 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
             {
               plugins: {
                 builtin: {
-                  'web-app': { config: { servers: [{ name: 'project-only', url: peers.projectOnly.url, token: 'secret:BUSY' }] } },
+                  'paired-servers': { config: { servers: [{ name: 'project-only', url: peers.projectOnly.url, token: 'secret:BUSY' }] } },
                 },
               },
             },

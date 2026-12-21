@@ -7,7 +7,9 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Option, Path, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { webAuthPlugin, WebSessions, webLogin, webRedeem } from '../src/index.ts'
+import { webAuthPlugin } from '../src/plugin.ts'
+import { WebSessions } from '../src/resolver.ts'
+import { webLogin, webRedeem } from '../src/contracts.ts'
 
 /**
  * A database that cannot answer (SQLITE_BUSY past the busy timeout on a loaded machine, a broken file) says nothing

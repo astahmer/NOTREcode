@@ -29,7 +29,7 @@ ls -la ~/.notrecode | head -3; pgrep -af 'notre.mjs serve' | head
 | Linux, DSH remote thread | a DSH agent thread running on that box       | how the Linux session ran: it needs neither the Mac's disk nor a tunnel, and hands back the report                                   |
 | Mac → Linux server       | Tailscale (`ssh` + `http://100.64.0.5:7397`) | both ends on the same commit; the server binds its tailnet address                                                                   |
 
-On Linux the checkout is git: `git -C ~/dev/maocode worktree add ~/qa-wt origin/main`, then the same
+On Linux the checkout is git: `git -C ~/dev/notrecode worktree add ~/qa-wt origin/main`, then the same
 `pnpm install --frozen-lockfile` and build. `/usr/bin/time` does not exist there; time a spawn in Python reading
 `/proc/<pid>/status` (`VmHWM` for peak RSS) and say so in the report.
 
@@ -57,7 +57,7 @@ kill <pid>                                   # the pid `notre serve` printed, pl
                                              # `server run` daemon it left behind
 rm -rf "$NOTRECODE_HOME" <scratch project>     # and the worktree: jj workspace forget <name>
 security delete-generic-password -s <the scratch home's service>   # `notre doctor` names it: `notrecode-<hash>`, never `notrecode`
-git -C ~/dev/maocode worktree remove --force ~/qa-wt # Linux side
+git -C ~/dev/notrecode worktree remove --force ~/qa-wt # Linux side
 ```
 
 Then confirm the live installation again: `notre status` on `~/.notrecode` unchanged, `pgrep -af 'notre.mjs serve'` still only

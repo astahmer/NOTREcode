@@ -131,16 +131,16 @@ export const delegationLineage = defineOperation({
 })
 
 /**
- * Starts ready backlog items up to a target of active agent turns, never past the host load gate or `max`: reads
- * active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting
- * nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an
- * automation asked.
+ * Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced
+ * ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then
+ * claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on
+ * unknown load or an empty queue. Runs only when the user or an automation asked.
  */
 export const delegationFill = defineOperation({
   id: 'delegation.fill',
   kind: 'mutation',
   description:
-    'Starts ready backlog items up to a target of active agent turns, never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an automation asked.',
+    'Starts ready backlog items made on this board up to a target of active agent turns, never imported or tracker-synced ones, and never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an automation asked.',
   input: Schema.Struct({
     target: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
       description: 'How many active agent turns the band keeps; fill starts the gap up to it.',

@@ -4,7 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { webOrigins } from '../src/contracts.ts'
-import { type WebAuthPluginOptions, webAuthPlugin } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin } from '../src/plugin.ts'
 
 /** What `web.origins` hands the pairing QR: only addresses another machine opens, never loopback, the safest first. */
 

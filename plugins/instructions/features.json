@@ -24,9 +24,9 @@
           "test": "a CLAUDE.md symlinked to AGENTS.md loads once"
         },
         {
-          "kind": "system",
-          "file": "apps/web/test/islands.system.test.ts",
-          "test": "draws the Skills, Memory, Instructions and Past sessions views on real data: import a skill, save and search a note, resolve AGENTS.md"
+          "kind": "scene",
+          "file": "plugins/instructions/test/instructions-ui.effect.test.ts",
+          "test": "scene: the documents are numbered in load order, each with its scope, why and size"
         },
         {
           "kind": "screenshot",

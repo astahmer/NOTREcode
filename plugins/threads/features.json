@@ -270,7 +270,7 @@
       "title": "Move a thread to another machine",
       "summary": "threads.export writes a versioned document with the thread and every message in seq order; threads.import requires asNew, gives every id a new value, keeps the source ids as importedFrom, preserves lineage and archived state, and refuses a newer incompatible version before writing anything.",
       "surfaces": ["cli", "agent"],
-      "operations": ["threads.export", "threads.import"],
+      "operations": ["threads.export", "threads.import", "threads.adopt"],
       "proof": [
         {
           "kind": "unit",
@@ -291,6 +291,11 @@
           "kind": "unit",
           "file": "plugins/threads/test/fork-export.test.ts",
           "test": "import keeps fork lineage and archived state, so a fork survives a move"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/fork-export.test.ts",
+          "test": "adopts an exported thread with the same thread id, message ids and seq; a thread already here is refused"
         },
         {
           "kind": "cli",
