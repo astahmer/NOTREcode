@@ -71,16 +71,17 @@ const Wrapped = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: 
 const decodeWrapped = Schema.decodeUnknownOption(Wrapped)
 /**
  * The owning plugin's own failure: a call between plugins hands its declared error back inside `OperationFailed`, whose
- * own message is empty, so a refusal read at the wrapper would lose the plugin's words and its `forbidden` (M56).
+ * own message is empty, so a refusal read at the wrapper would lose the plugin's words and its `forbidden` (M56). Read
+ * as a tagged error; none when it is not one.
  */
-const ownFailure = (error: unknown): unknown => Option.match(decodeWrapped(error), { onNone: () => error, onSome: wrapped => wrapped.error })
+const ownFailure = (error: unknown) => decodeTagged(Option.match(decodeWrapped(error), { onNone: () => error, onSome: wrapped => wrapped.error }))
 const messageOf = (error: unknown) =>
-  Option.match(decodeTagged(ownFailure(error)), {
+  Option.match(ownFailure(error), {
     onNone: () => (error instanceof Error && error.message !== '' ? error.message : 'unexpected answer'),
     onSome: value => (value.message !== undefined && value.message !== '' ? value.message : (value.reason ?? value._tag)),
   })
 const reasonOf = (error: unknown): MultiplayerFailure['reason'] =>
-  Option.match(decodeTagged(ownFailure(error)), {
+  Option.match(ownFailure(error), {
     onNone: () => 'failed',
     onSome: value => {
       if (value._tag === 'OperationDenied' || value.reason === 'forbidden') return 'forbidden'
