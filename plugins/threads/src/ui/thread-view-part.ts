@@ -72,6 +72,33 @@ import { onServerMachine } from '@notrecode/web-plugin/viewer'
 /** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
 const routeSetting = 'agent-loop.modelRoute'
 
+class ThreadRouteUnconfirmed extends Schema.TaggedError<ThreadRouteUnconfirmed>()('ThreadRouteUnconfirmed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+// A thread setting can reach disk before the client receives its acknowledgement.
+// Confirm the exact choice once, without replaying the write or the user's message.
+export class ThreadRouteSave {
+  static readonly beforeSend = Effect.fn('thread confirm route')(function* <R>(
+    route: ThreadModelRoute,
+    write: Effect.Effect<void, unknown, R>,
+    read: Effect.Effect<unknown, unknown, R>,
+  ) {
+    const saved = yield* write.pipe(Effect.timeoutOption('5 seconds'))
+    if (Option.isSome(saved)) return
+    const reply = yield* read.pipe(Effect.timeoutOption('5 seconds'))
+    const found = Option.flatMap(reply, Schema.decodeUnknownOption(ThreadModelRoute))
+    if (Option.isSome(found) && found.value.model === route.model && found.value.account === route.account && found.value.effort === route.effort) return
+    return yield* Effect.fail(
+      new ThreadRouteUnconfirmed({
+        message: 'Could not confirm the model, account and effort for this thread.',
+        hint: 'Check the selection and retry.',
+      }),
+    )
+  })
+}
+
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('@notrecode/threads/web/composer-component').then(module => module.Composer))
 const ComposerTray = Component.lazy('ComposerTray', () => import('@notrecode/threads/web/composer-tray-component').then(module => module.ComposerTray))
@@ -1391,8 +1418,15 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
           const attached =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
           const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
-          if (route !== null && keepRoute)
-            yield* pageSettings.of().setThread({ thread: threadId, key: routeSetting, value: route }).pipe(Effect.provideService(KernelClient, client))
+          if (route !== null && keepRoute) {
+            const settingsView = pageSettings.of()
+            const target = { thread: threadId, key: routeSetting }
+            yield* ThreadRouteSave.beforeSend(
+              route,
+              settingsView.setThread({ ...target, value: route }),
+              Effect.suspend(() => settingsView.thread(target)),
+            ).pipe(Effect.provideService(KernelClient, client))
+          }
           // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
           if (!messagePosted) {
             yield* client.invoke(
