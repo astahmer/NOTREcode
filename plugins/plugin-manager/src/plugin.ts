@@ -78,6 +78,7 @@ import {
 } from './contracts.ts'
 import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
+import { PersonalConfig } from './personal-config.ts'
 import { scaffold } from './create.ts'
 import { Marketplace } from './marketplace.ts'
 import { matchesMarketQuery } from './market-match.ts'
@@ -766,7 +767,7 @@ export const makePluginManagerPlugin = (options: {
       const recommended = Recommended.make({ catalog: catalogOf(false), manager })
       const contributions: ReadonlyArray<Contribution> = [
         contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
-        contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
+        contribute(pluginsInfo).impl({ name: 'manager', run: input => PersonalConfig.viewed(run(manager.info(input)), PersonalConfig.info) }),
         contribute(pluginsAnatomy).impl({ name: 'manager', run: input => run(manager.anatomy(input)) }),
         contribute(pluginsImpact).impl({ name: 'manager', run: input => run(manager.impact(input)) }),
         contribute(pluginsAsset).impl({
@@ -821,7 +822,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
         contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
         contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
-        contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
+        contribute(packsExport).impl({ name: 'manager', run: input => PersonalConfig.viewed(run(manager.packsExport(input)), PersonalConfig.pack) }),
         contribute(presetsList).impl({ name: 'manager', run: () => run(manager.presetsList) }),
         contribute(presetsPreview).impl({ name: 'manager', run: input => run(manager.presetsPreview(input)) }),
         contribute(presetsApply).impl({ name: 'manager', run: input => run(manager.presetsApply(input)) }),

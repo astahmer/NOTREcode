@@ -2,7 +2,7 @@ import { LiveConfig, PendingRestart, RuntimeConfig, TrustError, TrustInfo, Trust
 import { contribute } from '@notrecode/kernel/contribution'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ResolutionError } from '@notrecode/kernel/errors'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -32,6 +32,7 @@ import { soloAudience } from './solo-audience.ts'
 import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { PersonalFields } from '@notrecode/runtime-contracts/personal-fields'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -244,7 +245,21 @@ export const runtimePlugin = (
               })
             }),
         }),
-        contribute(configResolve).impl({ name: 'live', run: input => live.resolve(input) }),
+        // A per-person setting (`inbox.email`) resolves whole only for the owner: anyone else reads their own row of it, as
+        // `config.get` answers them (PR #82 review, must-fix 3: `config.resolve inbox.email` named every member's address).
+        contribute(configResolve).impl({
+          name: 'live',
+          run: input =>
+            Effect.flatMap(live.resolve(input), resolved =>
+              PersonalFields.covers(resolved.key)
+                ? Effect.gen(function* () {
+                    if (yield* callerRootedAtOwner) return resolved
+                    const me = (yield* CurrentInvocation).participant.id
+                    return { ...resolved, value: PersonalFields.value(resolved.key, resolved.value, me) }
+                  })
+                : Effect.succeed(resolved),
+            ),
+        }),
         contribute(operationsExplain).impl({
           name: 'runtime',
           run: request =>
