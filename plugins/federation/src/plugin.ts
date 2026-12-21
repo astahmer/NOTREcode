@@ -78,7 +78,7 @@ import {
 } from './peer-contracts.ts'
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
 import { peersThreadAct, peersThreadApprove, peersThreadManage, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
-import { remoteThreadContributions } from './remote-thread-routes.ts'
+import { remoteThreadRoutes } from './remote-thread-routes.ts'
 import { sharingContributions } from './sharing.ts'
 import {
   agentsRemoteDescribe,
@@ -239,6 +239,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       const path = yield* Path.Path
       const redactor = yield* makeRedactor(options.redaction)
       const deps: FederationDeps = { store, identity: self, client, random, redactor }
+      const threadRoutes = remoteThreadRoutes({ self, store, deps })
       /** Every peer request this installation makes, bounded so a wedged peer costs one deadline and not a session. */
       const peerTimeoutMs = options.peerTimeoutMs ?? peerTimeoutDefaultMs
       const now = Clock.currentTimeMillis
@@ -1428,8 +1429,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           // `runs.body` / `runs.kinds` exist only when the runs plugin is loaded; without it federation.spread reports that.
           contribution.operationId.startsWith('runs.') ? whenLoaded(contribution) : contribution,
         ),
-        // Runs, approvals, steering and agent events of a shared thread: only for the operations actually loaded here.
-        ...remoteThreadContributions({ self, store, deps }).map(whenLoaded),
+        // Runs, approvals, steering, agent events and the composer draft of a shared thread: only for the operations
+        // actually loaded here (the draft routes select by id).
+        ...threadRoutes.contributions.map(whenLoaded),
+        ...threadRoutes.drafts,
+        ...threadRoutes.presence,
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'federation', entries: federationExposures })].map(whenLoaded),
       ]

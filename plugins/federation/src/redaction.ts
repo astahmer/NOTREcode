@@ -143,6 +143,27 @@ export const walkStrings = (value: Json, text: (input: string) => string): Json 
   return value
 }
 
+/**
+ * `redacted` with the values at `paths` taken back from `raw`, for a field the receiver already holds verbatim and must
+ * compare exactly (a shared draft's text, which reached the host raw in its Yjs updates): redacting it again would hide
+ * nothing and only make two equal values differ. A path that does not exist in both is skipped.
+ */
+export const withVerbatim = (redacted: Json, raw: Json, paths: ReadonlyArray<ReadonlyArray<string>>): Json =>
+  paths.reduce<Json>((current, path) => restorePath(current, raw, path), redacted)
+
+/** A JSON object, as opposed to an array or a scalar: `Array.isArray` does not narrow a readonly array away. */
+const isJsonObject = (value: Json): value is { readonly [key: string]: Json } => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const restorePath = (redacted: Json, raw: Json, path: ReadonlyArray<string>): Json => {
+  const [key, ...rest] = path
+  if (key === undefined) return raw
+  if (!isJsonObject(redacted) || !isJsonObject(raw)) return redacted
+  const inner = redacted[key]
+  const source = raw[key]
+  if (inner === undefined || source === undefined) return redacted
+  return { ...redacted, [key]: restorePath(inner, source, rest) }
+}
+
 const identity: Redactor = { text: text => ({ text, redactions: 0, rules: [] }), json: value => value }
 
 /** Builds the redactor once at setup: env values are read then, so a rule cannot leak a value set later. */
