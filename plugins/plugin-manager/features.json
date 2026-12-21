@@ -153,6 +153,11 @@
           "test": "an unknown pack schema fails as a whole; a failed item puts back what the install already applied"
         },
         {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/personal-config.test.ts",
+          "test": "packs.install and packs.remove name the config they write with only the member’s own address, and every one to the owner (PR #82 review 2, point 4)"
+        },
+        {
           "kind": "cli",
           "recording": "plugins/plugin-manager/artifacts/packs-preview.txt"
         },

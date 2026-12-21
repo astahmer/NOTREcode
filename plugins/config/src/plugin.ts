@@ -42,6 +42,7 @@ import {
   profilesUpdate,
   profilesUse,
   ProfileRefused,
+  type ProfileWritten,
 } from './profile-contracts.ts'
 import { profileExposures } from './profile-exposures.ts'
 import { PersonalFields, type PersonalViewer } from './personal.ts'
@@ -148,6 +149,13 @@ const narrowedTo = Effect.gen(function* () {
 const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: PersonalViewer) => A) =>
   Effect.flatMap(narrowedTo, me => (me === null ? read : Effect.map(read, answer => narrow(answer, me))))
 
+/** A profile `profiles.create` or `profiles.update` wrote, as a non-owner may read it back: the document and its diff narrowed. */
+const profileWritten = (written: ProfileWritten, me: PersonalViewer): ProfileWritten => ({
+  ...written,
+  document: PersonalFields.profileDocument(written.document, me),
+  diff: written.diff.map(row => PersonalFields.profileDiff(row, me)),
+})
+
 /**
  * Settings as operations (`config.*`) over a `ConfigStore`. Reads what the runtime reads at boot, through the same
  * rules, so `config.get` names where every effective value came from.
@@ -249,10 +257,42 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               (answer, me) => ({ ...answer, settings: answer.settings.map(setting => PersonalFields.setting(setting, me)) }),
             ),
         }),
-        contribute(configSet).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.set(input)) }),
-        contribute(configUnset).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.unset(input)) }),
-        contribute(configUndo).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.undo(input)) }),
-        contribute(configRevert).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.revert(input)) }),
+        // A write answers with the whole setting before and after, so it narrows as a read does (PR #82 review 2, point 4).
+        contribute(configSet).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.set(input)),
+              PersonalFields.setResult,
+            ),
+        }),
+        contribute(configUnset).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.unset(input)),
+              PersonalFields.setResult,
+            ),
+        }),
+        contribute(configUndo).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.undo(input)),
+              (answer, me) => ({
+                ...PersonalFields.putBack(answer, answer.undone, me),
+                undone: answer.undone === null ? null : PersonalFields.setResult(answer.undone, me),
+              }),
+            ),
+        }),
+        contribute(configRevert).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.revert(input)),
+              (answer, me) => ({ ...PersonalFields.putBack(answer, answer.reverted, me), reverted: PersonalFields.setResult(answer.reverted, me) }),
+            ),
+        }),
         contribute(configHistory).impl({
           name: 'store',
           run: input =>
@@ -280,10 +320,40 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               (answer, me) => ({ ...answer, hits: answer.hits.map(hit => ({ ...hit, setting: PersonalFields.setting(hit.setting, me) })) }),
             ),
         }),
-        contribute(configExport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.export(input)) }),
-        contribute(configImport).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.import(input)) }),
-        contribute(configWrite).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.write(input)) }),
-        contribute(configLocation).impl({ name: 'store', run: input => Effect.flatMap(settingsOf, config => config.location(input)) }),
+        // The share string packs the narrowed settings: narrowing after it is packed would leave the rows in the share.
+        contribute(configExport).impl({
+          name: 'store',
+          run: input =>
+            Effect.flatMap(narrowedTo, me =>
+              Effect.flatMap(settingsOf, config =>
+                me === null ? config.export(input) : config.export(input, setting => PersonalFields.exported(setting, me)),
+              ),
+            ),
+        }),
+        contribute(configImport).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.import(input)),
+              (answer, me) => ({ ...answer, changes: answer.changes.map(change => PersonalFields.importChange(change, me)) }),
+            ),
+        }),
+        contribute(configWrite).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.write(input)),
+              (answer, me) => ({ ...answer, changes: answer.changes.map(change => PersonalFields.importChange(change, me)) }),
+            ),
+        }),
+        contribute(configLocation).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(settingsOf, config => config.location(input)),
+              (answer, me) => ({ ...answer, document: PersonalFields.scopeDocument(answer.document, me) }),
+            ),
+        }),
         contribute(configChanges).impl({
           name: 'pubsub',
           run: () =>
@@ -316,7 +386,14 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               (answer, me) => ({ ...answer, rows: answer.rows.map(row => PersonalFields.profileDiff(row, me)) }),
             ),
         }),
-        contribute(profilesCreate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.create(input)) }),
+        contribute(profilesCreate).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.create(input)),
+              profileWritten,
+            ),
+        }),
         contribute(profilesUse).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.use(input)) }),
         contribute(profilesExport).impl({
           name: 'store',
@@ -327,9 +404,24 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               ),
             ),
         }),
-        contribute(profilesImport).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.import(input)) }),
+        contribute(profilesImport).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.import(input)),
+              (answer, me) => ({ ...answer, diff: answer.diff.map(row => PersonalFields.profileDiff(row, me)) }),
+            ),
+        }),
         contribute(profilesRemove).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.remove(input)) }),
-        contribute(profilesUpdate).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.update(input)) }),
+        // The edited profile comes back whole, so it narrows as `profiles.get` does (PR #82 review 2, point 4).
+        contribute(profilesUpdate).impl({
+          name: 'store',
+          run: input =>
+            viewed(
+              Effect.flatMap(profiles, each => each.update(input)),
+              profileWritten,
+            ),
+        }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
         contributeUi({ plugin: 'config', entries: [profileSettingsSection, portableSettingsSection, historyPanel, fleetSwitchCommand] }),

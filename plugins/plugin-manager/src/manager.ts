@@ -944,9 +944,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     readonly known: Known
     readonly key: 'enabled' | 'config'
     readonly value: Schema.Json | undefined
+    /** The value as the change line names it; default the value itself. */
+    readonly shown?: Schema.Json | undefined
   }): Edit => ({
     file: options.file,
-    change: `plugins.${options.known.kind === 'builtin' ? 'builtin' : 'installed'}.${options.known.id}.${options.key} ${options.value === undefined ? 'removed' : `= ${JSON.stringify(options.value)}`}`,
+    change: `plugins.${options.known.kind === 'builtin' ? 'builtin' : 'installed'}.${options.known.id}.${options.key} ${options.value === undefined ? 'removed' : `= ${JSON.stringify(options.shown ?? options.value)}`}`,
     update: config =>
       Store.withPluginSetting({
         config,

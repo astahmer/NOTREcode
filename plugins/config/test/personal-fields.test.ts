@@ -8,9 +8,24 @@ import { distributionBuiltins, layerEnvSecrets, loadConfig, makeProjectTrust } f
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Scope } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { withConfigBuiltin } from '../src/builtin.ts'
-import { configDiff, configGet, configHistory, configSchema, configSearch, configSet } from '../src/contracts.ts'
-import { profilesDiff, profilesExport, profilesGet } from '../src/profile-contracts.ts'
+import {
+  configDiff,
+  configExport,
+  configGet,
+  configHistory,
+  configImport,
+  configLocation,
+  configRevert,
+  configSchema,
+  configSearch,
+  configSet,
+  configUndo,
+  configUnset,
+  configWrite,
+} from '../src/contracts.ts'
+import { profilesCreate, profilesDiff, profilesExport, profilesGet, profilesImport, profilesUpdate } from '../src/profile-contracts.ts'
 import { configPlugin } from '../src/plugin.ts'
+import { ConfigShare } from '../src/portable.ts'
 
 /** The fields of the `inbox.email` setting these tests read, as `config.get` answers them. */
 const decodeEmailSetting = Schema.decodeUnknownSync(Schema.Struct({ recipients: Schema.Json, from: Schema.Json }))
@@ -51,14 +66,12 @@ const beforeM51 = {
 }
 
 /** A remote member reaching the kernel through a server: a granted credential, never the owner's. */
-const asMember = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    withInvocation(human('josselin')),
-    Effect.provideService(
-      CallerGrant,
-      new Set(['config.get', 'config.search', 'config.diff', 'config.history', 'profiles.get', 'profiles.diff', 'profiles.export']),
-    ),
-  )
+const asMemberWith =
+  (grant: ReadonlyArray<string>) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(withInvocation(human('josselin')), Effect.provideService(CallerGrant, new Set(grant)))
+
+const asMember = asMemberWith(['config.get', 'config.search', 'config.diff', 'config.history', 'profiles.get', 'profiles.diff', 'profiles.export'])
 
 const asOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInvocation(human('owner')), Effect.provideService(CallerOwner, true))
 
@@ -150,6 +163,108 @@ describe('per-person settings (M51)', () => {
         assert.strictEqual(member.document.config?.plugins?.builtin?.inbox?.config !== undefined, true, 'the rest of the profile still reads')
         const exported = views[2]
         assert.isTrue(exported !== undefined && 'share' in exported)
+      }),
+    ),
+  )
+
+  live('profiles.update answers a member with their own address only, as profiles.get and profiles.diff do (PR #82 review 2, point 4)', () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const member = yield* asMemberWith(['profiles.update'])(kernel.invoke(profilesUpdate, { name: 'before', description: 'edited by a member' }))
+        const text = JSON.stringify(member)
+        for (const address of ['owner@profile.test', 'bob@profile.test', 'bob@imported.test', 'bob@elsewhere.test']) assert.notInclude(text, address)
+        assert.include(JSON.stringify(member.document), 'josselin@profile.test', 'their own address stays in the document')
+        assert.strictEqual(member.document.description, 'edited by a member', 'the edit is in the answer')
+
+        const owner = JSON.stringify(yield* asOwner(kernel.invoke(profilesUpdate, { name: 'before', description: 'edited by the owner' })))
+        assert.include(owner, 'owner@profile.test', 'the owner reads every address')
+        assert.include(owner, 'bob@profile.test')
+      }),
+    ),
+  )
+
+  live('every config and profile write or export answers a member with their own address only (PR #82 review 2, point 4)', () =>
+    withConfig(kernel =>
+      Effect.gen(function* () {
+        const others = ['owner@home.test', 'bob@home.test', 'bob@elsewhere.test', 'owner@profile.test', 'bob@profile.test', 'bob@imported.test']
+        const member = asMemberWith([
+          'config.set',
+          'config.unset',
+          'config.undo',
+          'config.revert',
+          'config.export',
+          'config.import',
+          'config.write',
+          'config.location',
+          'profiles.create',
+          'profiles.import',
+        ])
+        const answers: Array<readonly [string, unknown]> = []
+        const keep = (name: string, answer: unknown) => answers.push([name, answer])
+
+        // Their own row, written through the field path: the answer names the whole setting before and after.
+        keep(
+          'config.set',
+          yield* member(kernel.invoke(configSet, { key: 'inbox.email.recipients.josselin', value: 'josselin@new.test', scope: 'installation' })),
+        )
+        keep('config.undo', yield* member(kernel.invoke(configUndo, {})))
+        keep('config.unset', yield* member(kernel.invoke(configUnset, { key: 'inbox.email.recipients.josselin', scope: 'installation' })))
+        const history = yield* asOwner(kernel.invoke(configHistory, { key: 'inbox.email' }))
+        const bobs = history.find(row => row.via === 'set' && JSON.stringify(row.after).includes('bob@elsewhere.test'))
+        if (bobs !== undefined) keep('config.revert', yield* member(kernel.invoke(configRevert, { id: bobs.id })))
+        const exported = yield* member(kernel.invoke(configExport, { keys: ['inbox.email'] }))
+        keep('config.export', exported)
+        const share = exported.share
+        assert.isNotNull(share, 'a small export still has its share string')
+        keep('config.export share', share === null ? null : yield* ConfigShare.decode(share))
+        keep('config.location', yield* member(kernel.invoke(configLocation, { scope: 'installation' })))
+        const installation = yield* asOwner(kernel.invoke(configLocation, { scope: 'installation' }))
+        keep('config.write', yield* member(kernel.invoke(configWrite, { scope: 'installation', document: {}, dryRun: true })))
+        keep(
+          'config.import',
+          yield* member(
+            kernel.invoke(configImport, {
+              document: {
+                format: 'notrecode.config',
+                version: 1,
+                exportedAt: '2026-12-21T00:00:00.000Z',
+                selection: { plugins: null, keys: null },
+                settings: [{ key: 'inbox.email', scope: 'installation', value: { ...email, recipients: {} } }],
+                plugins: null,
+                secrets: [],
+              },
+            }),
+          ),
+        )
+        const before = yield* asOwner(kernel.invoke(profilesExport, { name: 'before' }))
+        keep('profiles.import', yield* member(kernel.invoke(profilesImport, { share: before.share, name: 'copied' })))
+        keep(
+          'profiles.create',
+          yield* member(kernel.invoke(profilesCreate, { name: 'mine', fromCurrent: true })).pipe(Effect.catch(error => Effect.succeed(error._tag))),
+        )
+
+        const leaks = answers.flatMap(([name, answer]) => {
+          const text = JSON.stringify(answer)
+          return others.filter(address => text.includes(address)).map(address => `${name}: ${address}`)
+        })
+        assert.deepStrictEqual(leaks, [], 'no answer hands a member another person’s address')
+        assert.deepStrictEqual(
+          answers.map(([name]) => name),
+          [
+            'config.set',
+            'config.undo',
+            'config.unset',
+            'config.revert',
+            'config.export',
+            'config.export share',
+            'config.location',
+            'config.write',
+            'config.import',
+            'profiles.import',
+            'profiles.create',
+          ],
+        )
+        assert.include(JSON.stringify(installation.document), 'bob@elsewhere.test', 'the owner reads the raw document whole')
       }),
     ),
   )

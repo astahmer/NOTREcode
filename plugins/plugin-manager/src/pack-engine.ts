@@ -92,6 +92,8 @@ export interface PackDeps<V extends PackView> {
     readonly known: Known
     readonly key: 'enabled' | 'config'
     readonly value: Schema.Json | undefined
+    /** The value as the change line names it, when the caller may not read all of it (`PersonalConfig.showing`). */
+    readonly shown?: Schema.Json | undefined
   }) => Edit
   readonly transact: (options: {
     readonly edits: ReadonlyArray<Edit>
@@ -771,7 +773,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           continue
         }
         pluginEdits.push(deps.settingEdit({ file, known: target, key: 'enabled', value: enabled }))
-        if (plugin.config !== undefined) pluginEdits.push(deps.settingEdit({ file, known: target, key: 'config', value: plugin.config }))
+        if (plugin.config !== undefined)
+          pluginEdits.push(
+            deps.settingEdit({ file, known: target, key: 'config', value: plugin.config, shown: yield* PersonalConfig.shown(plugin.id, plugin.config) }),
+          )
         // `previous` stays the pre-pack value across an update, so a removal before re-applying a preset still sees it.
         pluginRecords.push({
           kind: 'plugin',
@@ -1131,6 +1136,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const path = yield* Path.Path
       const view = yield* deps.collect
       const file = yield* deps.scopeFile(scope)
+      // The files a removal names show each config it writes back as the caller may read it (PR #82 review 2, point 4).
+      const show = yield* PersonalConfig.showing
       const strategy = strategyFor(options)
       // An option left to `restored` (the default, and what a preset's own file edit is not) writes the value the record
       // holds back. `patched` starts from the file as it was before the record was written, so only the option the pack
@@ -1194,10 +1201,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         // next to a `patched` one still keeps the keys the pack never set, unless the two touch the same option.
         const write = (key: 'enabled' | 'config', value: Schema.Json | undefined, restored: boolean) => {
           const section = known.kind === 'builtin' ? 'builtin' : 'installed'
-          const change = `plugins.${section}.${known.id}.${key} ${value === undefined ? 'removed' : `= ${JSON.stringify(value)}`}`
+          const shown = key === 'config' && value !== undefined ? show(known.id, value) : value
+          const change = `plugins.${section}.${known.id}.${key} ${shown === undefined ? 'removed' : `= ${JSON.stringify(shown)}`}`
           // A `restored` write re-imposes the whole file from the record: every key it does not name goes, which is what
           // restoring the value means. The file written from here on is that value, so a later `patched` write merges it.
-          if (snapshots === undefined) return edits.push(deps.settingEdit({ file, known, key, value }))
+          if (snapshots === undefined) return edits.push(deps.settingEdit({ file, known, key, value, shown }))
           if (restored) {
             const fromRecord: JsonObject = {}
             written.set(file, fromRecord)

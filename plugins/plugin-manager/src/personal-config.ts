@@ -48,11 +48,19 @@ const PlanViewer = Context.Reference<PersonalViewer | undefined>('@notrecode/plu
  * Only what is shown changes: the plan and its fingerprint still compare the pack's real config, so an org admin who
  * previews and then installs is not refused for a state they never changed.
  */
-const shown = (plugin: string, config: Schema.Json) =>
-  Effect.map(PlanViewer, me => (me === undefined ? config : PersonalFields.pluginConfig(plugin, config, me)))
+/** `shown` as a function, for a write described outside an effect: the viewer read once, each config narrowed alike. */
+const showing = Effect.map(
+  PlanViewer,
+  me =>
+    (plugin: string, config: Schema.Json): Schema.Json =>
+      me === undefined ? config : PersonalFields.pluginConfig(plugin, config, me),
+)
+
+const shown = (plugin: string, config: Schema.Json) => Effect.map(showing, show => show(plugin, config))
 
 /**
- * `plan` (a `packs.preview`, `packs.install` or `packs.update`) with its lines shown as its caller may read them.
+ * `plan` (a `packs.preview`, `packs.install`, `packs.update` or `packs.remove`) with its lines, and the config writes its
+ * files name (`plugins.builtin.inbox.config = …`, PR #82 review 2, point 4), shown as its caller may read them.
  * `packs.preview` is a `@default` read, and a plan line carries a pack's config: previewing a pack the owner saved
  * under `<home>/packs` named every member's address (PR #82 review, must-fix 3, a sibling read).
  */
@@ -70,4 +78,11 @@ const viewed = <A, E, R>(read: Effect.Effect<A, E, R>, narrow: (answer: A, me: P
     owner ? read : Effect.flatMap(CurrentInvocation, invocation => Effect.map(read, answer => narrow(answer, PersonalFields.viewerOf(invocation.participant)))),
   )
 
-export const PersonalConfig = { info, pack, summaries, shown, planned, viewed } as const
+/**
+ * The context the manager captures at setup, without the viewer a plan was shown to. A pack install or removal reloads
+ * the runtime inside `planned`, so the next generation's setup ran with the caller's viewer and every later call into
+ * that generation (the owner's, another member's) was shown that one person's rows (PR #82 review 2, point 4).
+ */
+const unviewed = <S>(context: Context.Context<S>) => Context.omit(PlanViewer)(context)
+
+export const PersonalConfig = { info, pack, summaries, shown, showing, planned, viewed, unviewed } as const
