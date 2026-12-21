@@ -2,7 +2,8 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect } from 'effect'
+import { Effect, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { StartedBy, type Thread, threadsArchive, threadsCreate, threadsList, threadsSearch } from '../src/contracts.ts'
 import { threadsCounts } from '../src/facts-contracts.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
@@ -192,4 +193,43 @@ describe('startedBy @me (multiplayer M77)', () => {
     assert.isFalse(StartedBy.keeps({ id: '@me', kind: 'human', installation: null }, ['@me']))
     assert.isTrue(StartedBy.keeps({ id: 'alice', kind: 'human', installation: null }, ['@me', { id: 'alice' }]))
   })
+})
+
+// The creator filter reads an index (M77 follow-up): a person's own threads out of thousands without a scan of each row's
+// JSON. The statements are the store's own, recorded as they run, so the index matches exactly what the clause reads.
+describe('startedBy reads the threads_by_creator index', () => {
+  it.effect('in the list page and in the counts, under either name the row goes by', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const sql = yield* SqlClient.SqlClient
+      yield* create(kernel, 'alice one', alice)
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes("'$.installation'")) statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      const startedBy = [{ id: 'alice' }]
+      yield* kernel.invoke(threadsList, { startedBy }).pipe(withInvocation(alice), Effect.provideService(Tracer.Tracer, recording))
+      yield* kernel.invoke(threadsCounts, { startedBy }).pipe(withInvocation(alice), Effect.provideService(Tracer.Tracer, recording))
+      assert.isAtLeast(statements.length, 3, 'the page, the counts and the placements')
+
+      for (const statement of statements) {
+        // The planner picks an index by the shape of the query, not the values bound: any will do.
+        const parameters = Array.from({ length: statement.split('?').length - 1 }, () => null)
+        const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, parameters)
+        const details = plan.map(step => step.detail)
+        assert.isTrue(
+          details.some(detail => detail.includes('USING INDEX threads_by_creator')),
+          `${statement}\n${details.join('\n')}`,
+        )
+      }
+    }).pipe(Effect.provide(database)),
+  )
 })

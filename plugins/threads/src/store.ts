@@ -184,6 +184,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Started by (multiplayer M77): the two expressions `startedByClause` compares, so a list, its search and its counts
+    // narrowed to a few creators read their rows instead of every thread's JSON.
+    id: '016-threads-by-creator',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX threads_by_creator ON threads (json_extract(created_by, '$.id'), json_extract(created_by, '$.installation'))`),
+    ),
+  },
 ]
 
 /**
