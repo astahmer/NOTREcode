@@ -100,6 +100,21 @@ export const notificationKinds = [
 export default definePlugin({ id: 'impostor', version: '1.0.0', setup: Effect.succeed([]) })
 `
 
+/** A file whose kind names its plugin as owner, but as a human: a person with that id would pass as its producer. */
+const ownedByHumanFile = `import { definePlugin } from '@notrecode/kernel/plugin'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { Effect, Schema } from 'effect'
+
+export const notificationKinds = [
+  {
+    kind: NotificationKinds.define({ id: 'alice.ping', title: 'Ping', version: 1, producer: 'alice', severity: 'blocking', payload: Schema.Struct({}) }),
+    owner: { id: 'alice', kind: 'human', installation: null },
+  },
+]
+
+export default definePlugin({ id: 'alice', version: '1.0.0', setup: Effect.succeed([]) })
+`
+
 const asLocal = withInvocation(human('local', { correlationId: 'plugin-file-kinds' }))
 
 /** The built-ins a notice needs end to end: the router, the center, and who the owner is. */
@@ -199,6 +214,29 @@ describe('the notification kinds a dropped-in plugin file declares (M65)', () =>
                 kinds.some(kind => kind.title === 'Pay here'),
                 'the impostor’s title never reaches Notification rules',
               )
+            }),
+          )
+        }),
+      ).pipe(Effect.provide(platform)),
+    60_000,
+  )
+
+  it.live(
+    'refuse a file whose kind is owned by anything but its own service',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* homeWith({ alice: ownedByHumanFile })
+          yield* session(
+            dirs,
+            Effect.gen(function* () {
+              const generation = yield* (yield* KernelService).generation
+              assert.isFalse(
+                generation.plugins.some(plugin => plugin.id === 'alice'),
+                'a kind a person named like the plugin could publish is refused',
+              )
+              const kinds = yield* kindsListed
+              assert.isFalse(kinds.some(kind => kind.id === 'alice.ping'))
             }),
           )
         }),

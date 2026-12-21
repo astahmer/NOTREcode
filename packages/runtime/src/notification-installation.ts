@@ -105,9 +105,11 @@ export const acceptPluginFileKinds = (request: {
   for (const entry of request.value as ReadonlyArray<unknown>) {
     if (!isDeclaredKind(entry)) return refuse('each entry is { kind: NotificationKinds.define(…), owner: { id, kind, installation: null } }')
     const { kind, owner } = entry
-    if (kind.producer !== request.plugin || owner.id !== request.plugin)
+    // The center lets whoever matches the owner's id and kind publish the kind: a human or agent owner would let a
+    // person (or an agent) named like the plugin publish it, so the owner is the plugin's own service, as for a built-in.
+    if (kind.producer !== request.plugin || owner.id !== request.plugin || owner.kind !== 'service')
       return refuse(
-        `${kind.id} names producer ${kind.producer} and owner ${owner.id}; a plugin file declares the kinds it publishes itself, as ${request.plugin}`,
+        `${kind.id} names producer ${kind.producer} and owner ${owner.kind}:${owner.id}; a plugin file declares the kinds it publishes itself, as service:${request.plugin}`,
       )
     if (!kind.id.startsWith(`${request.plugin}.`)) return refuse(`${kind.id} must start with "${request.plugin}.", the plugin's own id`)
     const builtin = taken.get(kind.id)
