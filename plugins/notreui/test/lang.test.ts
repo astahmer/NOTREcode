@@ -328,6 +328,17 @@ describe('state', () => {
     assert.deepStrictEqual(again.root, { _tag: 'Component', name: 'Text', args: ['7'] })
   })
 
+  it('starts an undeclared Stepper value at its minimum, so the reply sends what the card shows', () => {
+    const { program, start, press } = actionsOf('root = {go: Stepper("Seats", $n, 1, 8), send: reply("Seats: " + $n), opts: Stepper("Kids", $k, {min: 2}), free: Stepper("Any", $a)}')
+    const root = record(evaluateProgram(program, start).root)
+    assert.deepStrictEqual(component(root['go']).args[1], { _tag: 'Binding', name: 'n', scope: 'card', value: 1 })
+    assert.deepStrictEqual(component(root['opts']).args[1], { _tag: 'Binding', name: 'k', scope: 'card', value: 2 })
+    assert.deepStrictEqual(component(root['free']).args[1], { _tag: 'Binding', name: 'a', scope: 'card', value: null }, 'no minimum: left unset')
+    assert.deepStrictEqual(press(start, 'send').effects, [{ _tag: 'Reply', text: 'Seats: 1', mode: 'once' }])
+    const moved: ProgramState = { card: { vars: { n: 5 }, initials: {} }, shared: emptyScope }
+    assert.deepStrictEqual(press(moved, 'send').effects, [{ _tag: 'Reply', text: 'Seats: 5', mode: 'once' }], 'a value the person set is kept')
+  })
+
   it('lets the first card to declare a shared name win', () => {
     const thread: ProgramState = { card: emptyScope, shared: { vars: { who: 'Grace' }, initials: {} } }
     const { state, root } = evaluateProgram(parseProgram(source), thread)

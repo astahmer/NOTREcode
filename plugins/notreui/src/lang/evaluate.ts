@@ -332,7 +332,27 @@ export class Machine {
       if (x.k === 'shared') return { _tag: 'Binding', name: x.name, scope: 'shared', value: Machine.read(this.shared, x.name) }
       return ev(x)
     })
+    if (ast.name === 'Stepper') this.startStepper(args)
     return { _tag: 'Component', name: ast.name, args }
+  }
+
+  /**
+   * A `Stepper` bound to a name nothing set yet starts at its minimum: the card shows that number, so the state holds
+   * it as the name's initial value and a reply or a `reset()` reads the same number. Without a minimum it stays unset.
+   */
+  private startStepper(args: Array<Value>): void {
+    const binding = args[1]
+    if (!isBinding(binding) || binding.value !== null) return
+    const last = args.at(-1)
+    const positional = args[2] !== undefined && !isRecord(args[2]) ? args[2] : undefined
+    const raw = positional ?? (isRecord(last) ? last['min'] : undefined)
+    if (raw === undefined || raw === null || raw === '') return
+    const min = number(raw)
+    if (!Number.isFinite(min)) return
+    const scope = binding.scope === 'card' ? this.card : this.shared
+    if (Object.hasOwn(scope.vars, binding.name) || Object.hasOwn(scope.initials, binding.name)) return
+    scope.initials[binding.name] = min
+    args[1] = { ...binding, value: min }
   }
 
   private evalAst(ast: Ast, stack: ReadonlyArray<string>, line: number): Value {
