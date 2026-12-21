@@ -14,7 +14,7 @@ import {
   presenceWatch,
 } from '../../presence/src/contracts.ts'
 import { makePresencePlugin } from '../../presence/src/plugin.ts'
-import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant, identitiesEnsure } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { startAgentInstallation } from './agent-installation.ts'
@@ -127,6 +127,34 @@ describe('federation: people co-editing a shared thread see each other on its ho
           [],
           'his send stops it there',
         )
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    'a person B knows by its own id (a web sign-in), signing with the key B keeps for them, co-edits on A as well',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch', 'messages.send'])
+        // Sam signs in to B's web page as `sam`, not as a did: B signs his peer calls with the key it keeps under that name.
+        const key = yield* shared.b.kernel.invoke(identitiesEnsure, { name: 'sam' })
+        const sam = { id: 'sam', kind: 'human' as const }
+        const invitation = yield* shared.a.kernel
+          .invoke(capabilitiesGrant, {
+            resource: shared.resource,
+            grantee: key.did,
+            operations: ['messages.list', 'messages.watch', 'messages.send'],
+            ttlMs: 3_600_000,
+          })
+          .pipe(as(shared.alice))
+        yield* shared.b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'sam-tab' }).pipe(as(sam))
+        yield* shared.b.kernel.invoke(presenceTyping, { thread: shared.resource, typing: true }).pipe(as(sam))
+        const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.deepStrictEqual(watching(onHost), [key.did], "sam's lease is on A, under the key B signs his calls with")
+        const typing = yield* shared.b.kernel.invoke(presenceTyping, { thread: shared.resource, typing: false }).pipe(as(sam))
+        assert.strictEqual(typing.thread, shared.resource, 'his typing went to A too, answered under the resource id')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )

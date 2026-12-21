@@ -753,12 +753,18 @@ export const remoteThreadRoutes = (options: {
     }),
   ]
 
-  /** The caller holds a share of the thread that lets them write in it and follow it live; a lookup failure reads as no. */
+  /**
+   * The caller holds a share of the thread that lets them write in it and follow it live; a lookup failure reads as no.
+   * The share is held by the key the caller signs peer calls with, the one `PeerClient` resolves: their own did, or the
+   * key kept under their app-local id (a person signed in to the web page as `bob`), whose did is what the owner shared to.
+   */
   const coEditor = (resource: string): Effect.Effect<boolean, never, Kernel> =>
     Effect.gen(function* () {
       const invocation = yield* Effect.serviceOption(CurrentInvocation)
       if (Option.isNone(invocation) || invocation.value.participant.kind !== 'human') return false
-      const held = yield* store.heldCapability({ resource, grantee: invocation.value.participant.id }).pipe(Effect.orElseSucceed(() => undefined))
+      const signer = yield* PeerClient.resolveSigner(deps, invocation.value.participant).pipe(Effect.orElseSucceed(() => undefined))
+      if (signer === undefined) return false
+      const held = yield* store.heldCapability({ resource, grantee: signer.key.did }).pipe(Effect.orElseSucceed(() => undefined))
       return held !== undefined && coEditingOperations.every(operation => held.capability.operations.includes(operation))
     })
 
