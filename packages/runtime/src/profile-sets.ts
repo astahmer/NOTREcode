@@ -1,3 +1,4 @@
+import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 
 /**
@@ -14,15 +15,25 @@ import type { BuiltinPlugin } from './builtins.ts'
 export const teamBuiltins = ['web-auth', 'members', 'invites', 'comments', 'presence', 'multiplayer'] as const
 
 /**
- * Each sharing mode's plugin set, declared here once (multiplayer M55, D136): `team` is what the team profile turns on,
- * `solo` what a solo home leaves off, every built-in the catalog flags `people` (D95). Sign-in (`web-auth`) and agent mail
- * serve one person too, so they are in neither (D137). The team profile document, `sharing.status`, Settings and the
- * solo boot-closure test all read these lists, so what a switch changes and what the screen says it changes are one list.
+ * Each sharing mode's plugin set, declared here once (multiplayer M55, D136): `team` is what the team profile turns on
+ * that a fresh solo home does not already load, `solo` what a solo home leaves off, every built-in the catalog flags
+ * `people` (D95). Sign-in (`web-auth`) and agent mail serve one person too, so they are in neither (D137): the team
+ * profile still names sign-in, for a distribution that ships it off, but where it is on by default listing it under
+ * "turns on" would promise a change a solo home never sees. `sharing.status`, Settings, the terminal's /sharing screen and
+ * the solo boot-closure test all read these lists, so what a switch changes and what the screen says it changes are one
+ * list.
  *
  * A switch the person wrote themselves always wins over a set: a profile lays its set under the installation file and
  * the way back to solo removes only what the profile added, never the person's own `enabled`.
  */
-export const profileSets = (catalog: ReadonlyArray<Pick<BuiltinPlugin, 'id' | 'people'>>) => ({
-  solo: catalog.filter(entry => entry.people === true).map(entry => entry.id),
-  team: [...teamBuiltins] as ReadonlyArray<string>,
-})
+export const profileSets = (catalog: ReadonlyArray<Pick<BuiltinPlugin, 'id' | 'people' | 'enabledByDefault' | 'enabledWhen'>>) => {
+  /** Whether a fresh solo home (no switch written, `sharing` off) already loads the entry: then team turns nothing on. */
+  const soloLoads = (id: string) => {
+    const entry = catalog.find(each => each.id === id)
+    return entry !== undefined && isBuiltinEnabled(entry, { plugins: { builtin: {} }, sharing: false })
+  }
+  return {
+    solo: catalog.filter(entry => entry.people === true).map(entry => entry.id),
+    team: teamBuiltins.filter(id => !soloLoads(id)) as ReadonlyArray<string>,
+  }
+}

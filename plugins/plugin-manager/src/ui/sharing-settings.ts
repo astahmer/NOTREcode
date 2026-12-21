@@ -225,7 +225,7 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
               h.p
                 .class(settingsNote)
                 .children(
-                  'Nothing is shared until you invite someone. For a team, the team profile also turns on sign-in, presence and multiplayer. Switch back to solo here while nothing is shared.',
+                  'Nothing is shared until you invite someone. For a team, the team profile also turns on presence and multiplayer. Switch back to solo here while nothing is shared.',
                 ),
               h.div.class(classes(styles.actions, phoneTargets)).children(
                 Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: SharingSettingsMessage.ClickedStart() })

@@ -170,7 +170,7 @@ describe('Settings › Sharing', () => {
         {
           profile: 'team',
           plugins: [
-            { id: 'web-auth', name: 'Web sign-in' },
+            { id: 'multiplayer', name: 'Multiplayer' },
             { id: 'presence', name: 'Presence', yours: 'off' },
           ],
         },
@@ -186,8 +186,8 @@ describe('Settings › Sharing', () => {
         .toHaveText('Team turns on')
         .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-yours', 'off')))
         .toHaveText('Presence, stays off: you switched it off')
-        .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-plugin', 'web-auth')))
-        .toHaveText('Web sign-in')
+        .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-plugin', 'multiplayer')))
+        .toHaveText('Multiplayer')
     }),
   )
 

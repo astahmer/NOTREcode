@@ -496,7 +496,7 @@ export const sharingStart = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds sign-in, presence and multiplayer. Writes nothing that is already set. Runs only when the user asked.',
+    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. `team` also makes the `team` profile the installation default, which adds presence and multiplayer. Writes nothing that is already set. Runs only when the user asked.',
   input: Schema.Struct({
     team: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Share with a team: the `team` profile (sign-in, members, invitations, comments, presence, multiplayer) becomes the installation default.',

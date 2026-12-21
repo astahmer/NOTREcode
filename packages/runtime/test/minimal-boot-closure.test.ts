@@ -74,6 +74,8 @@ describe('a solo boot evaluates no people module', () => {
         const closure = yield* bootClosure(solo)
         const sets = profileSets(yield* distributionBuiltins())
         for (const id of sets.solo) assert.notInclude(closure.builtins, id, `solo leaves ${id} off`)
+        // What the team set says it turns on is news to a solo home: nothing a solo boot already loads (M55 review).
+        for (const id of sets.team) assert.notInclude(closure.builtins, id, `team lists ${id}, which solo already loads`)
         // D137: sign-in and agent mail serve one person too, so they stay in the solo set; loading them reaches no people code.
         assert.includeMembers([...closure.builtins], ['web-auth', 'agent-mail'])
         assert.deepStrictEqual(peopleCode(closure.loaded), [], 'a solo boot evaluated people code')

@@ -301,10 +301,10 @@ describe('sharing: the team profile and back to solo', () => {
               ['members', 'invites', 'comments', 'presence', 'multiplayer', 'share-links', 'team'],
             )
             assert.strictEqual(team?.profile, 'team')
+            // Sign-in already loads on a solo home (D137), so the team set lists only what it adds to one.
             assert.deepStrictEqual(
               (team?.plugins ?? []).map(each => [each.id, each.yours ?? null]),
               [
-                ['web-auth', null],
                 ['members', null],
                 ['invites', null],
                 ['comments', null],
