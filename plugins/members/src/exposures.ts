@@ -22,9 +22,12 @@ import {
   orgsRulesList,
   orgsRulesRemove,
   orgsRulesSet,
+  orgsTeamsForget,
+  orgsTeamsRecord,
   threadsAccess,
   threadsApprovalsSet,
   threadsKeepPrivate,
+  threadsManagers,
   threadsShare,
   threadsUnshare,
 } from './contracts.ts'
@@ -300,6 +303,24 @@ export const exposures = exposeTools({
       operation: threadsKeepPrivate.id,
       cli: { positional: ['thread'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{thread} is private; project rules will not share it again', ...access.slice(2)] },
+    },
+    // Plugin seams, never a tool: a person or an agent that could call them would add or drop an organization's
+    // members by hand, past the team's signed roster, or list who manages a thread they may not see (PR #82 review,
+    // must-fix 4: they had no entry at all, so nothing said they stay off every channel).
+    {
+      _tag: 'Internal',
+      operation: orgsTeamsRecord.id,
+      reason: "plugin seam: the team plugin records a team it created, joined or listed as an organization that follows the team's signed roster",
+    },
+    {
+      _tag: 'Internal',
+      operation: orgsTeamsForget.id,
+      reason: 'plugin seam: the team plugin removes the organization of a team this installation left or ended',
+    },
+    {
+      _tag: 'Internal',
+      operation: threadsManagers.id,
+      reason: "plugin seam: the invites plugin raises a phone's request to join a thread to whoever manages it; the list names people the caller may not see",
     },
   ],
 })
