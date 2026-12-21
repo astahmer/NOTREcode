@@ -67,6 +67,31 @@
           "kind": "screenshot",
           "desktop": "plugins/members/artifacts/settings-walk-desktop-01-sections.webp",
           "phone": "plugins/members/artifacts/settings-walk-phone-03-sections.webp"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: an admin creates a custom role and it joins the table"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: the form says what `orgs.roles.set` would refuse before anything is sent"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: Delete removes a role nobody holds; a held one says who must change first"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: someone who is not an owner or admin, or a team, gets the table without the editor"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/settings-walk-desktop-03-role-edited.webp",
+          "phone": "plugins/members/artifacts/settings-walk-phone-05-role-form.webp"
         }
       ]
     },
