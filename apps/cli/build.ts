@@ -18,6 +18,7 @@ import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.t
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
 import { publishDist } from './dist-swap.ts'
+import { isolationChildPlugin, packEmbeddedChild } from './isolation-child.ts'
 import { contributedLoaders } from './src/contributed-loaders.gen.ts'
 import { readUiFolders, uiAssetsPlugin } from './ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from './web-assets.ts'
@@ -139,6 +140,33 @@ const buildCli = Effect.fn('cli build')(function* () {
   const distributionEntries = (yield* readDistributionEntries()).filter(file => keep === undefined || keep.has(file.package))
   yield* Console.log(`plugin index\t${distributionEntries.length} built-in entry packages`)
 
+  // The isolated plugin child a binary carries (M73): self-contained, since a home has no `node_modules` for its imports,
+  // built before the bundle so the bundle can embed it, and dropped from the stage once packed. Only a binary needs it:
+  // the Node bundle runs `dist/isolation/` (below), so `--no-binaries` leaves the placeholder `null`.
+  const embeddedChild = binaries
+    ? yield* Effect.gen(function* () {
+        const directory = path.join(stage, '.isolation-embedded')
+        yield* Effect.promise(() =>
+          build({
+            input: {
+              'isolate-runner': path.join(repo, 'packages/plugin-host/src/isolation/isolate-runner.ts'),
+              'plugin-api': path.join(repo, 'packages/runtime/src/plugin-api-child.ts'),
+            },
+            platform: 'node',
+            external: bundleExternals,
+            logLevel: 'warn',
+            output: { dir: directory, entryFileNames: '[name].mjs', chunkFileNames: 'chunks/[name]-[hash].mjs', format: 'esm', minify: true },
+          }),
+        )
+        const packed = yield* packEmbeddedChild(directory)
+        yield* fs.remove(directory, { recursive: true })
+
+        return packed
+      })
+    : undefined
+  if (embeddedChild !== undefined)
+    yield* Console.log(`isolation child\t${embeddedChild.files} files\t${(embeddedChild.bytes / 1024).toFixed(0)} KiB gz\tembedded ${embeddedChild.id}`)
+
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
   const commandResolutions = PluginIndexBuild.resolutions()
   const output = yield* Effect.promise(() =>
@@ -155,6 +183,7 @@ const buildCli = Effect.fn('cli build')(function* () {
         distributionEntriesPlugin(distributionEntries),
         ...(webAssets === undefined ? [] : [webAssetsPlugin(webAssets)]),
         ...(uiAssets.count === 0 ? [] : [uiAssetsPlugin(uiAssets)]),
+        ...(embeddedChild === undefined ? [] : [isolationChildPlugin(embeddedChild)]),
       ],
       logLevel: 'warn',
       output: { dir: stage, entryFileNames: 'notre.mjs', format: 'esm', minify: cliMinify, codeSplitting: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },

@@ -1,6 +1,6 @@
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
-import type { ModuleLoader } from '@notrecode/plugin-host'
+import type { CallAs, ModuleLoader } from '@notrecode/plugin-host'
 import { Host } from '@notrecode/host'
 import { Duration, Effect, Exit, FileSystem, Option, Path, Schema, Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -116,7 +116,7 @@ export const makeLanguageHost = Effect.fn('language host make')(function* (optio
    * the generation closes (a process is stopped, a WASM or Lua VM released), so a reload never waits on the old one and
    * a retired generation's memory goes with it. The hello's operations become typed operations of this plugin.
    */
-  const plugin = (spec: LanguagePluginSpec, known: ReadonlyArray<AnyOperation> = []): Plugin => {
+  const plugin = (spec: LanguagePluginSpec, known: ReadonlyArray<AnyOperation> = [], callAs?: CallAs): Plugin => {
     let operations = known
     const start = Effect.gen(function* () {
       const started = yield* startOf(spec)
@@ -126,7 +126,7 @@ export const makeLanguageHost = Effect.fn('language host make')(function* (optio
       const own = yield* Bind.operations(spec.id, hello.operations)
 
       operations = own
-      return Bind.contributions({ hello, own, transport: started.transport, grant: spec.grant, callTimeout })
+      return Bind.contributions({ hello, own, transport: started.transport, grant: spec.grant, callTimeout, callAs })
     })
     const setup = Effect.gen(function* () {
       const scope = yield* Scope.make()
@@ -156,7 +156,7 @@ export const makeLanguageHost = Effect.fn('language host make')(function* (optio
         const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
         const grant = { ...spec.grant, read: yield* Effect.forEach(spec.grant.read, real), write: yield* Effect.forEach(spec.grant.write, real) }
 
-        return plugin({ id: spec.id, version: spec.version, kind: spec.kind, root, entry: spec.entry, grant })
+        return plugin({ id: spec.id, version: spec.version, kind: spec.kind, root, entry: spec.entry, grant }, [], request.callAs)
       }).pipe(Effect.mapError(error => ({ reason: `the polyglot export is invalid: ${error.message}; reinstall the plugin` }))),
   }
 

@@ -14,7 +14,7 @@ import { claimProcessName, titleProcess } from '@notrecode/host'
 import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
 import { OperationDenied, ApprovalRequired, InvalidInput, PlanDrift, ResolutionError, WireError } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
-import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { Cause, Context, Deferred, Effect, Exit, FiberMap, Match, Option, Queue, Redacted, Schema, Scope, Stdio, Stream } from 'effect'
 import { Codec } from './codec.ts'
@@ -159,6 +159,32 @@ const main = Effect.gen(function* () {
     return Effect.die(new BridgeFault({ reason: exit.message }))
   }
 
+  /**
+   * Another plugin's operation, as far as this plugin may call it: the host answers whether it serves it to this plugin's
+   * grant (`Lookup`), and the definition is JSON in and out, since the child never has the other plugin's Schemas. A
+   * caller that holds the real definition (`NotificationKinds.publish` holds `notifyPublish`) invokes with that one.
+   */
+  const foreignOperation = (run: number, operationId: string): Effect.Effect<AnyOperation, ResolutionError> =>
+    Effect.flatMap(ask(run, { _tag: 'Lookup', operationId }), exit => {
+      const kind = exit._tag === 'Success' && typeof exit.value === 'object' && exit.value !== null && 'kind' in exit.value ? exit.value.kind : undefined
+      if (kind === 'query' || kind === 'mutation' || kind === 'stream' || kind === 'subscription') {
+        // SAFETY: the kind is one of the four checked above, and the Json schemas accept any value the wire carries; the
+        // host decodes the input and output against the real definition, so this one only names the operation for the call.
+        const named = defineOperation({ id: operationId, kind, input: Schema.Json, output: Schema.Json, error: Schema.Json }) as AnyOperation
+
+        return Effect.succeed(named)
+      }
+      return Effect.fail(
+        new ResolutionError({
+          operationId,
+          kind: 'UnknownOperation',
+          involved: [pluginId],
+          message: `${pluginId} runs isolated, and the host serves it no ${operationId}`,
+          hint: `Grant ${pluginId} the operation (notre plugins enable ${pluginId} --grant operation:${operationId}) and load the plugin that provides it.`,
+        }),
+      )
+    })
+
   const kernelFor = (run: number): KernelShape => ({
     invoke: (operation, input) =>
       Effect.gen(function* () {
@@ -186,16 +212,7 @@ const main = Effect.gen(function* () {
     operation: operationId =>
       Option.match(Option.fromNullishOr(definitions.get(operationId)), {
         onSome: Effect.succeed,
-        onNone: () =>
-          Effect.fail(
-            new ResolutionError({
-              operationId,
-              kind: 'UnknownOperation',
-              involved: [pluginId],
-              message: `${pluginId} runs isolated and only knows its own operations`,
-              hint: 'Invoke the operation instead; the host checks it against the plugin grant.',
-            }),
-          ),
+        onNone: () => foreignOperation(run, operationId),
       }),
     generation: unsupported('Kernel.generation'),
     generations: Stream.unwrap(unsupported('Kernel.generations')),

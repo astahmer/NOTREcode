@@ -29,12 +29,12 @@ import { importClosure } from './closure.ts'
 import { watchTree } from './watch-tree.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
 import { type ModuleGraph, makeModuleGraph, type PluginModuleLike } from './module-graph.ts'
-import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
+import { type BridgedCall, type CallAs, type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
+import { childFilesFor, isolationNode } from './isolation/child-files.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
 import { type ClosureOf, type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
 import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
-import { findNearbyFile } from './bundle-files.ts'
 
 export interface PluginHostOptions {
   readonly kernel: KernelShape
@@ -101,6 +101,18 @@ export interface PluginDeclarations {
   readonly accept: (request: { readonly key: string; readonly plugin: string; readonly value: unknown }) => Effect.Effect<unknown, { readonly reason: string }>
   /** The accepted declarations of every plugin the next generation serves, in load order. */
   readonly compose: (declared: ReadonlyArray<unknown>) => Effect.Effect<void>
+  /**
+   * Whose call each kernel call of an isolated plugin is, read against what `accept` kept for it (M73): a call that only
+   * the plugin's own service may make (publishing the kinds it declared) runs as that service, never as its caller.
+   * Absent, or answering `AsCaller`, the call is its caller's, as every call was before.
+   */
+  readonly bridged?: (request: {
+    readonly plugin: string
+    /** What `accept` returned for this plugin's file; `undefined` when it exports nothing. */
+    readonly declared: unknown
+    readonly operationId: string
+    readonly input: Schema.Json
+  }) => BridgedCall
 }
 
 /** Turns the data a plugin file exports under `export` into a plugin; see `PluginHostOptions.loaders`. */
@@ -114,14 +126,28 @@ export interface ModuleLoader {
     /** Content hash of the file; a loader may use it to stamp what it builds. */
     readonly hash: string
     readonly value: unknown
+    /**
+     * Whose call each kernel call of the plugin it builds is (`PluginDeclarations.bridged`): a loader whose plugin runs
+     * outside this process asks it before each call, and runs an `AsPlugin` one with `asPluginService`. Absent, every
+     * call is its caller's.
+     */
+    readonly callAs?: CallAs
   }) => Effect.Effect<Plugin<unknown>, { readonly reason: string }>
 }
 
 export interface IsolationOptions {
-  /** Node binary for isolated plugins. Default: the one running the host. */
+  /** Node binary for isolated plugins. Default: the one running the host, or the `node` on `PATH` in a compiled binary. */
   readonly nodePath?: string
-  /** What every isolated child may read to import notrecode and Effect. Default: the installation root holding `effect`. */
+  /**
+   * What every isolated child may read to import notrecode and Effect. Default: the installation root holding `effect`,
+   * or the directory a compiled binary writes its child to.
+   */
   readonly runtimeRoots?: ReadonlyArray<string>
+  /**
+   * Where a compiled binary writes the isolated child it carries (M73), since a `node` child cannot read the binary's
+   * embedded files: the installation's data directory. Absent, a binary cannot start an isolated plugin.
+   */
+  readonly childDirectory?: string
   /** Default 30 seconds per phase call. */
   readonly callTimeout?: Duration.Input
   /** How long the child may take to import and set up. Default 15 seconds. */
@@ -283,6 +309,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     })
   /** What an isolated child registers so its plugin resolves the same modules this process runs. */
   let pluginApiChild: ReadonlyArray<PluginApiChildModule> = []
+  /** The one plugin API file a built child imports, once the isolation settings found one: every specifier names it. */
+  let builtApiUrl: string | undefined
   /** The shim trees written so far: an isolated child may read them, and its plugin resolves through them. */
   let shimRoots: ReadonlyArray<string> = []
   const probations = yield* FiberMap.make<string>()
@@ -314,22 +342,37 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         reason: 'isolated plugins need a process spawner, and this host has none; provide NodeServices.layer to the host',
       })
     const isolation = options.isolation ?? {}
-    // A checkout runs the source; a bundle ships `dist/isolation/isolate-runner.mjs` beside itself (see apps/cli/build.ts).
-    const runner = yield* Effect.gen(function* () {
-      const source = yield* findNearbyFile(fs, path, 'isolation/isolate-runner.ts')
-      if (source !== undefined) return source
-      const bundled = yield* findNearbyFile(fs, path, 'isolation/isolate-runner.mjs')
-      if (bundled !== undefined) return bundled
+    // A checkout runs the source; a bundle ships `dist/isolation/` beside itself, and a compiled binary carries it (see
+    // apps/cli/build.ts), written under the data directory the first time it is needed.
+    const child = yield* childFilesFor({
+      fs,
+      path,
+      directory: isolation.childDirectory,
+      embedded: Effect.promise(() => import('./isolation/embedded-child.ts')).pipe(Effect.map(module => module.embeddedChild)),
+    }).pipe(Effect.mapError(error => new PluginLoadFailed({ reason: error.reason, hint: error.hint })))
+    if (child === undefined)
       return yield* new PluginLoadFailed({
         reason:
-          'the isolated plugin runner is missing: no isolation/isolate-runner.ts (a checkout) or isolation/isolate-runner.mjs (a build) was found beside this program, so a plugin cannot be started in its own process',
-        hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle; or run notrecode from a checkout.',
+          'the isolated plugin runner is missing: no isolation/isolate-runner.ts (a checkout) or isolation/isolate-runner.mjs (a build) was found beside this program, and it carries none, so a plugin cannot be started in its own process',
+        hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle and into the binary; or run notrecode from a checkout.',
       })
-    })
-    const runtimeRoots = isolation.runtimeRoots ?? (yield* defaultRuntimeRoots(runner))
+    const runner = child.runner
+    const node =
+      isolation.nodePath ??
+      (yield* isolationNode({ fs, path, bun: 'Bun' in globalThis, execPath: host.execPath, searchPath: (yield* host.env)['PATH'] }).pipe(
+        Effect.orElseSucceed(() => undefined),
+      ))
+    if (node === undefined)
+      return yield* new PluginLoadFailed({
+        reason: 'an isolated plugin runs on Node.js, whose permission model confines it, and no `node` was found on PATH',
+        hint: 'Install Node.js 24 or later on PATH, then reload; a plugin granted "trusted" runs in-process and needs no Node.',
+      })
+    // A built child imports one file for the whole plugin API, not each package's own.
+    if (child.pluginApi !== undefined) builtApiUrl = (yield* Effect.orDie(path.toFileUrl(child.pluginApi))).href
+    const runtimeRoots = isolation.runtimeRoots ?? child.roots ?? (yield* defaultRuntimeRoots(runner))
     isolationSettings = {
       spawner: spawner.value,
-      node: isolation.nodePath ?? host.execPath,
+      node,
       runner,
       runtimeRoots,
       callTimeout: isolation.callTimeout ?? '30 seconds',
@@ -438,7 +481,18 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
 
       const version = `${spec.version}+${request.identity.slice(0, 12)}`
       const owner = `${spec.id}@${version}`
-      const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings: childSettings, api: pluginApiChild })
+      const declared = yield* declaredBy({ key: request.key, plugin: spec.id, module: request.module })
+      const bridged = options.declarations?.bridged
+      const api = builtApiUrl === undefined ? pluginApiChild : pluginApiChild.map(module => ({ specifier: module.specifier, url: builtApiUrl }))
+      const isolated = makeIsolatedPlugin({
+        spec: { ...spec, grant },
+        version,
+        entryUrl,
+        root,
+        settings: childSettings,
+        api,
+        ...(bridged === undefined ? {} : { callAs: call => bridged({ plugin: spec.id, declared, operationId: call.operationId, input: call.input }) }),
+      })
       const setup = Effect.map(isolated.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
       const stamped: Plugin<unknown> = {
         id: spec.id,
@@ -448,7 +502,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         },
         setup,
       }
-      const declared = yield* declaredBy({ key: request.key, plugin: spec.id, module: request.module })
+
       return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 
@@ -463,8 +517,15 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     readonly module: PluginModuleLike
   }) =>
     Effect.gen(function* () {
+      // Read only once the plugin is loaded: its id comes from what the loader built, and no call runs before then.
+      let bridgedFor: { readonly plugin: string; readonly declared: unknown } | undefined
+      const bridged = options.declarations?.bridged
+      const callAs: CallAs | undefined =
+        bridged === undefined
+          ? undefined
+          : call => (bridgedFor === undefined ? { _tag: 'AsCaller' } : bridged({ ...bridgedFor, operationId: call.operationId, input: call.input }))
       const plugin = yield* request.loader
-        .load({ key: request.key, file: request.file, hash: request.hash, value: request.value })
+        .load({ key: request.key, file: request.file, hash: request.hash, value: request.value, ...(callAs === undefined ? {} : { callAs }) })
         .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${error.reason}` })))
 
       const version = `${plugin.version}+${request.identity.slice(0, 12)}`
@@ -479,6 +540,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         setup,
       }
       const declared = yield* declaredBy({ key: request.key, plugin: plugin.id, module: request.module })
+      bridgedFor = { plugin: plugin.id, declared }
+
       return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none(), declared } satisfies LoadedPlugin
     })
 

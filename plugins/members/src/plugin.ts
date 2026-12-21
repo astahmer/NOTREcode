@@ -1363,8 +1363,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                       ),
                     )
                     /** The recipients of one resolved audience, refused rather than emptied or truncated. */
-                    const answered = (ids: ReadonlyArray<string>) => {
-                      const recipients = MembershipAudience.recipients({ ids, installation })
+                    const answered = (ids: ReadonlyArray<string>, at: string | null = installation) => {
+                      const recipients = MembershipAudience.recipients({ ids, installation: at })
                       if (recipients.length === 0)
                         return Effect.fail(
                           audienceUnsupported(
@@ -1385,7 +1385,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     }
                     return yield* Match.valueTags(request.audience, {
                       Participant: audience => answered([audience.participant]),
-                      Caller: () => answered([Policy.subjectOf(who.participant).id]),
+                      // The person the call is for, where they are: a plugin's service publishing on behalf of
+                      // someone another installation vouches for (M73) names them there, not a namesake here.
+                      Caller: () => {
+                        const subject = Policy.subjectOf(who.participant)
+                        return answered([subject.id], subject.installation ?? installation)
+                      },
                       Owner: () => answered(MembershipAudience.owners({ snapshot, installationOwners })),
                       Thread: ({ thread: threadId, except }) =>
                         Effect.gen(function* () {

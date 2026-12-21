@@ -648,6 +648,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
               settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
               network: config.plugins.isolationNetwork,
+              // A compiled binary writes the isolated child it carries here (M73): a node child cannot read the binary.
+              childDirectory: Context.get(platform, Path.Path).join(config.dataDir, 'isolation-child'),
             },
             loaders: [languages.loader],
             // A dropped-in plugin file imports @notrecode/kernel, effect and the rest: the shims written per source make

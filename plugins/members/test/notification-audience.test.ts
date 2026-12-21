@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 import { membersAdd, membersRemove, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
@@ -260,6 +260,27 @@ describe('members notification audience', () => {
       if (refused._tag !== 'NotificationAudienceUnsupported') return assert.fail('expected an unsupported audience')
       assert.include(refused.message, 'transport caller')
       assert.include(refused.hint, 'in-process')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a Caller audience behind a plugin’s service names the person it acts for, at their own installation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      const remoteAlice = { id: 'alice', kind: 'human', installation: 'peer-x' } as const
+      const callerOf = (participant: Participant) =>
+        kernel.invoke(notificationsAudience, request({ _tag: 'Caller' })).pipe(withInvocation({ participant, scope: {}, correlationId: 'caller-audience' }))
+
+      // A person another installation vouches for, calling directly: the notice is theirs, there.
+      assert.deepStrictEqual(yield* callerOf(remoteAlice), [{ id: 'alice', kind: 'human', installation: 'peer-x' }])
+      // An isolated plugin publishes as its own service on behalf of that same caller (M73): still that person, never
+      // this installation's own `alice`, who would otherwise read a notice raised for someone else.
+      assert.deepStrictEqual(yield* callerOf({ id: 'chime', kind: 'service', onBehalfOf: remoteAlice }), [
+        { id: 'alice', kind: 'human', installation: 'peer-x' },
+      ])
+      // For a person of this installation it stays this installation's.
+      assert.deepStrictEqual(yield* callerOf({ id: 'chime', kind: 'service', onBehalfOf: { id: 'alice', kind: 'human' } }), [
+        { id: 'alice', kind: 'human', installation: null },
+      ])
     }).pipe(Effect.provide(database)),
   )
 
