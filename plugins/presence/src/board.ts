@@ -1,4 +1,3 @@
-import type { EventBusShape } from '@notrecode/events-bus'
 import { Clock, Effect, Semaphore } from 'effect'
 import type { EverywhereRow, LeaseStore, TypingRow } from './store.ts'
 
@@ -28,7 +27,8 @@ export interface Board {
 
 export interface BoardOptions {
   readonly store: LeaseStore
-  readonly bus: EventBusShape
+  /** The bus's newest offset (`EventBusShape.head`): all a board needs of the bus, so it takes no import of it. */
+  readonly bus: { readonly head: Effect.Effect<number> }
   readonly staleAfterMillis: number
   readonly ttlMillis: number
   readonly limit: number
