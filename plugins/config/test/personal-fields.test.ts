@@ -199,8 +199,9 @@ describe('per-person settings (M51)', () => {
           'profiles.create',
           'profiles.import',
         ])
-        const answers: Array<readonly [string, unknown]> = []
-        const keep = (name: string, answer: unknown) => answers.push([name, answer])
+        /** Each answer as the text a member reads, so any address in it shows. */
+        const answers: Array<readonly [string, string]> = []
+        const keep = <Answer>(name: string, answer: Answer) => answers.push([name, JSON.stringify(answer)])
 
         // Their own row, written through the field path: the answer names the whole setting before and after.
         keep(
@@ -243,10 +244,7 @@ describe('per-person settings (M51)', () => {
           yield* member(kernel.invoke(profilesCreate, { name: 'mine', fromCurrent: true })).pipe(Effect.catch(error => Effect.succeed(error._tag))),
         )
 
-        const leaks = answers.flatMap(([name, answer]) => {
-          const text = JSON.stringify(answer)
-          return others.filter(address => text.includes(address)).map(address => `${name}: ${address}`)
-        })
+        const leaks = answers.flatMap(([name, text]) => others.filter(address => text.includes(address)).map(address => `${name}: ${address}`))
         assert.deepStrictEqual(leaks, [], 'no answer hands a member another person’s address')
         assert.deepStrictEqual(
           answers.map(([name]) => name),

@@ -1,4 +1,4 @@
-export { peerOfPresenceId, presenceIdOf, presenceLeave, presenceList, presenceWatch } from './contracts/heartbeat.ts'
+export { presenceIdOf, presenceLeave, presenceList, presenceWatch } from './contracts/heartbeat.ts'
 export {
   presenceChanged,
   presenceHere,

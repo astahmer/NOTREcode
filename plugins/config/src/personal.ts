@@ -40,15 +40,10 @@ const isRecord = (value: Schema.Json | undefined): value is JsonObject => typeof
  * A raw scope document (`config.location`, the installation's or a project's file as stored) with other people's rows left
  * out: per-person settings live under `plugins.builtin.<plugin>.config`, as in a profile (PR #82 review 2, point 4).
  */
-const scopeDocument = (document: JsonObject, me: PersonalViewer): JsonObject => {
+const scopeDocument = (document: JsonObject, me: PersonalViewer) => {
   if (!isRecord(document['plugins']) || !isRecord(document['plugins']['builtin'])) return document
-  const builtin = document['plugins']['builtin']
-  const narrowed = Object.fromEntries(
-    Object.entries(builtin).map(([plugin, entry]) =>
-      isRecord(entry) && entry['config'] !== undefined
-        ? [plugin, { ...entry, config: PersonalSettings.pluginConfig(plugin, entry['config'], me) }]
-        : [plugin, entry],
-    ),
+  const narrowed = Record.map(document['plugins']['builtin'], (entry, plugin) =>
+    isRecord(entry) && entry['config'] !== undefined ? { ...entry, config: PersonalSettings.pluginConfig(plugin, entry['config'], me) } : entry,
   )
   return { ...document, plugins: { ...document['plugins'], builtin: narrowed } }
 }
