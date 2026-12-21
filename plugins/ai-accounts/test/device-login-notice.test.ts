@@ -1,20 +1,22 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { inboxList, type InboxItem } from '@notrecode/inbox/contracts'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect } from 'effect'
-import { aiAccountsBuiltin } from '../src/builtin.ts'
-import { deviceLoginWaitingKind, notifyDeviceLoginWaiting } from '../src/device-login-notification.ts'
-import { accountsKernel } from './harness.ts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { Effect, FileSystem, Layer, Path } from 'effect'
+import { deviceLoginNotificationKinds, deviceLoginWaitingKind, notifyDeviceLoginWaiting } from '../src/device-login-notification.ts'
 
 /**
  * M65 checks M62's claim end to end: a waiting account sign-in reaches its owner's inbox. The kinds the real inbox center
- * accepts are the ones the `ai-accounts` entry declares, nothing the test writes by hand; the notice is published as the
- * `ai-accounts` service even from inside a person's call, and lands in the addressed person's inbox only.
+ * accepts are the list the `ai-accounts` entry declares for it (`deviceLoginNotificationKinds`), nothing the test writes by
+ * hand; the notice is published as the `ai-accounts` service even from inside a person's call, and lands in the addressed
+ * person's inbox only. The accounts plugin itself is not booted: the notice needs only the center, and booting it would
+ * load the transport client into one more unit file (G15).
  */
 
 const owner = { id: 'owner', kind: 'human' } as const
@@ -22,11 +24,16 @@ const alice = { id: 'alice', kind: 'human' } as const
 const as = (participant: typeof owner | typeof alice) => withInvocation({ participant, scope: {}, correlationId: `device-login-${participant.id}` })
 
 const kernelOf = Effect.gen(function* () {
-  const declared = yield* Effect.promise(() => aiAccountsBuiltin.notificationKinds())
-  const { kernel } = yield* accountsKernel({
-    plugins: [threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationOwner: owner, notificationKinds: declared })],
-  })
-  return kernel
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-device-login-' })
+  // Built in the test scope: the SQLite connection must outlive the kernel's setup, for every later call.
+  const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'inbox.db') })))
+  return yield* makeKernelWithBus([
+    threadsPlugin,
+    runsPlugin(),
+    makeInboxPlugin({ notificationOwner: owner, notificationKinds: deviceLoginNotificationKinds }),
+  ]).pipe(Effect.provideContext(services))
 })
 
 const notices = (kernel: KernelShape, participant: typeof owner | typeof alice) =>

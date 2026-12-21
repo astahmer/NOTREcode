@@ -7,7 +7,7 @@ import { notificationsPreferences, notificationsSendTest, notificationsSetQuietH
 import { local } from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
-import { Clock, Effect, Layer } from 'effect'
+import { Clock, Effect, Layer, type Schema } from 'effect'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
@@ -105,7 +105,7 @@ const asLocal = withInvocation(human('local', { correlationId: 'plugin-file-kind
 /** The built-ins a notice needs end to end: the router, the center, and who the owner is. */
 const profile = { pluginLoad: 'once', onlyBuiltins: ['threads', 'runs', 'members', 'notification-routing', 'inbox'] } as const
 
-const homeWith = (files: Record<string, string>, config: Record<string, unknown> = {}) =>
+const homeWith = (files: Record<string, string>, config: { readonly [plugin: string]: Schema.Json } = {}) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     const installed = Object.fromEntries(Object.keys(files).map(id => [id, { enabled: true }]))
