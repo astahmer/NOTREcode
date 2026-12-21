@@ -745,6 +745,10 @@ const styles = {
   linkTile: css.class({ width: '14px', height: '14px' }),
   // The name keeps room for a few words before the controls move under it; past that it ends in an ellipsis (M61).
   who: css.class({ flex: '1 1 8rem', minWidth: '8rem', display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // Someone with access keeps less: their Needs approval and role (241 px) beside 8rem overflow the 420 px sheet's
+  // 388 px, which put every such role under a three-letter name at 1280x800. 4rem keeps the line as before M61, a
+  // pending person's typed full name keeps 8rem (M61 review).
+  memberWho: css.class({ flex: '1 1 4rem', minWidth: '4rem', display: 'flex', flexDirection: 'column', gap: 0.25 }),
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
@@ -766,6 +770,17 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     touch: { minHeight: '44px' },
+  }),
+  // A row's end: Needs approval with the role, so a wrap moves the two together and keeps them at the right (M61 review).
+  trail: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 1.25,
+    flex: '0 1 auto',
+    minWidth: 0,
+    marginInlineStart: 'auto',
   }),
   // A pending person's Copy beside their role, both at the row's end; on their own line they stay at its end and wrap.
   controls: css.class({
@@ -946,14 +961,23 @@ const personRow = (
             .attr('aria-hidden', 'true')
             .children(agentTile(h, { glyph: row.agent.glyph, name: row.label, tone: agentToneSlot(row.agent), large: true })),
       h.span
-        .class(styles.who)
+        .class(row.attr === 'data-share-invite' ? styles.who : styles.memberWho)
         .children(
           h.span.class(styles.name).attr('data-share', 'name').attr('data-tip', row.label).children(row.label),
           row.facts !== '' && h.span.class(styles.facts).children(row.facts),
         ),
-      row.needsApproval &&
-        h.span.class(styles.badge).attr('data-share', 'needs-approval').attr('data-tip', 'Their agent’s changes wait for the owner').children('Needs approval'),
-      row.control,
+      h.span
+        .class(styles.trail)
+        .attr('data-share', 'trail')
+        .children(
+          row.needsApproval &&
+            h.span
+              .class(styles.badge)
+              .attr('data-share', 'needs-approval')
+              .attr('data-tip', 'Their agent’s changes wait for the owner')
+              .children('Needs approval'),
+          row.control,
+        ),
     )
 
 const mintedRow = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name') =>
