@@ -47,6 +47,7 @@ import {
   type SharingStatus,
   SharingStopRefused,
   sharingSummary,
+  desktopNotifierAdvice,
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
@@ -1209,7 +1210,22 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     const profile = selected ?? (state.on ? null : 'minimal')
     const holds = state.on ? yield* sharingHolds(config) : []
     const sets = yield* sharingSets
-    return { ...state, summary: sharingSummary({ ...state, mode }), adds, mode, profile, holds, sets } satisfies SharingStatus
+    const notifier = control.catalog.find(entry => entry.id === 'notification-os')
+    const optional = desktopNotifierAdvice({
+      platform: (yield* Host).platform,
+      entry: notifier === undefined ? undefined : { id: notifier.id, name: notifier.manifest?.name ?? notifier.id },
+      enabled: notifier !== undefined && isBuiltinEnabled(notifier, config),
+    })
+    return {
+      ...state,
+      summary: sharingSummary({ ...state, mode }),
+      adds,
+      mode,
+      profile,
+      holds,
+      ...(optional.length === 0 ? {} : { optional }),
+      sets,
+    } satisfies SharingStatus
   })
 
   /**

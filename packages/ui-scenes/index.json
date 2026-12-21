@@ -499,7 +499,7 @@
       },
       {
         "id": "agent-mail-populated",
-        "label": "Two agents’ conversation: an answered mail, its read answer and a refused one",
+        "label": "Two agents’ mail exchange: an answered mail, its read answer and a refused one",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -520,7 +520,7 @@
                   "agent": "coder",
                   "replyTo": null,
                   "depth": 0,
-                  "reason": "Too many messages to agent:reviewer this hour. Wait for the hour to pass or raise agent-mail.rateLimit.",
+                  "reason": "Too many messages to agent:reviewer this minute. Wait for an answer or raise agent-mail.rateLimit.",
                   "messageId": null,
                   "runId": null,
                   "answerId": null,
@@ -587,7 +587,7 @@
       },
       {
         "id": "agent-mail-phone",
-        "label": "The same conversation on a phone",
+        "label": "The same mail exchange on a phone",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -608,7 +608,7 @@
                   "agent": "coder",
                   "replyTo": null,
                   "depth": 0,
-                  "reason": "Too many messages to agent:reviewer this hour. Wait for the hour to pass or raise agent-mail.rateLimit.",
+                  "reason": "Too many messages to agent:reviewer this minute. Wait for an answer or raise agent-mail.rateLimit.",
                   "messageId": null,
                   "runId": null,
                   "answerId": null,
@@ -978,6 +978,7 @@
                     "plan": "max",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "claude-work",
                     "state": "known",
@@ -1023,6 +1024,7 @@
                     "plan": "plus",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-pat",
                     "state": "known",
@@ -1068,6 +1070,7 @@
                     "plan": "team",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-team",
                     "state": "known",
@@ -1121,6 +1124,7 @@
                     "plan": "max",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "claude-work",
                     "state": "known",
@@ -1166,6 +1170,7 @@
                     "plan": "plus",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-pat",
                     "state": "known",
@@ -1211,6 +1216,7 @@
                     "plan": "team",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-team",
                     "state": "known",
@@ -1284,6 +1290,7 @@
                     "plan": "max",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "claude-work",
                     "state": "known",
@@ -1329,6 +1336,7 @@
                     "plan": "plus",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-pat",
                     "state": "known",
@@ -1374,6 +1382,7 @@
                     "plan": "team",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-team",
                     "state": "known",
@@ -1427,6 +1436,7 @@
                     "plan": "max",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "claude-work",
                     "state": "known",
@@ -1472,6 +1482,7 @@
                     "plan": "plus",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-pat",
                     "state": "known",
@@ -1517,6 +1528,7 @@
                     "plan": "team",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "codex-team",
                     "state": "known",
@@ -1666,6 +1678,7 @@
                     "plan": "max",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "claude-work",
                     "state": "known",
@@ -1747,6 +1760,7 @@
                     "plan": "max",
                     "checkedAt": 1767225600000
                   },
+                  "readDueAt": null,
                   "quota": {
                     "account": "claude-work",
                     "state": "known",
@@ -8946,6 +8960,8 @@
               "output": {
                 "thread": "t1",
                 "canComment": true,
+                "editable": [],
+                "canSend": false,
                 "comments": []
               }
             }
@@ -8987,6 +9003,8 @@
               "output": {
                 "thread": "t1",
                 "canComment": true,
+                "editable": ["c2"],
+                "canSend": true,
                 "comments": [
                   {
                     "id": "c1",
@@ -9007,6 +9025,7 @@
                     },
                     "text": "@Sam should the queue keep the file on disk, or only its path?",
                     "createdAt": 1796486400000,
+                    "editedAt": null,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9029,6 +9048,7 @@
                     },
                     "text": "Only the path: the workspace already holds the file.",
                     "createdAt": 1796488200000,
+                    "editedAt": 1796488500000,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9051,6 +9071,7 @@
                     },
                     "text": "The retry count belongs in settings.",
                     "createdAt": 1796482800000,
+                    "editedAt": null,
                     "resolvedAt": 1796489400000,
                     "resolvedBy": {
                       "id": "local",
@@ -9060,6 +9081,76 @@
                     }
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "guest:inv:1",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Lee",
+                    "defaultName": "Lee",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "LE",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -9078,6 +9169,8 @@
               "output": {
                 "thread": "t1",
                 "canComment": true,
+                "editable": ["c2"],
+                "canSend": true,
                 "comments": [
                   {
                     "id": "c1",
@@ -9098,6 +9191,7 @@
                     },
                     "text": "@Sam should the queue keep the file on disk, or only its path?",
                     "createdAt": 1796486400000,
+                    "editedAt": null,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9120,6 +9214,7 @@
                     },
                     "text": "Only the path: the workspace already holds the file.",
                     "createdAt": 1796488200000,
+                    "editedAt": 1796488500000,
                     "resolvedAt": null,
                     "resolvedBy": null
                   },
@@ -9142,6 +9237,7 @@
                     },
                     "text": "The retry count belongs in settings.",
                     "createdAt": 1796482800000,
+                    "editedAt": null,
                     "resolvedAt": 1796489400000,
                     "resolvedBy": {
                       "id": "local",
@@ -9151,6 +9247,76 @@
                     }
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "guest:inv:1",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Lee",
+                    "defaultName": "Lee",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "LE",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -9927,7 +10093,8 @@
                       "scratch": 166429983,
                       "artifacts": 499289948
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   },
                   {
                     "thread": "t2",
@@ -9946,7 +10113,8 @@
                       "scratch": 155692565,
                       "artifacts": 467077694
                     },
-                    "lastWriteAt": 1796489820000
+                    "lastWriteAt": 1796489820000,
+                    "complete": true
                   },
                   {
                     "thread": "t3",
@@ -9965,7 +10133,8 @@
                       "scratch": 118111601,
                       "artifacts": 354334802
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   },
                   {
                     "thread": "t4",
@@ -9984,7 +10153,8 @@
                       "scratch": 102005473,
                       "artifacts": 306016420
                     },
-                    "lastWriteAt": 1796489820000
+                    "lastWriteAt": 1796489820000,
+                    "complete": true
                   },
                   {
                     "thread": "t5",
@@ -10003,7 +10173,8 @@
                       "scratch": 59055800,
                       "artifacts": 177167401
                     },
-                    "lastWriteAt": 1796489820000
+                    "lastWriteAt": 1796489820000,
+                    "complete": true
                   },
                   {
                     "thread": "t6",
@@ -10022,7 +10193,8 @@
                       "scratch": 0,
                       "artifacts": 0
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   },
                   {
                     "thread": "t7",
@@ -10041,7 +10213,8 @@
                       "scratch": 0,
                       "artifacts": 0
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   }
                 ],
                 "stores": [
@@ -10155,7 +10328,8 @@
                       "scratch": 166429983,
                       "artifacts": 499289948
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   },
                   {
                     "thread": "t2",
@@ -10174,7 +10348,8 @@
                       "scratch": 155692565,
                       "artifacts": 467077694
                     },
-                    "lastWriteAt": 1796489820000
+                    "lastWriteAt": 1796489820000,
+                    "complete": true
                   },
                   {
                     "thread": "t3",
@@ -10193,7 +10368,8 @@
                       "scratch": 118111601,
                       "artifacts": 354334802
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   },
                   {
                     "thread": "t4",
@@ -10212,7 +10388,8 @@
                       "scratch": 102005473,
                       "artifacts": 306016420
                     },
-                    "lastWriteAt": 1796489820000
+                    "lastWriteAt": 1796489820000,
+                    "complete": true
                   },
                   {
                     "thread": "t5",
@@ -10231,7 +10408,8 @@
                       "scratch": 59055800,
                       "artifacts": 177167401
                     },
-                    "lastWriteAt": 1796489820000
+                    "lastWriteAt": 1796489820000,
+                    "complete": true
                   },
                   {
                     "thread": "t6",
@@ -10250,7 +10428,8 @@
                       "scratch": 0,
                       "artifacts": 0
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   },
                   {
                     "thread": "t7",
@@ -10269,7 +10448,8 @@
                       "scratch": 0,
                       "artifacts": 0
                     },
-                    "lastWriteAt": 1795453200000
+                    "lastWriteAt": 1795453200000,
+                    "complete": true
                   }
                 ],
                 "stores": [
@@ -11410,7 +11590,7 @@
       },
       {
         "id": "fleet-hosts-populated",
-        "label": "A busy host on a thread, a paused one with a note, and one named before it joined",
+        "label": "This machine, a busy host on a thread, a paused one with a note, and one named before it joined",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -11490,6 +11670,124 @@
               "ok": true,
               "output": {
                 "title": "Shard the web system tests"
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "at": 1796490000000,
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                },
+                "network": {
+                  "receivedPerSecond": 0,
+                  "sentPerSecond": 0
+                },
+                "history": [],
+                "notrecode": [],
+                "threads": [],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "input": {
+              "worker": "linux-tower"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "linux-tower",
+                  "platform": "linux",
+                  "cores": 16
+                },
+                "at": 1796490000000,
+                "cpuPercent": 93,
+                "load": {
+                  "one": 15.1,
+                  "five": 15.1,
+                  "fifteen": 15.1
+                },
+                "memory": {
+                  "totalBytes": 68719476736,
+                  "usedBytes": 42949672960
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 2000381018112,
+                  "availableBytes": 236223201280
+                },
+                "network": {
+                  "receivedPerSecond": 0,
+                  "sentPerSecond": 0
+                },
+                "history": [],
+                "notrecode": [],
+                "threads": [],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "input": {
+              "worker": "mac-mini"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "mac-mini",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "at": 1796490000000,
+                "cpuPercent": 7,
+                "load": {
+                  "one": 0.8,
+                  "five": 0.8,
+                  "fifteen": 0.8
+                },
+                "memory": {
+                  "totalBytes": 17179869184,
+                  "usedBytes": 9663676416
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 244813135872,
+                  "availableBytes": 6442450944
+                },
+                "network": {
+                  "receivedPerSecond": 0,
+                  "sentPerSecond": 0
+                },
+                "history": [],
+                "notrecode": [],
+                "threads": [],
+                "unavailable": []
               }
             }
           }
@@ -11577,6 +11875,124 @@
               "ok": true,
               "output": {
                 "title": "Shard the web system tests"
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "at": 1796490000000,
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                },
+                "network": {
+                  "receivedPerSecond": 0,
+                  "sentPerSecond": 0
+                },
+                "history": [],
+                "notrecode": [],
+                "threads": [],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "input": {
+              "worker": "linux-tower"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "linux-tower",
+                  "platform": "linux",
+                  "cores": 16
+                },
+                "at": 1796490000000,
+                "cpuPercent": 93,
+                "load": {
+                  "one": 15.1,
+                  "five": 15.1,
+                  "fifteen": 15.1
+                },
+                "memory": {
+                  "totalBytes": 68719476736,
+                  "usedBytes": 42949672960
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 2000381018112,
+                  "availableBytes": 236223201280
+                },
+                "network": {
+                  "receivedPerSecond": 0,
+                  "sentPerSecond": 0
+                },
+                "history": [],
+                "notrecode": [],
+                "threads": [],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "input": {
+              "worker": "mac-mini"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "mac-mini",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "at": 1796490000000,
+                "cpuPercent": 7,
+                "load": {
+                  "one": 0.8,
+                  "five": 0.8,
+                  "fifteen": 0.8
+                },
+                "memory": {
+                  "totalBytes": 17179869184,
+                  "usedBytes": 9663676416
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 244813135872,
+                  "availableBytes": 6442450944
+                },
+                "network": {
+                  "receivedPerSecond": 0,
+                  "sentPerSecond": 0
+                },
+                "history": [],
+                "notrecode": [],
+                "threads": [],
+                "unavailable": []
               }
             }
           }
@@ -12879,6 +13295,300 @@
             }
           }
         ]
+      },
+      {
+        "id": "host-monitor-worker",
+        "label": "A fleet worker picked from the header, read through the coordinator",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "host.targets",
+            "reply": {
+              "ok": true,
+              "output": {
+                "targets": [
+                  {
+                    "_tag": "Local",
+                    "name": "build-box"
+                  },
+                  {
+                    "_tag": "Worker",
+                    "id": "linux-box",
+                    "name": "linux-box",
+                    "connected": true,
+                    "freeDiskBytes": 442381631488,
+                    "freeMemoryBytes": 44023414784
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.metrics",
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "linux-box",
+                  "platform": "linux",
+                  "cores": 16
+                },
+                "at": 1765999910000,
+                "cpuPercent": 42.5,
+                "load": {
+                  "one": 3.1,
+                  "five": 2.8,
+                  "fifteen": 2.2
+                },
+                "memory": {
+                  "totalBytes": 68719476736,
+                  "usedBytes": 24696061952
+                },
+                "disk": {
+                  "path": "/home/me/.notrecode",
+                  "totalBytes": 2000381018112,
+                  "availableBytes": 442381631488
+                },
+                "network": {
+                  "receivedPerSecond": 6291456,
+                  "sentPerSecond": 307200
+                },
+                "history": [
+                  {
+                    "at": 1765999900000,
+                    "cpuPercent": 20,
+                    "memoryUsedBytes": 21474836480,
+                    "load1": 2.5,
+                    "receivedPerSecond": null,
+                    "sentPerSecond": null,
+                    "notrecodeCpuPercent": 6,
+                    "notrecodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999902000,
+                    "cpuPercent": 33,
+                    "memoryUsedBytes": 21796959027.2,
+                    "load1": 2.6,
+                    "receivedPerSecond": 2097152,
+                    "sentPerSecond": 143360,
+                    "notrecodeCpuPercent": 7,
+                    "notrecodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999904000,
+                    "cpuPercent": 46,
+                    "memoryUsedBytes": 22119081574.4,
+                    "load1": 2.7,
+                    "receivedPerSecond": 3145728,
+                    "sentPerSecond": 184320,
+                    "notrecodeCpuPercent": 8,
+                    "notrecodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999906000,
+                    "cpuPercent": 59,
+                    "memoryUsedBytes": 22441204121.6,
+                    "load1": 2.8,
+                    "receivedPerSecond": 4194304,
+                    "sentPerSecond": 225280,
+                    "notrecodeCpuPercent": 9,
+                    "notrecodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999908000,
+                    "cpuPercent": 32,
+                    "memoryUsedBytes": 22763326668.8,
+                    "load1": 2.9,
+                    "receivedPerSecond": 5242880,
+                    "sentPerSecond": 266240,
+                    "notrecodeCpuPercent": 10,
+                    "notrecodeMemoryBytes": 1717986918.4
+                  },
+                  {
+                    "at": 1765999910000,
+                    "cpuPercent": 45,
+                    "memoryUsedBytes": 23085449216,
+                    "load1": 3,
+                    "receivedPerSecond": 6291456,
+                    "sentPerSecond": 307200,
+                    "notrecodeCpuPercent": 11,
+                    "notrecodeMemoryBytes": 1717986918.4
+                  }
+                ],
+                "notrecode": [
+                  {
+                    "owner": {
+                      "kind": "harness",
+                      "label": "claude",
+                      "thread": null
+                    },
+                    "processes": 3,
+                    "cpuPercent": 61.2,
+                    "memoryBytes": 966367641.6
+                  },
+                  {
+                    "owner": {
+                      "kind": "server",
+                      "label": "NOTREcode server",
+                      "thread": null
+                    },
+                    "processes": 1,
+                    "cpuPercent": 12.4,
+                    "memoryBytes": 429496729.6
+                  },
+                  {
+                    "owner": {
+                      "kind": "test",
+                      "label": "vitest",
+                      "thread": null
+                    },
+                    "processes": 4,
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 644245094.4
+                  },
+                  {
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "web-dev",
+                      "thread": "th_web"
+                    },
+                    "processes": 2,
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 322122547.2
+                  },
+                  {
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "Terminal p247",
+                      "thread": "th_land"
+                    },
+                    "processes": 1,
+                    "cpuPercent": 0,
+                    "memoryBytes": 7549747.2
+                  }
+                ],
+                "threads": [
+                  {
+                    "thread": "th_land",
+                    "title": "Fix the flaky land queue",
+                    "processes": 5,
+                    "cpuPercent": 61.2,
+                    "memoryBytes": 1288490188.8
+                  },
+                  {
+                    "thread": "th_tests",
+                    "title": "Port the usage page from dshfiles",
+                    "processes": 4,
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 644245094.4
+                  },
+                  {
+                    "thread": "th_web",
+                    "title": "Plan the fleet view",
+                    "processes": 2,
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 322122547.2
+                  }
+                ],
+                "unavailable": []
+              }
+            }
+          },
+          {
+            "operation": "host.processes",
+            "reply": {
+              "ok": true,
+              "output": {
+                "at": 1765999910000,
+                "scope": "notrecode",
+                "matched": 5,
+                "processes": [
+                  {
+                    "pid": 900,
+                    "ppid": 1,
+                    "name": "claude",
+                    "command": "/usr/local/bin/claude --long-flag value",
+                    "cpuPercent": 58.3,
+                    "memoryBytes": 536870912,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "harness",
+                      "label": "claude",
+                      "thread": null
+                    },
+                    "killable": true
+                  },
+                  {
+                    "pid": 812,
+                    "ppid": 1,
+                    "name": "notre serve :7340",
+                    "command": "/usr/local/bin/notre serve :7340 --long-flag value",
+                    "cpuPercent": 12.4,
+                    "memoryBytes": 429496729.6,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "server",
+                      "label": "NOTREcode server",
+                      "thread": null
+                    },
+                    "killable": false
+                  },
+                  {
+                    "pid": 950,
+                    "ppid": 1,
+                    "name": "node",
+                    "command": "/usr/local/bin/node --long-flag value",
+                    "cpuPercent": 8.2,
+                    "memoryBytes": 322122547.2,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "test",
+                      "label": "vitest",
+                      "thread": null
+                    },
+                    "killable": true
+                  },
+                  {
+                    "pid": 501,
+                    "ppid": 1,
+                    "name": "zed",
+                    "command": "/usr/local/bin/zed --long-flag value",
+                    "cpuPercent": 4.2,
+                    "memoryBytes": 858993459.2,
+                    "cpuTimeMs": 125400,
+                    "owner": null,
+                    "killable": false
+                  },
+                  {
+                    "pid": 702,
+                    "ppid": 1,
+                    "name": "node",
+                    "command": "/usr/local/bin/node --long-flag value",
+                    "cpuPercent": 3.1,
+                    "memoryBytes": 214748364.8,
+                    "cpuTimeMs": 125400,
+                    "owner": {
+                      "kind": "supervised",
+                      "label": "web-dev",
+                      "thread": "th_web"
+                    },
+                    "killable": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.limits",
+            "reply": {
+              "ok": true,
+              "output": {
+                "limits": []
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -13008,6 +13718,20 @@
                 "items": []
               }
             }
+          },
+          {
+            "operation": "inbox.counts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "unread": 0,
+                "needsYou": 0,
+                "forYou": 0,
+                "needsAction": 0,
+                "agents": 0,
+                "byKind": []
+              }
+            }
           }
         ]
       },
@@ -13029,6 +13753,20 @@
             "reply": {
               "ok": false,
               "error": "InboxStorageFailure: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "inbox.counts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "unread": 0,
+                "needsYou": 0,
+                "forYou": 0,
+                "needsAction": 0,
+                "agents": 0,
+                "byKind": []
+              }
             }
           }
         ]
@@ -13126,7 +13864,8 @@
                     "snooze": null,
                     "expiresAt": null,
                     "resolvedAt": null,
-                    "resolution": null
+                    "resolution": null,
+                    "threadTitle": "Fix login"
                   },
                   {
                     "id": "inbox-mention",
@@ -13152,7 +13891,8 @@
                     "snooze": null,
                     "expiresAt": null,
                     "resolvedAt": null,
-                    "resolution": null
+                    "resolution": null,
+                    "threadTitle": "Fix login"
                   },
                   {
                     "id": "inbox-run-finished",
@@ -13178,7 +13918,8 @@
                     "snooze": null,
                     "expiresAt": null,
                     "resolvedAt": null,
-                    "resolution": null
+                    "resolution": null,
+                    "threadTitle": "Fix login"
                   },
                   {
                     "id": "inbox-process",
@@ -13210,6 +13951,20 @@
                     "resolution": null
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "inbox.counts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "unread": 5,
+                "needsYou": 3,
+                "forYou": 2,
+                "needsAction": 2,
+                "agents": 1,
+                "byKind": []
               }
             }
           }
@@ -13308,7 +14063,8 @@
                     "snooze": null,
                     "expiresAt": null,
                     "resolvedAt": null,
-                    "resolution": null
+                    "resolution": null,
+                    "threadTitle": "Fix login"
                   },
                   {
                     "id": "inbox-mention",
@@ -13334,7 +14090,8 @@
                     "snooze": null,
                     "expiresAt": null,
                     "resolvedAt": null,
-                    "resolution": null
+                    "resolution": null,
+                    "threadTitle": "Fix login"
                   },
                   {
                     "id": "inbox-run-finished",
@@ -13360,7 +14117,8 @@
                     "snooze": null,
                     "expiresAt": null,
                     "resolvedAt": null,
-                    "resolution": null
+                    "resolution": null,
+                    "threadTitle": "Fix login"
                   },
                   {
                     "id": "inbox-process",
@@ -13392,6 +14150,188 @@
                     "resolution": null
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "inbox.counts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "unread": 5,
+                "needsYou": 3,
+                "forYou": 2,
+                "needsAction": 2,
+                "agents": 1,
+                "byKind": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-email-populated",
+        "label": "Settings › Notifications › Email: the owner’s relay, a digest and a mail the relay refused",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "config.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "settings": [
+                  {
+                    "key": "inbox.email",
+                    "value": {
+                      "smtp": {
+                        "host": "smtp.fastmail.com",
+                        "port": 587,
+                        "security": "starttls",
+                        "username": "notre@example.com",
+                        "password": "secret:SMTP_PASS"
+                      },
+                      "from": "NOTREcode <notre@example.com>",
+                      "recipients": {
+                        "lee": "lee@example.com"
+                      },
+                      "mode": "digest",
+                      "digestMinutes": 30
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "SMTP_PASS"
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "members.me",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "subject": "local",
+                "installationOwner": true,
+                "enforced": true,
+                "memberships": []
+              }
+            }
+          },
+          {
+            "operation": "inbox.email.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "mode": "digest",
+                "failed": [
+                  {
+                    "title": "A goal stopped",
+                    "kind": "goals.stopped",
+                    "reason": "550 5.1.1 mailbox unavailable",
+                    "at": 1765998200000
+                  }
+                ],
+                "relay": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-email-phone",
+        "label": "The email form on a phone, each field and button a 44 px target",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "config.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "settings": [
+                  {
+                    "key": "inbox.email",
+                    "value": {
+                      "smtp": {
+                        "host": "smtp.fastmail.com",
+                        "port": 587,
+                        "security": "starttls",
+                        "username": "notre@example.com",
+                        "password": "secret:SMTP_PASS"
+                      },
+                      "from": "NOTREcode <notre@example.com>",
+                      "recipients": {
+                        "lee": "lee@example.com"
+                      },
+                      "mode": "digest",
+                      "digestMinutes": 30
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "secrets.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "secrets": [
+                  {
+                    "alias": "SMTP_PASS"
+                  },
+                  {
+                    "alias": "GITHUB_TOKEN"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "members.me",
+            "reply": {
+              "ok": true,
+              "output": {
+                "participant": "local",
+                "subject": "local",
+                "installationOwner": true,
+                "enforced": true,
+                "memberships": []
+              }
+            }
+          },
+          {
+            "operation": "inbox.email.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "mode": "digest",
+                "failed": [
+                  {
+                    "title": "A goal stopped",
+                    "kind": "goals.stopped",
+                    "reason": "550 5.1.1 mailbox unavailable",
+                    "at": 1765998200000
+                  }
+                ],
+                "relay": null
               }
             }
           }
@@ -15347,7 +16287,7 @@
     "scenes": [
       {
         "id": "notification-routing-empty",
-        "label": "Only the inbox is installed: no channel to interrupt with yet",
+        "label": "Only the inbox is installed: no channel to interrupt with yet, and how to turn desktop notifications on",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -15403,6 +16343,11 @@
                   {
                     "id": "health.finding",
                     "title": "A health check fails",
+                    "severity": "failed"
+                  },
+                  {
+                    "id": "disk.lowSpace",
+                    "title": "Free disk space is low",
                     "severity": "failed"
                   },
                   {
@@ -15468,6 +16413,12 @@
                   },
                   {
                     "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
                     "channel": "in-app",
                     "decision": "enabled",
                     "reason": "default"
@@ -15631,6 +16582,11 @@
                     "severity": "failed"
                   },
                   {
+                    "id": "disk.lowSpace",
+                    "title": "Free disk space is low",
+                    "severity": "failed"
+                  },
+                  {
                     "id": "agent.osc",
                     "title": "An agent CLI asks for attention",
                     "severity": "info"
@@ -15813,6 +16769,24 @@
                   },
                   {
                     "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
                     "channel": "in-app",
                     "decision": "enabled",
                     "reason": "default"
@@ -15966,6 +16940,11 @@
                     "severity": "failed"
                   },
                   {
+                    "id": "disk.lowSpace",
+                    "title": "Free disk space is low",
+                    "severity": "failed"
+                  },
+                  {
                     "id": "agent.osc",
                     "title": "An agent CLI asks for attention",
                     "severity": "info"
@@ -16148,6 +17127,24 @@
                   },
                   {
                     "kind": "health.finding",
+                    "channel": "in-app",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "desktop",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
+                    "channel": "push",
+                    "decision": "enabled",
+                    "reason": "default"
+                  },
+                  {
+                    "kind": "disk.lowSpace",
                     "channel": "in-app",
                     "decision": "enabled",
                     "reason": "default"
@@ -16722,7 +17719,9 @@
                       "state": "done",
                       "rounds": 1,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "migrate",
@@ -16734,7 +17733,9 @@
                       "state": "done",
                       "rounds": 4,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "tests",
@@ -16745,7 +17746,9 @@
                       "state": "done",
                       "rounds": 2,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "deploy",
@@ -16758,7 +17761,9 @@
                       "state": "waiting",
                       "rounds": 0,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     }
                   ]
                 },
@@ -16902,7 +17907,9 @@
                       "state": "done",
                       "rounds": 6,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "tests",
@@ -16914,7 +17921,9 @@
                       "state": "waiting",
                       "rounds": 20,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "review",
@@ -16926,7 +17935,9 @@
                       "state": "pending",
                       "rounds": 0,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     }
                   ]
                 },
@@ -17076,7 +18087,9 @@
                       "state": "done",
                       "rounds": 1,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "migrate",
@@ -17088,7 +18101,9 @@
                       "state": "done",
                       "rounds": 4,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "tests",
@@ -17099,7 +18114,9 @@
                       "state": "done",
                       "rounds": 2,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     },
                     {
                       "key": "deploy",
@@ -17112,7 +18129,9 @@
                       "state": "waiting",
                       "rounds": 0,
                       "receiptId": null,
-                      "rollback": null
+                      "rollback": null,
+                      "decidedBy": null,
+                      "roundTokens": null
                     }
                   ]
                 },
@@ -17206,7 +18225,7 @@
               "ok": true,
               "output": [
                 {
-                  "description": "Conversations with agents, one per task.",
+                  "description": "Threads with agents, one per task.",
                   "kind": "builtin",
                   "status": "enabled",
                   "version": "0.3.0",
@@ -17346,7 +18365,7 @@
               "ok": true,
               "output": [
                 {
-                  "description": "Conversations with agents, one per task.",
+                  "description": "Threads with agents, one per task.",
                   "kind": "builtin",
                   "status": "enabled",
                   "version": "0.3.0",
@@ -17504,6 +18523,7 @@
                   "remote": "origin",
                   "branch": "main",
                   "head": "a1b2c3d4",
+                  "headAt": 1797182000000,
                   "repositoryUrl": "https://github.com/astahmer/notrecode"
                 },
                 "behind": 0,
@@ -17602,6 +18622,7 @@
                   "remote": "origin",
                   "branch": "main",
                   "head": "a1b2c3d4",
+                  "headAt": 1797182000000,
                   "repositoryUrl": "https://github.com/astahmer/notrecode"
                 },
                 "behind": 4,
@@ -17680,6 +18701,7 @@
                   "remote": "origin",
                   "branch": "main",
                   "head": "a1b2c3d4",
+                  "headAt": 1797182000000,
                   "repositoryUrl": "https://github.com/astahmer/notrecode"
                 },
                 "behind": 4,
@@ -18072,6 +19094,94 @@
         ]
       },
       {
+        "id": "plugin-manager-join-team-populated",
+        "label": "Join a team on a solo home, before Join",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "plugin-manager-join-team-phone",
+        "label": "Join a team on a solo home, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "sharing.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "on": false,
+                "reason": "solo",
+                "summary": "Solo: only you use this installation",
+                "adds": [
+                  {
+                    "id": "members",
+                    "name": "Members",
+                    "description": "Organizations, projects, members, roles and who may open each thread."
+                  },
+                  {
+                    "id": "invites",
+                    "name": "Invites",
+                    "description": "Invitations into a thread: a browser link for one person or anyone."
+                  },
+                  {
+                    "id": "comments",
+                    "name": "Comments",
+                    "description": "Comment on a thread’s messages for the people sharing it."
+                  },
+                  {
+                    "id": "drafts",
+                    "name": "Drafts",
+                    "description": "Shared drafts several people and agents co-edit."
+                  }
+                ],
+                "mode": "solo",
+                "profile": null,
+                "holds": []
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "plugin-manager-share-phone",
         "label": "Share on a solo home, on a phone",
         "state": "phone",
@@ -18332,88 +19442,6 @@
                     "kind": "token",
                     "id": "josselin",
                     "label": "josselin signs in with a server token"
-                  }
-                ]
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "plugin-manager-join-team-populated",
-        "label": "Join a team on a solo home, before Join",
-        "state": "populated",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "sharing.status",
-            "reply": {
-              "ok": true,
-              "output": {
-                "on": false,
-                "reason": "solo",
-                "summary": "Solo: only you use this installation",
-                "adds": [
-                  {
-                    "id": "members",
-                    "name": "Members",
-                    "description": "Organizations, projects, members, roles and who may open each thread."
-                  },
-                  {
-                    "id": "invites",
-                    "name": "Invites",
-                    "description": "Invitations into a thread: a browser link for one person or anyone."
-                  },
-                  {
-                    "id": "comments",
-                    "name": "Comments",
-                    "description": "Comment on a thread’s messages for the people sharing it."
-                  },
-                  {
-                    "id": "drafts",
-                    "name": "Drafts",
-                    "description": "Shared drafts several people and agents co-edit."
-                  }
-                ]
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "plugin-manager-join-team-phone",
-        "label": "Join a team on a solo home, on a phone",
-        "state": "phone",
-        "viewport": "phone",
-        "fixtures": [
-          {
-            "operation": "sharing.status",
-            "reply": {
-              "ok": true,
-              "output": {
-                "on": false,
-                "reason": "solo",
-                "summary": "Solo: only you use this installation",
-                "adds": [
-                  {
-                    "id": "members",
-                    "name": "Members",
-                    "description": "Organizations, projects, members, roles and who may open each thread."
-                  },
-                  {
-                    "id": "invites",
-                    "name": "Invites",
-                    "description": "Invitations into a thread: a browser link for one person or anyone."
-                  },
-                  {
-                    "id": "comments",
-                    "name": "Comments",
-                    "description": "Comment on a thread’s messages for the people sharing it."
-                  },
-                  {
-                    "id": "drafts",
-                    "name": "Drafts",
-                    "description": "Shared drafts several people and agents co-edit."
                   }
                 ]
               }
@@ -20694,7 +21722,7 @@
                 },
                 "repos": [],
                 "truncated": false,
-                "note": "This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here."
+                "note": "This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its changes appear here."
               }
             }
           }
@@ -20702,14 +21730,14 @@
       },
       {
         "id": "reviews-thread-diff-loading",
-        "label": "Reading the change set",
+        "label": "Reading the changes",
         "state": "loading",
         "viewport": "desktop",
         "fixtures": []
       },
       {
         "id": "reviews-thread-diff-error",
-        "label": "Reading the change set failed",
+        "label": "Reading the changes failed",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [
@@ -20717,14 +21745,14 @@
             "operation": "reviews.threadDiff",
             "reply": {
               "ok": false,
-              "error": "ReviewsFailure: reading the thread’s change set failed — check the workspace"
+              "error": "ReviewsFailure: reading the thread’s changes failed — check the workspace"
             }
           }
         ]
       },
       {
         "id": "reviews-thread-diff",
-        "label": "A thread’s change set: a file tree over two hunks, a rename, a binary file and a pending comment",
+        "label": "A thread’s changes: a file tree over two hunks, a rename, a binary file and a pending comment",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -21237,7 +22265,7 @@
       },
       {
         "id": "reviews-thread-diff-phone",
-        "label": "The same change set at 390 px, one column",
+        "label": "The same changes at 390 px, one column",
         "state": "phone",
         "viewport": "phone",
         "fixtures": [
@@ -25341,6 +26369,106 @@
                 "accepted": 0
               }
             }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": "did:key:z6MkGrace",
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
+              }
+            }
           }
         ]
       },
@@ -25394,7 +26522,8 @@
                   },
                   "verified": true,
                   "own": false,
-                  "project": null
+                  "project": null,
+                  "self": "did:key:z6MkGrace"
                 }
               ]
             }
@@ -25460,6 +26589,7 @@
                     "id": "c1",
                     "thread": "notre://z6MkPatKey/thread/t-41",
                     "author": "grace",
+                    "installation": null,
                     "text": "The retry should back off: the API rate-limits after three calls.",
                     "at": 1796482800000
                   },
@@ -25467,10 +26597,111 @@
                     "id": "c2",
                     "thread": "notre://z6MkPatKey/thread/t-41",
                     "author": "pat",
+                    "installation": "did:key:z6MkPatKey",
                     "text": "Agreed — keep the queue in memory for now, we can persist it later.",
                     "at": 1796486400000
                   }
                 ]
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": "did:key:z6MkPatKey",
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -25586,6 +26817,106 @@
                   }
                 ],
                 "accepted": 0
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "pat",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Pat",
+                    "defaultName": "Pat",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-0",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "PA",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "ada",
+                    "installation": "did:key:z6MkAda",
+                    "kind": "human",
+                    "name": "Ada",
+                    "defaultName": "Ada",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-1",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "AD",
+                    "updatedAt": null,
+                    "handle": null
+                  },
+                  {
+                    "participant": "grace",
+                    "installation": "did:key:z6MkGrace",
+                    "kind": "human",
+                    "name": "Grace",
+                    "defaultName": "Grace",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": {
+                      "hash": "sha256:scene-face-2",
+                      "mediaType": "image/png"
+                    },
+                    "initials": "GR",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-0"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mNwyztBU8QwasGoBfS04MOJVXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaP5Iwq8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELAL6OxuSBjk2xAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-1"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mO4VGFDU8QwasGoBfS04MS0PDiisgXIRpNqDQPZphNpx0BbgN90YuwYtYBSC4Z+KqJHRqNHUTFaXONHeRpyeBBFFuA3mkhrGCg0mqA1DNQyHZcdDFQ0Hasd9LWActMx7Ri1gKAFAEJxkThbeMNSAAAAAElFTkSuQmCC"
+              }
+            }
+          },
+          {
+            "operation": "participants.avatar",
+            "input": {
+              "hash": "sha256:scene-face-2"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "mediaType": "image/png",
+                "base64": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAbElEQVR42mOwmZZHU8QwasGoBfS04Nf1nXBEZQuQjSbVGgayTSfSjoG2AL/pxNgxagGlFgz9VESPjEaPomK0uMaPRAJs8CCKLMBvNJHWMFBoNEFrGKhlOi47GKhoOlY76GsB5aZj2jFqAUELANfXEmwhDlsZAAAAAElFTkSuQmCC"
               }
             }
           }
@@ -28011,6 +29342,26 @@
                     ]
                   },
                   {
+                    "id": "status-chip",
+                    "title": "Status chip",
+                    "group": "Actions",
+                    "source": "import { statusChip } from '@notrecode/web-plugin/status-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "segments",
+                        "label": "Segments side by side",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -28089,6 +29440,38 @@
                     ]
                   },
                   {
+                    "id": "meter-bar",
+                    "title": "Meter bar",
+                    "group": "Display",
+                    "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Tones",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "auto",
+                        "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "progress",
+                        "label": "Progress: sub-items done",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "provider-icon",
                     "title": "Provider icon",
                     "group": "Display",
@@ -28124,6 +29507,58 @@
                         "id": "pairing",
                         "label": "A pairing link",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "status-dot",
+                    "title": "Status dot",
+                    "group": "Display",
+                    "source": "import { statusDot } from '@notrecode/web-plugin/status-dot'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-dot"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Every tone",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "notice",
+                    "title": "Notice",
+                    "group": "Feedback",
+                    "source": "import { Notice } from '@notrecode/web-plugin/notice'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/notice"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "warning",
+                        "label": "Warning with its fix",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "from-hint",
+                        "label": "Danger, its buttons read from a server hint",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "busy",
+                        "label": "Running its step",
+                        "states": ["loading"],
                         "code": ""
                       }
                     ]
@@ -28233,6 +29668,52 @@
                     ]
                   },
                   {
+                    "id": "search-field",
+                    "title": "Search field",
+                    "group": "Forms",
+                    "source": "import { searchField } from '@notrecode/web-plugin/search-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/search-field"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "with-action",
+                        "label": "Beside an action",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "segmented",
+                    "title": "Segmented control",
+                    "group": "Forms",
+                    "source": "import { PanelParts } from '@notrecode/web-plugin/panel'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/panel#PanelParts.segmented", "@effect/ui-kit#ToggleGroup"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "A filter with counts",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "choice",
+                        "label": "A form’s one-of choice",
+                        "states": ["selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -28254,6 +29735,12 @@
                         "id": "placeholder",
                         "label": "Placeholder, wide",
                         "states": ["empty"],
+                        "code": ""
+                      },
+                      {
+                        "id": "icon",
+                        "label": "Icon, option tips",
+                        "states": ["default"],
                         "code": ""
                       },
                       {
@@ -28330,6 +29817,26 @@
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
                         "states": ["size"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "drag-preview",
+                    "title": "Drag preview",
+                    "group": "Layout",
+                    "source": "import { DragPreview, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/drag-preview"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "landing",
+                        "label": "A row carried, and the line where it lands",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -28432,6 +29939,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "card-tabs",
+                    "title": "Card tabs",
+                    "group": "Navigation",
+                    "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "Counts and a failure mark",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -30614,6 +32141,26 @@
                     ]
                   },
                   {
+                    "id": "status-chip",
+                    "title": "Status chip",
+                    "group": "Actions",
+                    "source": "import { statusChip } from '@notrecode/web-plugin/status-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "segments",
+                        "label": "Segments side by side",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -30692,6 +32239,38 @@
                     ]
                   },
                   {
+                    "id": "meter-bar",
+                    "title": "Meter bar",
+                    "group": "Display",
+                    "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Tones",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "auto",
+                        "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "progress",
+                        "label": "Progress: sub-items done",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "provider-icon",
                     "title": "Provider icon",
                     "group": "Display",
@@ -30727,6 +32306,58 @@
                         "id": "pairing",
                         "label": "A pairing link",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "status-dot",
+                    "title": "Status dot",
+                    "group": "Display",
+                    "source": "import { statusDot } from '@notrecode/web-plugin/status-dot'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-dot"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Every tone",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "notice",
+                    "title": "Notice",
+                    "group": "Feedback",
+                    "source": "import { Notice } from '@notrecode/web-plugin/notice'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/notice"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "warning",
+                        "label": "Warning with its fix",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "from-hint",
+                        "label": "Danger, its buttons read from a server hint",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "busy",
+                        "label": "Running its step",
+                        "states": ["loading"],
                         "code": ""
                       }
                     ]
@@ -30836,6 +32467,52 @@
                     ]
                   },
                   {
+                    "id": "search-field",
+                    "title": "Search field",
+                    "group": "Forms",
+                    "source": "import { searchField } from '@notrecode/web-plugin/search-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/search-field"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "with-action",
+                        "label": "Beside an action",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "segmented",
+                    "title": "Segmented control",
+                    "group": "Forms",
+                    "source": "import { PanelParts } from '@notrecode/web-plugin/panel'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/panel#PanelParts.segmented", "@effect/ui-kit#ToggleGroup"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "A filter with counts",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "choice",
+                        "label": "A form’s one-of choice",
+                        "states": ["selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -30857,6 +32534,12 @@
                         "id": "placeholder",
                         "label": "Placeholder, wide",
                         "states": ["empty"],
+                        "code": ""
+                      },
+                      {
+                        "id": "icon",
+                        "label": "Icon, option tips",
+                        "states": ["default"],
                         "code": ""
                       },
                       {
@@ -30933,6 +32616,26 @@
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
                         "states": ["size"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "drag-preview",
+                    "title": "Drag preview",
+                    "group": "Layout",
+                    "source": "import { DragPreview, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/drag-preview"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "landing",
+                        "label": "A row carried, and the line where it lands",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -31035,6 +32738,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "card-tabs",
+                    "title": "Card tabs",
+                    "group": "Navigation",
+                    "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "Counts and a failure mark",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -33194,6 +34917,26 @@
                     ]
                   },
                   {
+                    "id": "status-chip",
+                    "title": "Status chip",
+                    "group": "Actions",
+                    "source": "import { statusChip } from '@notrecode/web-plugin/status-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "segments",
+                        "label": "Segments side by side",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -33272,6 +35015,38 @@
                     ]
                   },
                   {
+                    "id": "meter-bar",
+                    "title": "Meter bar",
+                    "group": "Display",
+                    "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Tones",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "auto",
+                        "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "progress",
+                        "label": "Progress: sub-items done",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "provider-icon",
                     "title": "Provider icon",
                     "group": "Display",
@@ -33307,6 +35082,58 @@
                         "id": "pairing",
                         "label": "A pairing link",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "status-dot",
+                    "title": "Status dot",
+                    "group": "Display",
+                    "source": "import { statusDot } from '@notrecode/web-plugin/status-dot'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-dot"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Every tone",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "notice",
+                    "title": "Notice",
+                    "group": "Feedback",
+                    "source": "import { Notice } from '@notrecode/web-plugin/notice'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/notice"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "warning",
+                        "label": "Warning with its fix",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "from-hint",
+                        "label": "Danger, its buttons read from a server hint",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "busy",
+                        "label": "Running its step",
+                        "states": ["loading"],
                         "code": ""
                       }
                     ]
@@ -33416,6 +35243,52 @@
                     ]
                   },
                   {
+                    "id": "search-field",
+                    "title": "Search field",
+                    "group": "Forms",
+                    "source": "import { searchField } from '@notrecode/web-plugin/search-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/search-field"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "with-action",
+                        "label": "Beside an action",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "segmented",
+                    "title": "Segmented control",
+                    "group": "Forms",
+                    "source": "import { PanelParts } from '@notrecode/web-plugin/panel'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/panel#PanelParts.segmented", "@effect/ui-kit#ToggleGroup"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "A filter with counts",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "choice",
+                        "label": "A form’s one-of choice",
+                        "states": ["selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -33437,6 +35310,12 @@
                         "id": "placeholder",
                         "label": "Placeholder, wide",
                         "states": ["empty"],
+                        "code": ""
+                      },
+                      {
+                        "id": "icon",
+                        "label": "Icon, option tips",
+                        "states": ["default"],
                         "code": ""
                       },
                       {
@@ -33513,6 +35392,26 @@
                         "id": "phone-targets",
                         "label": "phoneTargets: every control 44 px on a phone",
                         "states": ["size"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "drag-preview",
+                    "title": "Drag preview",
+                    "group": "Layout",
+                    "source": "import { DragPreview, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/drag-preview"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "landing",
+                        "label": "A row carried, and the line where it lands",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -33615,6 +35514,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "card-tabs",
+                    "title": "Card tabs",
+                    "group": "Navigation",
+                    "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "Counts and a failure mark",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -36926,6 +38845,26 @@
                     ]
                   },
                   {
+                    "id": "status-chip",
+                    "title": "Status chip",
+                    "group": "Actions",
+                    "source": "import { statusChip } from '@notrecode/web-plugin/status-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "segments",
+                        "label": "Segments side by side",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -37004,6 +38943,38 @@
                     ]
                   },
                   {
+                    "id": "meter-bar",
+                    "title": "Meter bar",
+                    "group": "Display",
+                    "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Tones",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "auto",
+                        "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "progress",
+                        "label": "Progress: sub-items done",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "provider-icon",
                     "title": "Provider icon",
                     "group": "Display",
@@ -37039,6 +39010,58 @@
                         "id": "pairing",
                         "label": "A pairing link",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "status-dot",
+                    "title": "Status dot",
+                    "group": "Display",
+                    "source": "import { statusDot } from '@notrecode/web-plugin/status-dot'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/status-dot"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "tones",
+                        "label": "Every tone",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "notice",
+                    "title": "Notice",
+                    "group": "Feedback",
+                    "source": "import { Notice } from '@notrecode/web-plugin/notice'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/notice"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "warning",
+                        "label": "Warning with its fix",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "from-hint",
+                        "label": "Danger, its buttons read from a server hint",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "busy",
+                        "label": "Running its step",
+                        "states": ["loading"],
                         "code": ""
                       }
                     ]
@@ -37148,6 +39171,52 @@
                     ]
                   },
                   {
+                    "id": "search-field",
+                    "title": "Search field",
+                    "group": "Forms",
+                    "source": "import { searchField } from '@notrecode/web-plugin/search-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/search-field"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "with-action",
+                        "label": "Beside an action",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "segmented",
+                    "title": "Segmented control",
+                    "group": "Forms",
+                    "source": "import { PanelParts } from '@notrecode/web-plugin/panel'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/panel#PanelParts.segmented", "@effect/ui-kit#ToggleGroup"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "A filter with counts",
+                        "states": ["selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "choice",
+                        "label": "A form’s one-of choice",
+                        "states": ["selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -37169,6 +39238,12 @@
                         "id": "placeholder",
                         "label": "Placeholder, wide",
                         "states": ["empty"],
+                        "code": ""
+                      },
+                      {
+                        "id": "icon",
+                        "label": "Icon, option tips",
+                        "states": ["default"],
                         "code": ""
                       },
                       {
@@ -37250,6 +39325,26 @@
                     ]
                   },
                   {
+                    "id": "drag-preview",
+                    "title": "Drag preview",
+                    "group": "Layout",
+                    "source": "import { DragPreview, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/drag-preview"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "landing",
+                        "label": "A row carried, and the line where it lands",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "grip",
                     "title": "Grip",
                     "group": "Layout",
@@ -37286,8 +39381,8 @@
                       },
                       {
                         "name": "PanelParts.segmented",
-                        "type": "(h, { label, value, options, onPick })",
-                        "description": "A segmented filter."
+                        "type": "(h, { label, value, options, onPick, marker?, choice? })",
+                        "description": "A segmented filter or choice; see the segmented entry."
                       },
                       {
                         "name": "PanelParts.empty",
@@ -37378,6 +39473,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "card-tabs",
+                    "title": "Card tabs",
+                    "group": "Navigation",
+                    "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "counts",
+                        "label": "Counts and a failure mark",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]

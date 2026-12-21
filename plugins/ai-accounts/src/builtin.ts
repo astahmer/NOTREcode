@@ -55,6 +55,11 @@ export const aiAccountsBuiltin = {
       },
     ],
   },
+  /** A CLI release and a relayed device login, declared here so the center accepts them and Notification rules names them. */
+  notificationKinds: async () => {
+    const [updates, logins] = await Promise.all([import('./notification.ts'), import('./device-login-notification.ts')])
+    return [...updates.harnessNotificationKinds, ...logins.deviceLoginNotificationKinds]
+  },
   load: async (config: AiAccountsOptions) => {
     const { aiAccountsEntryPlugins } = await import('./builtin-plugins.ts')
     return aiAccountsEntryPlugins(config)

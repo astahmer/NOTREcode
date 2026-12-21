@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { type NotificationAction, NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { type NotificationAction, NotificationKinds, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import { harnessUpdateNow } from './version-update-contract.ts'
 import { providerLabels, VersionProvider } from './version-contract.ts'
@@ -53,6 +53,11 @@ export const harnessUpdateAvailableKind = NotificationKinds.define({
 })
 
 export const harnessUpdateActions: ReadonlyArray<NotificationAction> = actions.map(action => action.descriptor)
+
+/** The kind the center accepts from this producer, declared on the `ai-accounts` entry. */
+export const harnessNotificationKinds: ReadonlyArray<ProducedNotificationKind> = [
+  { kind: harnessUpdateAvailableKind, owner: { ...harnessUpdateProducer, installation: null } },
+]
 
 /**
  * One notice per CLI and release: the next pass that finds the same registry version changes nothing, and a newer

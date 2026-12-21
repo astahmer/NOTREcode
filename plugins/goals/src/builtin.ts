@@ -46,6 +46,7 @@ export const goalsBuiltin = {
     requires: { plugins: ['threads', 'runs', 'triggers'] },
     capabilities: { operations: ['goals.*'] },
   },
+  notificationKinds: async () => (await import('./notification.ts')).goalNotificationKinds,
   load: async (config: GoalsConfig) => {
     const { goalsPlugin } = await import('./plugin.ts')
     return [goalsPlugin(config)]

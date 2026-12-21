@@ -49,6 +49,7 @@ export const agentMailBuiltin = {
     capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] },
   },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.
+  notificationKinds: async () => (await import('./notification.ts')).mailNotificationKinds,
   load: async (config: AgentMailConfig) => {
     const { agentMailPlugin } = await import('./plugin.ts')
     return [agentMailPlugin(config)]

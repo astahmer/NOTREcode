@@ -15,6 +15,7 @@ export const budgetsBuiltin = {
   config: BudgetsConfig,
   manifest: { tags: ['agents', 'observability'] as const, area: 'advanced' as const, requires: { plugins: ['usage'] } },
   // Imported lazily: a boot with budgets off never evaluates the plugin.
+  notificationKinds: async () => (await import('./notification.ts')).budgetsNotificationKinds,
   load: async (config: BudgetsConfig) => {
     const { budgetsPlugin } = await import('./plugin.ts')
     // The owner is the runtime's participant, known only at setup: keep the plugin's own identity and defer its setup.

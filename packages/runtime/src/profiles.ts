@@ -593,7 +593,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
-        notificationInstallationLayer({ currentConfig, catalog }),
+        notificationInstallationLayer({ currentConfig, catalog, distribution }),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
         // every process on this home (a CLI sees what `notre serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),

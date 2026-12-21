@@ -1,5 +1,6 @@
 import { ReviewMode } from '@notrecode/reviews/contracts'
 import { ReviewsSettings } from '@notrecode/reviews/settings'
+import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { resolveSetting } from './config-resolve.ts'
 import { loadPlugin } from './plugin-loader.ts'
@@ -22,6 +23,7 @@ export const reviewsBuiltin = (): BuiltinPlugin =>
       requires: { plugins: ['threads', 'runs'] },
       capabilities: { operations: ['reviews.*', 'envelopes.*'] },
     },
+    notificationKinds: async () => (await importIfInstalled(() => import('@notrecode/reviews/notification')))?.reviewNotificationKinds ?? [],
     load: async config => {
       const { envelopesPlugin, reviewsPlugin } = await loadPlugin('@notrecode/reviews')
       return [

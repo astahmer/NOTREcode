@@ -478,13 +478,27 @@ export const NotificationRulesNoDeps = Definition.make({
               : []),
           ]
 
-    const grid =
-      interruptions.length === 0
-        ? h.div
+    // The desktop popup is the notification-os plugin, off by default (M62): with it off, the account's rules say how to
+    // turn it on instead of leaving a missing column to explain itself. A device's rules draw push only, so they don't.
+    const desktopOff =
+      device !== null || model.view.channels.includes('desktop')
+        ? []
+        : h.div
             .class(styles.row)
-            .attr('data-notification-channels', 'none')
+            .attr('data-notification-desktop', 'off')
             .children(
-              h.p.class(classes(settingsNote, styles.rowText)).children('Notifications arrive in the inbox only.'),
+              // One paragraph inside the column: the column lays its children out as lines, and the command reads inline.
+              h.div
+                .class(styles.rowText)
+                .children(
+                  h.p
+                    .class(settingsNote)
+                    .children(
+                      'Desktop notifications are off: they come from the OS notifications plugin, which stays off until the owner turns it on in Settings › General, or runs ',
+                      h.span.class(styles.mono).children('notre plugins enable notification-os'),
+                      ' on the machine that runs the server.',
+                    ),
+                ),
               h.button
                 .attr('type', 'button')
                 .class(styles.link)
@@ -492,6 +506,13 @@ export const NotificationRulesNoDeps = Definition.make({
                 .on('click', () => NotificationRulesMessage.OpenedChannels())
                 .children('Desktop notifications'),
             )
+
+    const grid =
+      interruptions.length === 0
+        ? h.div
+            .class(styles.row)
+            .attr('data-notification-channels', 'none')
+            .children(h.p.class(classes(settingsNote, styles.rowText)).children('Notifications arrive in the inbox only.'))
         : h.table
             .class(styles.table)
             .attr('data-notification-grid', '')
@@ -603,7 +624,7 @@ export const NotificationRulesNoDeps = Definition.make({
           ? []
           : h.div
               .class(styles.block)
-              .children(h.h3.class(styles.heading).attr('id', 'notification-grid-title').children('Where notifications reach you'), grid),
+              .children(h.h3.class(styles.heading).attr('id', 'notification-grid-title').children('Where notifications reach you'), grid, desktopOff),
         model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-notification-test', '').class(settingsNote).children(model.notice),
         mutedItems.length === 0
           ? []

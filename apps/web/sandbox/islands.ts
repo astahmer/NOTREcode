@@ -251,8 +251,21 @@ const drawn = {
       }),
   },
   inbox: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The email form is the plugin's other island, the one Settings › Notifications › Email opens.
+        if (scene.startsWith('inbox-email')) {
+          const email = yield* loading(() => import('@notrecode/inbox/ui/email'))
+          yield* mountIsland({
+            component: email.EmailSettings,
+            events: email.EmailSettingsEvents,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
         const module = yield* loading(() => import('@notrecode/inbox/ui/notifications'))
         yield* mountIsland({
           component: module.NotificationInbox,

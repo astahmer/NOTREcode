@@ -1,53 +1,8 @@
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
-import { inAppChannel, NotificationInstallation } from '@notrecode/runtime-contracts/notifications'
+import { inAppChannel, NotificationInstallation, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { type BuiltinPlugin, enabledBuiltinIds } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
-
-/**
- * Every notification kind this build's producers declare, each with the one owner the center accepts it from. A producer
- * this build does not ship declares no kind: nothing will ever produce it here. The plugin index replaces this list with
- * each producer's manifest (plans/work/composition-from-profiles.md R6); a package the runtime does not depend on declares
- * its kinds on its built-in entry instead (`BuiltinPlugin.notificationKinds`).
- */
-const producedNotificationKinds = async () => {
-  const [web, budgets, harness, queue, shell, agents, health, reviews, goals, clients, questions, mail, workspace] = await Promise.all([
-    importIfInstalled(() => import('@notrecode/web-auth/notification')),
-    importIfInstalled(() => import('@notrecode/budgets/notification')),
-    importIfInstalled(() => import('@notrecode/ai-accounts/notification')),
-    importIfInstalled(() => import('@notrecode/integration-queue/notification')),
-    importIfInstalled(() => import('@notrecode/tools-core/notification')),
-    importIfInstalled(() => import('@notrecode/agent-runtimes/notification')),
-    importIfInstalled(() => import('@notrecode/observability/notification')),
-    importIfInstalled(() => import('@notrecode/reviews/notification')),
-    importIfInstalled(() => import('@notrecode/goals/notification')),
-    importIfInstalled(() => import('@notrecode/server-clients/notification')),
-    importIfInstalled(() => import('@notrecode/agent-loop/notification')),
-    importIfInstalled(() => import('@notrecode/agent-mail/notification')),
-    importIfInstalled(() => import('@notrecode/workspace/notification')),
-  ])
-  return [
-    ...(web === undefined ? [] : [{ kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } }]),
-    ...(budgets === undefined
-      ? []
-      : [
-          { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
-          { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
-        ]),
-    ...(harness === undefined ? [] : [{ kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } }]),
-    ...(queue?.queueNotificationKinds ?? []),
-    ...(shell?.shellNotificationKinds ?? []),
-    ...(agents?.agentRuntimeNotificationKinds ?? []),
-    ...(health?.healthNotificationKinds ?? []),
-    ...(reviews?.reviewNotificationKinds ?? []),
-    ...(goals?.goalNotificationKinds ?? []),
-    ...(clients?.serverClientNotificationKinds ?? []),
-    ...(questions?.questionNotificationKinds ?? []),
-    ...(questions?.routeNotificationKinds ?? []),
-    ...(mail?.mailNotificationKinds ?? []),
-    ...(workspace?.workspaceNotificationKinds ?? []),
-  ]
-}
 
 /** The inbox's stored config, as far as this reads it: whether Web Push is configured. */
 const InboxWebPush = Schema.Struct({ webPush: Schema.optionalKey(Schema.Unknown), email: Schema.optionalKey(Schema.Unknown) })
@@ -75,27 +30,49 @@ const mentionWriters = async (enabled: ReadonlySet<string>) => {
   return comments === undefined ? [] : [comments.commentMentions]
 }
 
-/** The kinds this runtime registers with the center: its own producers', then those the built-in entries declare. */
-export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinPlugin>) => {
-  const declared = await Promise.all(catalog.map(entry => entry.notificationKinds?.() ?? Promise.resolve([])))
-  return [...(await producedNotificationKinds()), ...declared.flat()]
+/**
+ * The kinds this runtime registers with the center: exactly those the catalog's entries declare (`notificationKinds`), in
+ * catalog order. The runtime keeps no list of producers of its own (M62): a list here named the packages it knew, so a
+ * kind declared anywhere else (the disk watcher's, a relayed device login's) was refused by the center and missing from
+ * Notification rules. An entry whose package this build does not ship declares nothing; any other failure still rejects.
+ */
+export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinPlugin>): Promise<ReadonlyArray<ProducedNotificationKind>> => {
+  const declared = await Promise.all(catalog.map(entry => importIfInstalled(() => entry.notificationKinds?.() ?? Promise.resolve([]))))
+  return declared.flatMap(kinds => kinds ?? [])
+}
+
+/**
+ * The entries whose kinds this runtime registers: the host's catalog, then each distribution entry the host dropped, and
+ * a host entry that replaces a distribution one without declaring kinds keeps the distribution's declaration. A host that
+ * drops or replaces an entry to compose that plugin its own way (a test harness, an embedder) still runs the producer,
+ * and the runtime's old list kept registering its kinds; that must not make the center refuse them.
+ */
+export const declaringEntries = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly distribution?: ReadonlyArray<BuiltinPlugin> }) => {
+  const own = new Map((options.distribution ?? []).map(entry => [entry.id, entry]))
+  const listed = new Set(options.catalog.map(entry => entry.id))
+  const hosted = options.catalog.map(entry => {
+    const declared = entry.notificationKinds ?? own.get(entry.id)?.notificationKinds
+    return declared === undefined ? entry : { ...entry, notificationKinds: declared }
+  })
+  return [...hosted, ...(options.distribution ?? []).filter(entry => !listed.has(entry.id))]
 }
 
 /**
  * What the inbox and the router read about notifications from this runtime, against the configuration as it is now. A
  * people built-in the configuration leaves off (D95) declares no kind and observes no mention: its notification module
  * is imported only once sharing loads it, so a solo boot evaluates none of it (M55). Every other entry declares its
- * kinds whether it is on or not, as before.
+ * kinds whether it is on or not, as before: a person sets Focus for a producer before turning it on.
  */
 export const notificationInstallationLayer = (options: {
   readonly currentConfig: Effect.Effect<NotrecodeConfig>
   readonly catalog: ReadonlyArray<BuiltinPlugin>
+  /** The build's own entries before the host's changes (`declaringEntries`). */
+  readonly distribution?: ReadonlyArray<BuiltinPlugin>
 }) => {
   const enabled = Effect.map(options.currentConfig, config => enabledBuiltinIds({ builtins: options.catalog, config }))
+  const entries = declaringEntries(options)
   return Layer.succeed(NotificationInstallation, {
-    kinds: Effect.flatMap(enabled, on =>
-      Effect.promise(() => installedNotificationKinds(options.catalog.filter(entry => entry.people !== true || on.has(entry.id)))),
-    ),
+    kinds: Effect.flatMap(enabled, on => Effect.promise(() => installedNotificationKinds(entries.filter(entry => entry.people !== true || on.has(entry.id))))),
     channels: Effect.map(options.currentConfig, installedChannels),
     mentionObservers: Effect.flatMap(enabled, on => Effect.promise(() => mentionWriters(on))),
   })

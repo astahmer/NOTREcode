@@ -422,6 +422,41 @@ export type SharingSet = typeof SharingSet.Type
 export const SharingKept = Schema.Struct({ id: Schema.String, label: Schema.String })
 
 /**
+ * An opt-in plugin that is off here although this machine would use it (M62): today the macOS desktop notifier, through
+ * which an owner decides a browser's sign-in request from a popup. `notre sharing status` names it with the command that
+ * turns it on; it is never turned on for the person.
+ */
+export const SharingOptional = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  note: Schema.String.annotate({ description: 'What stays as it is while it is off, in a few words.' }),
+  command: Schema.String.annotate({ description: 'The command that turns it on.' }),
+})
+export type SharingOptional = typeof SharingOptional.Type
+
+/**
+ * The desktop notifier's line in `sharing.status`, or none: only on macOS, only while this build ships it and it is off.
+ * Linux keeps its status as it was (notify-send is no less opt-in there, but the slice that asked for it named macOS).
+ */
+export const desktopNotifierAdvice = (input: {
+  readonly platform: string
+  readonly entry: { readonly id: string; readonly name: string } | undefined
+  readonly enabled: boolean
+}): ReadonlyArray<SharingOptional> =>
+  input.platform !== 'darwin' || input.entry === undefined || input.enabled
+    ? []
+    : [
+        {
+          id: input.entry.id,
+          name: input.entry.name,
+          // What turning it on changes and nothing more: by default it pops `web.access-request` alone, so a join
+          // request reaches the inbox only whether it is on or off.
+          note: 'a browser’s sign-in request reaches the inbox only, not a macOS notification',
+          command: `notre plugins enable ${input.entry.id}`,
+        },
+      ]
+
+/**
  * Whether the installation shares, and what the first Share would turn on (solo-and-team M1, multiplayer M34). A solo
  * home leaves the people built-ins off; the Share entry reads this to say what one click changes before it changes it.
  */
@@ -448,6 +483,11 @@ export const SharingStatus = Schema.Struct({
   holds: Schema.Array(SharingHold).annotate({
     description: 'What switching back to solo would strand, so `sharing.stop` refuses while any is listed. Empty on a solo home.',
   }),
+  optional: Schema.optionalKey(
+    Schema.Array(SharingOptional).annotate({
+      description: 'Opt-in plugins this machine would use that are off (M62): the macOS desktop notifier. Absent when none applies, as on Linux.',
+    }),
+  ),
   sets: Schema.optionalKey(
     Schema.Array(SharingSet).annotate({
       description:

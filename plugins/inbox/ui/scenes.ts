@@ -15,7 +15,8 @@ import type { InboxItem } from '../src/contracts.ts'
  *
  * A moment in a capture never moves: the fixtures were written against one fixed clock. `inbox-loading` declares no
  * fixture on purpose — its read never settles, which is what the loading scene shows. `inbox-phone` draws the populated
- * rows at 390 px, where each action button is a 44 px target.
+ * rows at 390 px, where each action button is a 44 px target. The `inbox-email-*` scenes draw the plugin's other island,
+ * the email form Settings opens.
  */
 
 const now = 1_766_000_000_000
@@ -156,6 +157,40 @@ const counts = (items: ReadonlyArray<InboxItem>) => {
 }
 const populated = [signIn, failedRun, mention, finished, processNotice]
 
+/**
+ * Settings › Notifications › Email (`plugins/inbox/src/ui/email.ts`, M62), the owner's form once a relay is saved: the
+ * relay, its secret password alias, the sender, a digest every 30 minutes, a member's address the form keeps without
+ * showing it, the owner's own still empty, and one mail the relay refused for good. The island reaches every operation by id, so each read it makes is answered here: a scene that left
+ * `members.me` unanswered would draw the owner's form by the solo fallback, not by the answer a shared install gives.
+ */
+const emailStored = {
+  smtp: { host: 'smtp.fastmail.com', port: 587, security: 'starttls', username: 'notre@example.com', password: 'secret:SMTP_PASS' },
+  from: 'NOTREcode <notre@example.com>',
+  recipients: { lee: 'lee@example.com' },
+  mode: 'digest',
+  digestMinutes: 30,
+}
+const emailFixtures = [
+  { operation: 'config.get', reply: { ok: true as const, output: { settings: [{ key: 'inbox.email', value: emailStored }] } } },
+  { operation: 'secrets.list', reply: { ok: true as const, output: { secrets: [{ alias: 'SMTP_PASS' }, { alias: 'GITHUB_TOKEN' }] } } },
+  {
+    operation: 'members.me',
+    reply: { ok: true as const, output: { participant: 'local', subject: 'local', installationOwner: true, enforced: true, memberships: [] } },
+  },
+  {
+    operation: 'inbox.email.status',
+    reply: {
+      ok: true as const,
+      output: {
+        address: null,
+        mode: 'digest',
+        failed: [{ title: 'A goal stopped', kind: 'goals.stopped', reason: '550 5.1.1 mailbox unavailable', at: now - 30 * minute }],
+        relay: null,
+      },
+    },
+  },
+]
+
 export default defineScenes({
   plugin: 'inbox',
   scenes: [
@@ -181,6 +216,20 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'inbox.list', reply: list(populated) }, counts(populated)],
+    },
+    {
+      id: 'inbox-email-populated',
+      label: 'Settings › Notifications › Email: the owner’s relay, a digest and a mail the relay refused',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: emailFixtures,
+    },
+    {
+      id: 'inbox-email-phone',
+      label: 'The email form on a phone, each field and button a 44 px target',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: emailFixtures,
     },
   ],
 })

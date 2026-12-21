@@ -3,8 +3,9 @@ import type { PreferencesView } from '../src/contracts.ts'
 
 /**
  * Settings › Notification rules (`plugins/notification-routing/src/ui/settings.ts`): an installation with only the inbox
- * (no interruption channel yet), the read in flight, a refused read, and a person with weekday quiet hours, desktop and
- * push installed, a budget kind muted on push and one thread muted from its menu — on a desktop and on a phone.
+ * (no interruption channel yet, and the line that says how desktop notifications are turned on), the read in flight, a refused read, and a person with weekday quiet hours, desktop and
+ * push installed, a budget kind muted on push and one thread muted from its menu — on a desktop and on a phone. The kinds
+ * are any plugin's, not only the router's own (M62): the disk watcher's low-space kind is listed beside them.
  */
 
 const kinds = [
@@ -17,6 +18,7 @@ const kinds = [
   { id: 'budgets.threshold', title: 'A budget nears its limit', severity: 'ready' as const },
   { id: 'budgets.exceeded', title: 'A budget is exceeded', severity: 'failed' as const },
   { id: 'health.finding', title: 'A health check fails', severity: 'failed' as const },
+  { id: 'disk.lowSpace', title: 'Free disk space is low', severity: 'failed' as const },
   { id: 'agent.osc', title: 'An agent CLI asks for attention', severity: 'info' as const },
 ]
 
@@ -62,7 +64,7 @@ export default defineScenes({
   scenes: [
     {
       id: 'notification-routing-empty',
-      label: 'Only the inbox is installed: no channel to interrupt with yet',
+      label: 'Only the inbox is installed: no channel to interrupt with yet, and how to turn desktop notifications on',
       state: 'empty',
       viewport: 'desktop',
       fixtures: [read(inboxOnly)],

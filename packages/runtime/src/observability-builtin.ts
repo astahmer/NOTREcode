@@ -2,6 +2,7 @@ import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { HealthSettings, TracingSettings } from '@notrecode/observability/settings'
 import { Effect, Redacted } from 'effect'
+import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { Secrets } from './secrets.ts'
@@ -88,6 +89,7 @@ export const healthBuiltin = (): BuiltinPlugin =>
     config: HealthSettings,
     manifest: { tags: ['observability'], area: 'advanced', capabilities: { operations: ['health.*'] } },
     // Imported lazily: a boot never evaluates the health plugin's module.
+    notificationKinds: async () => (await importIfInstalled(() => import('@notrecode/observability/notification')))?.healthNotificationKinds ?? [],
     load: async config => {
       const { healthPlugin } = await loadPlugin('@notrecode/observability')
       const { entries: healthRows } = await import('@notrecode/observability/health-exposures')

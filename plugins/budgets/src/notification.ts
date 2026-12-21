@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { NotificationKinds, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 
 /** The producer identity a budget alert is published under; the center accepts these kinds from this owner only. */
@@ -36,6 +36,12 @@ export const budgetsExceededKind = NotificationKinds.define({
   severity: 'failed',
   payload,
 })
+
+/** The kinds the center accepts from this producer, declared on the `budgets` entry. */
+export const budgetsNotificationKinds: ReadonlyArray<ProducedNotificationKind> = [
+  { kind: budgetsThresholdKind, owner: { ...budgetsProducer, installation: null } },
+  { kind: budgetsExceededKind, owner: { ...budgetsProducer, installation: null } },
+]
 
 /** One row per budget, subject, window and level: a repeated crossing of the same window updates it instead of stacking. */
 export const budgetAlertKey = (options: { readonly budgetId: string; readonly subject: string; readonly window: number; readonly level: string }): string =>

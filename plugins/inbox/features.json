@@ -355,9 +355,16 @@
       "id": "email-settings",
       "title": "Set up email and send a test from Settings",
       "summary": "Settings › Notifications › Email names the SMTP relay (host, port, security), the sender, the login and its password picked from the secret store (written as a `secret:ALIAS` reference, never a raw password), each person’s own address, and one mail per notification or a digest. A member who is not the owner sees only their own address and sending choice and saves their address alone (`inbox.email.setAddress`); the relay stays the owner's. Send test (`inbox.email.test`, `notre inbox email test`) mails one labelled test to the caller alone through the saved relay and says what the router would do with email now; a relay that refuses for good reads as an alert in its own words, and the mail it refused is listed with that reason (`inbox.email.status`).",
-      "surfaces": ["agent", "mcp", "server"],
+      "surfaces": ["web", "agent", "mcp", "server"],
       "operations": [],
       "settings": ["inbox.email"],
+      "evidence": {
+        "web": {
+          "scenes": ["inbox-email-populated", "inbox-email-phone"],
+          "screenshots": ["apps/web/artifacts/scene-inbox-email-populated-1280-dark.webp", "apps/web/artifacts/scene-inbox-email-phone-390-dark.webp"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
