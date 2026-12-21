@@ -99,6 +99,29 @@ describe('the boot set a hand-written command derives', () => {
     ),
   )
 
+  it.live('`notre inbox email test` boots every built-in: the rules it reports are the router, outside its plan (M56)', () =>
+    onScratch(() =>
+      Effect.gen(function* () {
+        // M51's side proof: from the bundle the narrowed boot left notification-routing out, so the test mail went and the
+        // line "your rules for email now" never printed; through the serve (`--remote`) it did.
+        const narrowed = Option.some(['inbox', 'plugin-manager', 'runs'])
+        assert.isTrue(Option.isNone(yield* unlessWidened({ operations: ['inbox.email.test'], only: narrowed })))
+      }),
+    ),
+  )
+
+  it.live('`notre multiplayer` boots every built-in: its list reads share-links, invites and members by id (M56)', () =>
+    onScratch(() =>
+      Effect.gen(function* () {
+        // M56's side proof: from the bundle the narrowed boot held multiplayer alone, so the owner's list came back empty
+        // with every source "not loaded" while the serve listed them. Its plan cannot see the plugins it calls by id.
+        const narrowed = Option.some(['multiplayer', 'plugin-manager', 'runs'])
+        for (const operation of ['multiplayer.status', 'multiplayer.exposure', 'multiplayer.revoke', 'multiplayer.revokeAll', 'multiplayer.summary'])
+          assert.isTrue(Option.isNone(yield* unlessWidened({ operations: [operation], only: narrowed })), operation)
+      }),
+    ),
+  )
+
   it.effect('the workstream history command boots its own plan, and a read that fans out over seams still boots everything', () =>
     Effect.gen(function* () {
       // The 6.5 s `notre workstream history` of 2026-12-12 was its read, not its boot: the command's boot set is its plan,

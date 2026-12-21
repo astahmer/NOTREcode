@@ -19,6 +19,16 @@ export const knownWidened: ReadonlyArray<string> = [
   // M51: a member's own mail address is one row of `inbox.email`, written through `config.set` by id (the inbox imports
   // no config package); a narrowed boot loaded the email plugin alone and the address was never saved.
   'inbox.email.setAddress',
+  // M56: the test mail reports what the person's rules do with email (`notify.route`); a narrowed boot left the router
+  // out, so the bundle mailed and never said it.
+  'inbox.email.test',
+  // M56: Settings › Multiplayer's list, counts and Revokes call share-links, invites and members by id and report a missing
+  // one as "not loaded" themselves; a narrowed boot held multiplayer alone, so the owner's list from the bundle was empty.
+  'multiplayer.exposure',
+  'multiplayer.revoke',
+  'multiplayer.revokeAll',
+  'multiplayer.status',
+  'multiplayer.summary',
   'notifications.sendTest',
   'toolkit.describe',
 ]
