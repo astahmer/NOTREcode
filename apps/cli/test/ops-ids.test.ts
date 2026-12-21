@@ -140,6 +140,9 @@ delegation.threadBackgroundJobs
 delegation.threadSubagents
 delegation.turnChildren
 delegation.unresolved
+devices.askDecide
+devices.askThread
+devices.asks
 devices.confirm
 devices.invited
 devices.list

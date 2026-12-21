@@ -390,6 +390,7 @@
     "invites.list",
     "invites.pending",
     "invites.phoneLink",
+    "invites.askLink",
     "invites.removeGuest",
     "invites.reset",
     "invites.revoke",
