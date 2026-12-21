@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
+import { Component } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Match, skillbenchLeaderboard, skillbenchMatches } from '../src/contracts.ts'
 import type { EvalRoutes } from '@notrecode/evals/contracts'
-import { ArenaMessage, ArenaNoDeps, EstimateMatch, LoadArena, OpenMatch, PlayMatch, ReadRoutes } from '../src/ui/arena.ts'
+import { ArenaMessage, ArenaNoDeps, EstimateMatch, LoadArena, LoadBoard, OpenMatch, PlayMatch, ReadRoutes, RememberLineup } from '../src/ui/arena.ts'
 
 /**
  * The Skill arena: the open match as a fight card (two corners, the verdict, the tale of the tape as mirrored bars, the
@@ -50,6 +51,19 @@ const won: Match = {
   judgeCostMicros: 3_000,
   verdict: 'a',
   summary: 'release-notes@aaaaaaaa wins: score +0.41 [+0.20, +0.60] over 6 pairs.',
+}
+const agentResult = {
+  label: '',
+  model: null,
+  a: { runs: 6, passed: 5, score: 0.82 },
+  b: { runs: 6, passed: 2, score: 0.41 },
+  scoreDelta: 0.41,
+  scoreDeltaLow: 0.2,
+  scoreDeltaHigh: 0.6,
+  winRate: 0.75,
+  winRateLow: 0.55,
+  winRateHigh: 0.88,
+  verdict: 'a' as const,
 }
 const unjudged: Match = {
   ...won,
@@ -290,7 +304,7 @@ describe('Skill arena on Effect UI', () => {
         .toHaveText('Rematch · 10 pairs')
         .click(Locator.attr('data-arena-rematch', '5'))
         .expectExact(ReadRoutes.make())
-        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
         .expect(Locator.attr('data-arena-side-input', 'A'))
         .toHaveValue('/home/me/skills/release-notes')
         .expect(Locator.attr('data-arena-side-input', 'B'))
@@ -386,7 +400,7 @@ describe('Skill arena on Effect UI', () => {
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
         .click(Locator.attr('data-arena-new', ''))
         .expectExact(ReadRoutes.make())
-        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
         .expect(Locator.attr('data-arena-route', 'judge'))
         .toHaveText(/claude-main.*claude-sonnet-5-5/)
         .expect(Locator.attr('data-arena-route', 'judge'))
@@ -410,7 +424,17 @@ describe('Skill arena on Effect UI', () => {
         .toBeDisabled()
         .click(Locator.attr('data-arena-accept', ''))
         .click(Locator.attr('data-arena-play', ''))
-        .expectExact(PlayMatch.make({ plan: { ...plan, acceptTotalMicros: 0 } }))
+        .expectExact(
+          RememberLineup.make({
+            lineup: {
+              agents: [{ via: 'subscription', account: 'claude-main', model: 'claude-opus-5-5' }],
+              judged: true,
+              judges: [{ via: 'subscription', account: 'claude-main', model: 'claude-sonnet-5-5' }],
+            },
+          }),
+          PlayMatch.make({ plan: { ...plan, acceptTotalMicros: 0 } }),
+        )
+        .resolve(RememberLineup, Component.noop)
         .resolve(PlayMatch, ArenaMessage.Played({ match: { ...won, id: 'match-new', account: 'claude-main' } }))
         .expect(Locator.attr('data-arena-form'))
         .toBeAbsent()
@@ -421,12 +445,105 @@ describe('Skill arena on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: New match adds a second agent on another account and a judge from another family, and sends them as lists', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
+        .click(Locator.attr('data-arena-new', ''))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
+        .expect(Locator.attr('data-arena-remove'))
+        .toBeAbsent()
+        .click(Locator.attr('data-arena-add', 'agent'))
+        .expect(Locator.attr('data-arena-seat', 'agent-2'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-arena-pick', 'agent:go-plan'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(Locator.attr('data-arena-add', 'judge'))
+        .expect(Locator.attr('data-arena-pick', 'judge:openrouter/flash'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-arena-same-family', ''))
+        .toBeAbsent()
+        .type(Locator.attr('data-arena-side-input', 'A'), 'release-notes')
+        .click(Locator.attr('data-arena-estimate', ''))
+        .expectExact(
+          EstimateMatch.make({
+            plan: {
+              a: { skill: 'release-notes' },
+              b: 'none',
+              repeats: 3,
+              mode: 'inline',
+              budgetMicros: 1_000_000,
+              agents: [{ account: 'claude-main' }, { account: 'go-plan' }],
+              judges: [
+                { model: 'claude-sonnet-5-5', account: 'claude-main', budgetMicros: 1_000_000 },
+                { model: 'openrouter/flash', budgetMicros: 1_000_000 },
+              ],
+            },
+          }),
+        )
+        .resolve(EstimateMatch, ArenaMessage.Estimated({ estimate: { ...quote, runs: 12, pairwiseMicros: 4_000, totalMicros: 4_000 } }))
+        .expect(Locator.attr('data-arena-quote', 'ready'))
+        .toHaveText(
+          /Agents: CLI default on claude-main, CLI default on go-plan · judges: claude-sonnet-5-5 on claude-main, openrouter\/flash \(API\).*I accept up to \$0\.0040, plus 6 agent runs and about 12 judge calls on claude-main, 6 agent runs on go-plan of subscription quota/,
+        )
+        .click(Locator.attr('data-arena-remove', 'agent-2'))
+        .expect(Locator.attr('data-arena-seat', 'agent-1'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-quote'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a match on several agents shows a verdict for each, the council’s votes, and a leaderboard tab per agent', () =>
+    Effect.gen(function* () {
+      const several: Match = {
+        ...won,
+        id: 'match-many',
+        model: null,
+        judges: [{ model: 'claude-sonnet-5-5', account: 'claude-main' }, { model: 'gpt-6' }, { model: 'openrouter/flash' }],
+        agents: [
+          { ...agentResult, label: 'CLI default on claude-main', account: 'claude-main', verdict: 'a' },
+          { ...agentResult, label: 'CLI default on go-plan', account: 'go-plan', scoreDelta: 0.02, verdict: 'unclear' },
+        ],
+        pairs: won.pairs.map(pair => ({
+          ...pair,
+          agent: 'CLI default on claude-main',
+          votes: [
+            { judge: 'claude-sonnet-5-5 on claude-main', firstOrder: 'a', secondOrder: 'a', pick: 'a', reason: '' },
+            { judge: 'gpt-6', firstOrder: 'a', secondOrder: 'a', pick: 'a', reason: '' },
+            { judge: 'openrouter/flash', firstOrder: 'tie', secondOrder: 'tie', pick: 'tie', reason: '' },
+          ],
+        })),
+      }
+      const manyRows = [{ ...rows[0]!, id: 'match-many', agents: ['CLI default on claude-main', 'CLI default on go-plan'] }]
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: manyRows, match: several, standings }))
+        .expect(Locator.attr('data-arena-agent', 'CLI default on claude-main'))
+        .toHaveText(/0\.82.*release-notes ahead.*0\.41/)
+        .expect(Locator.attr('data-arena-agent', 'CLI default on go-plan'))
+        .toHaveText(/Too close to call/)
+        .expect(Locator.attr('data-arena-votes', 'notes#1'))
+        .toHaveAttribute('data-tip', 'claude-sonnet-5-5 on claude-main: A · gpt-6: A · openrouter/flash: tie')
+        .expect(Locator.attr('data-arena-setup', ''))
+        .toHaveText(
+          /Agents: CLI default on claude-main, CLI default on go-plan · Council: claude-sonnet-5-5 on claude-main, gpt-6, openrouter\/flash, by majority/,
+        )
+        .click(Locator.attr('data-arena-board-agent', 'CLI default on go-plan'))
+        .expectExact(LoadBoard.make({ agent: 'CLI default on go-plan' }))
+        .resolve(LoadBoard, ArenaMessage.BoardRead({ agent: 'CLI default on go-plan', standings: [] }))
+        .expect(Locator.attr('data-arena-board-agent', 'CLI default on go-plan'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-arena-standing'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: New match on the API lists only priced models with a key, and an edit after the estimate asks for a new one', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ArenaNoDeps, {})
       s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: won, standings }))
         .click(Locator.attr('data-arena-new', ''))
-        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes }))
+        .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
         .click(Locator.attr('data-arena-via-agent', 'api'))
         .expect(Locator.attr('data-arena-route', 'agent'))
         .toHaveText(/openrouter\/flash.*\$0\.30 in \/ \$2\.50 out per M tokens/)

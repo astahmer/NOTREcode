@@ -3,9 +3,10 @@ import { Schema } from 'effect'
 import type { skillbenchEstimate, Side } from '../contracts.ts'
 
 /**
- * The arena's New match form as data: who plays, where the agent and the judge run (a subscription account and its CLI's
- * model, or a priced API model), and how many rounds. It turns into a skillbench plan, or says what is missing; the
- * estimate and the person's acceptance come after, never a silent fall back to a paid route.
+ * The arena's New match form as data: who plays, where the agents and the judges run (each a subscription account and
+ * its CLI's model, or a priced API model), and how many rounds. It turns into a skillbench plan, or says what is
+ * missing; the estimate and the person's acceptance come after, never a silent fall back to a paid route. The lineup a
+ * match was played with is kept in this browser and starts the next form, since every person has their own providers.
  */
 
 const Via = Schema.Literals(['subscription', 'api'])
@@ -25,9 +26,11 @@ export const MatchForm = Schema.Struct({
   a: Schema.String,
   b: Schema.String,
   repeats: Schema.Int,
-  agent: MatchRoute,
+  /** Each agent plays both sides of every task: one, or several to see where the skill helps. */
+  agents: Schema.Array(MatchRoute),
   judged: Schema.Boolean,
-  judge: MatchRoute,
+  /** One judge, or a council that picks each pair by majority; the first also grades rubrics. */
+  judges: Schema.Array(MatchRoute),
   /** The hard budget of one API run, in dollars as typed. */
   capDollars: Schema.String,
   phase: Schema.Literals(['idle', 'estimating', 'running']),
@@ -37,6 +40,12 @@ export type MatchForm = typeof MatchForm.Type
 
 type Plan = typeof skillbenchEstimate.input.Type
 
+/** The routes a person plays with, as this browser keeps them between matches. */
+export const Lineup = Schema.Struct({ agents: Schema.Array(MatchRoute), judged: Schema.Boolean, judges: Schema.Array(MatchRoute) })
+export type Lineup = typeof Lineup.Type
+
+const emptyRoute: MatchRoute = { via: 'subscription', account: '', model: '' }
+
 /** A subscription run spends quota and is priced at zero: its budget only has to be above nothing. */
 const quotaBudgetMicros = 1_000_000
 /** The judge's budget on an API model: one dollar holds a match of a few dozen pairs judged in both orders. */
@@ -44,33 +53,62 @@ const judgeBudgetMicros = 1_000_000
 
 export class NewMatch {
   static readonly judgeBudgetMicros = judgeBudgetMicros
+  /** The most agents and judges a match takes, as the plan bounds them. */
+  static readonly maxAgents = 4
+  static readonly maxJudges = 5
+  static readonly emptyRoute = emptyRoute
 
   static readonly closed: MatchForm = {
     open: false,
     a: '',
     b: 'none',
     repeats: 3,
-    agent: { via: 'subscription', account: '', model: '' },
+    agents: [emptyRoute],
     judged: true,
-    judge: { via: 'subscription', account: '', model: '' },
+    judges: [emptyRoute],
     capDollars: '0.50',
     phase: 'idle',
     error: '',
   }
 
-  /** Routes just read: a subscription first when there is one, since it spends no dollars; else the first available API model. */
-  static readonly withRoutes = (form: MatchForm, routes: EvalRoutes): MatchForm => {
-    const api = routes.models.find(model => model.available && model.price !== null)?.id ?? ''
-    const pick = (route: MatchRoute, judging: boolean): MatchRoute => {
-      if (route.account !== '' || route.model !== '') return route
-      const account = routes.accounts.find(each => !judging || each.judges)
-      if (account === undefined) return { via: 'api', account: '', model: api }
-      // A judge needs a named model; an agent may leave its CLI's default.
-      return { via: 'subscription', account: account.id, model: judging ? (account.models[0] ?? '') : '' }
-    }
-
-    return { ...form, agent: pick(form.agent, false), judge: pick(form.judge, true) }
+  /** A fresh route for a role: a subscription first when there is one, since it spends no dollars; else the first available API model. */
+  static readonly firstRoute = (routes: EvalRoutes, judging: boolean, skip: ReadonlyArray<MatchRoute> = []): MatchRoute => {
+    const api = routes.models.find(model => model.available && model.price !== null && !skip.some(each => each.via === 'api' && each.model === model.id))
+    const taken = new Set(skip.flatMap(each => (each.via === 'subscription' ? [each.account] : [])))
+    const usable = routes.accounts.filter(each => !judging || each.judges)
+    // A new row prefers an account not yet in the lineup: a second agent or judge is meant to be another one.
+    const account = usable.find(each => !taken.has(each.id)) ?? (api === undefined ? usable[0] : undefined)
+    if (account === undefined) return { via: 'api', account: '', model: api?.id ?? '' }
+    // A judge needs a named model; an agent may leave its CLI's default.
+    return { via: 'subscription', account: account.id, model: judging ? (account.models[0] ?? '') : '' }
   }
+
+  /** Whether a kept route still exists here: its account is still in evals.accounts (and can judge), its API model still has a key. */
+  static readonly stillThere = (route: MatchRoute, routes: EvalRoutes, judging: boolean) =>
+    route.via === 'subscription'
+      ? routes.accounts.some(each => each.id === route.account && (!judging || each.judges)) && (!judging || route.model !== '')
+      : routes.models.some(each => each.id === route.model && each.available && each.price !== null)
+
+  /**
+   * Routes just read: a form already filled (a rematch) keeps its routes; else the lineup this browser last played with,
+   * when every route of it is still there; else one default agent and judge.
+   */
+  static readonly withRoutes = (form: MatchForm, routes: EvalRoutes, kept: Lineup | null = null): MatchForm => {
+    const filled = (list: ReadonlyArray<MatchRoute>) => list.some(route => route.account !== '' || route.model !== '')
+    if (filled(form.agents) || filled(form.judges)) return form
+    const usable =
+      kept !== null &&
+      kept.agents.length > 0 &&
+      kept.judges.length > 0 &&
+      kept.agents.every(route => NewMatch.stillThere(route, routes, false)) &&
+      kept.judges.every(route => NewMatch.stillThere(route, routes, true))
+    if (usable) return { ...form, agents: kept.agents, judged: kept.judged, judges: kept.judges }
+
+    return { ...form, agents: [NewMatch.firstRoute(routes, false)], judges: [NewMatch.firstRoute(routes, true)] }
+  }
+
+  /** What this browser keeps of a form: its routes. */
+  static readonly lineupOf = (form: MatchForm): Lineup => ({ agents: form.agents, judged: form.judged, judges: form.judges })
 
   /** The side as the plan names it: `none`, a folder by its absolute path, or a skill by name. */
   static readonly side = (text: string): Side | null => {
@@ -86,32 +124,48 @@ export class NewMatch {
     const a = NewMatch.side(form.a)
     if (a === null || a === 'none') return 'Name the skill for side A: an installed skill or an absolute folder path.'
     const b = NewMatch.side(form.b) ?? 'none'
-    const agent = form.agent
-    if (agent.via === 'subscription' && agent.account === '') return 'Pick the subscription account the agent runs on.'
-    if (agent.via === 'api' && agent.model === '') return 'Pick the API model the agent runs on.'
-    if (form.judged && form.judge.via === 'subscription' && (form.judge.account === '' || form.judge.model === ''))
-      return 'Pick the judge’s subscription account and model.'
-    if (form.judged && form.judge.via === 'api' && form.judge.model === '') return 'Pick the judge’s API model.'
+    const several = (list: ReadonlyArray<MatchRoute>, index: number, role: string) => (list.length === 1 ? role : `${role} ${index + 1}`)
+    for (const [index, agent] of form.agents.entries()) {
+      const who = several(form.agents, index, 'the agent')
+      if (agent.via === 'subscription' && agent.account === '') return `Pick the subscription account ${who} runs on.`
+      if (agent.via === 'api' && agent.model === '') return `Pick the API model ${who} runs on.`
+    }
+    if (form.judged)
+      for (const [index, judge] of form.judges.entries()) {
+        const whose = form.judges.length === 1 ? 'the judge’s' : `judge ${index + 1}’s`
+        if (judge.via === 'subscription' && (judge.account === '' || judge.model === '')) return `Pick ${whose} subscription account and model.`
+        if (judge.via === 'api' && judge.model === '') return `Pick ${whose} API model.`
+      }
+    const same = (x: MatchRoute, y: MatchRoute) => x.via === y.via && x.account === y.account && x.model === y.model
+    if (form.agents.some((route, index) => form.agents.findIndex(other => same(other, route)) !== index))
+      return 'Two agents are the same account and model: change one, or remove it.'
+    if (form.judged && form.judges.some((route, index) => form.judges.findIndex(other => same(other, route)) !== index))
+      return 'Two judges are the same account and model: change one, or remove it.'
+    const onApi = form.agents.some(agent => agent.via === 'api')
     const cap = Math.round(Number.parseFloat(form.capDollars) * 1_000_000)
-    if (agent.via === 'api' && !(cap >= 1)) return 'Give the per-run cap in dollars, such as 0.50.'
+    if (onApi && !(cap >= 1)) return 'Give the per-run cap in dollars, such as 0.50.'
+
+    const agentOf = (route: MatchRoute) => ({
+      ...(route.via === 'subscription' ? { account: route.account } : {}),
+      ...(route.model === '' ? {} : { model: route.model }),
+    })
+    const judgeOf = (route: MatchRoute) =>
+      route.via === 'subscription'
+        ? { model: route.model, account: route.account, budgetMicros: quotaBudgetMicros }
+        : { model: route.model, budgetMicros: judgeBudgetMicros }
+    const [agent] = form.agents
+    const [judge] = form.judges
 
     return {
       a,
       b,
       repeats: form.repeats,
-      // The CLI agents read their own skills folder, not notrecode's: on a subscription the skill opens the prompt.
-      mode: agent.via === 'subscription' ? 'inline' : 'installed',
-      budgetMicros: agent.via === 'subscription' ? quotaBudgetMicros : cap,
-      ...(agent.via === 'subscription' ? { account: agent.account } : {}),
-      ...(agent.model === '' ? {} : { model: agent.model }),
-      ...(form.judged
-        ? {
-            judge:
-              form.judge.via === 'subscription'
-                ? { model: form.judge.model, account: form.judge.account, budgetMicros: quotaBudgetMicros }
-                : { model: form.judge.model, budgetMicros: judgeBudgetMicros },
-          }
-        : {}),
+      // The CLI agents read their own skills folder, not notrecode's: on a subscription the skill opens the prompt, and
+      // every agent of a match gets it the same way so the sides compare.
+      mode: form.agents.some(route => route.via === 'subscription') ? 'inline' : 'installed',
+      budgetMicros: onApi ? cap : quotaBudgetMicros,
+      ...(form.agents.length === 1 && agent !== undefined ? agentOf(agent) : { agents: form.agents.map(agentOf) }),
+      ...(!form.judged ? {} : form.judges.length === 1 && judge !== undefined ? { judge: judgeOf(judge) } : { judges: form.judges.map(judgeOf) }),
     }
   }
 }

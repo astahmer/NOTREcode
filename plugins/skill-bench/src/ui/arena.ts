@@ -5,13 +5,14 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { EvalRoutes, evalsRoutes } from '@notrecode/evals/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Match, MatchEstimate, skillbenchEstimate, skillbenchLeaderboard, skillbenchMatch, skillbenchMatches, skillbenchRun } from '../contracts.ts'
 import { Stats } from '../stats.ts'
-import { MatchForm, type MatchRoute, NewMatch } from './new-match.ts'
+import { Lineup, MatchForm, type MatchRoute, NewMatch } from './new-match.ts'
 
 /**
  * The Skill arena: the newest match as a versus card (the two players, the verdict, the score difference with its
@@ -21,6 +22,24 @@ import { MatchForm, type MatchRoute, NewMatch } from './new-match.ts'
  */
 
 const Rows = skillbenchMatches.output
+const Role = Schema.Literals(['agent', 'judge'])
+type Role = typeof Role.Type
+
+/** Where this browser keeps the lineup it last played with: each person has their own accounts and keys. */
+const lineupKey = 'notrecode.skill-bench.lineup'
+const decodeLineup = Schema.decodeUnknownOption(Schema.fromJsonString(Lineup))
+
+/** Keeps the lineup a match was played with, so this browser's next New match starts from it. */
+export const RememberLineup = Command.make('skill-bench-island/RememberLineup', { args: { lineup: Lineup } }, ({ lineup }) =>
+  Effect.sync(() => {
+    try {
+      globalThis.localStorage?.setItem(lineupKey, JSON.stringify(lineup))
+    } catch {
+      // No storage: the next form starts from the first account again.
+    }
+    return Component.noop
+  }),
+)
 const Standings = skillbenchLeaderboard.output
 
 export const ArenaMessage = UiSchema.TaggedEnum({
@@ -30,11 +49,16 @@ export const ArenaMessage = UiSchema.TaggedEnum({
   AskedRematch: {},
   Opened: { match: Schema.NullOr(Match) },
   ToggledForm: {},
-  RoutesRead: { routes: EvalRoutes },
+  RoutesRead: { routes: EvalRoutes, kept: Schema.NullOr(Lineup) },
   TypedSide: { side: Schema.Literals(['a', 'b']), value: Schema.String },
-  ChoseVia: { role: Schema.Literals(['agent', 'judge']), via: Schema.Literals(['subscription', 'api']) },
-  ChoseAccount: { role: Schema.Literals(['agent', 'judge']), account: Schema.String },
-  ChoseModel: { role: Schema.Literals(['agent', 'judge']), model: Schema.String },
+  ChoseVia: { role: Role, index: Schema.Int, via: Schema.Literals(['subscription', 'api']) },
+  ChoseAccount: { role: Role, index: Schema.Int, account: Schema.String },
+  ChoseModel: { role: Role, index: Schema.Int, model: Schema.String },
+  AddedRoute: { role: Role },
+  ChoseSeat: { role: Role, index: Schema.Int },
+  ChoseBoard: { agent: Schema.String },
+  BoardRead: { agent: Schema.String, standings: Standings },
+  RemovedRoute: { role: Role, index: Schema.Int },
   ToggledJudge: {},
   ChoseRepeats: { repeats: Schema.Int },
   TypedCap: { value: Schema.String },
@@ -89,15 +113,44 @@ export class OpenMatch extends Command.Service<OpenMatch>()('skill-bench-island/
   )
 }
 
+/** The leaderboard over every agent, or over one agent's pairs only: a skill can climb on one provider and not another. */
+export class LoadBoard extends Command.Service<LoadBoard>()('skill-bench-island/LoadBoard', {
+  args: { agent: Schema.String },
+  success: ArenaMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ agent }) =>
+        client.invoke(skillbenchLeaderboard, { includeDry: true, ...(agent === '' ? {} : { agent }) }).pipe(
+          Effect.match({
+            onSuccess: standings => ArenaMessage.BoardRead({ agent, standings }),
+            onFailure: error => ArenaMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 export class ReadRoutes extends Command.Service<ReadRoutes>()('skill-bench-island/ReadRoutes', { args: {}, success: ArenaMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
+      const kept = Effect.sync(() => {
+        try {
+          return Option.getOrNull(decodeLineup(globalThis.localStorage?.getItem(lineupKey) ?? ''))
+        } catch {
+          return null
+        }
+      })
+
       return () =>
-        client.invoke(evalsRoutes, {}).pipe(
+        Effect.all([client.invoke(evalsRoutes, {}), kept]).pipe(
           Effect.match({
-            onSuccess: routes => ArenaMessage.RoutesRead({ routes }),
+            onSuccess: ([routes, kept]) => ArenaMessage.RoutesRead({ routes, kept }),
             onFailure: error => ArenaMessage.FormFailed({ message: describeError(error) }),
           }),
         )
@@ -285,6 +338,49 @@ const styles = {
     '&::before, &::after': { content: '""', flex: '1', height: '1px', backgroundColor: 'border' },
   }),
   rows: css.class({ display: 'flex', flexDirection: 'column', gap: 0, margin: 0, padding: 0, listStyle: 'none' }),
+  // The lineup of several agents or judges: rows between hairlines, the chosen one open on its picker.
+  roster: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', borderTop: '1px solid var(--notre-color-border)' }),
+  // The judge section's own divider closes the agents' lineup, so its last row draws no second line.
+  seat: css.class({ display: 'flex', flexDirection: 'column', borderBottom: '1px solid var(--notre-color-border)', '&:last-child': { borderBottom: 'none' } }),
+  seatLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  seatPick: css.class({
+    flex: '1',
+    minWidth: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    paddingBlock: 1,
+    paddingInline: 0.75,
+    border: 'none',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outline: '2px solid var(--notre-color-accent)', outlineOffset: '-2px' },
+    '&[aria-pressed="true"]': { color: 'fg', fontWeight: 'medium' },
+    '&[aria-pressed="true"] > span:first-child': { backgroundColor: 'accent-subtle', color: 'accent-ink' },
+  }),
+  seatNumber: css.class({
+    display: 'inline-grid',
+    placeItems: 'center',
+    width: '1.4rem',
+    height: '1.4rem',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  seatName: css.class({ flex: '1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  seatVia: css.class({ color: 'fg-subtle', fontSize: 'xs', fontWeight: 'normal' }),
+  seatBody: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingTop: 0.5, paddingBottom: 2, paddingLeft: 4, phone: { paddingLeft: 0 } }),
+  boardHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }),
+  // Many agents' tabs scroll sideways inside the board instead of running past its edge.
+  boardTabs: css.class({ flexBasis: '100%', minWidth: 0, overflowX: 'auto' }),
   mirror: css.class({
     display: 'grid',
     gridTemplateColumns: '4.5rem minmax(0, 1fr) 9rem minmax(0, 1fr) 4.5rem',
@@ -599,6 +695,10 @@ const ArenaModel = Schema.Struct({
   loaded: Schema.Boolean,
   error: Schema.String,
   form: MatchForm,
+  /** Which agent and which judge the one picker of each role edits, when there are several. */
+  seat: Schema.Struct({ agent: Schema.Int, judge: Schema.Int }),
+  /** The agent the leaderboard is cut to, or empty for every agent pooled. */
+  boardAgent: Schema.String,
   /** Where turns can run, read when the form first opens. */
   routes: Schema.NullOr(EvalRoutes),
   /** The estimate of the form as it stands; any edit clears it, and with it the acceptance. */
@@ -800,20 +900,25 @@ const rematchOf = (match: MatchValue) => {
 
 /** The form set to play a stored match again: the same sides, routes and judge, and the repeats `rematchOf` asks for. */
 const rematchForm = (form: ArenaModel['form'], match: MatchValue, repeats: number): ArenaModel['form'] => {
-  const agent: MatchRoute =
-    match.account !== undefined
-      ? { via: 'subscription', account: match.account, model: match.model ?? '' }
-      : match.model === null
-        ? form.agent
-        : { via: 'api', account: '', model: match.model }
-  // A judge on a subscription is stored as `model on account`.
+  const agentRoute = (route: { readonly model: string | null; readonly account?: string | undefined }): MatchRoute | null =>
+    route.account !== undefined
+      ? { via: 'subscription', account: route.account, model: route.model ?? '' }
+      : route.model === null
+        ? null
+        : { via: 'api', account: '', model: route.model }
+  const judgeRoute = (seat: { readonly model: string; readonly account?: string | undefined }): MatchRoute =>
+    seat.account !== undefined ? { via: 'subscription', account: seat.account, model: seat.model } : { via: 'api', account: '', model: seat.model }
+  const several = (match.agents ?? []).map(agentRoute).filter(route => route !== null)
+  const one = agentRoute(match)
+  const agents = several.length > 0 ? several : one === null ? form.agents : [one]
+  // An older match keeps one judge, stored as `model on account`; a newer one lists its seats.
   const judgeModel = (match.judgeModel ?? '').replace(match.judgeAccount === undefined ? /$^/u : ` on ${match.judgeAccount}`, '')
-  const judge: MatchRoute =
-    match.judgeModel === null
-      ? form.judge
-      : match.judgeAccount !== undefined
-        ? { via: 'subscription', account: match.judgeAccount, model: judgeModel }
-        : { via: 'api', account: '', model: judgeModel }
+  const judges: ReadonlyArray<MatchRoute> =
+    match.judges !== undefined && match.judges.length > 0
+      ? match.judges.map(judgeRoute)
+      : match.judgeModel === null
+        ? form.judges
+        : [judgeRoute(match.judgeAccount === undefined ? { model: judgeModel } : { model: judgeModel, account: match.judgeAccount })]
 
   return {
     ...form,
@@ -821,9 +926,9 @@ const rematchForm = (form: ArenaModel['form'], match: MatchValue, repeats: numbe
     a: match.a.source ?? '',
     b: match.b.player === 'none' ? 'none' : (match.b.source ?? ''),
     repeats,
-    agent,
+    agents,
     judged: match.judgeModel !== null,
-    judge,
+    judges,
   }
 }
 
@@ -1137,7 +1242,8 @@ const gauge = ArenaDef.fragment(
       ),
 )
 
-const winnerText = (winner: 'a' | 'b' | 'tie' | null) => (winner === null ? 'not judged' : `Judge: ${winner === 'tie' ? 'tie' : winner.toUpperCase()}`)
+const winnerText = (winner: 'a' | 'b' | 'tie' | null, council = false) =>
+  winner === null ? 'not judged' : `${council ? 'Council' : 'Judge'}: ${winner === 'tie' ? 'tie' : winner.toUpperCase()}`
 const winnerChip = (winner: 'a' | 'b' | 'tie' | null) => (winner === 'a' || winner === 'b' ? styles.chipSide : styles.chipTie)
 
 /** A round's tile: filled in the colour of the side the judge picked, striped for a tie, blank when not judged. */
@@ -1149,6 +1255,67 @@ const formLetter = { win: 'W', loss: 'L', open: '–' } as const
 const formOf = { win: styles.formWin, loss: styles.formLoss, open: styles.formOpen } as const
 
 /** The judge's pick for every round as a row of tiles, with the tally over them. */
+/** How a council voted on a pair, judge by judge, as the `Every round` fold and the tile tips read it. */
+const votesText = (pair: MatchValue['pairs'][number]) =>
+  (pair.votes ?? []).map(vote => `${vote.judge}: ${vote.pick === null ? 'no vote' : vote.pick === 'tie' ? 'tie' : vote.pick.toUpperCase()}`).join(' · ')
+
+/** Whether a council judged the match: several judges, each pair by majority. */
+const councilOf = (match: MatchValue) => (match.judges ?? []).length > 1
+
+/**
+ * One row per agent when several played: its own two scores as the rounds show them, and its own verdict, so a skill that
+ * helps one provider and not another shows it instead of pooling it away.
+ */
+const agentRows = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
+  const agents = match.agents ?? []
+  if (agents.length < 2) return []
+  const verdictText = (agent: (typeof agents)[number]) =>
+    agent.verdict === 'unclear' ? 'Too close to call' : `${shortName(model, match, match[agent.verdict])} ahead`
+  return h.div
+    .attr('data-arena-agents', '')
+    .class(styles.section)
+    .children(
+      h.ol.class(styles.rows).children(
+        ...agents.map(agent =>
+          h.li
+            .key(agent.label)
+            .attr('data-arena-agent', agent.label)
+            .attr('data-verdict', agent.verdict)
+            .class(styles.round)
+            .children(
+              h.span.class(styles.roundName).children(agent.label),
+              h.div.class(styles.mirror).children(
+                ...sideCells(h, model, {
+                  id: 'a',
+                  match,
+                  text: agent.a.score.toFixed(2),
+                  share: agent.a.score,
+                  better: agent.a.score === agent.b.score ? null : agent.a.score > agent.b.score ? 'a' : 'b',
+                }),
+                h.span.class(styles.middleLabel).children(
+                  h.span
+                    .class(`${styles.chip} ${agent.verdict === 'unclear' ? styles.chipTie : styles.chipSide}`)
+                    .style(agent.verdict === 'unclear' ? {} : { color: team[agent.verdict] })
+                    .attr(
+                      'data-tip',
+                      `${signed(agent.scoreDelta)} points${agent.winRate === null ? '' : ` · A wins ${percent(agent.winRate)} of judged pairs`}`,
+                    )
+                    .children(verdictText(agent)),
+                ),
+                ...sideCells(h, model, {
+                  id: 'b',
+                  match,
+                  text: agent.b.score.toFixed(2),
+                  share: agent.b.score,
+                  better: agent.a.score === agent.b.score ? null : agent.a.score > agent.b.score ? 'a' : 'b',
+                }),
+              ),
+            ),
+        ),
+      ),
+    )
+})
+
 const roundTiles = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
   const tally = (winner: 'a' | 'b' | 'tie') => pairsWon(match, winner)
   const name = (id: 'a' | 'b') => shortName(model, match, match[id])
@@ -1157,7 +1324,7 @@ const roundTiles = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
     h.div
       .class(styles.stageLabel)
       .children(
-        h.span.children('Rounds · judge’s pick'),
+        h.span.children(councilOf(match) ? `Rounds · council’s pick of ${(match.judges ?? []).length}` : 'Rounds · judge’s pick'),
         h.span
           .attr('data-arena-tally', '')
           .children(
@@ -1174,7 +1341,15 @@ const roundTiles = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
           h.span
             .key(`${pair.task}#${pair.attempt}`)
             .attr('data-dot', pair.winner ?? 'none')
-            .attr('data-tip', `R${index + 1} ${pair.task} #${pair.attempt}: ${splitDecision(pair) ? 'draw, judge flipped' : winnerText(pair.winner)}`)
+            .attr(
+              'data-tip',
+              [
+                `R${index + 1} ${pair.task} #${pair.attempt}${pair.agent === undefined ? '' : ` on ${pair.agent}`}: ${splitDecision(pair) ? 'draw, judge flipped' : winnerText(pair.winner)}`,
+                votesText(pair),
+              ]
+                .filter(part => part !== '')
+                .join(' · '),
+            )
             .class(pair.winner === 'a' || pair.winner === 'b' ? styles.tilePick : tileOf[pair.winner ?? 'none'])
             .style(
               pair.winner === 'a' || pair.winner === 'b'
@@ -1204,7 +1379,13 @@ const roundsList = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
             .attr('data-split', splitDecision(pair) ? 'true' : 'false')
             .class(styles.round)
             .children(
-              h.span.class(styles.roundName).children(h.span.class(styles.roundNumber).children(`R${index + 1}`), ` ${pair.task} #${pair.attempt}`),
+              h.span
+                .class(styles.roundName)
+                .children(
+                  h.span.class(styles.roundNumber).children(`R${index + 1}`),
+                  ` ${pair.task} #${pair.attempt}`,
+                  pair.agent === undefined ? [] : h.span.class(styles.roundNumber).children(` · ${pair.agent}`),
+                ),
               h.div.class(styles.mirror).children(
                 ...sideCells(h, model, {
                   id: 'a',
@@ -1217,8 +1398,16 @@ const roundsList = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
                   h.span
                     .class(`${styles.chip} ${winnerChip(pair.winner)}`)
                     .style(pair.winner === 'a' || pair.winner === 'b' ? { color: team[pair.winner] } : {})
-                    .attr('data-tip', splitDecision(pair) ? 'The judge picked a different side once the order was swapped: a tie' : undefined)
-                    .children(splitDecision(pair) ? 'Draw: judge flipped' : winnerText(pair.winner)),
+                    .attr('data-arena-votes', (pair.votes ?? []).length === 0 ? undefined : `${pair.task}#${pair.attempt}`)
+                    .attr(
+                      'data-tip',
+                      (pair.votes ?? []).length > 0
+                        ? votesText(pair)
+                        : splitDecision(pair)
+                          ? 'The judge picked a different side once the order was swapped: a tie'
+                          : undefined,
+                    )
+                    .children(splitDecision(pair) ? 'Draw: judge flipped' : winnerText(pair.winner, (pair.votes ?? []).length > 0)),
                 ),
                 ...sideCells(h, model, {
                   id: 'b',
@@ -1385,6 +1574,12 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
       match.pairs.length === 0 ? [] : roundTiles(h, model, match),
       lockBar(h, model, match),
       h.div.class(styles.folds).children(
+        (match.agents ?? []).length < 2
+          ? []
+          : h.details
+              .attr('data-arena-fold', 'agents')
+              .class(styles.fold)
+              .children(h.summary.class(styles.foldSummary).children(`By agent (${(match.agents ?? []).length})`), agentRows(h, model, match)),
         match.pairs.length === 0
           ? []
           : h.details
@@ -1462,12 +1657,10 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
                 .children(
                   [
                     match.mode === 'installed' ? 'Setup: skill installed, found by its description' : 'Setup: skill inlined in the prompt',
-                    `Agent: ${match.model ?? 'default model'}${match.account === undefined ? '' : ` on ${match.account} (subscription)`}`,
-                    ...(match.judgeModel === null
-                      ? []
-                      : match.judgeAccount === undefined
-                        ? [`Judge: ${match.judgeModel}`, `Judge cost: ${dollars(match.judgeCostMicros)}`]
-                        : [`Judge: ${match.judgeModel} (subscription)`]),
+                    (match.agents ?? []).length > 1
+                      ? `Agents: ${(match.agents ?? []).map(agent => agent.label).join(', ')}`
+                      : `Agent: ${match.model ?? 'default model'}${match.account === undefined ? '' : ` on ${match.account} (subscription)`}`,
+                    ...judgeFacts(match),
                     ...(match.dry ? ['dry'] : []),
                   ].join(' · '),
                 ),
@@ -1476,6 +1669,20 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
       ),
     )
 })
+
+/** Who judged, for the card's setup line: a council by its seats, one judge by its model, and what judging cost in dollars. */
+const judgeFacts = (match: MatchValue): ReadonlyArray<string> => {
+  const cost = match.judgeCostMicros > 0 ? [`Judge cost: ${dollars(match.judgeCostMicros)}`] : []
+  if (councilOf(match))
+    return [
+      `Council: ${(match.judges ?? []).map(seat => (seat.account === undefined ? seat.model : `${seat.model} on ${seat.account}`)).join(', ')}, by majority`,
+      ...cost,
+    ]
+  if (match.judgeModel === null) return []
+  return match.judgeAccount === undefined
+    ? [`Judge: ${match.judgeModel}`, `Judge cost: ${dollars(match.judgeCostMicros)}`]
+    : [`Judge: ${match.judgeModel} (subscription)`]
+}
 
 /** Dollars per million tokens, in and out: how an API model is priced in the picker. */
 const perMillion = (price: { readonly inputPerMillion: number; readonly outputPerMillion: number }) =>
@@ -1492,9 +1699,15 @@ const familyOf = (model: ArenaModel, route: MatchRoute) => {
   return { anthropic: 'claude', openai: 'codex' }[provider] ?? provider
 }
 
+/** A route as its chip reads: the API model, or the CLI's model on its account. */
+const routeLabel = (route: MatchRoute) =>
+  route.via === 'api' ? route.model || 'API model' : `${route.model === '' ? 'CLI default' : route.model} · ${route.account || 'account'}`
+
 /** One role's route: Subscription or API, then the account and its CLI's model, or the priced API model. */
-const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'judge') => {
-  const route: MatchRoute = model.form[role]
+const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
+  const list = role === 'agent' ? model.form.agents : model.form.judges
+  const index = Math.min(model.seat[role], list.length - 1)
+  const route: MatchRoute = list[index] ?? NewMatch.emptyRoute
   const routes = model.routes
   const accounts = (routes?.accounts ?? []).filter(account => role === 'agent' || account.judges)
   const account = accounts.find(each => each.id === route.account)
@@ -1513,7 +1726,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
       .attr('data-arena-pick', `${role}:${input.value === '' ? '(default)' : input.value}`)
       .class(`${buttonClasses.choice} ${styles.pick}`)
       .on('click', input.on)
-      .children(h.span.children(input.label), h.span.class(buttonClasses.choiceHint).children(input.hint))
+      .children(h.span.children(input.label), input.hint === '' ? [] : h.span.class(buttonClasses.choiceHint).children(input.hint))
   const shownModels = <A extends { readonly id: string }>(list: ReadonlyArray<A>) => {
     const chosen = list.filter(each => each.id === route.model)
     const first = list.slice(0, picksShown)
@@ -1536,7 +1749,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
                   label: each.id,
                   hint: each.price === null ? each.provider : perMillion(each.price),
                   pressed: each.id === route.model,
-                  on: ArenaMessage.ChoseModel({ role, model: each.id }),
+                  on: ArenaMessage.ChoseModel({ role, index, model: each.id }),
                 }),
               ),
             )
@@ -1559,7 +1772,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
                     label: 'CLI default',
                     hint: 'what the CLI picks',
                     pressed: route.model === '',
-                    on: ArenaMessage.ChoseModel({ role, model: '' }),
+                    on: ArenaMessage.ChoseModel({ role, index, model: '' }),
                   }),
                 ]
               : []),
@@ -1567,9 +1780,9 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
               pick({
                 value: each.id,
                 label: each.id,
-                hint: account.kind,
+                hint: '',
                 pressed: each.id === route.model,
-                on: ArenaMessage.ChoseModel({ role, model: each.id }),
+                on: ArenaMessage.ChoseModel({ role, index, model: each.id }),
               }),
             ),
           ]
@@ -1587,7 +1800,7 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
               label: each.id,
               hint: `${each.kind} · ${each.agent}`,
               pressed: each.id === route.account,
-              on: ArenaMessage.ChoseAccount({ role, account: each.id }),
+              on: ArenaMessage.ChoseAccount({ role, index, account: each.id }),
             }),
           ),
         ),
@@ -1601,34 +1814,95 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: 'agent' | 'ju
             .children(...models),
     )
   }
+  const most = role === 'agent' ? NewMatch.maxAgents : NewMatch.maxJudges
+  const several = list.length > 1
+  const noun = role === 'agent' ? 'agent' : 'judge'
+  // Where the chosen entry runs, and what that costs: the same body for one entry or the open row of several.
+  const body = () => [
+    PanelParts.segmented(h, {
+      label: `${several ? `${noun === 'agent' ? 'Agent' : 'Judge'} ${index + 1}` : noun === 'agent' ? 'Agent' : 'Judge'} runs on`,
+      value: route.via,
+      choice: true,
+      marker: `data-arena-via-${role}`,
+      options: [
+        { value: 'subscription', label: 'Subscription' },
+        { value: 'api', label: 'API' },
+      ],
+      onPick: via => ArenaMessage.ChoseVia({ role, index, via: via === 'api' ? 'api' : 'subscription' }),
+    }),
+    route.via === 'subscription'
+      ? h.p
+          .class(styles.formNote)
+          .children(
+            role === 'agent'
+              ? 'Spends the account’s quota through its own CLI, no per-token charge. The skill is inlined: a CLI reads its own skills folder.'
+              : 'Spends the account’s quota, no per-token charge.',
+          )
+      : h.p.class(styles.formNote).children('Priced per token from the model’s rate; the estimate below holds a hard cap.'),
+    choices(),
+  ]
+  // Several entries read as a lineup: one numbered row each, the chosen one open on its picker, so the form keeps one picker.
+  const row = (each: MatchRoute, at: number) =>
+    h.li
+      .key(`${role}-${at + 1}`)
+      .class(styles.seat)
+      .children(
+        h.div.class(styles.seatLine).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-arena-seat', `${role}-${at + 1}`)
+            .attr('aria-pressed', at === index ? 'true' : 'false')
+            .attr('aria-expanded', at === index ? 'true' : 'false')
+            .class(styles.seatPick)
+            .on('click', ArenaMessage.ChoseSeat({ role, index: at }))
+            .children(
+              h.span.class(styles.seatNumber).children(String(at + 1)),
+              h.span.class(styles.seatName).children(routeLabel(each)),
+              h.span.class(styles.seatVia).children(each.via === 'api' ? 'API' : 'subscription'),
+            ),
+          h.button
+            .attr('type', 'button')
+            .attr('data-arena-remove', `${role}-${at + 1}`)
+            .attr('aria-label', `Remove ${noun} ${at + 1}`)
+            .attr('data-tip', `Remove ${noun} ${at + 1}`)
+            .class(buttonClasses.iconSm)
+            .on('click', ArenaMessage.RemovedRoute({ role, index: at }))
+            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+        ),
+        at === index ? h.div.class(styles.seatBody).children(...body()) : [],
+      )
   return h.div
     .attr('data-arena-route', role)
     .class(styles.formGroup)
     .children(
       h.div.class(styles.formHead).children(
-        h.h3.class(styles.formTitle).children(role === 'agent' ? 'Agent: plays both sides' : 'Judge: compares each pair blind'),
-        PanelParts.segmented(h, {
-          label: role === 'agent' ? 'Agent runs on' : 'Judge runs on',
-          value: route.via,
-          choice: true,
-          marker: `data-arena-via-${role}`,
-          options: [
-            { value: 'subscription', label: 'Subscription' },
-            { value: 'api', label: 'API' },
-          ],
-          onPick: via => ArenaMessage.ChoseVia({ role, via: via === 'api' ? 'api' : 'subscription' }),
-        }),
+        h.h3
+          .class(styles.formTitle)
+          .children(
+            role === 'agent'
+              ? several
+                ? 'Agents: each plays both sides'
+                : 'Agent: plays both sides'
+              : several
+                ? 'Judges: the majority picks'
+                : 'Judge: compares each pair blind',
+          ),
+        model.routes === null || list.length >= most
+          ? []
+          : h.button
+              .attr('type', 'button')
+              .attr('data-arena-add', role)
+              .attr('data-tip', role === 'agent' ? 'Each agent plays every task on both sides' : 'Judges vote; the majority picks each pair')
+              .class(buttonClasses.ghostSm)
+              .on('click', ArenaMessage.AddedRoute({ role }))
+              .children(role === 'agent' ? '+ Add agent' : '+ Add judge'),
       ),
-      route.via === 'subscription'
-        ? h.p
-            .class(styles.formNote)
-            .children(
-              role === 'agent'
-                ? 'Spends the account’s quota through its own CLI, no per-token charge. The skill is inlined: a CLI reads its own skills folder.'
-                : 'Spends the account’s quota, no per-token charge.',
-            )
-        : h.p.class(styles.formNote).children('Priced per token from the model’s rate; the estimate below holds a hard cap.'),
-      choices(),
+      several
+        ? h.ol
+            .attr('aria-label', role === 'agent' ? 'Agents' : 'Judges')
+            .class(styles.roster)
+            .children(...list.map(row))
+        : body(),
     )
 })
 
@@ -1646,35 +1920,61 @@ const quoteText = (estimate: typeof MatchEstimate.Type) => {
 const routesText = (form: ArenaModel['form']) => {
   const where = (route: MatchRoute) =>
     route.via === 'api' ? `${route.model} (API)` : `${route.model === '' ? 'CLI default' : route.model} on ${route.account}`
-  return [`Agent: ${where(form.agent)}`, ...(form.judged ? [`judge: ${where(form.judge)}`] : [])].join(' · ')
+  const named = (role: Role, list: ReadonlyArray<MatchRoute>) =>
+    `${list.length > 1 ? `${role === 'agent' ? 'Agents' : 'judges'}` : role === 'agent' ? 'Agent' : 'judge'}: ${list.map(where).join(', ')}`
+  return [named('agent', form.agents), ...(form.judged ? [named('judge', form.judges)] : [])].join(' · ')
 }
 
 /** What the estimate asks the person to accept: dollars on the API, quota on a subscription, never one silently for the other. */
 const acceptText = (model: ArenaModel, estimate: typeof MatchEstimate.Type) => {
-  const judgeRuns = model.form.judged ? estimate.runs : 0
-  const { agent, judge } = model.form
-  // One account paying both: name it once. An agent run is many model turns, so count runs and calls, never turns.
-  const shared = model.form.judged && agent.via === 'subscription' && judge.via === 'subscription' && agent.account === judge.account
-  const quota = shared
-    ? [
-        `${TextKit.plural({ count: estimate.runs, one: 'agent run' })} and about ${TextKit.plural({ count: judgeRuns, one: 'judge call' })}, all on ${agent.account} quota`,
-      ]
-    : [
-        ...(model.form.agent.via === 'subscription' ? [`${TextKit.plural({ count: estimate.runs, one: 'agent run' })} on ${model.form.agent.account}`] : []),
-        ...(model.form.judged && model.form.judge.via === 'subscription'
-          ? [`about ${TextKit.plural({ count: judgeRuns, one: 'judge call' })} on ${model.form.judge.account}`]
-          : []),
-      ]
-  const quotaText = shared ? (quota[0] ?? '') : quota.length === 0 ? '' : `${quota.join(' and ')} of subscription quota`
+  const { agents, judges } = model.form
+  // Each agent plays its share of the runs; every judge is asked about every pair of every agent, in both orders.
+  const runsEach = Math.round(estimate.runs / Math.max(1, agents.length))
+  const judgeCalls = model.form.judged ? estimate.runs : 0
+  // Grouped by account, so one account paying for several seats is named once. An agent run is many model turns, so
+  // count runs and calls, never turns.
+  const accounts = new Map<string, { runs: number; calls: number }>()
+  const add = (account: string, runs: number, calls: number) => {
+    const was = accounts.get(account) ?? { runs: 0, calls: 0 }
+    accounts.set(account, { runs: was.runs + runs, calls: was.calls + calls })
+  }
+  for (const agent of agents) if (agent.via === 'subscription') add(agent.account, runsEach, 0)
+  if (model.form.judged) for (const judge of judges) if (judge.via === 'subscription') add(judge.account, 0, judgeCalls)
+  const quota = [...accounts].map(
+    ([account, { runs, calls }]) =>
+      [
+        ...(runs > 0 ? [TextKit.plural({ count: runs, one: 'agent run' })] : []),
+        ...(calls > 0 ? [`about ${TextKit.plural({ count: calls, one: 'judge call' })}`] : []),
+      ].join(' and ') + ` on ${account}`,
+  )
+  const [only] = [...accounts]
+  // One account paying for agents and judges alike: name it once.
+  const quotaText =
+    accounts.size === 1 && only !== undefined && only[1].runs > 0 && only[1].calls > 0
+      ? `${TextKit.plural({ count: only[1].runs, one: 'agent run' })} and about ${TextKit.plural({ count: only[1].calls, one: 'judge call' })}, all on ${only[0]} quota`
+      : quota.length === 0
+        ? ''
+        : `${quota.join(', ')} of subscription quota`
   return [estimate.totalMicros > 0 ? `up to ${dollars(estimate.totalMicros)}` : '', quotaText].filter(part => part !== '').join(', plus ')
 }
 
 /** On the API, the most the agent can spend per task before any estimate: both sides, every repeat, each held at the cap. */
 const worstCase = (form: ArenaModel['form']) => {
   const cap = Math.round(Number.parseFloat(form.capDollars) * 1_000_000)
-  if (form.agent.via !== 'api' || !(cap >= 1)) return ''
-  const judge = form.judged && form.judge.via === 'api' ? `, plus up to ${dollars(NewMatch.judgeBudgetMicros)} for the judge` : ''
-  return `At most ${dollars(cap * 2 * form.repeats)} a task (2 sides × ${TextKit.plural({ count: form.repeats, one: 'repeat' })} × ${dollars(cap)})${judge}. Estimate counts the tasks.`
+  const onApi = form.agents.filter(agent => agent.via === 'api').length
+  if (onApi === 0 || !(cap >= 1)) return ''
+  const apiJudges = form.judged ? form.judges.filter(judge => judge.via === 'api').length : 0
+  const judge =
+    apiJudges === 0 ? '' : `, plus up to ${dollars(NewMatch.judgeBudgetMicros * apiJudges)} for ${apiJudges === 1 ? 'the judge' : `${apiJudges} judges`}`
+  const agents = onApi === 1 ? '' : ` × ${onApi} API agents`
+  return `At most ${dollars(cap * 2 * form.repeats * onApi)} a task (2 sides × ${TextKit.plural({ count: form.repeats, one: 'repeat' })}${agents} × ${dollars(cap)})${judge}. Estimate counts the tasks.`
+}
+
+/** Whether no judge stands outside the agents' model families: a council with one outsider already checks the rest. */
+const sameFamily = (model: ArenaModel) => {
+  const agents = new Set(model.form.agents.map(route => familyOf(model, route)).filter(family => family !== ''))
+  const judges = model.form.judges.map(route => familyOf(model, route))
+  return agents.size > 0 && judges.every(family => family !== '' && agents.has(family))
 }
 
 const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
@@ -1724,11 +2024,15 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
           form.judged
             ? routePicker(h, model, 'judge')
             : h.p.class(styles.formNote).children('Without a judge the match compares scores only: no win rate, no belt.'),
-          form.judged && familyOf(model, form.agent) !== '' && familyOf(model, form.agent) === familyOf(model, form.judge)
+          form.judged && sameFamily(model)
             ? h.p
                 .attr('data-arena-same-family', '')
                 .class(styles.settle)
-                .children('The judge and the agent are one model family: a judge can favour writing like its own. Another family judges more fairly.')
+                .children(
+                  form.judges.length === 1 && form.agents.length === 1
+                    ? 'The judge and the agent are one model family: a judge can favour writing like its own. Another family judges more fairly.'
+                    : 'Every judge shares a model family with an agent: a judge can favour writing like its own. A judge from another family judges more fairly.',
+                )
             : [],
         ),
       h.div.class(styles.formRow).children(
@@ -1743,7 +2047,7 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
             onPick: value => ArenaMessage.ChoseRepeats({ repeats: Number(value) }),
           }),
         ),
-        form.agent.via === 'api'
+        form.agents.some(agent => agent.via === 'api')
           ? h.label.class(styles.formField).children(
               h.span.class(styles.label).children('Cap per run, $'),
               h.input
@@ -1850,10 +2154,31 @@ const pips = ArenaDef.fragment((h, _model: ArenaModel, row: StandingValue) =>
     ),
 )
 
+/** Every agent the listed matches were played on, in the order first seen: the leaderboard's tabs when there are two or more. */
+const boardAgents = (model: ArenaModel) => [...new Set(model.matches.flatMap(row => row.agents))]
+
 const leaderboard = ArenaDef.fragment((h, model: ArenaModel) => {
   const allProvisional = model.standings.every(row => row.matches < provisionalUnder)
+  const agents = boardAgents(model)
+  // A tab names the model alone; when two tabs would read the same, each adds its account, or API.
+  const short = (agent: string) => agent.split(' on ')[0] ?? agent
+  const tabLabel = (agent: string) =>
+    agents.filter(other => short(other) === short(agent)).length > 1 ? `${short(agent)} · ${agent.split(' on ')[1] ?? 'API'}` : short(agent)
   return h.div.class(styles.section).children(
-    h.h2.class(styles.sectionHeading).children('Leaderboard'),
+    h.div.class(styles.boardHead).children(
+      h.h2.class(styles.sectionHeading).children('Leaderboard'),
+      agents.length < 2
+        ? []
+        : h.div.class(styles.boardTabs).children(
+            PanelParts.segmented(h, {
+              label: 'Leaderboard by agent',
+              value: model.boardAgent,
+              marker: 'data-arena-board-agent',
+              options: [{ value: '', label: 'All agents' }, ...agents.map(agent => ({ value: agent, label: tabLabel(agent), tip: agent }))],
+              onPick: agent => ArenaMessage.ChoseBoard({ agent }),
+            }),
+          ),
+    ),
     allProvisional
       ? h.span
           .attr('data-arena-provisional', '')
@@ -1986,6 +2311,12 @@ const matchList = ArenaDef.fragment((h, model: ArenaModel) =>
   ),
 )
 
+/** The form with one agent's or judge's route changed. */
+const withRoute = (form: ArenaModel['form'], role: Role, index: number, change: (route: MatchRoute) => MatchRoute): ArenaModel['form'] => {
+  const list = (role === 'agent' ? form.agents : form.judges).map((route, at) => (at === index ? change(route) : route))
+  return role === 'agent' ? { ...form, agents: list } : { ...form, judges: list }
+}
+
 /** Any edit makes the estimate stale: it and the acceptance go, so Play always spends what was last shown and accepted. */
 const edited = (form: ArenaModel['form']) => ({ form: { ...form, error: '' }, estimate: null, accepted: false })
 
@@ -1998,12 +2329,17 @@ export const ArenaNoDeps = ArenaDef.make({
       loaded: false,
       error: '',
       form: NewMatch.closed,
+      seat: { agent: 0, judge: 0 },
+      boardAgent: '',
       routes: null,
       estimate: null,
       accepted: false,
     }).run(LoadArena.make()),
   update: {
-    Loaded: ($, { matches, match, standings }) => $.evolve({ matches, match, standings, loaded: true, error: '' }),
+    // A fresh load reads the pooled board, so the tabs go back to every agent.
+    Loaded: ($, { matches, match, standings }) => $.evolve({ matches, match, standings, boardAgent: '', loaded: true, error: '' }),
+    ChoseBoard: ($, { agent }) => $.evolve({ boardAgent: agent }).run(LoadBoard.make({ agent })),
+    BoardRead: ($, { agent, standings }) => (agent === $.model.boardAgent ? $.evolve({ standings }) : $.evolve({})),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
     ClickedMatch: ($, { id }) => $.run(OpenMatch.make({ id })),
     Opened: ($, { match }) => $.evolve({ match }),
@@ -2018,21 +2354,43 @@ export const ArenaNoDeps = ArenaDef.make({
       const opened = $.evolve({ form: { ...$.model.form, open: !$.model.form.open } })
       return !$.model.form.open && $.model.routes === null ? opened.run(ReadRoutes.make()) : opened
     },
-    RoutesRead: ($, { routes }) => $.evolve({ routes, form: NewMatch.withRoutes($.model.form, routes) }),
+    RoutesRead: ($, { routes, kept }) => $.evolve({ routes, seat: { agent: 0, judge: 0 }, form: NewMatch.withRoutes($.model.form, routes, kept) }),
     TypedSide: ($, { side, value }) => $.evolve(edited({ ...$.model.form, [side]: value })),
-    ChoseVia: ($, { role, via }) => {
+    ChoseVia: ($, { role, index, via }) => {
       const accounts = ($.model.routes?.accounts ?? []).filter(account => role === 'agent' || account.judges)
       const first = accounts[0]
       const api = ($.model.routes?.models ?? []).find(model => model.available && model.price !== null)?.id ?? ''
       const route: MatchRoute =
         via === 'api' ? { via, account: '', model: api } : { via, account: first?.id ?? '', model: role === 'judge' ? (first?.models[0] ?? '') : '' }
-      return $.evolve(edited({ ...$.model.form, [role]: route }))
+      return $.evolve(edited(withRoute($.model.form, role, index, () => route)))
     },
-    ChoseAccount: ($, { role, account }) => {
+    ChoseAccount: ($, { role, index, account }) => {
       const chosen = $.model.routes?.accounts.find(each => each.id === account)
-      return $.evolve(edited({ ...$.model.form, [role]: { via: 'subscription', account, model: role === 'judge' ? (chosen?.models[0] ?? '') : '' } }))
+      return $.evolve(
+        edited(withRoute($.model.form, role, index, () => ({ via: 'subscription', account, model: role === 'judge' ? (chosen?.models[0] ?? '') : '' }))),
+      )
     },
-    ChoseModel: ($, { role, model }) => $.evolve(edited({ ...$.model.form, [role]: { ...$.model.form[role], model } })),
+    ChoseModel: ($, { role, index, model }) => $.evolve(edited(withRoute($.model.form, role, index, route => ({ ...route, model })))),
+    AddedRoute: ($, { role }) => {
+      const routes = $.model.routes
+      if (routes === null) return $.evolve({})
+      const list = role === 'agent' ? $.model.form.agents : $.model.form.judges
+      const added = [...list, NewMatch.firstRoute(routes, role === 'judge', list)]
+      return $.evolve({
+        ...edited(role === 'agent' ? { ...$.model.form, agents: added } : { ...$.model.form, judges: added }),
+        seat: { ...$.model.seat, [role]: added.length - 1 },
+      })
+    },
+    RemovedRoute: ($, { role, index }) => {
+      const list = role === 'agent' ? $.model.form.agents : $.model.form.judges
+      if (list.length <= 1) return $.evolve({})
+      const left = list.filter((_, at) => at !== index)
+      return $.evolve({
+        ...edited(role === 'agent' ? { ...$.model.form, agents: left } : { ...$.model.form, judges: left }),
+        seat: { ...$.model.seat, [role]: Math.max(0, index - 1) },
+      })
+    },
+    ChoseSeat: ($, { role, index }) => $.evolve({ seat: { ...$.model.seat, [role]: index } }),
     ToggledJudge: $ => $.evolve(edited({ ...$.model.form, judged: !$.model.form.judged })),
     ChoseRepeats: ($, { repeats }) => $.evolve(edited({ ...$.model.form, repeats })),
     TypedCap: ($, { value }) => $.evolve(edited({ ...$.model.form, capDollars: value })),
@@ -2050,9 +2408,9 @@ export const ArenaNoDeps = ArenaDef.make({
       // Only the estimate the person accepted, for the form exactly as it was estimated: any edit since cleared both.
       if (typeof plan === 'string' || estimate === null || !$.model.accepted || estimate.refusals.length > 0) return $.evolve({})
 
-      return $.evolve({ form: { ...$.model.form, phase: 'running', error: '' } }).run(
-        PlayMatch.make({ plan: { ...plan, acceptTotalMicros: estimate.totalMicros } }),
-      )
+      return $.evolve({ form: { ...$.model.form, phase: 'running', error: '' } })
+        .run(RememberLineup.make({ lineup: NewMatch.lineupOf($.model.form) }))
+        .run(PlayMatch.make({ plan: { ...plan, acceptTotalMicros: estimate.totalMicros } }))
     },
     Played: ($, { match }) => $.evolve({ match, estimate: null, accepted: false, form: { ...$.model.form, open: false, phase: 'idle' } }).run(LoadArena.make()),
     FormFailed: ($, { message }) => $.evolve({ form: { ...$.model.form, phase: 'idle', error: message } }),
@@ -2091,11 +2449,17 @@ export const ArenaNoDeps = ArenaDef.make({
               )
             : h.div
                 .class(styles.section)
-                .children(versusCard(h, model, model.match), model.standings.length === 0 ? [] : leaderboard(h, model), matchList(h, model)),
+                .children(
+                  versusCard(h, model, model.match),
+                  model.standings.length === 0 && model.boardAgent === '' ? [] : leaderboard(h, model),
+                  matchList(h, model),
+                ),
       ),
 })
 
 /** Skill arena on Effect UI: its reads go through the page's connection. */
-export const Arena = ArenaNoDeps.pipe(Component.provide([LoadArena.layer, OpenMatch.layer, ReadRoutes.layer, EstimateMatch.layer, PlayMatch.layer]))
+export const Arena = ArenaNoDeps.pipe(
+  Component.provide([LoadArena.layer, LoadBoard.layer, OpenMatch.layer, ReadRoutes.layer, EstimateMatch.layer, PlayMatch.layer]),
+)
 
 export default { component: Arena, events: IslandEvents } satisfies IslandModule
