@@ -423,7 +423,7 @@ export const SharingKept = Schema.Struct({ id: Schema.String, label: Schema.Stri
 
 /**
  * An opt-in plugin that is off here although this machine would use it (M62): today the macOS desktop notifier, through
- * which an owner decides sign-in and join requests from a popup. `notre sharing status` names it with the command that
+ * which an owner decides a browser's sign-in request from a popup. `notre sharing status` names it with the command that
  * turns it on; it is never turned on for the person.
  */
 export const SharingOptional = Schema.Struct({
@@ -449,7 +449,9 @@ export const desktopNotifierAdvice = (input: {
         {
           id: input.entry.id,
           name: input.entry.name,
-          note: 'sign-in and join requests reach the inbox only, not a macOS notification',
+          // What turning it on changes and nothing more: by default it pops `web.access-request` alone, so a join
+          // request reaches the inbox only whether it is on or off.
+          note: 'a browser’s sign-in request reaches the inbox only, not a macOS notification',
           command: `notre plugins enable ${input.entry.id}`,
         },
       ]

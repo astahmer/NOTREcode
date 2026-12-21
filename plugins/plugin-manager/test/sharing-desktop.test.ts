@@ -4,9 +4,10 @@ import { desktopNotifierAdvice, type SharingStatus } from '../src/contracts.ts'
 import { sharingStatusRender } from '../src/plugin.ts'
 
 /**
- * `notre sharing status` names the macOS desktop notifier (M62): on a shared Mac the owner decides sign-in and join
- * requests, and the popup that lets them do it is an opt-in plugin, off until they turn it on. It is listed only where it
- * applies, so a Linux installation's status is exactly what it was.
+ * `notre sharing status` names the macOS desktop notifier (M62): on a shared Mac the owner decides a browser's sign-in
+ * request, and the popup that lets them do it is an opt-in plugin, off until they turn it on. It is listed only where it
+ * applies, so a Linux installation's status is exactly what it was. Its note promises only what turning it on changes:
+ * the notifier pops `web.access-request` alone by default, so a join request stays in the inbox either way.
  */
 
 const entry = { id: 'notification-os', name: 'OS notifications', description: 'OS notifications with one-click Approve / Deny.' }
@@ -29,7 +30,7 @@ describe('the desktop notifier in sharing.status (M62)', () => {
       {
         id: 'notification-os',
         name: 'OS notifications',
-        note: 'sign-in and join requests reach the inbox only, not a macOS notification',
+        note: 'a browser’s sign-in request reaches the inbox only, not a macOS notification',
         command: 'notre plugins enable notification-os',
       },
     ])
@@ -45,7 +46,7 @@ describe('the desktop notifier in sharing.status (M62)', () => {
     const advice = desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false })
     assert.include(
       lines({ ...solo, optional: advice }),
-      '  OS notifications (notification-os) is off: sign-in and join requests reach the inbox only, not a macOS notification. Turn it on: `notre plugins enable notification-os`',
+      '  OS notifications (notification-os) is off: a browser’s sign-in request reaches the inbox only, not a macOS notification. Turn it on: `notre plugins enable notification-os`',
     )
     assert.deepStrictEqual(lines(solo), ['Solo: only you use this installation'])
   })
