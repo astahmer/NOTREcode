@@ -4,11 +4,11 @@ import { type AlertDialogParts, Button, Dialog } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
-import { inlineError } from '@notrecode/web-plugin/design'
+import { inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { sha256Hex } from '@notrecode/transport/sha256'
 import { Effect, Record } from 'effect'
+import { CardKey } from '../card-key.ts'
 import { Coerce } from '../lang/coerce.ts'
 import type { Program, Value } from '../lang/types.ts'
 import { parseProgram } from '../lang/parse.ts'
@@ -19,9 +19,9 @@ const { isAction, isBinding, isComponent, isList, isOptions, isRecord, text } = 
 
 /**
  * What the page draws around a card, never program syntax (upstream's host-added card actions): the row of Expand,
- * Pin / Unpin and Copy program under a finished card, the answered strip with its Change button on a locked card, the
- * folded list of lines the program left out, the code a program that draws nothing falls back to, and the dialog that
- * shows the same card wider. Generic over the island's message, so the live card and the saved panel share one look.
+ * Pin / Unpin and Copy program under a finished card, the answered strip with its Change button on a locked card (or
+ * Closed on one the person wrote past), the folded list of lines the program left out, the code a program that draws
+ * nothing falls back to, and the dialog that shows the same card wider. Generic over the island's message, so the live card and the saved panel share one look.
  */
 
 const chromeClasses = {
@@ -162,6 +162,20 @@ const answeredStrip = <M>(h: Html.H<M>, input: { readonly answered: ReadonlyArra
           .children(input.busy ? 'Sending…' : 'Change'),
     )
 
+/** Upstream's `cardClosedTip`: why a closed card takes no answer, and what it still does. */
+const closedTip = 'Locked after a new message. Still readable; you can expand, pin or copy it.'
+
+/**
+ * A card the person wrote past without answering (upstream's `cardClosed`): one muted word where the answered strip
+ * would be, its tip on hover and for a screen reader.
+ */
+const closedNote = <M>(h: Html.H<M>): Content<M> =>
+  h.div
+    .class(chromeClasses.strip)
+    .attr('data-betterui-closed-note', '')
+    .attr('title', closedTip)
+    .children(h.span.children('Closed'), h.span.class(srOnly).children(`: ${closedTip}`))
+
 /** The lines the program left out, folded: `2 lines left out`, each with its line number and why. */
 const diagnosticsDisclosure = <M>(h: Html.H<M>, diagnostics: ReadonlyArray<{ readonly line: number; readonly message: string }>): Content<M> | null =>
   diagnostics.length === 0
@@ -240,6 +254,7 @@ export class CardChrome {
   static readonly classes = chromeClasses
   static readonly actionsRow = actionsRow
   static readonly answeredStrip = answeredStrip
+  static readonly closedNote = closedNote
   static readonly diagnosticsDisclosure = diagnosticsDisclosure
   static readonly codeFallback = codeFallback
   static readonly building = building
@@ -282,13 +297,7 @@ let lastProgram: Program | null = null
 
 export class CardState {
   /** The `cardKey` a program is stored under: its `Card({id})` when it names one, else the first 16 hex of its sha-256. */
-  static readonly key = (source: string): Effect.Effect<string> => {
-    const cardId = CardState.program(source).cardId
-    if (cardId !== null && cardId.trim() !== '') return Effect.succeed(`id:${cardId.trim().slice(0, 190)}`)
-
-    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page over plain HTTP has no `crypto.subtle` and `sha256Hex` hashes in pure TypeScript to the same hex
-    return Effect.map(sha256Hex(source, globalThis.crypto?.subtle), digest => `hash:${digest.slice(0, 16)}`)
-  }
+  static readonly key = (source: string): Effect.Effect<string> => CardKey.of(source, CardState.program(source).cardId)
 
   /** The parsed program, parsed once per source: the view and every press evaluate the same program again. */
   static readonly program = (source: string): Program => {

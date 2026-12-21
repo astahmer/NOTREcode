@@ -3534,6 +3534,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -3555,6 +3558,9 @@ importers:
       '@notrecode/betterui':
         specifier: workspace:*
         version: link:..
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -3567,6 +3573,12 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7

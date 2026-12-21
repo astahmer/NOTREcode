@@ -3,7 +3,8 @@ import { Schema } from 'effect'
 
 /**
  * BetterUI's operations. The language and the renderer are pure (`./lang`, `./ui/*`); what needs the server is what
- * outlives a page: a card's state and lock per thread, the thread's shared `@` state, and the cards a person pinned.
+ * outlives a page: a card's state and lock per thread, the thread's shared `@` state, the cards a later message closed,
+ * and the cards a person pinned.
  * `betterui.check` lets an agent validate a program before it answers with it.
  */
 
@@ -108,6 +109,35 @@ export const betteruiStatePut = defineOperation({
   error: Schema.Union([BetterUiStorageFailure, BetterUiConflict]),
 })
 
+// ---------------------------------------------------------------- closed cards
+
+/**
+ * The `Extension` part kind a card's reply carries (`{ cardKey }`): a message the person sent by pressing a card, which
+ * closes no card, unlike one they wrote themselves.
+ */
+export const replyPartKind = 'betterui.reply'
+
+export const ClosedCards = Schema.Struct({
+  threadId: ThreadId,
+  /**
+   * The cards a later message the person wrote closed, by card key, sorted. A closed card is read-only; one already
+   * answered is listed too and keeps its answered strip instead of the Closed label.
+   */
+  closed: Schema.Array(CardKey),
+})
+export type ClosedCards = typeof ClosedCards.Type
+
+export const betteruiClosedWatch = defineOperation({
+  id: 'betterui.closed.watch',
+  kind: 'subscription',
+  exposure: ['default'],
+  description:
+    "The BetterUI cards of a thread that a later message the person wrote closed: the list now, then again each time a new message changes it. A message sent by pressing a card closes nothing. A closed card stays readable (Expand, Pin, Copy program) but takes no more answers. Read-only.",
+  input: Schema.Struct({ threadId: ThreadId }),
+  output: ClosedCards,
+  error: BetterUiNotFound,
+})
+
 // ---------------------------------------------------------------- saved (pinned) cards
 
 export const SavedCard = Schema.Struct({
@@ -164,4 +194,12 @@ export const betteruiSavedRemove = defineOperation({
   error: Schema.Union([BetterUiStorageFailure, BetterUiNotFound]),
 })
 
-export const operations = [betteruiCheck, betteruiStateGet, betteruiStatePut, betteruiSavedList, betteruiSavedSave, betteruiSavedRemove] as const
+export const operations = [
+  betteruiCheck,
+  betteruiStateGet,
+  betteruiStatePut,
+  betteruiClosedWatch,
+  betteruiSavedList,
+  betteruiSavedSave,
+  betteruiSavedRemove,
+] as const

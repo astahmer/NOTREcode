@@ -58,11 +58,16 @@
     {
       "id": "betterui-replies",
       "title": "Answer a card: state that persists, replies that lock until Change",
-      "summary": "Fields and presses write the card's $ state and the thread's shared @ state, stored per thread and card with a revision check so a reload or a second page keeps them. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Forms and wizards validate before they send; a password is never replied, stored or pinned.",
+      "summary": "Fields and presses write the card's $ state and the thread's shared @ state, stored per thread and card with a revision check so a reload or a second page keeps them. A reply posts the person's next message and starts a turn; in once mode the card locks, shows the answer and offers Change. Once the person writes their own message, a card nobody answered closes: read-only, with a muted Closed note; a card's own reply closes nothing. Forms and wizards validate before they send; a password is never replied, stored or pinned.",
       "surfaces": ["web"],
-      "operations": ["betterui.state.get", "betterui.state.put"],
+      "operations": ["betterui.state.get", "betterui.state.put", "betterui.closed.watch"],
       "settings": [],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/betterui/test/card-closed.effect.test.ts",
+          "test": "closes when the person writes after it, not when a card replies; an answered card keeps its strip"
+        },
         {
           "kind": "unit",
           "file": "plugins/betterui/test/card.effect.test.ts",

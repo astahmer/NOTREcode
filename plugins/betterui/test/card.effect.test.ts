@@ -40,7 +40,12 @@ const messagesSend = defineOperation({
   id: 'messages.send',
   kind: 'mutation',
   description: 'Test stand-in for messages.send.',
-  input: Schema.Struct({ thread: Schema.String, parts: Schema.Array(Schema.Struct({ _tag: Schema.Literal('Text'), text: Schema.String })) }),
+  input: Schema.Struct({
+    thread: Schema.String,
+    parts: Schema.Array(
+      Schema.Union([Schema.TaggedStruct('Text', { text: Schema.String }), Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json })]),
+    ),
+  }),
   output: Schema.Struct({}),
   error: SendRefused,
 })
@@ -64,7 +69,7 @@ const threadStandIn = definePlugin({
         failSend
           ? Effect.fail(new SendRefused({ message: 'the thread is archived' }))
           : Effect.sync(() => {
-              sent.push({ thread: input.thread, text: input.parts.map(part => part.text).join('') })
+              sent.push({ thread: input.thread, text: input.parts.map(part => (part._tag === 'Text' ? part.text : '')).join('') })
               return {}
             }),
     }),

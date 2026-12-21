@@ -1,12 +1,13 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { openLink } from '@notrecode/web-plugin/open-link'
-import { Effect, Match, Schema } from 'effect'
+import { Effect, Match, Schema, Stream } from 'effect'
 import {
+  betteruiClosedWatch,
   betteruiSavedList,
   betteruiSavedRemove,
   betteruiSavedSave,
@@ -14,6 +15,7 @@ import {
   betteruiStatePut,
   CardState as CardStateSchema,
   type CardState as StoredState,
+  replyPartKind,
 } from '../contracts.ts'
 import { runAction, writeBinding } from '../lang/actions.ts'
 import { Coerce } from '../lang/coerce.ts'
@@ -23,7 +25,7 @@ import { CardChrome, CardState } from './card-chrome.ts'
 import { renderValue } from './render.ts'
 
 const { isAction, isBinding, isComponent } = Coerce
-const { actionsRow, answeredStrip, building, classes: chromeClasses, codeFallback, diagnosticsDisclosure, errorLine, expandDialog } = CardChrome
+const { actionsRow, answeredStrip, building, classes: chromeClasses, closedNote, codeFallback, diagnosticsDisclosure, errorLine, expandDialog } = CardChrome
 
 /**
  * A hidden `<!--betterui … -->` comment drawn as its card (`markdown.comment:betterui`), the island upstream's `init.js`
@@ -37,8 +39,11 @@ const { actionsRow, answeredStrip, building, classes: chromeClasses, codeFallbac
  *   of keystrokes coalesces into the next write); a write another page beat is refused with the current state, which
  *   this card adopts. Password fields' variables stay on the page: they are dropped from every write and every pin.
  * - **Effects.** `reply` posts the text with `messages.send` and starts a turn with `agent.run`; in `once` mode the
- *   card locks first and shows the answer, and a refused post unlocks it again. `copy` writes the clipboard, `open`
- *   opens an `http(s)` URL in a new tab, `reset()` unlocks.
+ *   card locks first and shows the answer, and a refused post unlocks it again. The post carries a `betterui.reply`
+ *   part, so it closes no card. `copy` writes the clipboard, `open` opens an `http(s)` URL in a new tab, `reset()` unlocks.
+ * - **Closed.** The card follows `betterui.closed.watch` for its thread (one subscription the page shares between the
+ *   thread's cards): once the person writes a message after it, an unanswered card turns read-only and shows Closed
+ *   where the answered strip would be; Expand, Pin and Copy program still work. An answered card keeps its strip.
  * - **Chrome** (`card-chrome.ts`): Expand, Pin / Unpin, Copy program, the answered strip with Change, the lines left
  *   out; a program that draws nothing shows its code.
  */
@@ -48,6 +53,8 @@ const Stored = Schema.NullOr(CardStateSchema)
 export const CardMessage = UiSchema.TaggedEnum({
   Configured: { source: Schema.String, threadId: Schema.String, cardKey: Schema.String, building: Schema.Boolean },
   Loaded: { state: CardStateSchema, savedId: Schema.NullOr(Schema.String) },
+  /** Whether a message the person wrote after this card closed it, from `betterui.closed.watch`. */
+  ClosedChanged: { closed: Schema.Boolean },
   LoadFailed: { message: Schema.String },
   SetUi: { key: Schema.String, value: Schema.Json },
   Act: { action: Schema.NullOr(Schema.Json), fallback: Schema.NullOr(Schema.String), label: Schema.NullOr(Schema.String) },
@@ -85,6 +92,8 @@ const CardModel = Schema.Struct({
   saving: Schema.Boolean,
   dirty: Schema.Boolean,
   replying: Schema.Boolean,
+  /** A message the person wrote after this card closed it; it shows Closed only while nothing was answered. */
+  closed: Schema.Boolean,
   ui: Schema.Record(Schema.String, Schema.Json),
   savedId: Schema.NullOr(Schema.String),
   pinning: Schema.Boolean,
@@ -109,6 +118,9 @@ const evaluationOf = (model: CardModel): Evaluation => {
   const state = model.state ?? fresh(model.threadId, model.cardKey)
   return evaluateProgram(CardState.program(model.source), { card: state.card, shared: state.shared })
 }
+
+/** Closed and never answered: read-only, with the Closed label where the answered strip would be (upstream `retired && !answered`). */
+const isClosed = (model: CardModel): boolean => model.closed && (model.state?.answered.length ?? 0) === 0
 
 // ---------------------------------------------------------------- commands
 
@@ -189,16 +201,29 @@ class PutState extends Command.Service<PutState>()('betterui/CardPut', {
 
 /** Posts the reply to the thread and starts a turn; a refusal carries the lock and answers to go back to. */
 class SendReply extends Command.Service<SendReply>()('betterui/CardReply', {
-  args: { threadId: Schema.String, text: Schema.String, locked: Schema.Boolean, answered: Schema.Array(Schema.String) },
+  args: { threadId: Schema.String, cardKey: Schema.String, text: Schema.String, locked: Schema.Boolean, answered: Schema.Array(Schema.String) },
   success: CardMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (input: { readonly threadId: string; readonly text: string; readonly locked: boolean; readonly answered: ReadonlyArray<string> }) =>
+      return (input: {
+        readonly threadId: string
+        readonly cardKey: string
+        readonly text: string
+        readonly locked: boolean
+        readonly answered: ReadonlyArray<string>
+      }) =>
         Effect.andThen(
-          client.invokeById('messages.send', { thread: input.threadId, parts: [{ _tag: 'Text', text: input.text }] }),
+          // The `betterui.reply` part marks the post as this card's answer: it closes no card, a message typed by hand does.
+          client.invokeById('messages.send', {
+            thread: input.threadId,
+            parts: [
+              { _tag: 'Text', text: input.text },
+              { _tag: 'Extension', kind: replyPartKind, data: { cardKey: input.cardKey } },
+            ],
+          }),
           client.invokeById('agent.run', { threadId: input.threadId }),
         ).pipe(
           Effect.match({
@@ -298,7 +323,7 @@ const withProgram = (
 /** Runs a press: the action's state change, then its effects in order (reply, copy, open, unlock), then one write. */
 const press = (model: CardModel, input: { readonly action: ActionValue | null; readonly fallback: string | null; readonly label: string | null }): Next => {
   const stored = model.state ?? fresh(model.threadId, model.cardKey)
-  if (stored.locked || model.replying) return { model, commands: [] }
+  if (stored.locked || model.replying || isClosed(model)) return { model, commands: [] }
   const evaluation = evaluationOf(model)
   const outcome: { readonly state: ProgramState; readonly effects: ReadonlyArray<ActionEffect> } =
     input.action === null
@@ -316,7 +341,7 @@ const press = (model: CardModel, input: { readonly action: ActionValue | null; r
           error = 'This card is not in a thread, so its answer cannot be sent.'
           return
         }
-        commands.push(SendReply.make({ threadId: model.threadId, text: reply.text, locked, answered: [...answered] }))
+        commands.push(SendReply.make({ threadId: model.threadId, cardKey: model.cardKey, text: reply.text, locked, answered: [...answered] }))
         answered = [...answered, CardState.answeredLabel(input.label, reply.text)]
         if (reply.mode === 'once') locked = true
         replying = true
@@ -348,7 +373,7 @@ const cardBody = CardDef.fragment((h, model: CardModel, input: { readonly evalua
     {
       h,
       // Until the stored state is read the card draws its starting values, but a press could not name a revision yet.
-      locked: stored.locked || (model.loading && model.threadId !== ''),
+      locked: stored.locked || isClosed(model) || (model.loading && model.threadId !== ''),
       answered: stored.answered,
       ui: key => model.ui[key],
       setUi: (key, value) => CardMessage.SetUi({ key, value }),
@@ -361,6 +386,16 @@ const cardBody = CardDef.fragment((h, model: CardModel, input: { readonly evalua
   )
   return drawn.length === 0 ? [codeFallback(h, model.source)] : drawn
 })
+
+/**
+ * Whether this card is closed, as the thread's closed list changes. `replay`: a card drawn after the page's shared
+ * subscription already sent its list gets that list too; a page that cannot follow it leaves the card open.
+ */
+const watchClosed = ([threadId, cardKey]: readonly [string, string]) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(betteruiClosedWatch, { threadId }, { replay: true })))).pipe(
+    Stream.map(event => CardMessage.ClosedChanged({ closed: event.closed.includes(cardKey) })),
+    Stream.catch(() => Stream.empty),
+  )
 
 const titleOf = (root: Value): string => {
   if (isComponent(root)) {
@@ -382,6 +417,7 @@ export const BetterUiCard = CardDef.make({
       saving: false,
       dirty: false,
       replying: false,
+      closed: false,
       ui: {},
       savedId: null,
       pinning: false,
@@ -389,6 +425,9 @@ export const BetterUiCard = CardDef.make({
       status: '',
       error: '',
     }).run(Configure.make()),
+  subscriptions: $ => [
+    $.model.threadId !== '' && $.model.cardKey !== '' && Subscription.make('closed', [$.model.threadId, $.model.cardKey] as const, watchClosed),
+  ],
   update: {
     Configured: ($, { source, threadId, cardKey, building }) =>
       building
@@ -397,6 +436,7 @@ export const BetterUiCard = CardDef.make({
           ? $.set({ ...$.model, source, threadId, cardKey, loading: false, state: fresh(threadId, cardKey) })
           : $.set({ ...$.model, source, threadId, cardKey }).run(LoadState.make({ threadId, cardKey, source })),
     Loaded: ($, { state, savedId }) => $.set({ ...$.model, state, savedId, loading: false, error: '' }),
+    ClosedChanged: ($, { closed }) => $.set({ ...$.model, closed }),
     LoadFailed: ($, { message }) =>
       // The card still draws from its program; it only cannot remember what was typed or answered.
       $.set({ ...$.model, loading: false, threadId: '', state: fresh('', $.model.cardKey), error: `The card's saved state could not be read: ${message}` }),
@@ -404,7 +444,7 @@ export const BetterUiCard = CardDef.make({
     Bind: ($, { binding, value }) => {
       const model = $.model
       const stored = model.state ?? fresh(model.threadId, model.cardKey)
-      if (stored.locked || !isBinding(binding)) return $.set(model)
+      if (stored.locked || isClosed(model) || !isBinding(binding)) return $.set(model)
       const next = persist(model, withProgram(stored, writeBinding(evaluationOf(model).state, binding, value)))
       return $.set(next.model).run(...next.commands)
     },
@@ -459,14 +499,20 @@ export const BetterUiCard = CardDef.make({
     const evaluation = evaluationOf(model)
     const stored = model.state ?? fresh(model.threadId, model.cardKey)
     const draws = CardState.draws(evaluation.root)
+    const closed = isClosed(model)
+    const strip = () =>
+      closed
+        ? closedNote(h)
+        : stored.locked && answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying })
     return h.section
       .class(chromeClasses.island)
       .attr('data-betterui-card-island', model.cardKey)
-      .attr('data-betterui-locked', String(stored.locked))
+      .attr('data-betterui-locked', String(stored.locked || closed))
+      .attr('data-betterui-closed', String(closed))
       .attr('aria-busy', String(model.loading || model.saving || model.replying))
       .children(
         h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, path: 'root' }) : [codeFallback(h, model.source)])),
-        stored.locked && answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying }),
+        strip(),
         diagnosticsDisclosure(h, evaluation.diagnostics),
         errorLine(h, model.error),
         actionsRow(h, {
@@ -481,11 +527,7 @@ export const BetterUiCard = CardDef.make({
             open: model.expanded,
             title: titleOf(evaluation.root),
             close: CardMessage.Collapse(),
-            body: () => [
-              ...cardBody(h, model, { evaluation, path: 'root' }),
-              stored.locked &&
-                answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying }),
-            ],
+            body: () => [...cardBody(h, model, { evaluation, path: 'root' }), strip()],
           }),
       )
   },

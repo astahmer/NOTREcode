@@ -62,6 +62,11 @@ scroll inside their own box at phone width.
   `reply(text, mode)`. A reply posts the text as the person's next message (`messages.send`) and starts a turn
   (`agent.run`). In `once` mode (the default) the card locks first: controls disable, the answer shows in a strip with
   **Change**, which unlocks it; a refused post unlocks it again. `"multi"` never locks; `reset()` also unlocks.
+- **Closed** (Rune's `retired`): once the person writes their own message in the thread, a card nobody answered before
+  it turns read-only and shows a muted "Closed" where the answer strip would be; Expand, Pin and Copy program still
+  work, and an answered card keeps its strip. A card's reply carries a `betterui.reply` part, so it closes neither its
+  card nor the others. Decided from the thread's messages, nothing stored: one `betterui.closed.watch` per thread view
+  (every card on the page shares it) reads the history once, then follows `messages.watch`.
 - Presentation state (tab, page, search, open accordion, drafts) stays on the page, so tabs, accordions and pagination
   still work on a locked card.
 - Password fields are masked, never replied as text, never stored and never pinned.
@@ -89,12 +94,12 @@ comment, or in a ` ```betterui ` or ` ```ui ` fence); a paste that draws nothing
 ## Not ported
 
 - Palettes, per-card themes and the style stores: the design tokens replace them.
-- Retiring a thread's unanswered cards when the person types a free-text message (Rune's `Composer.Submitted`).
 - Upstream's Spanish locale: the chrome is in English, the card's own text is whatever the program says.
 
 ## Proof
 
 `test/lang.test.ts` (the language, and all 52 upstream sample programs evaluate clean), `test/layout-content.test.ts`,
 `test/data.test.ts`, `test/input.test.ts` (renderers through `previewOf`), `test/card.effect.test.ts` (the island on a
-real kernel: replies, locking, Change, pin, copy), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
+real kernel: replies, locking, Change, pin, copy), `test/card-closed.effect.test.ts` (Closed, with the real threads
+plugin), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
 `test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).
