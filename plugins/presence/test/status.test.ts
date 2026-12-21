@@ -225,6 +225,12 @@ describe('presence status: Visible, Hide where I am or Invisible (M75)', () => {
       assert.deepStrictEqual([of('bea')?.stale, of('bea')?.ageMillis, of('bea')?.hidesIdle], [false, 0, true], 'never faded, no "away 20s"')
       assert.strictEqual(of('bea')?.seenAt, 30_000, 'nor a last beat to count the 20 s from')
       assert.deepStrictEqual([of('ann')?.stale, of('ann')?.hidesIdle], [true, undefined], 'ann, who shows idle, fades as before')
+      // The thread list agrees with the header: a quiet lease leaves its row, unless its person hides being idle.
+      const rows = Option.getOrThrow(yield* Stream.runHead(kernel.stream(presenceOverview, {}).pipe(Stream.provideService(CurrentInvocation, sam))))
+      assert.deepStrictEqual(
+        rows.threads.map(row => ids(row.watchers)),
+        [['bea']],
+      )
       const own = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bea))
       assert.isTrue(own.watchers.find(watcher => watcher.participant === 'bea')?.stale, 'her own page reads the truth')
     }).pipe(Effect.provide(database)),
