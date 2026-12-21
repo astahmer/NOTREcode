@@ -46,11 +46,17 @@ const accessEvent = {
   groupKey: 'access',
 } satisfies typeof notifyPublish.input.Type
 
+/** What the fake router reads and records: the device a test makes quiet, and every question it was asked. */
+interface RouterState {
+  quiet: string | undefined
+  readonly asked: Array<RouteRequest>
+}
+
 /**
  * A router that answers like notification-routing does, with one twist the test controls: the device named in `quiet`
  * gets push suppressed, the way a phone's own quiet hours would. Every question is recorded, so a test sees what was asked.
  */
-const fakeRouter = (state: { quiet: string | undefined; readonly asked: Array<RouteRequest> }) =>
+const fakeRouter = (state: RouterState) =>
   definePlugin({
     id: 'fake-router',
     version: '0.0.0',
@@ -92,7 +98,7 @@ const setup = Effect.gen(function* () {
   const uaPublic = yield* KeyAgreement.toBytes(device.publicKey)
   const auth = yield* random.randomBytes(16)
   const stub = yield* makePushStub({ vapidPublicKey: publicKey })
-  const router = { quiet: undefined as string | undefined, asked: [] as Array<RouteRequest> }
+  const router: RouterState = { quiet: undefined, asked: [] }
   const kernel = yield* makeKernelWithBus([
     threadsPlugin,
     runsPlugin(),

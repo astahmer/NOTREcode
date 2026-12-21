@@ -182,4 +182,3 @@ export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) =>
       atomically(Effect.asVoid(sql`DELETE FROM email_outbox WHERE state IN ('sent', 'dropped', 'failed') AND settled_at < ${now - keepSettledMillis}`)),
   }
 }
-export type EmailOutbox = ReturnType<typeof makeEmailOutbox>

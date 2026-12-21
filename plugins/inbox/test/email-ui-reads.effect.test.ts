@@ -23,14 +23,17 @@ describe('Settings › Notifications › Email reads', () => {
     Effect.gen(function* () {
       const typed: Array<string> = []
       const byId: Array<string> = []
-      const answers: Record<string, Json> = { 'config.get': { settings: [] }, 'secrets.list': { secrets: [{ alias: 'SMTP_PASS' }] } }
+      const answers = new Map<string, Json>([
+        ['config.get', { settings: [] }],
+        ['secrets.list', { secrets: [{ alias: 'SMTP_PASS' }] }],
+      ])
       const client = KernelClient.of({
         participant: { id: 'ann', kind: 'human' },
         invoke: operation => Effect.suspend(() => (typed.push(operation.id), Effect.fail(notServed(operation.id)))),
         invokeById: id =>
           Effect.suspend(() => {
             byId.push(id)
-            const answer = answers[id]
+            const answer = answers.get(id)
             return answer === undefined ? Effect.fail(notServed(id)) : Effect.succeed(answer)
           }),
         stream: () => Stream.die('unused'),
@@ -57,23 +60,33 @@ describe('Settings › Notifications › Email reads', () => {
 
   it.live('a member who is not the owner is drawn the member form, and reads the relay problem once, in words for a member', () =>
     Effect.gen(function* () {
-      const answers: Record<string, Json> = {
-        'config.get': {
-          settings: [{ value: { smtp: { host: 'smtp.example.test' }, from: 'bot@example.test', recipients: { ann: 'ann@example.test' }, mode: 'each' } }],
-        },
-        'secrets.list': { secrets: [] },
-        'members.me': { participant: 'ann', subject: 'ann', installationOwner: false, enforced: true, memberships: [] },
-        'inbox.email.status': {
-          address: 'ann@example.test',
-          mode: 'each',
-          failed: [],
-          relay: { reason: 'the owner has to fix them', at: 0, retryAt: 60_000 },
-        },
-      }
+      const answers = new Map<string, Json>([
+        [
+          'config.get',
+          {
+            settings: [{ value: { smtp: { host: 'smtp.example.test' }, from: 'bot@example.test', recipients: { ann: 'ann@example.test' }, mode: 'each' } }],
+          },
+        ],
+        ['secrets.list', { secrets: [] }],
+        ['members.me', { participant: 'ann', subject: 'ann', installationOwner: false, enforced: true, memberships: [] }],
+        [
+          'inbox.email.status',
+          {
+            address: 'ann@example.test',
+            mode: 'each',
+            failed: [],
+            relay: { reason: 'the owner has to fix them', at: 0, retryAt: 60_000 },
+          },
+        ],
+      ])
       const client = KernelClient.of({
         participant: { id: 'ann', kind: 'human' },
         invoke: operation => Effect.fail(notServed(operation.id)),
-        invokeById: id => Effect.suspend(() => (answers[id] === undefined ? Effect.fail(notServed(id)) : Effect.succeed(answers[id]))),
+        invokeById: id =>
+          Effect.suspend(() => {
+            const answer = answers.get(id)
+            return answer === undefined ? Effect.fail(notServed(id)) : Effect.succeed(answer)
+          }),
         stream: () => Stream.die('unused'),
         generations: Stream.empty,
         status: Stream.empty,

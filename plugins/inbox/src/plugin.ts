@@ -234,14 +234,14 @@ const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
  * decision lets an approval interrupt quiet hours (PR #82 review), so it waits like a mention until the person's own
  * window says it may break through, or the owner decides otherwise.
  */
-const ownSeverity: Readonly<Record<AttentionKind, DeliveredEvent['severity']>> = {
+const ownSeverity = {
   needsApproval: 'info',
   failed: 'failed',
   mentioned: 'info',
   replied: 'info',
   finished: 'ready',
   notification: 'info',
-}
+} satisfies Readonly<Record<AttentionKind, DeliveredEvent['severity']>>
 
 /**
  * What the router is asked about one of the inbox's own rows, and what a per-device channel asks it again: the kind under
@@ -818,6 +818,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               { concurrency: 1, discard: true },
             ),
           )
+
           return mentioned.map(candidate => candidate.id)
         }).pipe(
           logFailure('could not record a mention'),

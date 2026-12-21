@@ -22,7 +22,7 @@ import {
 } from './contracts.ts'
 
 /** The channel id the router decides and Settings › Notification rules draws a column for. */
-export const emailChannel = 'email'
+const emailChannel = 'email'
 
 export interface EmailOptions {
   readonly smtp: {
@@ -52,6 +52,8 @@ export interface EmailOptions {
   readonly tickMillis?: number | undefined
   /** How long one caller waits between two test mails. Default thirty seconds. */
   readonly testEveryMillis?: number | undefined
+  /** Test seam: runs as each outbox pass ends, so a test waits for passes rather than for time. */
+  readonly onPass?: Effect.Effect<void> | undefined
 }
 
 /**
@@ -73,7 +75,7 @@ const identityKey = (who: MailIdentity) => JSON.stringify([who.participant, who.
  * so a missing row fails closed: no mail rather than another person's inbox. `Object.hasOwn`, so an id such as
  * `constructor` reads no inherited value.
  */
-export const addressOf = (options: Pick<EmailOptions, 'recipients' | 'federatedRecipients'>, who: MailIdentity): string | undefined => {
+const addressOf = (options: Pick<EmailOptions, 'recipients' | 'federatedRecipients'>, who: MailIdentity): string | undefined => {
   if (who.installation === null) return Object.hasOwn(options.recipients, who.participant) ? options.recipients[who.participant] : undefined
   const there =
     options.federatedRecipients !== undefined && Object.hasOwn(options.federatedRecipients, who.installation)
@@ -146,11 +148,11 @@ const addressKeyOf = (who: MailIdentity) => (who.installation === null ? 'inbox.
 const failedShown = 20
 
 /** The relay's answer as Settings shows it, bounded so a chatty relay cannot fill the row. */
-const refusalOf = (failure: unknown): string =>
-  (failure instanceof SmtpFailure ? failure.message : failure instanceof Error ? failure.message : String(failure)).slice(0, 300)
+const refusalOf = (error: unknown): string =>
+  (error instanceof SmtpFailure ? error.message : error instanceof Error ? error.message : String(error)).slice(0, 300)
 
 /** What a send's failure means; anything but the relay's own answer (a defect, a password lookup) is worth another pass. */
-const verdictOf = (failure: unknown): SmtpVerdict => (failure instanceof SmtpFailure ? Smtp.verdict(failure) : 'later')
+const verdictOf = (error: unknown): SmtpVerdict => (error instanceof SmtpFailure ? Smtp.verdict(error) : 'later')
 
 /**
  * The longest the outbox waits before asking a relay that refused the server settings again. It doubles from one tick,
@@ -295,6 +297,7 @@ export const emailPlugin = (options: EmailOptions) =>
             return 'go'
           }
           yield* Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.who.participant, reason })
+
           return 'go'
         })
 
@@ -315,13 +318,15 @@ export const emailPlugin = (options: EmailOptions) =>
             })
           }
           // Read access is checked again as the mail goes out: a thread unshared while its mail was held mails nobody.
-          const queued: Array<OutboxEntry> = []
-          for (const entry of yield* outbox.inState('queued')) {
-            const who = { participant: entry.participant, installation: entry.installation }
-            const allowed = yield* readable({ who, thread: entry.thread, invocation: outboxInvocation }).pipe(Effect.provideService(Kernel, kernel))
-            if (allowed) queued.push(entry)
-            else yield* outbox.settle({ ...who, eventKeys: [entry.eventKey], state: 'dropped', at: now })
-          }
+          const queued = yield* Effect.filter(yield* outbox.inState('queued'), entry =>
+            Effect.gen(function* () {
+              const who = { participant: entry.participant, installation: entry.installation }
+              const allowed = yield* readable({ who, thread: entry.thread, invocation: outboxInvocation }).pipe(Effect.provideService(Kernel, kernel))
+              if (!allowed) yield* outbox.settle({ ...who, eventKeys: [entry.eventKey], state: 'dropped', at: now })
+
+              return allowed
+            }),
+          )
           // One group per person, id and installation together: a federated namesake's mail never joins a local digest.
           const byPerson = Map.groupBy(queued, entry => identityKey({ participant: entry.participant, installation: entry.installation }))
           // A relay that refused the server settings is not asked again before its backoff ends; the mail waits queued.
@@ -352,7 +357,7 @@ export const emailPlugin = (options: EmailOptions) =>
             }
           }
           yield* outbox.prune(now)
-        }),
+        }).pipe(Effect.ensuring(options.onPass ?? Effect.void)),
       )
 
       const pass = flush.pipe(Effect.catchCause(cause => Effect.logWarning('email: an outbox pass failed; the next one retries', { cause: String(cause) })))
@@ -433,6 +438,7 @@ export const emailPlugin = (options: EmailOptions) =>
                     at: now,
                   })
                   .pipe(Effect.mapError(storageFailure))
+
               return {
                 to,
                 state: failure === undefined ? ('sent' as const) : ('failed' as const),
@@ -478,6 +484,7 @@ export const emailPlugin = (options: EmailOptions) =>
                   ),
                 ),
               )
+
               return { address: input.address }
             }),
         }),
@@ -491,6 +498,7 @@ export const emailPlugin = (options: EmailOptions) =>
               const failed = yield* outbox.failedFor(who, failedShown).pipe(Effect.mapError(storageFailure))
               const problem = yield* Ref.get(relay)
               const owner = yield* callerRootedAtOwner
+
               return {
                 address: addressOf(options, who) ?? null,
                 mode: options.mode,
@@ -522,19 +530,18 @@ export const emailPlugin = (options: EmailOptions) =>
               const invocation = yield* CurrentInvocation
               const thread = event.subject.thread ?? null
               const at = yield* Clock.currentTimeMillis
-              let added = false
-              for (const recipient of outcome.recipients) {
-                // The person the router named, with the installation it named them under: a federated `alice` is mailed
-                // only at the address given for her there, and none means no mail, never the local `alice`'s.
-                const who = { participant: recipient.participant.id, installation: recipient.participant.installation ?? null }
-                if (addressOf(options, who) === undefined) continue
-                const decision = recipient.channels.find(channel => channel.channel === emailChannel)
-                const state =
-                  decision?.decision === 'deliver' ? 'queued' : decision?.decision === 'suppress' && decision.reason === 'quiet-hours' ? 'held' : undefined
-                if (state === undefined) continue
-                if (!(yield* readable({ who, thread, invocation }))) continue
-                added =
-                  (yield* outbox.add({
+              const added = yield* Effect.forEach(outcome.recipients, recipient =>
+                Effect.gen(function* () {
+                  // The person the router named, with the installation it named them under: a federated `alice` is mailed
+                  // only at the address given for her there, and none means no mail, never the local `alice`'s.
+                  const who = { participant: recipient.participant.id, installation: recipient.participant.installation ?? null }
+                  if (addressOf(options, who) === undefined) return false
+                  const decision = recipient.channels.find(channel => channel.channel === emailChannel)
+                  const state =
+                    decision?.decision === 'deliver' ? 'queued' : decision?.decision === 'suppress' && decision.reason === 'quiet-hours' ? 'held' : undefined
+                  if (state === undefined) return false
+                  if (!(yield* readable({ who, thread, invocation }))) return false
+                  return yield* outbox.add({
                     participant: recipient.participant.id,
                     eventKey: JSON.stringify([event.producer, event.kind, event.eventId]),
                     kind: event.kind,
@@ -546,8 +553,9 @@ export const emailPlugin = (options: EmailOptions) =>
                     title: event.title,
                     state,
                     at,
-                  })) || added
-              }
+                  })
+                }),
+              ).pipe(Effect.map(results => results.some(Boolean)))
               // A per-item mail goes now rather than on the next tick; a digest waits for its window.
               if (added && options.mode === 'each') yield* flush
             }).pipe(Effect.catchCause(cause => Effect.logWarning('email: a notification was not queued for mail', { cause: String(cause) })))
