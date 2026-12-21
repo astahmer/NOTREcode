@@ -4,11 +4,12 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { membersAdd, orgsCreate } from '@notrecode/members/contracts'
+import { participantsResolve } from '@notrecode/participants/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { webPublicOrigin } from '@notrecode/web-auth'
+import { webGuestSessions, webPublicOrigin } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { invitesAudit, invitesCreate, invitesLink, invitesList, invitesReset } from '../src/index.ts'
+import { invitesApprove, invitesAudit, invitesCode, invitesCreate, invitesDeny, invitesLink, invitesList, invitesPending, invitesReset } from '../src/index.ts'
 import {
   alice,
   as,
@@ -24,6 +25,7 @@ import {
   invitesKernelWithoutWebApp,
   listInvites,
   mac,
+  open,
   openFrom,
   origin,
   reasonOf,
@@ -237,6 +239,78 @@ describe('invites: who may', () => {
       }
       const guest = as(`guest:${created.invite.id}:1`)
       assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an org member who manages a thread only to rename or archive it touches none of its invitations; an admin does (PR #82 review)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      yield* shareWithOrg(kernel)
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'mac', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'ada', role: 'admin' }).pipe(withInvocation(root))
+      const ada = as('ada')
+      const thread = yield* createThread(kernel, root, 'Root shares')
+      const named = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bea' })
+      const waiting = yield* Effect.flip(open(kernel, named.link))
+      if (waiting._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${waiting._tag}`)
+      const anyone = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 3 })
+      const guest = yield* openFrom(kernel, anyone.link, 'web-aaaaaaaaaaaaaaaaaaaaaaaa')
+      // One nobody opened yet, so an in-person code may be minted for it.
+      const unopened = yield* createInvite(kernel, root, { thread: thread.id, name: 'Cy' })
+
+      // The precondition the review names: the member role grants `manage` here (rename, archive), never sharing.
+      const macAccess = yield* kernel.invokeEncoded('threads.access', { thread: thread.id }).pipe(
+        withInvocation(mac),
+        Effect.map(answer => answer as { readonly rights: ReadonlyArray<string>; readonly mayShare?: boolean }),
+      )
+      assert.include(macAccess.rights, 'manage')
+      assert.isFalse(macAccess.mayShare ?? false)
+
+      const forbidden: ReadonlyArray<readonly [string, Exit.Exit<unknown, unknown>]> = [
+        ['create', yield* Effect.exit(createInvite(kernel, mac, { thread: thread.id, name: 'Kim' }))],
+        ['list', yield* Effect.exit(listInvites(kernel, mac, thread.id))],
+        ['pending', yield* Effect.exit(kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(mac)))],
+        ['code', yield* Effect.exit(kernel.invoke(invitesCode, { id: unopened.invite.id }).pipe(withInvocation(mac)))],
+        ['link', yield* Effect.exit(kernel.invoke(invitesLink, { id: anyone.invite.id }).pipe(withInvocation(mac)))],
+        ['remove', yield* Effect.exit(removeGuest(kernel, mac, anyone.invite.id, guest.participant.id))],
+        ['reset', yield* Effect.exit(kernel.invoke(invitesReset, { id: anyone.invite.id, confirm: true }).pipe(withInvocation(mac)))],
+        ['revoke', yield* Effect.exit(revokeInvite(kernel, mac, named.invite.id))],
+        ['audit', yield* Effect.exit(audit(kernel, mac, thread.id))],
+      ]
+      for (const [what, refused] of forbidden) {
+        const text = failureText(refused)
+        assert.strictEqual(reasonOf(text), 'forbidden', `${what}: ${text}`)
+        assert.include(text, 'may not share', `${what}: the refusal says sharing is what is missing`)
+      }
+      // A waiting browser's two words are not theirs to answer: the same not-found an unknown code gets.
+      for (const decide of [invitesApprove, invitesDeny]) {
+        const refused = yield* Effect.exit(kernel.invoke(decide, { code: waiting.matchCode }).pipe(withInvocation(mac)))
+        assert.strictEqual(reasonOf(failureText(refused)), 'not-found')
+      }
+      const own = yield* kernel.invoke(invitesList, {}).pipe(withInvocation(mac))
+      assert.lengthOf(own.invites, 0, 'without a thread a member lists only what they created')
+      const { managers } = yield* kernel.invokeEncoded('threads.managers', { thread: thread.id }).pipe(
+        withInvocation(root),
+        Effect.map(answer => answer as { readonly managers: ReadonlyArray<string> }),
+      )
+      assert.notInclude(managers, 'mac', 'a phone asking to join is never announced to someone who may not let it in')
+      assert.include(managers, 'ada')
+
+      // Nothing the refusals touched changed: the browser still waits, the guest still reads.
+      assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(root))).pending, 1)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(as(guest.participant.id)))).id, thread.id)
+
+      // An org admin may share, so every one of those calls is theirs.
+      assert.sameMembers(
+        (yield* listInvites(kernel, ada, thread.id)).invites.map(row => row.id),
+        [named.invite.id, anyone.invite.id, unopened.invite.id],
+      )
+      assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(ada))).pending, 1)
+      yield* kernel.invoke(invitesCode, { id: unopened.invite.id }).pipe(withInvocation(ada))
+      yield* removeGuest(kernel, ada, anyone.invite.id, guest.participant.id)
+      const approved = yield* kernel.invoke(invitesApprove, { code: waiting.matchCode }).pipe(withInvocation(ada))
+      assert.strictEqual(approved.decision, 'approve')
+      yield* audit(kernel, ada, thread.id)
     }).pipe(Effect.provide(database)),
   )
 
@@ -538,6 +612,79 @@ describe('invites: audit', () => {
       const { events } = yield* audit(kernel, root, thread.id)
       assert.lengthOf(events, 2, 'only the newest two events survive')
       assert.strictEqual(events.filter(event => event.kind === 'created').length, 2)
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Counts what the invites plugin asks web-auth and participants for, without changing an answer: how many kernel calls
+ * one list or audit costs, whatever the number of rows.
+ */
+const callCounter = () => {
+  const calls = { sessions: 0, names: 0 }
+  const plugin = definePlugin({
+    id: 'invites-test-calls',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(webGuestSessions).finalize({ name: 'count-sessions', map: answer => Effect.sync(() => ((calls.sessions += 1), answer)) }),
+      contribute(participantsResolve).finalize({ name: 'count-names', map: answer => Effect.sync(() => ((calls.names += 1), answer)) }),
+    ]),
+  })
+  return { calls, plugin }
+}
+
+describe('invites: a list costs a few calls, never some per row (PR #82 review)', () => {
+  it.effect('listing or auditing four joined links reads the browsers once and their names once, each under its own link', () =>
+    Effect.gen(function* () {
+      const counter = callCounter()
+      const kernel = yield* invitesKernel({}, [counter.plugin])
+      const thread = yield* createThread(kernel, root, 'Busy')
+      const links = yield* Effect.forEach([1, 2, 3, 4], () => createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 2 }))
+      for (const created of links) yield* redeem(kernel, created.link)
+      yield* redeem(kernel, links[0]?.link ?? '')
+      counter.calls.sessions = 0
+      counter.calls.names = 0
+
+      const { invites } = yield* listInvites(kernel, root, thread.id)
+      assert.deepStrictEqual(
+        invites.map(row => ({ id: row.id, uses: row.uses })).sort((left, right) => left.id.localeCompare(right.id)),
+        links.map((created, index) => ({ id: created.invite.id, uses: index === 0 ? 2 : 1 })).sort((left, right) => left.id.localeCompare(right.id)),
+        'each link counts only its own guests',
+      )
+      for (const row of invites)
+        for (const guest of row.joined) assert.isTrue(guest.participant.startsWith(`guest:${row.id}:`), 'a guest sits under its own link')
+      assert.deepStrictEqual(counter.calls, { sessions: 1, names: 1 }, 'one call each for the whole list')
+
+      counter.calls.sessions = 0
+      const { events } = yield* audit(kernel, root, thread.id)
+      assert.lengthOf(
+        events.filter(event => event.kind === 'joined'),
+        5,
+      )
+      assert.strictEqual(counter.calls.sessions, 1, 'the audit reads every link’s browsers in one call')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('the live lists and a guest’s sessions read an index, not the whole table', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      const thread = yield* createThread(kernel, root, 'Indexed')
+      const created = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone' })
+      yield* redeem(kernel, created.link)
+      const sql = yield* SqlClient.SqlClient
+      const plan = (query: string) =>
+        Effect.map(sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`), rows => rows.map(row => row.detail).join(' | '))
+
+      for (const query of [
+        'SELECT id FROM invites WHERE revoked_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 500',
+        "SELECT id FROM invites WHERE revoked_at IS NULL AND created_by = 'root' ORDER BY created_at DESC, id DESC LIMIT 500",
+        "SELECT id FROM invites WHERE target = 'person' AND revoked_at IS NULL AND expires_at > 0 ORDER BY created_at DESC, id DESC LIMIT 500",
+        "SELECT id FROM web_sessions WHERE json_extract(participant, '$.id') >= 'guest:a:' AND json_extract(participant, '$.id') < 'guest:a;'",
+        "SELECT code_hash FROM web_logins WHERE participant_prefix = 'guest:a' AND revoked_at IS NULL",
+      ]) {
+        const detail = yield* plan(query)
+        assert.include(detail, 'USING INDEX', `${query}: ${detail}`)
+      }
     }).pipe(Effect.provide(database)),
   )
 })

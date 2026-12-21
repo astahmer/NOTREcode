@@ -135,7 +135,7 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.approveAccess`  | mutation | `@admin`        | Approve one pending request as asked or less: the owner, or a guest of its thread.  |
 | `web.denyAccess`     | mutation | `@admin`        | Refuse one pending request, finally.                                                |
 | `web.guestLogin`     | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
-| `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
+| `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation, or a page of them; never a token or address.  |
 | `web.guestRevoke`    | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
 | `web.guestRemove`    | mutation | none (Internal) | End one guest of an invitation; its browser cannot sign in with that link again.    |
 | `web.guestRequests`  | query    | none (Internal) | Browsers waiting on named links, by guest prefix: two words, browser, expiry (D66). |

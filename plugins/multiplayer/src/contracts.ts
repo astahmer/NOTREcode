@@ -139,7 +139,7 @@ export const ThreadSummary = Schema.Struct({
   reach: Reach,
   counts: Schema.Struct({ people: Schema.Int, guests: Schema.Int, invitations: Schema.Int, publicPages: Schema.Int }),
   /**
-   * The caller may manage the thread, so its header draws Share, whose icon already says `Private` or `Organization`:
+   * The caller may share the thread (`threads.access`'s `mayShare`), so its header draws Share, whose icon already says `Private` or `Organization`:
    * the chip keeps only what Share does not say. Absent from a server before it, read as false.
    */
   manages: Schema.optionalKey(Schema.Boolean),

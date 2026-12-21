@@ -52,6 +52,8 @@ interface World {
     readonly grants?: ReadonlyArray<typeof Schema.Json.Type>
     readonly rules?: typeof Schema.Json.Type
     readonly unreadable?: string
+    /** members' `mayShare` on t2: false for an org member who manages it only to rename or archive it. */
+    readonly mayShare?: boolean
   }
 }
 
@@ -143,6 +145,7 @@ const access = {
       { participant: 'guest:inv_1:*', rights: ['read', 'comment'], grantedBy: 'root', at: 30 },
     ],
     rights: ['read', 'manage'],
+    mayShare: true,
     enforced: true,
   },
   t2: {
@@ -156,6 +159,7 @@ const access = {
       { participant: 'kim', rights: ['read'], grantedBy: 'sam', at: 45, until: later },
     ],
     rights: ['read', 'manage'],
+    mayShare: true,
     enforced: true,
   },
 } as const
@@ -183,7 +187,9 @@ const fixtures = (world: World) => {
   const entries = [
     call('threads.access', 'query', input => {
       if (owner(input) === world.more?.unreadable) throw new Error('not found')
-      return owner(input) === 't2' ? { ...access.t2, grants: [...access.t2.grants, ...(world.more?.grants ?? [])] } : access.t1
+      return owner(input) === 't2'
+        ? { ...access.t2, grants: [...access.t2.grants, ...(world.more?.grants ?? [])], mayShare: world.more?.mayShare ?? access.t2.mayShare }
+        : access.t1
     }),
     // threads.get takes `{thread}` (plugins/threads/src/contracts.ts); any other input reads no title.
     call('threads.get', 'query', input => {
@@ -378,6 +384,16 @@ describe('multiplayer.exposure', () => {
         assert.strictEqual(summary.counts.people, 2)
         // Sam manages t2: the header draws Share beside the chip, which then keeps a quiet reach to itself.
         assert.strictEqual(summary.manages, true)
+      }),
+    ),
+  )
+
+  it.effect('a member who manages t2 only to rename or archive it has no Share, so the chip keeps naming its reach (PR #82 review)', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene(null, null, { mayShare: false })
+        const summary = yield* kernel.invoke(multiplayerSummary, { thread: 't2' }).pipe(asSam)
+        assert.isUndefined(summary.manages)
       }),
     ),
   )

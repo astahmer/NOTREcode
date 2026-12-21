@@ -142,8 +142,14 @@ const Access = Schema.Struct({
     }),
   ),
   enforced: Schema.Boolean,
-  /** What the caller may do on the thread; read only to tell the header chip whether Share is drawn beside it. */
+  /** What the caller may do on the thread. */
   rights: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Whether the caller may share the thread (members decides it as `threads.share`): read only to tell the header chip
+   * whether Share is drawn beside it. Share draws on this, not on `manage`, which an org member holds through renaming
+   * and archiving (PR #82 review); absent from a server before it, read as false.
+   */
+  mayShare: Schema.optionalKey(Schema.Boolean),
 })
 type Access = typeof Access.Type
 const ThreadTitle = Schema.Struct({ title: Schema.optionalKey(Schema.NullOr(Schema.String)) })
@@ -654,7 +660,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             // Unread setting: say the internet rather than under-warn.
             internet: address !== null && (setUrl === null || originOf(setUrl) !== originOf(address)),
           })
-          return accessed?.rights?.includes('manage') === true ? { ...summarized, manages: true } : summarized
+          return accessed?.mayShare === true ? { ...summarized, manages: true } : summarized
         })
 
       const exposures = exposeTools({

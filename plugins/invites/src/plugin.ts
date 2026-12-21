@@ -80,7 +80,7 @@ const forbiddenGuest = () =>
 const forbiddenManage = (thread: string) =>
   failure(
     'forbidden',
-    `you have no manage right on thread ${thread}, so you cannot invite people to it`,
+    `you may not share thread ${thread}, so you cannot invite people to it or manage its invitations (renaming or archiving it is not enough)`,
     'Ask its creator, an owner or an admin to invite them, or to share it with you with the manage right.',
   )
 
@@ -125,7 +125,11 @@ const noCode = (id: string) =>
   )
 
 // Wire shapes: the internal operations this plugin calls, decoded once.
-const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String) })
+/**
+ * `mayShare` is members' own answer to "may this caller share the thread" (`threads.share`'s decision, creator rule
+ * included). Optional on the wire: a members plugin too old to say reads as no, so invitations fail closed.
+ */
+const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String), mayShare: Schema.optionalKey(Schema.Boolean) })
 const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
 const MembersMe = Schema.Struct({ installationOwner: Schema.Boolean })
 const decodeMe = Schema.decodeUnknownOption(MembersMe)
@@ -194,6 +198,32 @@ const relayCodeKey = (code: string) =>
 /** How Share names a phone that joins through the relay, beside a browser's own summary. */
 const relayLabel = (device: RelayDevice) => `${device.name} · relay`
 type GuestRequest = (typeof GuestRequests.Type.requests)[number]
+
+/** One request waiting for a decision that answers to a typed code or an id, with the thread whose sharers decide it. */
+type Waiting =
+  | {
+      readonly _tag: 'Phone'
+      readonly thread: string
+      readonly byId: boolean
+      readonly device: RelayDevice
+      readonly sas: string
+      readonly row: StoredInvite
+    }
+  | { readonly _tag: 'Ask'; readonly thread: string; readonly byId: boolean; readonly ask: RelayAsk }
+  | { readonly _tag: 'Browser'; readonly thread: string; readonly byId: boolean; readonly request: GuestRequest; readonly row: StoredInvite }
+
+/** The id one waiting request is decided by, as `notre invites pending <thread> --json` lists it. */
+const waitingId = (waiting: Waiting) => (waiting._tag === 'Phone' ? waiting.device.id : waiting._tag === 'Ask' ? waiting.ask.id : waiting.request.id)
+
+/**
+ * Two requests the caller may decide show the same words (PR #82 review): nothing is decided, since the first match
+ * could be someone other than the person whose screen was checked. The hint names the ids, which each name one request.
+ */
+const ambiguousCode = (code: string, waiting: ReadonlyArray<Waiting>) =>
+  invalid(
+    `${waiting.length} requests are waiting with ${code}, so it does not say which one to decide`,
+    `Decide from Share or the inbox, or by id: ${waiting.map(waitingId).join(', ')} (\`notre invites approve <id>\`; \`notre invites pending ${waiting[0]?.thread ?? '<thread>'} --json\` lists who each is).`,
+  )
 const GuestCode = Schema.Struct({ code: Schema.String, expiresAt: Schema.Int })
 const decodeGuestCode = Schema.decodeUnknownOption(GuestCode)
 const ResolutionError = Schema.Struct({ _tag: Schema.Literal('ResolutionError'), kind: Schema.String })
@@ -321,6 +351,9 @@ const encodeBase32 = (bytes: Uint8Array, length: number): string => {
 }
 
 const prefixOf = (id: string) => `guest:${id}`
+/** The most prefixes `web.guestSessions` and ids `participants.resolve` take per call: a longer list reads in pages. */
+const sessionsPage = 500
+const resolvePage = 200
 const decodeThreadTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
 const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
@@ -572,9 +605,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
-       * Who may invite: a holder of the thread's `manage` right, or the installation owner while no organization exists
-       * (membership off means the manage right would allow everyone, so the owner is the fail-closed answer). A guest is
-       * always refused, whatever grant it holds.
+       * Who may invite, and read or decide a thread's invitations: whoever may share the thread (`mayShare`, decided as
+       * `threads.share` is: its creator, an org owner or admin, an explicit `manage` share, the installation owner), or
+       * the installation owner while no organization exists (membership off means everyone may share, so the owner is the
+       * fail-closed answer). Not the `manage` right alone: an org member holds it on every shared thread through renaming
+       * and archiving, and must not read other people's match codes, let guests in or turn them away (PR #82 review).
+       * A guest is always refused, whatever grant it holds.
        */
       const requireManage = (thread: string) =>
         Effect.gen(function* () {
@@ -582,7 +618,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (isGuestSubject(invocation.participant.id)) return yield* forbiddenGuest()
           const access = yield* readAccess(thread)
           if (access.enforced) {
-            if (access.rights.includes('manage')) return
+            if (access.mayShare === true) return
             return yield* forbiddenManage(thread)
           }
           const kernel = yield* Kernel
@@ -746,6 +782,32 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return yield* storage(`${input.cause.message}; the cleanup did not finish: ${problems.join('; ')}`)
         })
 
+      /**
+       * The browsers that joined each of these invitations, in one `web.guestSessions` call (PR #82 review: one call per
+       * row made a list of 500 invitations 500 kernel calls). A session's participant id `guest:<inv>:<n>` names its row.
+       */
+      const guestSessionsOf = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const byId = new Map<string, Array<GuestSession>>()
+          const unique = [...new Set(ids)]
+          const kernel = yield* Kernel
+          for (let start = 0; start < unique.length; start += sessionsPage) {
+            const output = yield* kernel.invokeEncoded('web.guestSessions', { prefixes: unique.slice(start, start + sessionsPage).map(prefixOf) }).pipe(
+              Effect.map(Option.some),
+              Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+            )
+            if (Option.isNone(output)) return byId
+            const decoded = decodeGuestSessions(output.value)
+            if (Option.isNone(decoded)) return yield* storage('web.guestSessions returned an unexpected answer')
+            for (const session of decoded.value.sessions) {
+              const id = inviteOfPattern(session.participant.id)
+              if (id !== undefined) byId.set(id, [...(byId.get(id) ?? []), session])
+            }
+          }
+
+          return byId
+        })
+
       const guestSessions = (id: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -760,19 +822,56 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return decoded.value.sessions
         })
 
+      /**
+       * One holder per guest id (D122, PR #82 review): a named person's invitation is one guest, `guest:<inv>:1`, which one
+       * browser or one relay phone holds, never both. The decisions that would add a second holder (approving a browser
+       * or a phone, minting an in-person code, pairing a phone) read who holds it first and refuse; deny never does.
+       */
+      const phoneOn = (id: string) => Effect.map(relayDevices([id]), devices => devices.find(device => device.invite === id && device.revokedAt === null))
+      /** A browser holds it once signed in, and from the sharer's approval on: the page claims its session at its next poll. */
+      const browserOn = (id: string) =>
+        Effect.gen(function* () {
+          const hold = yield* store.browserHold(id)
+          if (hold.browserApprovedAt !== null) return true
+          return (yield* guestSessions(id)).some(session => session.removedAt === undefined || session.removedAt === null)
+        })
+      /** Minutes an in-person code minted for this invitation still signs a browser in with no approval (D68); 0 once none does. */
+      const codeMinutesLeft = (id: string, at: number) =>
+        Effect.map(store.browserHold(id), hold => (hold.codeExpiresAt === null || hold.codeExpiresAt <= at ? 0 : Math.ceil((hold.codeExpiresAt - at) / 60_000)))
+      const heldByPhone = (row: StoredInvite, device: RelayDevice, what: string, first = '') =>
+        invalid(
+          `${row.name ?? 'the person'} joins invitation ${row.id} from a phone (${device.name}), and one invitation is one guest, so ${what}`,
+          `${first}To move them to a browser, revoke this invitation (\`notre invites revoke ${row.id} --yes\`) and invite them again.`,
+        )
+      const heldByBrowser = (row: StoredInvite, sas: string) =>
+        invalid(
+          `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser, and one invitation is one guest, so this phone is not let in`,
+          `Deny the phone (\`notre invites deny ${sas}\`); to move them to a phone, revoke this invitation and invite them again.`,
+        )
+      const codeOutstanding = (row: StoredInvite, minutes: number, what: string) =>
+        invalid(
+          `an in-person code for invitation ${row.id} still signs a browser in for ${minutes} min, so ${what}`,
+          `Wait until it expires, or reset the invitation (\`notre invites reset ${row.id} --yes\`) and pair the phone with the new one.`,
+        )
+
+      /** Names for these participants, a page of 200 per `participants.resolve` call (its cap), so a whole list is one call or a few. */
       const namesOf = (ids: ReadonlyArray<string>) =>
         Effect.gen(function* () {
-          if (ids.length === 0) return new Map<string, string>()
+          const unique = [...new Set(ids)]
+          const names = new Map<string, string>()
           const kernel = yield* Kernel
-          const output = yield* kernel.invokeEncoded('participants.resolve', { ids }).pipe(
-            Effect.map(Option.some),
-            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
-          )
-          if (Option.isNone(output)) return new Map<string, string>()
-          const decoded = decodeProfiles(output.value)
-          if (Option.isNone(decoded)) return yield* storage('participants.resolve returned an unexpected answer')
+          for (let start = 0; start < unique.length; start += resolvePage) {
+            const output = yield* kernel.invokeEncoded('participants.resolve', { ids: unique.slice(start, start + resolvePage) }).pipe(
+              Effect.map(Option.some),
+              Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+            )
+            if (Option.isNone(output)) return names
+            const decoded = decodeProfiles(output.value)
+            if (Option.isNone(decoded)) return yield* storage('participants.resolve returned an unexpected answer')
+            for (const profile of decoded.value.profiles) names.set(profile.participant, profile.name)
+          }
 
-          return new Map(decoded.value.profiles.map(profile => [profile.participant, profile.name] as const))
+          return names
         })
 
       /**
@@ -1071,18 +1170,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (thread !== undefined) yield* requireManage(thread)
           const rows = thread === undefined ? yield* liveRows : yield* store.listByThread(thread)
           // One read for every row's relay phones (D122), joined beside the browsers on each link.
+          // The browsers and their names likewise: a few kernel calls for the whole list, never some per row (PR #82 review).
           const phones = yield* relayDevices(rows.filter(row => row.target === 'person').map(row => row.id))
-          const invites = yield* Effect.forEach(
-            rows,
-            row =>
-              Effect.gen(function* () {
-                const browsers = yield* guestSessions(row.id)
-                const sessions = [...browsers, ...phones.filter(device => device.invite === row.id).flatMap(device => relaySessionOf(device) ?? [])]
-                const names = yield* namesOf(sessions.map(session => session.participant.id))
-                return yield* viewOf(row, sessions, names)
-              }),
-            { concurrency: 4 },
-          )
+          const browsers = yield* guestSessionsOf(rows.map(row => row.id))
+          const sessionsOf = (row: StoredInvite) => [
+            ...(browsers.get(row.id) ?? []),
+            ...phones.filter(device => device.invite === row.id).flatMap(device => relaySessionOf(device) ?? []),
+          ]
+          const names = yield* namesOf(rows.flatMap(row => sessionsOf(row).map(session => session.participant.id)))
+          const invites = yield* Effect.forEach(rows, row => viewOf(row, sessionsOf(row), names))
 
           if (!(yield* phonesHere)) return { thread: thread ?? null, invites }
           const askLink = thread === undefined ? undefined : yield* openAskLink(thread)
@@ -1404,24 +1500,21 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
       /**
-       * D122: the same decision for a phone paired through the relay, matched by its row id (Share's button) or its match
-       * code as typed. Approving confirms the device with the code it showed; denying revokes it, never leaving it waiting.
-       * `undefined` when no waiting phone matches, so the browsers on the links are tried next.
+       * D122: the same decision for a phone paired through the relay, found by {@link waitingFor}. Approving confirms the
+       * device with the code it showed; denying revokes it, never leaving it waiting.
        */
-      const decideRelay = (input: { readonly decision: 'approve' | 'deny'; readonly code: string; readonly rows: ReadonlyArray<StoredInvite> }) =>
+      const decideRelay = (input: { readonly decision: 'approve' | 'deny'; readonly device: RelayDevice; readonly sas: string; readonly row: StoredInvite }) =>
         Effect.gen(function* () {
-          const byId = new Map(input.rows.filter(row => row.target === 'person').map(row => [row.id, row] as const))
-          const typed = relayCodeKey(input.code)
-          const device = (yield* relayDevices([...byId.keys()]))
-            .filter(waitingOnRelay)
-            .find(each => each.id === input.code || (typed.length === 8 && each.sas !== null && relayCodeKey(each.sas) === typed))
-          const row = device?.invite === undefined || device.invite === null ? undefined : byId.get(device.invite)
-          if (device === undefined || row === undefined || device.sas === null) return undefined
-          yield* requireManage(row.thread).pipe(Effect.catch(() => notWaiting(input.code)))
+          const { device, row } = input
+          if (input.decision === 'approve') {
+            if (yield* browserOn(row.id)) return yield* heldByBrowser(row, input.sas)
+            const minutes = yield* codeMinutesLeft(row.id, yield* now)
+            if (minutes > 0) return yield* codeOutstanding(row, minutes, 'the phone waits until no browser can join as the same guest')
+          }
           const kernel = yield* Kernel
           yield* (
             input.decision === 'approve'
-              ? kernel.invokeEncoded('devices.confirm', { id: device.id, code: device.sas })
+              ? kernel.invokeEncoded('devices.confirm', { id: device.id, code: input.sas })
               : kernel.invokeEncoded('devices.revoke', { id: device.id, confirm: true })
           ).pipe(
             Effect.catch(error =>
@@ -1431,7 +1524,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           // The relay raised the sharer's inbox row under the device id (M53): Share's decision closes it as the inbox's does.
           yield* closeJoin(device.id, yield* now)
 
-          return { invite: row.id, thread: row.thread, matchCode: device.sas, decision: input.decision }
+          return { invite: row.id, thread: row.thread, matchCode: input.sas, decision: input.decision }
         })
 
       /**
@@ -1486,16 +1579,13 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
-       * M58: the same decision for a phone asking through the relay, matched by its request id (Share's button and the
-       * inbox's) or its two words as typed. Approving admits it as the one guest of a new invitation to that thread for the
-       * role it asked (as the sign-in page's request is, D92), then binds the phone to that guest; denying turns it down.
-       * `undefined` when no such phone waits, so the browsers on the links are tried next.
+       * M58: the same decision for a phone asking through the relay, found by {@link waitingFor}. Approving admits it as
+       * the one guest of a new invitation to that thread for the role it asked (as the sign-in page's request is, D92),
+       * then binds the phone to that guest; denying turns it down.
        */
-      const decideAsk = (input: { readonly decision: 'approve' | 'deny'; readonly code: string }) =>
+      const decideAsk = (input: { readonly decision: 'approve' | 'deny'; readonly code: string; readonly ask: RelayAsk }) =>
         Effect.gen(function* () {
-          const ask = (yield* relayAsks({})).find(each => each.id === input.code || each.code === input.code.toLowerCase())
-          if (ask === undefined) return undefined
-          yield* requireManage(ask.thread).pipe(Effect.catch(() => notWaiting(input.code)))
+          const ask = input.ask
           const kernel = yield* Kernel
           const at = yield* now
           const relayFailed = (error: unknown) =>
@@ -1620,7 +1710,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return { notified: failed.length < receipts.length }
         })
 
-      /** D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks. */
+      /**
+       * D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks, and
+       * again as `devices.confirm` lets the phone in (`confirming`, PR #82 review): a browser let in or a live in-person
+       * code holds the guest whichever door confirms the phone. A browser only waiting does not: the phone was there
+       * first, and that browser is refused at its own approval instead.
+       */
       const relayGuest = (input: typeof invitesRelayGuest.input.Type) =>
         Effect.gen(function* () {
           const row = yield* store.byId(input.id)
@@ -1637,48 +1732,96 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               `invitation ${row.id} is no longer live (revoked or expired)`,
               'Create a new invitation for this person, then pair with it.',
             )
-          const browsers = (yield* guestSessions(row.id)).filter(session => session.removedAt === undefined || session.removedAt === null)
-          if (browsers.length > 0)
+          if (yield* browserOn(row.id))
             return yield* invalid(
               `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser`,
               'They are in already; to move them to a phone, revoke this invitation and invite them again.',
             )
           // One holder per guest id: a browser at the door would join as the same guest the phone binds to.
-          const waiting = (yield* guestRequests([prefixOf(row.id)])).filter(request => request.prefix === prefixOf(row.id))
+          const waiting = input.confirming === true ? [] : (yield* guestRequests([prefixOf(row.id)])).filter(request => request.prefix === prefixOf(row.id))
           if (waiting.length > 0)
             return yield* invalid(
               `a browser is waiting on invitation ${row.id} with the code ${waiting[0]?.matchCode ?? ''}`,
               `Approve or deny it first (\`notre invites deny ${waiting[0]?.matchCode ?? '<code>'}\`), then pair the phone.`,
             )
+          const minutes = yield* codeMinutesLeft(row.id, yield* now)
+          if (minutes > 0) return yield* codeOutstanding(row, minutes, 'no phone pairs as the same guest yet')
           return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at, label: row.name ?? row.id }
         })
 
       /**
-       * Approve or deny the browser waiting with these two words (or the notification's id). The same not-found answer for
-       * an unknown, expired or decided code and for a thread the caller cannot manage, so a code is never probed.
+       * Everything waiting that answers to `code`, the caller may decide: a relay phone on a named invitation (D122), a
+       * phone asking for a thread (M58), a browser on a named link (D65). An id (Share's and the inbox's buttons) names one
+       * request, so when one matches the typed words are not read. A request on a thread the caller may not share is
+       * dropped here, before anything is said about it, so a code is never probed through a refusal.
+       */
+      const waitingFor = (code: string, at: number) =>
+        Effect.gen(function* () {
+          const rows = yield* store.livePeople(at)
+          const byInvite = new Map(rows.map(row => [row.id, row] as const))
+          const typed = relayCodeKey(code)
+          const phones = (yield* relayDevices([...byInvite.keys()])).filter(waitingOnRelay).flatMap((device): ReadonlyArray<Waiting> => {
+            const row = device.invite === null || device.invite === undefined ? undefined : byInvite.get(device.invite)
+            const byId = device.id === code
+            if (row === undefined || device.sas === null || !(byId || (typed.length === 8 && relayCodeKey(device.sas) === typed))) return []
+            return [{ _tag: 'Phone', thread: row.thread, byId, device, sas: device.sas, row }]
+          })
+          const asks = (yield* relayAsks({}))
+            .filter(ask => ask.id === code || ask.code === code.toLowerCase())
+            .map((ask): Waiting => ({ _tag: 'Ask', thread: ask.thread, byId: ask.id === code, ask }))
+          const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
+          const browsers = (yield* guestRequests([...byPrefix.keys()])).flatMap((request): ReadonlyArray<Waiting> => {
+            const row = byPrefix.get(request.prefix)
+            const byId = request.id === code.toUpperCase()
+            if (row === undefined || !(byId || request.matchCode === code.toLowerCase())) return []
+            return [{ _tag: 'Browser', thread: row.thread, byId, request, row }]
+          })
+          const found = [...phones, ...asks, ...browsers]
+          const named = found.some(each => each.byId) ? found.filter(each => each.byId) : found
+          const mayDecide = new Map<string, boolean>()
+          for (const thread of new Set(named.map(each => each.thread)))
+            mayDecide.set(
+              thread,
+              yield* requireManage(thread).pipe(
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ),
+            )
+          return named.filter(each => mayDecide.get(each.thread) === true)
+        })
+
+      /**
+       * Approve or deny the browser or phone waiting with these two words (or the notification's id). The same not-found
+       * answer for an unknown, expired or decided code and for a thread the caller cannot manage, so a code is never
+       * probed. Two words come from a short list, so two requests the caller may decide can show the same ones: then
+       * nothing is decided and the refusal asks for the request's id (PR #82 review), never the first match, which could
+       * let in someone other than the person whose screen was checked.
        */
       const decide = (decision: 'approve' | 'deny') => (input: { readonly code: string }) =>
         Effect.gen(function* () {
           const at = yield* now
           const code = input.code.trim()
-          const rows = yield* store.livePeople(at)
-          const phone = yield* decideRelay({ decision, code, rows })
-          if (phone !== undefined) return phone
-          const asking = yield* decideAsk({ decision, code })
-          if (asking !== undefined) return asking
-          const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
-          const requests = yield* guestRequests([...byPrefix.keys()])
-          const match = requests.find(request => request.id === code.toUpperCase() || request.matchCode === code.toLowerCase())
-          const row = match === undefined ? undefined : byPrefix.get(match.prefix)
-          if (match === undefined || row === undefined) return yield* notWaiting(code)
-          yield* requireManage(row.thread).pipe(Effect.catch(() => notWaiting(code)))
+          const waiting = yield* waitingFor(code, at)
+          const only = waiting[0]
+          if (only === undefined) return yield* notWaiting(code)
+          if (waiting.length > 1) return yield* ambiguousCode(code, waiting)
+          if (only._tag === 'Phone') return yield* decideRelay({ decision, device: only.device, sas: only.sas, row: only.row })
+          if (only._tag === 'Ask') return yield* decideAsk({ decision, code, ask: only.ask })
+          const { request, row } = only
+          if (decision === 'approve') {
+            const phone = yield* phoneOn(row.id)
+            if (phone !== undefined)
+              return yield* heldByPhone(row, phone, 'this browser is not let in', `Deny it (\`notre invites deny ${request.matchCode}\`). `)
+          }
           const kernel = yield* Kernel
           yield* kernel
-            .invokeEncoded('web.guestDecide', { prefix: match.prefix, id: match.id, decision })
+            .invokeEncoded('web.guestDecide', { prefix: request.prefix, id: request.id, decision })
             .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(notWaiting(code)))))
-          yield* closeJoin(match.id, at)
+          // The page claims its session at its next poll: from here on the browser holds the guest (PR #82 review).
+          if (decision === 'approve') yield* store.setBrowserApproved({ id: row.id, at })
+          yield* closeJoin(request.id, at)
 
-          return { invite: row.id, thread: row.thread, matchCode: match.matchCode, decision }
+          return { invite: row.id, thread: row.thread, matchCode: request.matchCode, decision }
         })
 
       /**
@@ -1692,6 +1835,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           yield* requireManage(row.thread)
           const at = yield* now
           if (!live(row, at)) return yield* noCode(row.id)
+          // D68's code signs a browser in with no approval, so it is never minted for a guest a phone already holds.
+          const phone = yield* phoneOn(row.id)
+          if (phone !== undefined) return yield* heldByPhone(row, phone, 'no in-person code is minted for it')
           const kept = yield* store.linkOf(row.id)
           const keptOrigin = kept === null ? undefined : urlOf(kept)?.origin
           const origin = reachableOrigin(yield* publicOrigin.pipe(Effect.orElseSucceed(() => undefined))) ?? keptOrigin ?? (yield* originOf(undefined))
@@ -1701,6 +1847,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(mintFailure(error)) : Effect.fail(noCode(row.id)))))
           const decoded = decodeGuestCode(output)
           if (Option.isNone(decoded)) return yield* storage('web.guestCode returned an unexpected answer')
+          // Kept so a relay phone is not let in as the same guest while this code can still sign a browser in.
+          yield* store.setCodeExpiresAt({ id: row.id, expiresAt: decoded.value.expiresAt })
 
           return { id: row.id, code: decoded.value.code, joinUrl: `${origin.replace(/\/+$/u, '')}/join`, expiresAt: decoded.value.expiresAt }
         })
@@ -1796,20 +1944,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           yield* requireManage(input.thread)
           const rows = yield* store.listByThread(input.thread)
           const recorded = yield* store.events({ thread: input.thread, limit: settings.auditEvents })
-          const joined = yield* Effect.forEach(
-            rows,
-            row =>
-              Effect.map(guestSessions(row.id), sessions =>
-                sessions.map((session): InviteEvent => ({
-                  invite: row.id,
-                  thread: row.thread,
-                  kind: 'joined',
-                  participant: session.participant.id,
-                  reason: null,
-                  at: session.createdAt,
-                })),
-              ),
-            { concurrency: 4 },
+          const browsers = yield* guestSessionsOf(rows.map(row => row.id))
+          const joined = rows.map(row =>
+            (browsers.get(row.id) ?? []).map((session): InviteEvent => ({
+              invite: row.id,
+              thread: row.thread,
+              kind: 'joined',
+              participant: session.participant.id,
+              reason: null,
+              at: session.createdAt,
+            })),
           )
 
           const events = [...recorded, ...joined.flat()].sort((left, right) => right.at - left.at).slice(0, settings.auditEvents)

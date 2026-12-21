@@ -810,7 +810,7 @@ export const threadsManagers = defineOperation({
   id: 'threads.managers',
   kind: 'query',
   description:
-    'Internal: the people who hold `manage` on a thread now, by the same rule the guard uses; the installation owners while membership is off. Never a guest, an agent or an organization grant.',
+    'Internal: the people who may manage a thread’s guests now, decided as `threads.share` is (its creator, an org owner or admin, an explicit manage grant; never a member who only renames or archives it); the installation owners while membership is off. Never a guest, an agent or an organization grant.',
   input: Schema.Struct({ thread }),
   output: Schema.Struct({ thread, managers: Schema.Array(Schema.String) }),
   error: MembersFailure,

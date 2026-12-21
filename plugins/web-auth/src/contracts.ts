@@ -413,13 +413,20 @@ export const webGuestLogin = defineOperation({
   error: WebFailure,
 })
 
-/** Who signed in through one invitation: the sessions its prefix minted, revoked ones included. Never a token or address. */
+/**
+ * Who signed in through one invitation, or through a page of them: the sessions each prefix minted, revoked ones
+ * included. Never a token or address. `prefixes` is one call for a whole invitations list (PR #82 review: one call per
+ * row made the list N+1); each session's participant id names the prefix it belongs to.
+ */
 export const webGuestSessions = defineOperation({
   id: 'web.guestSessions',
   kind: 'query',
   description:
-    'The browser sessions one invitation minted, by its guest prefix: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
-  input: Schema.Struct({ prefix: GuestPrefix }),
+    'The browser sessions one invitation minted, by its guest prefix, or those of up to 500 invitations at once by `prefixes`: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
+  input: Schema.Struct({
+    prefix: Schema.optionalKey(GuestPrefix),
+    prefixes: Schema.optionalKey(Schema.Array(GuestPrefix).check(Schema.isMaxLength(500))),
+  }),
   output: Schema.Struct({ sessions: Schema.Array(WebGuestSession) }),
   error: WebFailure,
 })

@@ -21,6 +21,7 @@ const manager = {
   approvals: 'everyone' as const,
   createdBy: 'local',
   rights: ['read' as const, 'comment' as const, 'queue' as const, 'steer' as const, 'approve' as const, 'manage' as const],
+  mayShare: true,
   enforced: true,
   grants: [],
 }

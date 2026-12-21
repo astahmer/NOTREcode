@@ -882,8 +882,12 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           return { link, expiresAt, warnings: [...resolved.warnings] }
         }).pipe(Effect.withSpan('web guest login'))
 
-      const listGuestSessions = (input: { readonly prefix: string }) =>
-        Effect.map(store.guestSessions(input.prefix), sessions => ({ sessions })).pipe(Effect.withSpan('web guest sessions'))
+      /** One prefix or a page of them, read in one call; a prefix named twice answers once. */
+      const listGuestSessions = (input: { readonly prefix?: string; readonly prefixes?: ReadonlyArray<string> }) =>
+        Effect.map(
+          Effect.forEach([...new Set([...(input.prefix === undefined ? [] : [input.prefix]), ...(input.prefixes ?? [])])], store.guestSessions),
+          pages => ({ sessions: pages.flat() }),
+        ).pipe(Effect.withSpan('web guest sessions'))
 
       const revokeGuests = (input: { readonly prefix: string }) =>
         Effect.flatMap(now, at => Effect.tap(store.revokeGuests({ prefix: input.prefix, at }), () => joins.revoke({ prefix: input.prefix, at }))).pipe(

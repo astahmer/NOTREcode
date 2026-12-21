@@ -450,6 +450,42 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
         })
 
       /**
+       * Asks the invitations plugin which guest a phone from this invitation speaks for (D122), and whether it still may:
+       * `confirming` when a phone paired from it waits for its match code, so a browser waiting on the link does not stop
+       * it, but a browser let in or a live in-person code does (one holder per guest id, PR #82 review).
+       */
+      const askInvites = (input: { readonly invite: string; readonly confirming?: true }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invokeEncoded('invites.relayGuest', { id: input.invite, ...(input.confirming === true ? { confirming: true } : {}) })
+            .pipe(
+              Effect.mapError(error => {
+                if (Option.isSome(decodeResolution(error)))
+                  return new RelayFailure({
+                    message: 'invitations are not loaded here, so no phone can pair as a guest',
+                    hint: 'Enable them with `notre plugins enable invites`, then invite the person from Share and pair with that invitation.',
+                  })
+                const refusal = decodeRefusal(error)
+                if (Option.isNone(refusal))
+                  return new RelayFailure({
+                    message: `invitation ${input.invite} could not be read`,
+                    hint: 'Retry; `notre invites list <thread>` shows the thread’s invitations.',
+                  })
+                const reason = 'error' in refusal.value ? refusal.value.error : refusal.value
+                return new RelayFailure({ message: reason.message, hint: reason.hint })
+              }),
+            )
+          const decoded = decodeRelayGuest(answer)
+          if (Option.isNone(decoded))
+            return yield* new RelayFailure({
+              message: 'invites.relayGuest returned an unexpected answer',
+              hint: 'Retry; if it keeps failing, run `notre doctor`.',
+            })
+          return decoded.value
+        })
+
+      /**
        * D122: the guest a phone paired from a named person's invitation speaks for. The invitations plugin decides it (a
        * live invitation for one person nobody joined, and a caller who may manage its thread); the relay only insists on
        * what makes the binding safe here: the sharer compares the match code (`confirm`), and it is a phone, not a peer.
@@ -466,35 +502,12 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               message: 'a phone paired from an invitation needs --confirm',
               hint: `Run \`notre devices pair --invite ${input.invite} --confirm\`: the person who shares the thread compares the phone’s match code in Share before it reaches anything.`,
             })
-          const kernel = yield* Kernel
-          const answer = yield* kernel.invokeEncoded('invites.relayGuest', { id: input.invite }).pipe(
-            Effect.mapError(error => {
-              if (Option.isSome(decodeResolution(error)))
-                return new RelayFailure({
-                  message: 'invitations are not loaded here, so no phone can pair as a guest',
-                  hint: 'Enable them with `notre plugins enable invites`, then invite the person from Share and pair with that invitation.',
-                })
-              const refusal = decodeRefusal(error)
-              if (Option.isNone(refusal))
-                return new RelayFailure({
-                  message: `invitation ${input.invite} could not be read`,
-                  hint: 'Retry; `notre invites list <thread>` shows the thread’s invitations.',
-                })
-              const reason = 'error' in refusal.value ? refusal.value.error : refusal.value
-              return new RelayFailure({ message: reason.message, hint: reason.hint })
-            }),
-          )
-          const decoded = decodeRelayGuest(answer)
-          if (Option.isNone(decoded))
-            return yield* new RelayFailure({
-              message: 'invites.relayGuest returned an unexpected answer',
-              hint: 'Retry; if it keeps failing, run `notre doctor`.',
-            })
+          const decoded = yield* askInvites({ invite: input.invite })
           // One phone per invitation (D122): the host checks again when a phone opens the link, for links minted earlier.
           const now = yield* Clock.currentTimeMillis
           const holder = (yield* store.byInvites([input.invite])).find(device => holdsInvite(device, now))
           if (holder !== undefined) return yield* inviteHeld({ invite: input.invite, holder })
-          return { invite: input.invite, ...decoded.value }
+          return { invite: input.invite, ...decoded }
         })
 
       const pairPeer = (input: { readonly link: string; readonly name?: string | undefined }) =>
@@ -947,6 +960,11 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // The code is derived from that device's handshake and never sent to it twice, so comparing it here proves the
               // two screens saw one handshake: a code that differs means someone sat between them.
               if (device.sas !== null && codesMatch(device.sas, input.code)) {
+                // A guest phone is let in here as by Approve in Share: never beside a browser that holds its guest, nor
+                // while an in-person code can still sign one in (one holder per guest id, PR #82 review). Confirming it
+                // here must not be the way round the invitation's own check.
+                if (device.invite !== undefined && device.invite !== null && device.confirmedAt === null)
+                  yield* askInvites({ invite: device.invite, confirming: true })
                 yield* store.confirm(device.id)
                 yield* sharerDecided(device)
                 return (yield* store.byId(device.id)) ?? device
