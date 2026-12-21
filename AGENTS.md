@@ -131,7 +131,7 @@ Claims about speed or memory need numbers from a command you ran, on named hardw
 
 ## Skills
 
-Load the matching project skill (the `notrecode` pack, `packs/notrecode/skills/`, which `.agents/skills` links to and every installation ships) before the work it covers (`tooling/agents-md` fails when this list and the directory disagree):
+Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-skills/skills/`, which `.agents/skills` links to and every installation ships) before the work it covers (`tooling/agents-md` fails when this list and the directory disagree):
 
 1. `adopt-from-reference` — before planning a new or substantially changed feature, or borrowing from another project: research alternatives, then log adopt / adapt / reject with sources and reasons.
 2. `principles-audit` — auditing a plugin, package or feature against PRINCIPLES.md before it lands.

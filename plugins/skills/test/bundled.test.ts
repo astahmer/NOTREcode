@@ -41,7 +41,7 @@ describe('the shipped notrecode pack', () => {
           const listed = yield* kernel.invoke(skillsList, { query: 'megacook' })
           assert.deepStrictEqual(
             listed.map(skill => [skill.name, skill.pack]),
-            [['megacook', 'notrecode']],
+            [['megacook', 'notrecode-skills']],
           )
           const detail = yield* kernel.invoke(skillsGet, { name: 'megacook' })
           assert.isAbove(detail.instructions.length, 100)
@@ -63,7 +63,7 @@ describe('the shipped notrecode pack', () => {
           assert.include(finding?.summary ?? '', 'megacook')
           assert.include(finding?.hint ?? '', 'notre skills remove megacook')
           yield* kernel.invoke(skillsRemove, { name: 'megacook', confirm: true })
-          assert.strictEqual((yield* kernel.invoke(skillsGet, { name: 'megacook' })).pack, 'notrecode')
+          assert.strictEqual((yield* kernel.invoke(skillsGet, { name: 'megacook' })).pack, 'notrecode-skills')
           assert.strictEqual((yield* skillsFinding)?.status, 'ok')
         }),
       ),

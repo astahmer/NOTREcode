@@ -203,7 +203,7 @@ describe('packs schema 2', () => {
             )
             assert.deepStrictEqual(yield* agentsOf, [])
             assert.deepStrictEqual(
-              (yield* kernel.invoke(skillsList, {})).filter(skill => skill.pack !== 'notrecode'),
+              (yield* kernel.invoke(skillsList, {})).filter(skill => skill.pack !== 'notrecode-skills'),
               [],
             )
             assert.deepStrictEqual(yield* kernel.invoke(triggersList, {}), [])
@@ -400,7 +400,7 @@ describe('packs schema 2', () => {
             yield* kernel.invoke(packsRemove, { name: 'ops', confirm: true })
             assert.deepStrictEqual(yield* agentsOf, [{ id: 'oncall', systemPrompt: 'Mine.', model: 'opencode-go/deepseek-v4.1-flash' }])
             assert.deepStrictEqual(
-              (yield* kernel.invoke(skillsList, {})).filter(skill => skill.pack !== 'notrecode'),
+              (yield* kernel.invoke(skillsList, {})).filter(skill => skill.pack !== 'notrecode-skills'),
               [],
             )
           }),

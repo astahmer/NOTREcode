@@ -1628,7 +1628,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         wants('skills') && view.registered.has(skillsList.id)
           ? yield* Effect.forEach(
               // The pack NOTREcode ships is read in place and is not this installation's own configuration.
-              (yield* call(skillsList, {})).filter(skill => skill.origin === 'installed' && skill.pack !== 'notrecode'),
+              (yield* call(skillsList, {})).filter(skill => skill.origin === 'installed' && skill.pack !== 'notrecode-skills'),
               skill => Effect.map(call(skillsGet, { name: skill.name, files: true }), detail => ({ name: skill.name, files: detail.contents ?? {} })),
             )
           : []

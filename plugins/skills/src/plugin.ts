@@ -41,7 +41,7 @@ import type { SkillsSettings } from './settings.ts'
 export interface SkillsOptions {
   /** Installed skills: `<home>/skills`. */
   readonly installed: string
-  /** The pack folder NOTREcode ships (`packs/notrecode/skills`): read in place, never copied, so it cannot drift. After `installed`, before `project`. */
+  /** The pack folder NOTREcode ships (`packs/notrecode-skills/skills`): read in place, never copied, so it cannot drift. After `installed`, before `project`. */
   readonly bundled?: string | undefined
   /** Project skill roots, searched in order; a name found earlier wins. Default: none. */
   readonly project?: ReadonlyArray<string>
@@ -56,7 +56,7 @@ export interface SkillsOptions {
 }
 
 /** The pack name the shipped skills report. */
-export const bundledPack = 'notrecode'
+export const bundledPack = 'notrecode-skills'
 
 const failed = (message: string) => (error: { readonly message: string }) =>
   new SkillsStorageFailure({ message: `${message}: ${error.message}`, hint: 'Check the skill folder and the permissions of its directory, then retry.' })
@@ -464,7 +464,7 @@ export const installedSkillsPlugin = (settings: SkillsSettings) =>
           hint: 'Boot it through @notrecode/runtime, or load skillsPlugin with its folders.',
         })
       const project = locations.project
-      const bundled = yield* path.fromFileUrl(new URL('../../../packs/notrecode/skills', import.meta.url))
+      const bundled = yield* path.fromFileUrl(new URL('../../../packs/notrecode-skills/skills', import.meta.url))
       return yield* skillsPlugin({
         bundled,
         installed: path.join(locations.home, 'skills'),
