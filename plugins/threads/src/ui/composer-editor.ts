@@ -228,6 +228,15 @@ export class ComposerEditor extends HTMLElement {
     if (this.#focused()) this.setSelectionRange(end, end)
   }
 
+  /**
+   * An input method composition is open: the field's text is the input method's word in progress. A binder asks this
+   * rather than counting events, since the editor hears every composition from its first event, even one that began
+   * before the binder listened (multiplayer M76).
+   */
+  get composing(): boolean {
+    return this.#composing
+  }
+
   /** Puts a draft in the field with the caret at `caret`: a token that ends there is still being typed, not yet drawn. */
   placeDraft(draft: { readonly value: string; readonly caret: number }) {
     this.#render(draft.value, nothingKept, draft.caret)

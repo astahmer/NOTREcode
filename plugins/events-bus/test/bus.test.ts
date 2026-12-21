@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Context, Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
 import {
@@ -119,6 +119,24 @@ describe('events-bus', () => {
         seen,
         Array.from({ length: 20 }, (_, index) => index + 1),
       )
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('a subscriber that is not pulling never keeps a waiting one from waking (multiplayer M76)', () =>
+    Effect.gen(function* () {
+      const bus = yield* EventBuses.inProcess()
+      // A drafts watcher busy with its own catch-up, and one waiting for the next edit, as two composers on one draft.
+      yield* bus.subscribe(ticks)
+      const waiting = yield* Stream.toPull(yield* bus.subscribe(ticks))
+      yield* bus.publish(ticks, { n: 1 })
+      assert.deepStrictEqual(values(yield* waiting), [1])
+      const next = yield* Effect.forkChild(waiting)
+      // The forked pull runs to its wait before the next publish.
+      yield* Effect.yieldNow
+      yield* Effect.yieldNow
+      yield* bus.publish(ticks, { n: 2 })
+      const woke = yield* Fiber.join(next).pipe(Effect.timeoutOption('1 second'))
+      assert.deepStrictEqual(Option.map(woke, values), Option.some([2]), 'the waiting subscriber wakes on the second event')
     }).pipe(Effect.scoped),
   )
 

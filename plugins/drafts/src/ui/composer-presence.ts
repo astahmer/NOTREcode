@@ -61,6 +61,8 @@ export interface BindWhenSharedOptions {
   /** Test seam; defaults to `presence.changed` on the client. */
   readonly presenceOf?: (thread: string) => Stream.Stream<SharedPresence, unknown>
   readonly session?: string
+  /** Test seam: where the shown states are kept, the browser's storage by default. */
+  readonly storage?: Storage
 }
 
 /**
@@ -78,6 +80,7 @@ export const bindWhenShared = Effect.fn('bind when shared')(function* (options: 
     container: options.container,
     report: options.report,
     session: options.session,
+    storage: options.storage,
     company,
   })
 })

@@ -41,12 +41,14 @@ export interface BindSharedComposerOptions {
   /** The presence answer that bound this field: its watcher names label the carets until profiles arrive. */
   readonly company: SharedPresence
   readonly session?: string | undefined
+  /** Where the shown states are kept: the browser's storage by default; a test gives each simulated browser its own. */
+  readonly storage?: Storage | undefined
 }
 
 /**
- * The shared composer for one field, until the field leaves the page: open the thread's composer draft, seed it with what
- * was typed before the second person arrived, then follow it. Never succeeds: it is the page's composer for as long as it
- * is mounted.
+ * The shared composer for one field, until the field leaves the page: open the thread's composer draft, bring in what was
+ * typed before the second person arrived (once, `draft-sync.ts` rule 6), then follow it. Never succeeds: it is the page's
+ * composer for as long as it is mounted.
  */
 export const bindSharedComposer = Effect.fn('bind shared composer')(function* (options: BindSharedComposerOptions) {
   const company = options.company
@@ -91,7 +93,6 @@ export const bindSharedComposer = Effect.fn('bind shared composer')(function* (o
     },
     onRemoteEdit: report.edited,
     onText: report.text,
-    seed: () => options.field.value,
     // The page knows the field is shared only once the draft's snapshot is in it, so nothing types into a void; the
     // marker leaves with the mount (a thread switch reuses the textarea).
     onBound: () => {
@@ -101,5 +102,6 @@ export const bindSharedComposer = Effect.fn('bind shared composer')(function* (o
     submitForm: options.field.closest('form'),
     // Enter sends without submitting the form (the textarea's keydown handler), so the clear is also reconciled.
     reconcileMillis: 250,
+    storage: options.storage,
   })
 })

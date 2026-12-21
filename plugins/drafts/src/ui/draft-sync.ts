@@ -1,10 +1,10 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Match, Result, Schedule, Stream } from 'effect'
+import { Effect, Match, Option, Result, Schedule, Schema, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
-import { draftMetaName, draftsCursor, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftSummary } from '../contracts.ts'
+import { draftMetaName, draftsCursor, draftsUpdate, draftsWatch, draftTextName, draftTitleKey, type DraftEvent, type DraftSummary } from '../contracts.ts'
 import { textDiff } from '../text-diff.ts'
 import { cursorIntervalMillis, foldCursors, type Caret, type CursorState } from './composer-cursors.ts'
 import type { DraftField } from './draft-field.ts'
@@ -20,14 +20,138 @@ import type { DraftField } from './draft-field.ts'
  *    the update, so text inserted before the caret pushes it along instead of the caret jumping.
  * 3. An IME composition is never interrupted and never shared: remote text waits for `compositionend`, and the word the
  *    composition commits is the only composition text the document ever sees (proven again in M47 on the thread
- *    composer, a phone composing through CDP while a desktop types: `test/phone-keyboard.system.test.ts`).
+ *    composer, a phone composing through CDP while a desktop types: `test/phone-keyboard.system.test.ts`). The others'
+ *    edits are held, not applied, while the word is open, so the document stays exactly what the field showed and the
+ *    commit is the field against the document: a commit the binder never saw start, a second one, or one the browser
+ *    restarted mid-word adds the word once (M76, D179).
  * 4. An edit that echoes back from the server is a no-op (Yjs updates are idempotent), so the field is not rewritten.
  * 5. A page that clears the field on Send clears the shared text too, whether it submitted a form or read Enter on the
  *    keydown: the clear is reconciled a frame later, and at a low interval for the keydown path.
+ * 6. The field is the page's own until the draft's snapshot is in it: nothing is diffed against a document that does
+ *    not hold the draft yet, and the text the page kept is brought in once, at bind, as an edit since the text it last
+ *    showed (M76, D178).
  */
+
+const decodeBytes = (base64: string) => Result.getOrUndefined(Base64.decode(base64))
 
 /** Marks the transactions that came from the server, so they are not sent back. */
 const remote = Symbol('remote')
+/** Marks the edit that brings the page's own text into the draft at bind: a local edit, sent like typing. */
+const broughtIn = Symbol('brought in')
+
+/** What the page last showed of one draft: its document and the text drawn from it. */
+interface Shown {
+  readonly state: Uint8Array
+  readonly text: string
+}
+
+/** Drafts remembered per browser: a few threads visited in turn, not every draft it ever showed. */
+const shownLimit = 50
+/** A draft whose document outgrew this is not kept in the browser's storage; the page's memory still holds it. */
+const shownStoredLimit = 256 * 1024
+/** The remembered draft ids, oldest first; each draft's own entry sits under the key with `:` and its id. */
+const shownKey = 'notrecode.drafts.shown'
+const shownKeyOf = (draftId: string) => `${shownKey}:${draftId}`
+
+const StoredOrder = Schema.Array(Schema.String)
+const decodeOrder = Schema.decodeUnknownOption(Schema.fromJsonString(StoredOrder))
+const StoredShown = Schema.Struct({ state: Schema.String, text: Schema.String })
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredShown))
+
+/**
+ * What each draft held when this page last showed it, by draft id: the browser's storage first, this page's memory when
+ * the storage holds none of it (it refused, or the document outgrew it). A thread switch, a remount or a reload binds
+ * the same draft again: the page's text is then an edit since that state (words typed alone are added, a sent draft is
+ * not put back), not a whole text to write again. It is kept with each text the page shows, as `draft-store.ts` keeps
+ * the text with each draw: a state older than the text would bring back words the draft already holds, which a tab
+ * discarded in the background (no `pagehide`, no cleanup) or another tab of the browser leaves behind.
+ */
+const memories = new WeakMap<object, Map<string, Shown>>()
+/** The memory of a page whose browser gives it no storage. */
+const noStorage = {}
+const memoryOf = (storage: Storage | undefined) => {
+  const key = storage ?? noStorage
+  const known = memories.get(key)
+  if (known !== undefined) return known
+  const created = new Map<string, Shown>()
+  memories.set(key, created)
+  return created
+}
+
+/** The browser's storage; reading it throws where the browser blocks it for this page. */
+const browserStorage = (): Storage | undefined => {
+  try {
+    return globalThis.localStorage ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+const shownOf = (storage: Storage | undefined, draftId: string): Shown | undefined => {
+  try {
+    const raw = storage?.getItem(shownKeyOf(draftId)) ?? null
+    const stored = raw === null ? undefined : Option.getOrUndefined(decodeStored(raw))
+    const state = stored === undefined ? undefined : decodeBytes(stored.state)
+    if (stored !== undefined && state !== undefined) return { state, text: stored.text }
+  } catch {
+    // Storage refused: this page's memory is all there is.
+  }
+  return memoryOf(storage).get(draftId)
+}
+
+/** Moves `draftId` to the newest end of the stored order, forgetting the oldest entries past the limit. */
+const touchStored = (storage: Storage, draftId: string) => {
+  const raw = storage.getItem(shownKey)
+  const order = raw === null ? [] : Option.getOrElse(decodeOrder(raw), () => [])
+  if (order[order.length - 1] === draftId) return
+  const next = [...order.filter(id => id !== draftId), draftId]
+  for (const evicted of next.splice(0, Math.max(0, next.length - shownLimit))) storage.removeItem(shownKeyOf(evicted))
+  storage.setItem(shownKey, JSON.stringify(next))
+}
+
+const rememberShown = (storage: Storage | undefined, draftId: string, shown: Shown) => {
+  const memory = memoryOf(storage)
+  memory.delete(draftId)
+  memory.set(draftId, shown)
+  const oldest = memory.keys().next()
+  if (memory.size > shownLimit && oldest.done !== true) memory.delete(oldest.value)
+  if (storage === undefined) return
+  const state = Base64.encode(shown.state)
+  try {
+    if (state.length > shownStoredLimit) storage.removeItem(shownKeyOf(draftId))
+    else {
+      storage.setItem(shownKeyOf(draftId), JSON.stringify({ state, text: shown.text }))
+      touchStored(storage, draftId)
+    }
+  } catch {
+    // Storage refused or full: an entry left from before would be older than the page's memory, so it goes.
+    try {
+      storage.removeItem(shownKeyOf(draftId))
+    } catch {
+      // Refused outright: nothing was kept to go stale.
+    }
+  }
+}
+
+/**
+ * The Yjs client that brings `text` into a draft at `base`: the same for every page that brings the same text into the
+ * same state, so two tabs restoring one kept draft write identical items and the draft holds it once (D178). The state
+ * is its Yjs snapshot, the deletions with the clocks: a deletion moves no clock, so two pages at one state vector can
+ * hold different texts, and one client writing two different edits would split the pages from the server. FNV-1a,
+ * never 0.
+ */
+const broughtInClient = (draftId: string, base: Uint8Array, text: string): number => {
+  let hash = 0x811c9dc5
+  const mix = (code: number) => {
+    hash = Math.imul(hash ^ code, 0x01000193)
+  }
+  for (let index = 0; index < draftId.length; index += 1) mix(draftId.charCodeAt(index))
+  mix(0x10000)
+  for (const byte of base) mix(byte)
+  mix(0x10001)
+  for (let index = 0; index < text.length; index += 1) mix(text.charCodeAt(index))
+  return hash >>> 0 || 1
+}
 
 /** The transport surface a bound field needs: a call and a subscription, nothing else (a test binds a kernel directly). */
 export type DraftClient = Pick<TransportClient, 'invoke' | 'stream'>
@@ -38,8 +162,6 @@ type DraftSyncEvent =
   | { readonly _tag: 'Saving'; readonly saving: boolean }
   | { readonly _tag: 'Failed'; readonly message: string }
   | { readonly _tag: 'Removed' }
-
-const decodeBytes = (base64: string) => Result.getOrUndefined(Base64.decode(base64))
 
 /** A tab's cursor session: random from `getRandomValues`, which also exists on a plain-HTTP page (unlike `randomUUID`). */
 export const newCursorSession = (): string => {
@@ -60,14 +182,14 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   readonly emit: (event: DraftSyncEvent) => void
   /** Called after a remote edit changed the field, so a controlled parent keeps its own model in step with the draft. */
   readonly onText?: (value: string) => void
-  /** The local text to keep when the shared draft is still empty (typed before the second person joined). */
-  readonly seed?: () => string
   /** Live carets: this tab's session, and what to draw after every change of text or caret. */
   readonly cursors?: { readonly session: string; readonly render: (carets: ReadonlyArray<Caret>) => void }
   /** The form whose submit clears the field: the cleared text is diffed into the draft on the next frame. */
   readonly submitForm?: HTMLFormElement | null
   /** Reconciles another write to the field at this interval, for a clear that arrives without a submit (Enter). */
   readonly reconcileMillis?: number
+  /** Where the shown states are kept (rule 6): the browser's storage by default; a test gives each simulated browser its own. */
+  readonly storage?: Storage | undefined
   /** Runs once the draft's snapshot is in the field: the page knows the field is shared, not merely asking to be. */
   readonly onBound?: () => void
   /**
@@ -77,6 +199,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   readonly onRemoteEdit?: ((edit: { readonly participant: string; readonly at: number }) => void) | undefined
 }) {
   const { client, draftId, field, titleField, emit } = options
+  const storage = options.storage ?? browserStorage()
   const doc = new Y.Doc()
   const text = doc.getText(draftTextName)
   const meta = doc.getMap<unknown>(draftMetaName)
@@ -87,20 +210,21 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
     return typeof value === 'string' ? value : ''
   }
   /**
-   * An input method composition is open: the field's text is the input method's, not the document's, so it is never
-   * read as an edit and never rewritten under the person (rule 3).
+   * An input method composition is open, as this binder heard it: the field's text is the input method's, not the
+   * document's, so it is never read as an edit and never rewritten under the person (rule 3).
    */
   let composing = false
-  /** The field's text and caret when the composition began: the diff the commit applies is against these. */
-  let compositionBase = ''
-  let compositionIndex = 0
-  /** Where the composition began in the document, so text the others type there meanwhile is kept, not diffed away. */
-  let compositionAnchor: Y.RelativePosition | undefined
+  /** The field's own answer wins: the composer's editor heard the composition even when it began before this binder. */
+  const composingNow = () => field.composing ?? composing
+  /** The draft's events that arrived while a word was open, applied in order once it commits (rule 3). */
+  let held: Array<DraftEvent> = []
+  /** The draft's snapshot is in the field: until then the field is the page's own text (rule 6). */
+  let bound = false
 
   /** The field shows the document, the caret kept at the same place in the text around it. */
   const refreshField = (anchors: ReadonlyArray<Y.RelativePosition> | undefined) => {
     // Held until the composition commits: rewriting the field now would take the word out from under the input method.
-    if (composing) return
+    if (composingNow()) return
     const value = text.toString()
     if (field.value !== value) {
       const fieldFocused = globalThis.document.activeElement === field
@@ -145,6 +269,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
       report(field.value)
       if (field.value.trim() !== '') remoteEdit(WallClock.currentTimeMillis())
     }
+    showsDocument()
     renderCarets()
   }
 
@@ -255,23 +380,53 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
     flush()
   })
 
-  const onInput = (event?: Event) => {
-    // Composition text is the input method's until it commits: pushing it would send every intermediate form of the
-    // word being composed to the other pages, as edits of their own.
-    if (composing || (event instanceof InputEvent && event.isComposing)) return
-    // An input event can only come from the person typing in this field.
-    focused = true
+  /**
+   * The field against the document, as one local edit. Sound only while the document is what the field showed before
+   * the edit: the binder is bound and no remote edit was applied since the field last drew it.
+   */
+  const takeField = () => {
     const diff = textDiff(text.toString(), field.value)
     if (diff.remove === 0 && diff.insert === '') return
     doc.transact(() => {
       if (diff.remove > 0) text.delete(diff.index, diff.remove)
       if (diff.insert !== '') text.insert(diff.index, diff.insert)
     })
+    showsDocument()
+  }
+
+  /**
+   * The word committed (or the browser shows it is over): the field is taken against the document, which held nothing
+   * new meanwhile, then the held edits are applied around it, the caret kept after the word (rules 2 and 3).
+   */
+  const settle = () => {
+    composing = false
+    if (composingNow()) return
+    if (bound) takeField()
+    for (const event of held.splice(0)) receive(event)
+    announce()
+  }
+
+  const onInput = (event?: Event) => {
+    // Composition text is the input method's until it commits: pushing it would send every intermediate form of the
+    // word being composed to the other pages, as edits of their own.
+    if (event instanceof InputEvent && event.isComposing) {
+      composing = true
+      return
+    }
+    if (composingNow()) return
+    // An input event can only come from the person typing in this field.
+    focused = true
+    // The page's own text until the draft is in the field: it is brought in at bind, never diffed against nothing.
+    if (!bound) return
+    // A word ended without the binder hearing its end: what it held is applied now, after the word.
+    if (composing || held.length > 0) return settle()
+    takeField()
     announce()
   }
   /** The page rewrote the field without typing in it: the cleared text is a draft edit like any other. */
   const reconcile = () => {
-    if (composing) return
+    if (!bound || composingNow()) return
+    if (composing || held.length > 0) return settle()
     // In step: the parent has drawn the reports it holds, so the next write to the field is the page's own again.
     if (field.value === text.toString()) {
       reported = []
@@ -303,31 +458,23 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   }
   const onCompositionStart = () => {
     composing = true
-    compositionBase = field.value
-    compositionIndex = field.selectionStart
-    compositionAnchor = Y.createRelativePositionFromTypeIndex(text, compositionIndex, -1)
   }
   /**
-   * The composition committed or was abandoned. What it changed is the diff between the field it began on and the one
-   * it left, applied at the position it began at: the others' text typed there meanwhile is not part of that diff, so
-   * it is kept instead of being taken for a deletion. The field then shows the document again and (rule 2) the caret
-   * stays just after the word.
+   * The composition committed or was abandoned. Nobody's edit was applied while it was open, so the document is what
+   * the field showed when it began, and the field against it is exactly the word: a commit whose start this binder
+   * missed, a second commit, or a composition the browser restarted mid-word adds it once (M76, D179).
    */
-  const onCompositionEnd = () => {
-    composing = false
-    const diff = textDiff(compositionBase, field.value)
-    const beganAt = compositionAnchor === undefined ? diff.index : (Y.createAbsolutePositionFromRelativePosition(compositionAnchor, doc)?.index ?? diff.index)
-    const at = Math.max(0, Math.min(beganAt + diff.index - compositionIndex, text.length))
-    if (diff.remove > 0 || diff.insert !== '') {
-      doc.transact(() => {
-        if (diff.remove > 0) text.delete(at, Math.min(diff.remove, text.length - at))
-        if (diff.insert !== '') text.insert(at, diff.insert)
-      })
-    }
-    const caret = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, at + diff.insert.length), -1)
-    refreshField([caret, caret])
-    report(field.value)
-    announce()
+  const onCompositionEnd = () => settle()
+  /** The page unloads (a reload): what it showed is remembered as a thread switch remembers it (rule 6). */
+  const remember = () => {
+    if (bound) rememberShown(storage, draftId, { state: Y.encodeStateAsUpdate(doc), text: text.toString() })
+  }
+  /**
+   * The field shows the document again after an edit: remembered at once, as the page keeps the text it draws, so a page
+   * that goes without cleanup leaves a state as new as its text (rule 6). A word being composed is not shown text yet.
+   */
+  const showsDocument = () => {
+    if (!composingNow() && field.value === text.toString()) remember()
   }
   yield* Effect.acquireRelease(
     Effect.sync(() => {
@@ -337,6 +484,7 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
       field.addEventListener('focus', onFocus)
       field.addEventListener('blur', onBlur)
       globalThis.document.addEventListener('selectionchange', onSelectionChange)
+      globalThis.addEventListener('pagehide', remember)
       titleField?.addEventListener('change', onTitle)
       options.submitForm?.addEventListener('submit', onSubmit)
     }),
@@ -348,9 +496,12 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
         field.removeEventListener('focus', onFocus)
         field.removeEventListener('blur', onBlur)
         globalThis.document.removeEventListener('selectionchange', onSelectionChange)
+        globalThis.removeEventListener('pagehide', remember)
         titleField?.removeEventListener('change', onTitle)
         options.submitForm?.removeEventListener('submit', onSubmit)
         stopped = true
+        // The next binding of this draft reads the page's text as an edit since this state (rule 6).
+        remember()
         doc.destroy()
       }),
   )
@@ -359,43 +510,105 @@ export const bindDraft = Effect.fn('bind draft')(function* (options: {
   const reconcileMillis = options.reconcileMillis ?? 0
   if (reconcileMillis > 0) yield* Effect.forkScoped(Effect.repeat(Effect.sync(reconcile), Schedule.spaced(reconcileMillis)))
 
-  let bound = false
+  /**
+   * The state the page's text is an edit since, or none when the draft's text wins. The state this browser last showed
+   * of the draft, when the draft still holds it: the text unchanged since is not brought back (the draft was sent or
+   * edited meanwhile), text typed alone since is an edit. Without one: the draft's own state when the page's text holds
+   * it whole (an empty draft, or text typed after it); none when the draft holds the page's text whole (an older copy
+   * of it); otherwise both were typed apart, and the page's text joins the draft's as a concurrent edit.
+   */
+  const baseOf = (local: string, server: string): Shown | undefined => {
+    const kept = shownOf(storage, draftId)
+    const contained =
+      kept !== undefined &&
+      [...Y.decodeStateVector(Y.encodeStateVectorFromUpdate(kept.state))].every(([client, clock]) => clock <= Y.getState(doc.store, client))
+    if (kept !== undefined && contained) return local === kept.text ? undefined : kept
+    if (server === '' || local.includes(server)) return { state: Y.encodeStateAsUpdate(doc), text: server }
+    return server.includes(local) ? undefined : { state: Y.encodeStateAsUpdate(new Y.Doc()), text: '' }
+  }
+
+  /**
+   * Brings `local` into the draft as an edit since `base`, written by a client every page computes alike from the same
+   * draft, state and text (D178): two tabs bringing the same text into an empty draft at once write the same items, so
+   * the draft holds it once; different texts are both kept. A plain Yjs update, so a server or a page of an earlier
+   * build merges it as any other.
+   */
+  const bringIn = (base: Shown, local: string) => {
+    const scratch = new Y.Doc()
+    Y.applyUpdate(scratch, base.state, remote)
+    const client = broughtInClient(draftId, Y.encodeSnapshot(Y.snapshot(scratch)), local)
+    // A client the draft already knows (one chance in four billion) would be extended by another writer: a fresh one.
+    // Set before the edit and after the base is in: only the edit is written under it.
+    if (Y.getState(scratch.store, client) === 0 && Y.getState(doc.store, client) === 0 && client !== doc.clientID) scratch.clientID = client
+    const scratchText = scratch.getText(draftTextName)
+    const diff = textDiff(scratchText.toString(), local)
+    scratch.transact(() => {
+      if (diff.remove > 0) scratchText.delete(diff.index, diff.remove)
+      if (diff.insert !== '') scratchText.insert(diff.index, diff.insert)
+    })
+    const edit = Y.encodeStateAsUpdate(scratch, Y.encodeStateVectorFromUpdate(base.state))
+    scratch.destroy()
+    Y.applyUpdate(doc, edit, broughtIn)
+  }
+
+  /** The draft's first snapshot: the page's own text is brought in, once, then the field shows the draft (rule 6). */
+  const open = (state: string) => {
+    const bytes = decodeBytes(state)
+    if (bytes === undefined) return emit({ _tag: 'Failed', message: 'the server sent a draft update this page cannot read; reload the page' })
+    const local = field.value
+    Y.applyUpdate(doc, bytes, remote)
+    const server = text.toString()
+    const base = local === server ? undefined : baseOf(local, server)
+    if (base !== undefined) bringIn(base, local)
+    refreshField(undefined)
+    if (field.value !== local) {
+      report(field.value)
+      if (field.value.trim() !== '') remoteEdit(WallClock.currentTimeMillis())
+    }
+    renderCarets()
+  }
+
+  /** One event of the draft's feed; while a word is open, every edit waits for it in order (rule 3). */
+  const receive = (event: DraftEvent): void => {
+    if (event._tag !== 'Cursor' && (composingNow() || held.length > 0)) {
+      held.push(event)
+      return
+    }
+    return Match.valueTags(event, {
+      Snapshot: event => {
+        if (bound) applyRemote(event.state)
+        else open(event.state)
+        field.readOnly = false
+        if (!bound) {
+          bound = true
+          options.onBound?.()
+        }
+        showsDocument()
+        // Opening the composer tells the others where this tab's caret is; a tab that is not focused stays quiet.
+        if (globalThis.document.activeElement === field) {
+          focused = true
+          announce()
+        }
+        return emit({ _tag: 'Synced', title: titleOf() || event.draft.title, characters: text.length, seq: event.seq, draft: event.draft })
+      },
+      Updated: event => {
+        applyRemote(event.update)
+        return emit({ _tag: 'Synced', title: event.title, characters: text.length, seq: event.seq, draft: undefined })
+      },
+      Removed: () => {
+        field.readOnly = true
+        return emit({ _tag: 'Removed' })
+      },
+      Cursor: event => {
+        folded = foldCursors(folded, event, WallClock.currentTimeMillis())
+        heardCaret(event.participant.id)
+        return renderCarets()
+      },
+    })
+  }
+
   yield* client.stream(draftsWatch, cursors === undefined ? { draftId } : { draftId, session: cursors.session }).pipe(
-    Stream.runForEach(event =>
-      Effect.sync(() => {
-        return Match.valueTags(event, {
-          Snapshot: event => {
-            applyRemote(event.state)
-            field.readOnly = false
-            const seed = options.seed?.() ?? ''
-            if (text.length === 0 && seed !== '') doc.transact(() => text.insert(0, seed))
-            if (!bound) {
-              bound = true
-              options.onBound?.()
-            }
-            // Opening the composer tells the others where this tab's caret is; a tab that is not focused stays quiet.
-            if (globalThis.document.activeElement === field) {
-              focused = true
-              announce()
-            }
-            return emit({ _tag: 'Synced', title: titleOf() || event.draft.title, characters: text.length, seq: event.seq, draft: event.draft })
-          },
-          Updated: event => {
-            applyRemote(event.update)
-            return emit({ _tag: 'Synced', title: event.title, characters: text.length, seq: event.seq, draft: undefined })
-          },
-          Removed: () => {
-            field.readOnly = true
-            return emit({ _tag: 'Removed' })
-          },
-          Cursor: event => {
-            folded = foldCursors(folded, event, WallClock.currentTimeMillis())
-            heardCaret(event.participant.id)
-            return renderCarets()
-          },
-        })
-      }),
-    ),
+    Stream.runForEach(event => Effect.sync(() => receive(event))),
     Effect.catch(error => Effect.sync(() => emit({ _tag: 'Failed', message: `${describeError(error)}; reopen the draft to follow it again` }))),
   )
 })
