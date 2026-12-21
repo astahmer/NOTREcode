@@ -2020,8 +2020,10 @@ const styles = {
     $raw: { paddingBlock: '7px', paddingRight: '44px' },
   }),
   title: css.class({ flex: 1, minWidth: 0 }),
-  // A done thread's title steps back, as DSH's does; its check says why.
+  // A finished thread's title steps back, as DSH's does; its check says why.
   titleDone: css.class({ color: 'fg-muted' }),
+  // Marked done or settled: a step quieter than a finished turn's title, so Earlier tells the two apart (owner 2026-12-21).
+  titlePutAway: css.class({ color: 'fg-subtle' }),
   // A row that asks for the person steps forward: the eye finds it without reading the glyphs.
   titleAttention: css.class({ fontWeight: 'semibold' }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
@@ -3992,7 +3994,8 @@ const makeThreadList = (compact: boolean) =>
         if (state === 'waiting' && backgroundJobsOf(threadId) === 0) return styles.titleAttention
         if (state === 'failed' && facts?.done !== true) return styles.titleAttention
         if (state === 'working' || state === 'waiting') return false
-        return facts?.unread === true ? false : styles.titleDone
+        if (facts?.unread === true) return false
+        return state === 'idle' && (facts?.done === true || facts?.settled === true) ? styles.titlePutAway : styles.titleDone
       }
 
       /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
