@@ -1,0 +1,167 @@
+import { assert, describe, it } from '@effect/vitest'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { membersAdd, membersPlugin, orgsCreate } from '@notrecode/members'
+import { builtin } from '@notrecode/runtime'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, Option, Queue, Result, Schema, Stream } from 'effect'
+// The drafts plugin, by path: federation routes its operations by id and takes no package dependency on it.
+import { type DraftEvent, draftsCursor, draftsGet, draftsOpen, draftsUpdate, draftsWatch } from '../../drafts/src/contracts.ts'
+import { DraftDocuments } from '../../drafts/src/document.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
+import { nodeFederationLayer } from '../src/platform.ts'
+import { ResourceIds } from '../src/resources.ts'
+import { startAgentInstallation } from './agent-installation.ts'
+import { as, invocationOf, overTheWire } from './harness.ts'
+
+/**
+ * Multiplayer M49: two installations sharing a thread co-edit the same composer draft. Alice's installation A hosts the
+ * thread and its draft; bob, on installation B, opens the thread by its resource id and types. His page talks to B
+ * only: B forwards each draft call over the peer channel to A, which applies it as bob's peer identity under the grant
+ * the share carries, so A's guards decide, A's draft is the only copy, and bob's caret is named with his peer identity.
+ */
+
+const shareOperations = ['messages.list', 'messages.watch', 'messages.send'] as const
+
+const membersBuiltin = builtin({ id: 'members', description: 'Membership.', enabledByDefault: true, config: Schema.Struct({}), plugins: () => [membersPlugin] })
+
+const startShared = (operations: readonly [string, ...ReadonlyArray<string>] = shareOperations, options: { readonly members?: boolean } = {}) =>
+  Effect.gen(function* () {
+    const builtins = options.members === true ? [membersBuiltin] : []
+    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['ready'] }], builtins })
+    const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['ready'] }], builtins })
+    const alice = yield* a.participant('alice')
+    const bob = yield* b.participant('bob')
+    const thread = yield* a.kernel.invoke(threadsCreate, { title: 'shared composer' }).pipe(as(alice))
+    const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+    const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: [...operations], ttlMs: 3_600_000 }).pipe(as(alice))
+    yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
+    return { a, b, alice, bob, thread, resource }
+  })
+
+const expectDenied = (error: unknown): OperationDenied => {
+  if (!Schema.is(OperationDenied)(error)) throw new Error(`expected an OperationDenied, got ${JSON.stringify(error)}`)
+  return error
+}
+
+/** Bob's edit as his editor makes it: a Yjs delta from the state he holds to the text he typed. */
+const typed = (document: { readonly state: string; readonly text: string }, after: string) =>
+  Effect.gen(function* () {
+    const crdt = yield* DraftDocuments.load()
+    const delta = crdt.textDelta({ state: document.state, current: document.text, after })
+    if (Result.isFailure(delta)) return yield* Effect.die(delta.failure)
+    return Option.getOrThrow(delta.success)
+  })
+
+describe('federation: two installations co-edit a shared thread composer (multiplayer M49)', () => {
+  it.live(
+    "bob's edits and caret, typed on B, land in the draft A hosts; A's edits reach bob's watch on B",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared()
+        const hosted = yield* shared.a.kernel.invoke(draftsOpen, { thread: shared.thread.id, purpose: 'composer' }).pipe(as(shared.alice))
+        const events = yield* Queue.unbounded<DraftEvent>()
+        yield* shared.a.kernel.stream(draftsWatch, { draftId: hosted.draft.id }).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(shared.alice)),
+          Stream.runForEach(event => Queue.offer(events, event)),
+          Effect.forkScoped,
+        )
+        assert.strictEqual((yield* Queue.take(events))._tag, 'Snapshot')
+
+        const opened = yield* shared.b.kernel.invoke(draftsOpen, { thread: shared.resource, purpose: 'composer' }).pipe(as(shared.bob))
+        assert.strictEqual(opened.draft.id, hosted.draft.id, "B opens the host's draft, never one of its own")
+        assert.strictEqual(opened.draft.thread, shared.resource, 'B reads the draft under the resource id it knows the thread by')
+
+        const update = yield* typed(opened, 'hello from bob')
+        const written = yield* shared.b.kernel.invoke(draftsUpdate, { draftId: opened.draft.id, update }).pipe(as(shared.bob))
+        assert.strictEqual(written.draft.thread, shared.resource)
+        const onHost = yield* shared.a.kernel.invoke(draftsGet, { draftId: hosted.draft.id }).pipe(as(shared.alice))
+        assert.strictEqual(onHost.text, 'hello from bob', "bob's edit is in the host's draft")
+        const updated = yield* Queue.take(events)
+        assert.isTrue(updated._tag === 'Updated' && updated.text === 'hello from bob', "alice's open editor receives bob's edit live")
+
+        yield* shared.b.kernel.invoke(draftsCursor, { draftId: opened.draft.id, session: 'bob-tab', anchor: 'AQ==', head: 'AQ==' }).pipe(as(shared.bob))
+        const caret = yield* Queue.take(events)
+        assert.isTrue(caret._tag === 'Cursor', 'the caret travels to the host')
+        if (caret._tag === 'Cursor') {
+          assert.strictEqual(caret.participant.id, shared.bob.id, "the caret is named with bob's peer identity")
+          assert.strictEqual(caret.session, 'bob-tab')
+        }
+
+        // Bob's own editor on B follows the host's draft: a snapshot under the resource id, then alice's edits.
+        const seen = yield* Queue.unbounded<DraftEvent>()
+        yield* shared.b.kernel.stream(draftsWatch, { draftId: opened.draft.id, session: 'bob-tab' }).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(shared.bob)),
+          Stream.runForEach(event => Queue.offer(seen, event)),
+          Effect.forkScoped,
+        )
+        const snapshot = yield* Queue.take(seen)
+        assert.isTrue(snapshot._tag === 'Snapshot' && snapshot.draft.thread === shared.resource && snapshot.text === 'hello from bob')
+        const fromAlice = yield* typed(onHost, 'hello from bob and alice')
+        yield* shared.a.kernel.invoke(draftsUpdate, { draftId: hosted.draft.id, update: fromAlice }).pipe(as(shared.alice))
+        const echoed = yield* Queue.take(seen).pipe(Effect.repeat({ until: event => event._tag === 'Updated' }), Effect.timeout('5 seconds'))
+        assert.isTrue(echoed._tag === 'Updated' && echoed.text === 'hello from bob and alice', "alice's edit reaches bob's editor on B")
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two full installations, two live draft watches and a handful of loopback peer calls.
+    20_000,
+  )
+
+  it.live(
+    "with membership on both sides, bob's own installation lets the host decide, and the host's grant does",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(shareOperations, { members: true })
+        // B enforces membership: bob is a member of its team, and B holds no row of the thread or of its draft.
+        yield* shared.b.kernel.invoke(orgsCreate, { id: 'team' })
+        yield* shared.b.kernel.invoke(membersAdd, { org: 'team', participant: shared.bob.id, role: 'member' })
+
+        const opened = yield* shared.b.kernel.invoke(draftsOpen, { thread: shared.resource, purpose: 'composer' }).pipe(as(shared.bob))
+        const update = yield* typed(opened, 'typed under membership')
+        yield* shared.b.kernel.invoke(draftsUpdate, { draftId: opened.draft.id, update }).pipe(as(shared.bob))
+        const onHost = yield* shared.a.kernel.invoke(draftsGet, { draftId: opened.draft.id }).pipe(as(shared.alice))
+        assert.strictEqual(onHost.text, 'typed under membership')
+        assert.strictEqual(onHost.draft.thread, shared.thread.id, 'the host keeps the draft under its own thread id')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    'a share without the send grant reads the draft but cannot open or edit it, and no draft of another thread is reachable',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch'])
+        const refused = expectDenied(
+          yield* Effect.flip(shared.b.kernel.invoke(draftsOpen, { thread: shared.resource, purpose: 'composer' }).pipe(as(shared.bob))),
+        )
+        assert.include(refused.reason, 'messages.send', 'writing in the composer rides the send grant')
+
+        const hosted = yield* shared.a.kernel.invoke(draftsOpen, { thread: shared.thread.id, purpose: 'composer' }).pipe(as(shared.alice))
+        const read = yield* shared.b.kernel
+          .invoke(peersCall, {
+            resource: shared.resource,
+            operation: 'peers.thread.read',
+            input: { thread: shared.resource, operation: 'drafts.get', input: { draftId: hosted.draft.id } },
+          })
+          .pipe(as(shared.bob))
+        assert.include(JSON.stringify(read), hosted.draft.id, 'the read grant reads the draft of the shared thread')
+
+        // Another thread of A, never shared: its draft id named under the shared thread's grant is refused by the host.
+        const other = yield* shared.a.kernel.invoke(threadsCreate, { title: 'private' }).pipe(as(shared.alice))
+        const hidden = yield* shared.a.kernel.invoke(draftsOpen, { thread: other.id, purpose: 'composer' }).pipe(as(shared.alice))
+        const smuggled = expectDenied(
+          yield* Effect.flip(
+            shared.b.kernel
+              .invoke(peersCall, {
+                resource: shared.resource,
+                operation: 'peers.thread.read',
+                input: { thread: shared.resource, operation: 'drafts.get', input: { draftId: hidden.draft.id } },
+              })
+              .pipe(as(shared.bob)),
+          ),
+        )
+        assert.include(smuggled.reason, 'another thread')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+})
