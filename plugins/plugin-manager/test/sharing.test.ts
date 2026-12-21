@@ -685,7 +685,12 @@ describe('sharing: the team profile and back to solo', () => {
           }),
         })
         assert.strictEqual(yield* fs.readFileString(installation), config, 'the owner’s file is left exactly as it was')
-        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-recognised.json')), { on: true, reason: 'data', detail: 'members_orgs' })
+        assert.deepStrictEqual(yield* readConfig(path.join(dirs.home, 'sharing-recognised.json')), {
+          database: 'data/notrecode.sqlite',
+          on: true,
+          reason: 'data',
+          detail: 'members_orgs',
+        })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

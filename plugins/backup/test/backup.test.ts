@@ -31,7 +31,7 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeJson(path.join(dirs.home, 'plugins.lock.json'), { version: 1, plugins: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'trust.json'), { projects: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'sharing-joined.json'), { joined: ['federation', 'team'] })
-  yield* dirs.writeJson(path.join(dirs.home, 'sharing-recognised.json'), { on: false })
+  yield* dirs.writeJson(path.join(dirs.home, 'sharing-recognised.json'), { database: 'data/notrecode.sqlite', on: false })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'plugin.json'), '{"id":"greeter"}')
   yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'notrecode.profile', version: 1, name: 'work' })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
@@ -414,6 +414,36 @@ describe('installation backup and restore', () => {
         assert.isFalse(yield* fs.exists(other), 'a preview writes nothing')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
+    10_000,
+  )
+
+  it.live(
+    'an archive without the kept sharing answer removes the target’s, so the restored database is recognised on its own (PR #82 review 2, finding 3)',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const other = path.join(dirs.home, '..', 'other')
+        const kept = path.join(other, 'sharing-recognised.json')
+        // The target home decided solo for its own database; an older build's archive carries no answer for its own.
+        yield* fs.makeDirectory(other, { recursive: true })
+        yield* fs.writeFileString(kept, JSON.stringify({ database: 'data/notrecode.sqlite', on: false }))
+        const archive = yield* archiveFrom({ fs, path }, { name: 'older.tar.gz', sourceHome: path.join(dirs.home, '..', 'source'), config: { secrets: {} } })
+        const preview = yield* session({
+          home: dirs.home,
+          use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationRestorePreview, { archive, home: other })),
+        })
+        assert.deepInclude(preview.files, { path: kept, action: 'remove' })
+        assert.isTrue(yield* fs.exists(kept), 'a preview writes nothing')
+        const restored = yield* session({
+          home: dirs.home,
+          use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationRestore, { archive, home: other, confirm: true })),
+        })
+        assert.deepInclude(restored.files, { path: kept, action: 'remove' })
+        assert.isFalse(yield* fs.exists(kept), 'the next boot recognises the restored database, not the one it replaced')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Several runtime boots on real SQLite files (preview, restore).
     10_000,
   )
 })

@@ -21,7 +21,7 @@ import { ConfigFile } from './config-file.ts'
  *    the home shares whatever else it says, and the way back drops it (D186);
  * 2. `sharing` in the installation file, which a person or a Share wrote;
  * 3. a server token for another human: someone else already signs in here (a deliberate config fact, read live, D184);
- * 4. the kept answer in `sharing-recognised.json`;
+ * 4. the kept answer in `sharing-recognised.json`, for the database it was decided for;
  * 5. once: a row in a people table (an organization, a grant, an invitation, a share link or a comment), then, on a
  *    home whose database already exists (an older build ran it), a people built-in a config layer switches on, which
  *    shared the home before this build (D187). A boot keeps the answer.
@@ -77,36 +77,48 @@ export const sharingFromConfig = (options: { readonly config: SharingConfig }): 
 /** The home file keeping what the one recognition found (signal 4): its own file, so config.json stays as older builds read it. */
 const recognisedFile = 'sharing-recognised.json'
 
-/** `reason` is the signal that answered: a people switch an older build counted, or a row. */
+/** `database` is the one it was decided for; `reason` the signal that answered: a people switch an older build counted, or a row. */
 const Recognised = Schema.Struct({
+  database: Schema.String,
   on: Schema.Boolean,
   reason: Schema.optionalKey(Schema.Literals(['plugin', 'data'])),
   detail: Schema.optionalKey(Schema.String),
 })
 const RecognisedJson = Schema.fromJsonString(Recognised)
 
-/** Signal 4: the kept answer, or none when the file is missing or unreadable (the recognition then runs again). */
-const recognisedAnswer = Effect.fn('sharing recognised read')(function* (home: string) {
+/** How the kept answer names a database: relative to the home when inside it, so a home restored elsewhere keeps its answer. */
+const databaseKey = (path: Path.Path, home: string, sqlite: string) => {
+  const relative = path.relative(path.resolve(home), path.resolve(sqlite))
+  return relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? path.resolve(sqlite) : relative
+}
+
+/**
+ * Signal 4: the kept answer, or none when the file is missing, unreadable or was decided against another database (a
+ * changed `sqlite`, or a file without one): the recognition then runs again, for the database the boot opens.
+ */
+const recognisedAnswer = Effect.fn('sharing recognised read')(function* (home: string, sqlite: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = yield* fs.readFileString(path.join(home, recognisedFile)).pipe(Effect.option)
   if (Option.isNone(text)) return Option.none<SharingState>()
 
   return Schema.decodeUnknownOption(RecognisedJson)(text.value).pipe(
+    Option.filter(kept => kept.database === databaseKey(path, home, sqlite)),
     Option.map((kept): SharingState =>
       kept.on ? { on: true, reason: kept.reason ?? 'data', ...(kept.detail === undefined ? {} : { detail: kept.detail }) } : { on: false, reason: 'solo' },
     ),
   )
 })
 
-/** Keeps what the recognition found, written atomically (a temporary file renamed over it). */
-const keepRecognised = Effect.fn('sharing recognised write')(function* (home: string, state: SharingState) {
+/** Keeps what the recognition found for `sqlite`, written atomically (a temporary file renamed over it). */
+const keepRecognised = Effect.fn('sharing recognised write')(function* (home: string, sqlite: string, state: SharingState) {
   const path = yield* Path.Path
+  const database = databaseKey(path, home, sqlite)
   yield* ConfigFile.writeJson(
     path.join(home, recognisedFile),
     state.on
-      ? { on: true, reason: state.reason === 'plugin' ? 'plugin' : 'data', ...(state.detail === undefined ? {} : { detail: state.detail }) }
-      : { on: false },
+      ? { database, on: true, reason: state.reason === 'plugin' ? 'plugin' : 'data', ...(state.detail === undefined ? {} : { detail: state.detail }) }
+      : { database, on: false },
   )
 })
 
@@ -172,14 +184,14 @@ export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
   const fs = yield* FileSystem.FileSystem
   const configured = sharingFromConfig(options)
   if (configured !== null) return configured
-  const kept = yield* recognisedAnswer(options.home)
+  const kept = yield* recognisedAnswer(options.home, options.config.sqlite)
   if (Option.isSome(kept)) return kept.value
   const data = yield* sharingFromData({ sqlite: options.config.sqlite, database: options.database })
   // A home whose database does not exist yet is new: no older build ran it, so nothing switched on there shared it.
   const upgraded = !data.on && (yield* fs.exists(options.config.sqlite).pipe(Effect.orElseSucceed(() => false)))
   const recognised = (upgraded ? sharingFromSwitches(options) : null) ?? data
   if (options.keep && recognised.detail !== 'unreadable')
-    yield* keepRecognised(options.home, recognised).pipe(
+    yield* keepRecognised(options.home, options.config.sqlite, recognised).pipe(
       Effect.catchCause(cause => Effect.logWarning('could not keep the sharing recognition; the next boot asks again', cause)),
     )
 

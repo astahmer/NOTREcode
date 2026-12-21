@@ -325,6 +325,21 @@ describe('sharing: decided once', () => {
 
       return (yield* fs.exists(file)) ? JSON.parse(yield* fs.readFileString(file)) : undefined
     })
+  /** A database another home wrote while it shared: it holds one organization. */
+  const sharedDatabase = Effect.gen(function* () {
+    const other = yield* scratch
+    yield* other.writeJson(other.installationFile, { sharing: true })
+    return yield* session({
+      home: other.home,
+      profile: { project: other.project, pluginLoad: 'off' },
+      use: Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(human('local', { correlationId: 'corr-shared-db' })))
+
+        return (yield* kernel.invoke(runtimeInfo, {})).sqlite
+      }),
+    })
+  })
   const statusOf = (options: { readonly home: string; readonly project: string }) =>
     session({
       home: options.home,
@@ -360,14 +375,18 @@ describe('sharing: decided once', () => {
         })
         assert.isFalse(first.sharing.on)
         assert.include(first.loaded, 'members', 'drop requires it')
-        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: false }, 'the first boot of this build records what it recognised')
+        assert.deepStrictEqual(
+          yield* recognisedOf(dirs.home),
+          { database: 'data/notrecode.sqlite', on: false },
+          'the first boot of this build records what it recognised',
+        )
         const again = yield* statusOf(dirs)
         assert.isFalse(again.sharing.on, 'the reboot reads the recorded answer')
         for (const id of ['invites', 'comments']) assert.notInclude(again.loaded, id)
         yield* fs.remove(`${dirs.home}/sharing-recognised.json`)
         const recognised = yield* statusOf(dirs)
         assert.deepStrictEqual(recognised.sharing, { on: false, reason: 'solo' }, 'a private thread is no sign of sharing: members_threads is not read')
-        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: false })
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/notrecode.sqlite', on: false })
       }).pipe(Effect.provide(platform)),
     30_000,
   )
@@ -392,7 +411,7 @@ describe('sharing: decided once', () => {
         const upgraded = yield* statusOf(dirs)
         assert.deepStrictEqual(upgraded.sharing, { on: true, reason: 'data', detail: 'members_orgs' })
         for (const id of people) assert.include(upgraded.loaded, id)
-        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: true, reason: 'data', detail: 'members_orgs' })
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/notrecode.sqlite', on: true, reason: 'data', detail: 'members_orgs' })
         const fs = yield* FileSystem.FileSystem
         assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(dirs.installationFile)), {}, 'config.json is left as an older binary reads it')
       }).pipe(Effect.provide(platform)),
@@ -414,7 +433,7 @@ describe('sharing: decided once', () => {
         const upgraded = yield* statusOf(dirs)
         assert.deepStrictEqual(upgraded.sharing, { on: true, reason: 'plugin', detail: 'presence' })
         for (const id of people) assert.include(upgraded.loaded, id, `${id} stays on, as the older build ran it`)
-        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { on: true, reason: 'plugin', detail: 'presence' })
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/notrecode.sqlite', on: true, reason: 'plugin', detail: 'presence' })
         // Decided once: switching presence off later changes that plugin, never the recorded answer.
         yield* dirs.writeJson(dirs.installationFile, {})
         assert.deepStrictEqual((yield* statusOf(dirs)).sharing, { on: true, reason: 'plugin', detail: 'presence' })
@@ -422,10 +441,45 @@ describe('sharing: decided once', () => {
     30_000,
   )
 
+  it.live(
+    'the recorded answer belongs to the database it was decided against: another database is recognised on its own (finding 3)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        yield* dirs.writeJson(dirs.installationFile, {})
+        assert.isFalse((yield* statusOf(dirs)).sharing.on)
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/notrecode.sqlite', on: false })
+        yield* fs.copyFile(yield* sharedDatabase, `${dirs.home}/data/other.sqlite`)
+        yield* dirs.writeJson(dirs.installationFile, { sqlite: 'other.sqlite' })
+        assert.deepStrictEqual((yield* statusOf(dirs)).sharing, { on: true, reason: 'data', detail: 'members_orgs' })
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/other.sqlite', on: true, reason: 'data', detail: 'members_orgs' })
+      }).pipe(Effect.provide(platform)),
+    30_000,
+  )
+
+  it.live(
+    'a restore staged for the next start is swapped in before sharing is decided: its rows are what the boot recognises (finding 3)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        yield* dirs.writeJson(dirs.installationFile, {})
+        assert.isFalse((yield* statusOf(dirs)).sharing.on)
+        const sqlite = `${dirs.home}/data/notrecode.sqlite`
+        // What `installation.restore` leaves for an archive without a recorded answer: the database staged, the answer gone.
+        yield* fs.copyFile(yield* sharedDatabase, `${sqlite}.restore`)
+        yield* fs.remove(`${dirs.home}/sharing-recognised.json`)
+        assert.deepStrictEqual((yield* statusOf(dirs)).sharing, { on: true, reason: 'data', detail: 'members_orgs' })
+        assert.deepStrictEqual(yield* recognisedOf(dirs.home), { database: 'data/notrecode.sqlite', on: true, reason: 'data', detail: 'members_orgs' })
+      }).pipe(Effect.provide(platform)),
+    30_000,
+  )
+
   it.live('later boots read only the recorded answer: a recorded share loads the people built-ins on an empty home', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      yield* dirs.writeJson(`${dirs.home}/sharing-recognised.json`, { on: true, detail: 'members_orgs' })
+      yield* dirs.writeJson(`${dirs.home}/sharing-recognised.json`, { database: 'data/notrecode.sqlite', on: true, detail: 'members_orgs' })
       const shared = yield* statusOf(dirs)
       assert.deepStrictEqual(shared.sharing, { on: true, reason: 'data', detail: 'members_orgs' })
       for (const id of people) assert.include(shared.loaded, id)
@@ -438,7 +492,7 @@ describe('sharing: decided once', () => {
       const read = yield* homeSharing({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
       assert.deepStrictEqual(read.sharing, { on: false, reason: 'solo' })
       assert.isUndefined(yield* recognisedOf(dirs.home))
-      yield* dirs.writeJson(`${dirs.home}/sharing-recognised.json`, { on: true, detail: 'invites' })
+      yield* dirs.writeJson(`${dirs.home}/sharing-recognised.json`, { database: 'data/notrecode.sqlite', on: true, detail: 'invites' })
       const recorded = yield* homeSharing({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
       assert.deepStrictEqual(recorded.sharing, { on: true, reason: 'data', detail: 'invites' })
     }).pipe(Effect.provide(platform)),

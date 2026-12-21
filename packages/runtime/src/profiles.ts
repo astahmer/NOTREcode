@@ -102,7 +102,7 @@ import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
-import { applyStagedRestore } from './backup-staged.ts'
+import { applyStagedRestore, restorePending } from './backup-staged.ts'
 import { PluginSources } from './plugin-index.ts'
 
 /**
@@ -368,7 +368,12 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ),
           }),
         )
-      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, home: paths.home, database: readonlyDatabase(each), keep: true })
+      yield* fs.makeDirectory(merged.dataDir, { recursive: true })
+      // A restore into this home's open database staged it; it replaces the old file before SQLite opens, and before
+      // sharing is decided, so the answer is the restored database's. One still staged is not kept: the next start asks.
+      yield* applyStagedRestore(merged.sqlite)
+      const keep = !(yield* restorePending(merged.sqlite))
+      const sharingOf = (each: NotrecodeConfig) => resolveSharing({ catalog, config: each, home: paths.home, database: readonlyDatabase(each), keep })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
       // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
@@ -386,9 +391,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
-      yield* fs.makeDirectory(config.dataDir, { recursive: true })
-      // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
-      yield* applyStagedRestore(config.sqlite)
       const hotOn = options.hot === true && profile !== 'worker'
       const info = yield* Ref.make<RuntimeInfo>({
         profile,

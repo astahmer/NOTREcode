@@ -80,7 +80,9 @@ describe('the pre-boot plugin state', () => {
         reason: solo,
       })
       // A sharing answer the first boot kept beside config.json (point 2) is read too.
-      assert.deepStrictEqual(yield* inScratch(undefined, pluginState('invites'), { on: true, detail: 'invites' }), { state: 'absent' })
+      assert.deepStrictEqual(yield* inScratch(undefined, pluginState('invites'), { database: 'data/notrecode.sqlite', on: true, detail: 'invites' }), {
+        state: 'absent',
+      })
       // An explicit switch is still the whole answer, solo or not, and carries no reason.
       assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { comments: { enabled: false } } } }, pluginState('comments')), { state: 'builtin-off' })
       assert.deepStrictEqual(yield* inScratch({ plugins: { builtin: { members: { enabled: true } } } }, pluginState('members')), { state: 'enabled' })
