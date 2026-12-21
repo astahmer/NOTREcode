@@ -1,13 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { startInstallation } from '@notrecode/federation/node'
+import { contribute } from '@notrecode/kernel/contribution'
 import type { Participant } from '@notrecode/kernel/invocation'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeMembersPlugin } from '@notrecode/members'
-import { membersAdd, orgsCreate, orgsGet, orgsList } from '@notrecode/members/contracts'
+import { membersAdd, operations as membersOperations, orgsCreate, orgsGet, orgsList } from '@notrecode/members/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Exit, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { teamCreate, teamInvite, teamJoin, teamLeave, teamLink, teamList, teamPick } from '../src/contracts.ts'
+import { operations as teamOperations, teamCreate, teamInvite, teamJoin, teamLeave, teamLink, teamList, teamPick } from '../src/contracts.ts'
 import { orgIdOf, teamPlugin } from '../src/plugin.ts'
 
 /**
@@ -178,6 +181,47 @@ describe('several teams for one person (M39)', () => {
           listed.orgs.map(org => [org.id, org.team]),
           [[betaOrg, beta]],
         )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
+
+/**
+ * Every operation the people plugins contribute (members, which serves `orgs.*` too, and team) is classified: offered
+ * as a tool, or marked `Internal` or `View` with the reason it stays off every channel. The organization mirror's
+ * `orgs.teams.record` and `orgs.teams.forget`, and `threads.managers`, landed with no entry at all (PR #82 review,
+ * must-fix 4), and nothing that runs on every change caught it: the built-in conformance suite checks it in a system
+ * test, `pnpm run audit` reports it as info, and `team-exposure.test.ts` pins the team family's groups only. This reads
+ * the classification the plugins really contribute on a booted installation, so an operation added later fails here.
+ * It lives beside the organization mirror's tests so it adds no unit file to the suite.
+ */
+describe('people plugin operations are classified', () => {
+  /** A base for `tools.exposed`, so the plugins' own marks load and read without the MCP plugin. */
+  const exposureBase = definePlugin({
+    id: 'exposure-base',
+    version: '0.0.0',
+    operations: [toolsExposed],
+    setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+  })
+
+  it.live(
+    'members, orgs and team: every operation has a Tool, View or Internal exposure entry',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-classified-' })
+        const members = makeMembersPlugin()
+        const installation = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [members, teamPlugin, exposureBase] })
+        const classified = new Set(
+          (yield* installation.kernel.invoke(toolsExposed, {})).flatMap(entry =>
+            entry._tag === 'Resource' ? [entry.read, ...(entry.watch === undefined ? [] : [entry.watch])] : [entry.operation],
+          ),
+        )
+        const contributed = [...(members.operations ?? []), ...membersOperations, ...(teamPlugin.operations ?? []), ...teamOperations]
+        assert.isAbove(contributed.length, 60, 'the families are read from the plugins, not an empty list')
+        const unclassified = [...new Set(contributed.map(operation => operation.id))].filter(id => !classified.has(id))
+        assert.deepStrictEqual(unclassified, [], `unclassified: ${unclassified.join(', ')}`)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

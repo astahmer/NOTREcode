@@ -1,51 +1,16 @@
 import type { ProfileConfig, UserProfileFile } from '@notrecode/runtime'
-import type { Schema } from 'effect'
+import { PersonalFields as PersonalSettings } from '@notrecode/runtime-contracts/personal-fields'
 import type { ConfigChange, DiffEntry, EffectiveSetting, HistoryRow, LayerValue } from './contracts.ts'
 import type { ProfileDiffRow } from './profile-diff.ts'
 
 /**
- * Settings that keep one entry per person, keyed by participant id, in one of their fields: `inbox.email` maps every
- * member to their own mail address (M51). The owner sets the relay and may read every row; any other caller reads only
- * their own, so a member's `config.get` never lists the rest of the household's addresses. Named here, beside
- * `secretFields` in the registry, because the read operations are the one place every caller's view passes through.
+ * The views a non-owner caller reads of a per-person setting (`inbox.email`, M51): which settings those are and how one
+ * is narrowed live in `@notrecode/runtime-contracts/personal-fields`, shared with `plugins.info`, `packs.export` and
+ * `config.resolve`; these wrap them over each read's own shape, because the read operations are the one place every
+ * caller's view of a setting passes through.
  */
-const personalFields: Readonly<Record<string, string>> = { 'inbox.email': 'recipients' }
-
-type Json = Schema.Json
-
-const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** One person's row of a per-person record, the rest left out. */
-const ownRow = (record: Json, me: string): Json => {
-  if (!isRecord(record)) return record
-  const mine = record[me]
-  return mine === undefined ? {} : { [me]: mine }
-}
-
-/**
- * The value a caller that is not the owner may read for `key`, which may be a whole setting or a field path into one
- * (`inbox.email.recipients.bob`, as `config.set` and the history name it).
- */
-export const personalValue = (key: string, value: Json, me: string): Json => {
-  for (const [setting, field] of Object.entries(personalFields)) {
-    if (key === setting) return isRecord(value) && field in value ? { ...value, [field]: ownRow(value[field] ?? null, me) } : value
-    if (key === `${setting}.${field}`) return ownRow(value, me)
-    if (key.startsWith(`${setting}.${field}.`)) return key === `${setting}.${field}.${me}` ? value : null
-  }
-  return value
-}
-
-/** Whether any setting needs a narrowed view at all: every other key passes through untouched. */
-const personal = (key: string) => Object.entries(personalFields).some(([setting]) => key === setting || key.startsWith(`${setting}.`))
-
-/** `value` with the leaf at `path` replaced by `narrow` of it; any record missing on the way leaves it as it was. */
-const narrowAt = (value: Json, path: ReadonlyArray<string>, narrow: (leaf: Json) => Json): Json => {
-  const [head, ...rest] = path
-  if (head === undefined) return narrow(value)
-  if (!isRecord(value)) return value
-  const child = value[head]
-  return child === undefined ? value : { ...value, [head]: narrowAt(child, rest, narrow) }
-}
+const personalValue = PersonalSettings.value
+const personal = PersonalSettings.covers
 
 /**
  * A profile's settings with other people's rows left out. A profile saved before M51 moved `inbox.email` to the
@@ -54,12 +19,11 @@ const narrowAt = (value: Json, path: ReadonlyArray<string>, narrow: (leaf: Json)
 const profileConfig = <C extends ProfileConfig>(config: C, me: string): C => {
   const builtin = config.plugins?.builtin
   if (builtin === undefined) return config
-  const narrowed = Object.entries(personalFields).reduce<typeof builtin>((entries, [setting, field]) => {
-    const [plugin = '', ...path] = setting.split('.')
-    const entry = entries[plugin]
-    if (entry?.config === undefined) return entries
-    return { ...entries, [plugin]: { ...entry, config: narrowAt(entry.config, [...path, field], leaf => ownRow(leaf, me)) } }
-  }, builtin)
+  const narrowed = Object.entries(builtin).reduce<typeof builtin>(
+    (entries, [plugin, entry]) =>
+      entry?.config === undefined ? entries : { ...entries, [plugin]: { ...entry, config: PersonalSettings.pluginConfig(plugin, entry.config, me) } },
+    builtin,
+  )
   return { ...config, plugins: { ...config.plugins, builtin: narrowed } }
 }
 
