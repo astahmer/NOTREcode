@@ -310,6 +310,9 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
   Effect.gen(function* () {
     const { settings, turnState } = sources
     const kernel = yield* Kernel
+    // The outer agent.run owns the composer's key. Reusing it for the same operation
+    // under the same caller makes the routed invocation wait for its own result.
+    const handoff = ({ idempotencyKey: _key, ...turn }: typeof agentRun.input.Type) => kernel.invoke(agentRun, turn)
     const caller = yield* CurrentInvocation
     // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
     // thread's own agent is. So does a turn naming a role of this loop's own (the composer's agent select), whose model
@@ -345,7 +348,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       const handed = fromThread
         ? { ...input, agent: runtime, ...(savedRoute === undefined ? { model: threadModel } : { route: savedRoute }) }
         : { ...input, agent: runtime }
-      return yield* kernel.invoke(agentRun, carried === undefined || carried === settings.defaultAgentId ? handed : { ...handed, profile: carried })
+      return yield* handoff(carried === undefined || carried === settings.defaultAgentId ? handed : { ...handed, profile: carried })
     }
     const named = input.agent ?? threadAgent
     // No native provider serves a bare id: one a single CLI lists runs there, several name the ids to pick from.
@@ -354,7 +357,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       const [only] = listing
       if (listing.length === 1 && only !== undefined) {
         const asked = input.model === undefined ? { ...input, agent: only.agent } : { ...input, agent: only.agent, model: only.model }
-        return yield* kernel.invoke(agentRun, input.route === undefined ? asked : { ...asked, route: { ...input.route, model: only.model } })
+        return yield* handoff(input.route === undefined ? asked : { ...asked, route: { ...input.route, model: only.model } })
       }
       if (listing.length > 1)
         return yield* new AgentLoopFailure({
@@ -384,7 +387,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
       const runtime = (yield* kernel.invoke(agentsList, {})).find(agent => agent.external === true && startRoute.model.startsWith(`${agent.id}/`))
       if (runtime !== undefined) {
         yield* keepChoice(input.threadId, startRoute)
-        return yield* kernel.invoke(agentRun, { ...input, agent: runtime.id, route: startRoute })
+        return yield* handoff({ ...input, agent: runtime.id, route: startRoute })
       }
     }
     const asked = input.route ?? (input.model === undefined || input.model === savedRoute?.model ? savedRoute : undefined)
@@ -406,7 +409,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
         })
       if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
       const turn = served || own === undefined ? request : { ...input, model: own }
-      return yield* kernel.invoke(agentRun, { ...turn, agent: harness, profile: named })
+      return yield* handoff({ ...turn, agent: harness, profile: named })
     }
     // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
     // running it here under a login nobody checked.

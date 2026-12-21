@@ -135,6 +135,22 @@ const argvOf = (text: string) => {
 
 describe.concurrent('the model a thread asks an external CLI to run', () => {
   live(
+    'routes a keyed turn to Codex once and returns the same run on replay',
+    () =>
+      withClaude(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('a keyed turn')
+          const input = { threadId, model: 'codex/gpt-5-codex', idempotencyKey: 'composer-send', wait: true as const }
+          const first = yield* kernel.invoke(agentRun, input).pipe(Effect.timeout('4 seconds'))
+          assert.strictEqual(first.state, 'completed')
+          assert.strictEqual((yield* kernel.invoke(agentRun, input)).runId, first.runId)
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
     "forwards each thread's own model, journals the request, and keeps the CLI's reported model on the answer",
     () =>
       withClaude(() =>
