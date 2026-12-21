@@ -24,7 +24,7 @@
       "evidence": {
         "web": {
           "scenes": ["skills-populated", "skills-phone"],
-          "screenshots": ["plugins/skills/artifacts/skills-01-list-desktop.png", "plugins/skills/artifacts/skills-01-list-phone.png"],
+          "screenshots": ["plugins/skills/artifacts/skills-01-list-desktop.webp", "plugins/skills/artifacts/skills-01-list-phone.webp"],
           "recordings": []
         },
         "cli": {
@@ -52,8 +52,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.png",
-          "phone": "plugins/skills/artifacts/skills-01-list-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.webp",
+          "phone": "plugins/skills/artifacts/skills-01-list-phone.webp"
         }
       ]
     },
@@ -86,8 +86,33 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.png",
-          "phone": "plugins/skills/artifacts/skills-01-list-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.webp",
+          "phone": "plugins/skills/artifacts/skills-01-list-phone.webp"
+        }
+      ]
+    },
+    {
+      "id": "read-in-drawer",
+      "title": "Read a skill and its files as a document",
+      "summary": "A skill opens in the Skills panel as a framed page: SKILL.md rendered as Markdown at full height, and the skill's other files as tabs along its top edge, Markdown rendered and anything else as text. The text comes from skills.get, so it reads on every device and with no thread open.",
+      "surfaces": ["web"],
+      "operations": ["skills.get"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/skills-ui.effect.test.ts",
+          "test": "scene: the drawer reads the SKILL.md as rendered Markdown, with no Files panel or thread needed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/skills-ui.effect.test.ts",
+          "test": "scene: a file of the skill is read in the drawer: Markdown rendered, anything else as text, a failure said there"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/skills/artifacts/skills-05-file-desktop.webp",
+          "phone": "plugins/skills/artifacts/skills-05-file-phone.webp"
         }
       ]
     },
@@ -110,8 +135,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/skills/artifacts/skills-02-detail-desktop.png",
-          "phone": "plugins/skills/artifacts/skills-02-detail-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-02-detail-desktop.webp",
+          "phone": "plugins/skills/artifacts/skills-02-detail-phone.webp"
         }
       ]
     },
@@ -161,7 +186,7 @@
       "evidence": {
         "web": {
           "scenes": ["skills-populated", "skills-phone"],
-          "screenshots": ["plugins/skills/artifacts/skills-01-list-desktop.png", "plugins/skills/artifacts/skills-01-list-phone.png"],
+          "screenshots": ["plugins/skills/artifacts/skills-01-list-desktop.webp", "plugins/skills/artifacts/skills-01-list-phone.webp"],
           "recordings": []
         },
         "cli": {
@@ -194,8 +219,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.png",
-          "phone": "plugins/skills/artifacts/skills-01-list-phone.png"
+          "desktop": "plugins/skills/artifacts/skills-01-list-desktop.webp",
+          "phone": "plugins/skills/artifacts/skills-01-list-phone.webp"
         }
       ]
     }

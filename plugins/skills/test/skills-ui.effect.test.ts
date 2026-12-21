@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Component } from '@effect/ui'
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -12,6 +13,7 @@ import {
   AskRemoveSkill,
   ImportSkill,
   LoadDetail,
+  LoadFiles,
   LoadDiff,
   LoadHistory,
   LoadImportable,
@@ -130,6 +132,60 @@ describe('Skills on Effect UI', () => {
         .toBeAbsent()
         .expectExact(LoadSkills)
         .resolve(LoadSkills, loaded([]))
+    }),
+  )
+
+  it.effect('scene: the drawer reads the SKILL.md as rendered Markdown, with no Files panel or thread needed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SkillsNoDeps, {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
+      const body = Locator.attr('data-skill-instructions', 'tdd')
+      s.resolve(LoadSkills, loaded([skill('tdd', 'installed')]))
+        .click(Locator.attr('data-skill-open', 'tdd'))
+        .resolve(skillsUrl.writing, undefined)
+        .expectMount(FocusDrawer({}))
+        .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: { ...detail('tdd'), instructions: '# Red first\n\nRun the test.' } }))
+        .resolve(LoadHistory, SkillsMessage.LoadedHistory({ history: noHistory('tdd') }))
+        .expect(Locator.inside(body, Locator.attr('data-markdown-heading', '1')))
+        .toHaveText('Red first')
+    }),
+  )
+
+  it.effect('scene: a file of the skill is read in the drawer: Markdown rendered, anything else as text, a failure said there', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SkillsNoDeps, {}).pipe(Effect.map(s => s.resolve(skillsUrl.reading, skillsUrl.defaults)))
+      const drawer = Locator.attr('data-skill-drawer', 'tdd')
+      const file = (name: string) => Locator.inside(drawer, Locator.attr('data-skill-file', name))
+      const files = ['SKILL.md', 'references/brief.md', 'run.js']
+      const contents = { 'SKILL.md': '# tdd', 'references/brief.md': '# The brief', 'run.js': '# not a heading' }
+      s.resolve(LoadSkills, loaded([skill('tdd', 'installed', { files })]))
+        .click(Locator.attr('data-skill-open', 'tdd'))
+        .resolve(skillsUrl.writing, undefined)
+        .expectMount(FocusDrawer({}))
+        .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: { ...detail('tdd'), files } }))
+        .resolve(LoadHistory, SkillsMessage.LoadedHistory({ history: noHistory('tdd') }))
+        .expect(file('SKILL.md'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .click(file('references/brief.md'))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expectExact(LoadFiles.make({ name: 'tdd' }))
+        .resolve(LoadFiles, SkillsMessage.FailedFiles({ name: 'tdd', message: 'the server went away' }))
+        .expect(Locator.inside(drawer, Locator.attr('role', 'alert')))
+        .toHaveText('the server went away')
+        // Pressing it again retries.
+        .click(file('references/brief.md'))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .resolve(LoadFiles, SkillsMessage.LoadedFiles({ name: 'tdd', contents }))
+        .expect(Locator.inside(drawer, Locator.attr('data-markdown-heading', '1')))
+        .toHaveText('The brief')
+        // The files are read once: the next one shows without another call.
+        .click(file('run.js'))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.inside(drawer, Locator.attr('data-skill-text', 'run.js')))
+        .toHaveText('# not a heading')
+        .click(file('SKILL.md'))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .expect(Locator.inside(drawer, Locator.text('Run the failing test first, then make it pass.')))
+        .toExist()
     }),
   )
 

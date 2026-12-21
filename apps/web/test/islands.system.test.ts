@@ -27,7 +27,8 @@ import {
  * tab lists a real background failure (a trace export to an endpoint nothing listens on), dismisses it and runs the
  * doctor; the Backup Settings tab writes an archive, previews its restore and cancels the confirm — at 1280 and 390 px,
  * with the phone's buttons measured at the 44 px touch target. Screenshots under `apps/web/artifacts/` (desktop 1280 and
- * phone 390) with `NOTRECODE_SCREENSHOTS=1`; the Processes panel's under `plugins/processes/artifacts/`, beside its proof.
+ * phone 390) with `NOTRECODE_SCREENSHOTS=1`; the Processes and Skills panels' under `plugins/processes/artifacts/` and
+ * `plugins/skills/artifacts/`, beside their proof.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -514,7 +515,12 @@ const read = (page: Page, selector: string, text: string) =>
 const detach = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'detached', timeout: settleFor }))
 
 /** The actions the Skills panel draws, measured at 44 px on a phone. */
-const skillsActions = ['[data-action="find-importable"]', '[data-skill-open="tdd"]', '[data-skill-drawer="tdd"] [data-skill-action="remove"]']
+const skillsActions = [
+  '[data-action="find-importable"]',
+  '[data-skill-open="tdd"]',
+  '[data-skill-file="SKILL.md"]',
+  '[data-skill-drawer="tdd"] [data-skill-action="remove"]',
+]
 
 /** The Memory panel's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
 const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [data-choice="project"]', '[data-memory-form] [data-action="add"]']
@@ -566,12 +572,19 @@ describe('web: the Skills, Memory and Instructions panels and the Settings secti
             folder: path.join(home, 'skills', 'tdd'),
             name: 'tdd',
             description: 'Fail first, then pass.',
-            body: 'Run the failing test first, then make it pass.',
+            body: '# Red first\n\nRun the failing test first, then make it pass.\n\n1. Write the test.\n2. Watch it fail.\n3. Make it pass.',
           })
+          yield* writeText({
+            file: path.join(home, 'skills', 'tdd', 'references', 'checklist.md'),
+            text: '# Before you commit\n\n- The test failed for the reason you expected.\n- It passes now.\n\n```sh\npnpm exec vitest run <path>\n```\n',
+          })
+
+          const skillsShots = shootInto({ directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'skills', 'artifacts') })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
+            const shootSkills = (name: string) => skillsShots(page, `${name}-${viewport.name}.png`)
 
             // Skills is its own panel: open it through the layout's own command.
             yield* openPanel({ page, kind: 'skills' })
@@ -579,14 +592,20 @@ describe('web: the Skills, Memory and Instructions panels and the Settings secti
             yield* attach(page, '[data-skill-list]')
             yield* read(page, '[data-skill="repo-map"]', 'project')
             yield* read(page, '[data-skill="tdd"]', 'installed')
-            yield* shoot('skills-01-list')
+            yield* shootSkills('skills-01-list')
 
-            // The row opens the drawer: `skills.get` returns the SKILL.md body, which it draws as the instructions.
+            // The row opens the drawer: `skills.get` returns the SKILL.md body, which it renders as Markdown.
             yield* clickSelector(page, '[data-skill-open="tdd"]')
             yield* attach(page, '[data-skill-detail="tdd"]')
+            yield* read(page, '[data-skill-detail="tdd"] [data-markdown-heading="1"]', 'Red first')
             yield* read(page, '[data-skill-detail="tdd"]', 'Run the failing test first, then make it pass.')
-            yield* shoot('skills-02-detail')
+            yield* shootSkills('skills-02-detail')
             if (phone(viewport)) yield* Effect.forEach(skillsActions, selector => seeTouchTarget(page, selector), { discard: true })
+
+            // A file of the skill reads in the same drawer, rendered, with no thread open and no Files panel.
+            yield* clickSelector(page, '[data-skill-file="references/checklist.md"]')
+            yield* read(page, '[data-skill-detail="tdd"] [data-markdown-heading="1"]', 'Before you commit')
+            yield* shootSkills('skills-05-file')
             yield* clickSelector(page, '[data-skill-close="tdd"]')
 
             if (viewport.name === 'desktop') {

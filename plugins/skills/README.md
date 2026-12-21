@@ -19,6 +19,8 @@ A runtime built-in (`skills`, on by default, imported lazily; nothing is read un
 
 All eight are marked as tools (agents, MCP, `notre tool`); `skills.remove` is destructive. `skills.list` and `skills.get` are in the `@default` client exposure (the web Plugins page); the writes run only when the user asked. CLI: `notre skills list [query]`, `notre skills show <name> [--files]`, `notre skills history <name>`, `notre skills diff <name> <commit>`, `notre skills importable`, `notre skills import <names…> --mode copy|link`.
 
+The Skills panel lists the skills; a row opens a drawer with the skill's facts, its SKILL.md body rendered as Markdown, its history and Remove. The body sits in a framed page with the skill's files as tabs along its top; a tab shows that file there, Markdown rendered and anything else as text, with no thread or Files panel needed.
+
 ## Where skills come from
 
 1. `<home>/skills/<name>/SKILL.md`: installed (by a pack, or `skills.add`). A `.notrecode-skill.json` beside the files records the pack (`import:<source>` for a copied skill, `link:<target>` for a linked one).

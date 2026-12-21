@@ -1,11 +1,12 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import {
   HarnessSkillSource,
   ImportableSkill,
   SkillDetail,
   SkillDiff,
+  SkillFiles,
   SkillHistory,
   SkillSummary,
   skillsDiff,
@@ -22,6 +23,8 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -60,6 +63,12 @@ export const SkillsMessage = UiSchema.TaggedEnum({
   Removed: { name: Schema.String, removed: Schema.Boolean },
   ClickedShow: { name: Schema.String },
   ClickedRemove: { name: Schema.String },
+  /** A file of the open skill, to read in the drawer. */
+  ClickedFile: { name: Schema.String, file: Schema.String },
+  /** The page went back to its top for the file just picked. */
+  Scrolled: {},
+  LoadedFiles: { name: Schema.String, contents: SkillFiles },
+  FailedFiles: { name: Schema.String, message: Schema.String },
   /** A keystroke in the search: the list narrows, and the address bar carries the search a reload opens. */
   TypedSearch: { value: Schema.String },
   /** The address bar moved (Back or Forward): this search and this skill's instructions are what it names now. */
@@ -108,6 +117,26 @@ export class LoadDetail extends Command.Service<LoadDetail>()('skills-island/Loa
           Effect.match({
             onSuccess: detail => SkillsMessage.LoadedDetail({ detail }),
             onFailure: error => SkillsMessage.FailedDetail({ name, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `skills.get` with `files`: the text of every file of one skill, for the ones beside its SKILL.md. */
+export class LoadFiles extends Command.Service<LoadFiles>()('skills-island/LoadFiles', {
+  args: { name: Schema.String },
+  success: SkillsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ name }: { readonly name: string }) =>
+        client.invoke(skillsGet, { name, files: true }).pipe(
+          Effect.match({
+            onSuccess: detail => SkillsMessage.LoadedFiles({ name, contents: detail.contents ?? {} }),
+            onFailure: error => SkillsMessage.FailedFiles({ name, message: describeError(error) }),
           }),
         )
     }),
@@ -319,19 +348,83 @@ const styles = {
     flexDirection: 'column',
     gap: 1.5,
     boxSizing: 'border-box',
-    width: 'min(480px, 100vw)',
-    padding: 2,
+    // Wide enough to read a SKILL.md in place.
+    width: 'min(720px, 100vw)',
+    paddingInline: 2,
+    paddingBottom: 2,
     borderLeftWidth: '1px',
     borderLeftStyle: 'solid',
     borderLeftColor: 'border',
-    backgroundColor: 'bg-raised',
+    backgroundColor: 'bg-muted',
     boxShadow: 'popover',
     overflowY: 'auto',
   }),
-  drawerHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, fontSize: 'lg', fontWeight: 'semibold' }),
+  /** The skill's name and Close stay in reach however long the document is; the file tabs stick right under them. */
+  drawerHead: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: '2',
+    flex: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    boxSizing: 'border-box',
+    height: '52px',
+    backgroundColor: 'bg-muted',
+    fontSize: 'lg',
+    fontWeight: 'semibold',
+  }),
+  /** GitHub's README frame: a page on a quieter ground, its files as tabs along its top edge, so it reads as a document. */
+  page: css.class({
+    flex: 'none',
+    minWidth: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+  }),
+  pageBody: css.class({ paddingBlock: 3, paddingInline: 4, phone: { paddingBlock: 2, paddingInline: 2 } }),
+  /** The page's top edge, which a newly picked file scrolls back to, clear of the sticky name above it. */
+  pageTop: css.class({ display: 'block', height: 0, scrollMarginTop: '52px' }),
   drawerTitle: css.class({ flex: '1 1 auto', minWidth: 0, margin: 0, fontSize: 'lg', overflowWrap: 'anywhere' }),
   facts2: css.class({ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', columnGap: 1.5, rowGap: 0.5, margin: 0, fontSize: 'sm' }),
   factName: css.class({ color: 'fg-muted' }),
+  files: css.class({
+    position: 'sticky',
+    top: '52px',
+    zIndex: '1',
+    display: 'flex',
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    paddingInline: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    borderTopLeftRadius: 'md',
+    borderTopRightRadius: 'md',
+    backgroundColor: 'bg-raised',
+  }),
+  file: css.class({
+    flex: 'none',
+    height: '36px',
+    paddingInline: 1,
+    border: 0,
+    borderBottomWidth: '2px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'transparent',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    _focusVisible: { outline: '2px solid', outlineColor: 'accent', outlineOffset: '-2px' },
+    '&[aria-pressed="true"]': { color: 'fg', fontWeight: 'medium', borderBottomColor: 'accent' },
+    phone: { height: '44px' },
+  }),
+  /** A file that is not Markdown, as its text. */
+  text: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', lineHeight: 'code', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   factValue: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
   rowText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   head: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, fontWeight: 'medium', overflowWrap: 'anywhere' }),
@@ -366,7 +459,18 @@ const styles = {
   }),
   commitId: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
   commitMeta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  instructions: css.class({
+  /** The SKILL.md body, rendered: it runs to its full height and the drawer scrolls, so there is no box in a box. */
+  document: css.class({
+    minWidth: 0,
+    fontSize: 'base',
+    lineHeight: 'base',
+    overflowWrap: 'anywhere',
+    '& [data-markdown-heading]': { marginTop: 3, marginBottom: 1.5, fontWeight: 'semibold', lineHeight: 'snug' },
+    '& [data-markdown-heading]:first-child': { marginTop: 0 },
+    '& [data-markdown-heading="1"]': { fontSize: 'xl' },
+    '& [data-markdown-heading="2"]': { fontSize: 'lg' },
+  }),
+  patch: css.class({
     margin: 0,
     padding: 1.25,
     backgroundColor: 'bg-muted',
@@ -388,6 +492,10 @@ const SkillsModel = Schema.Struct({
   /** The skill whose instructions the section asked for and still wants: `null` when it asks for none. */
   requested: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(SkillDetail),
+  /** The file of the open skill the drawer shows, the text of all of them once read, and why they could not be. */
+  file: Schema.String,
+  contents: Schema.NullOr(SkillFiles),
+  filesError: Schema.String,
   /** The open skill's commits, `null` while they are read. */
   history: Schema.NullOr(SkillHistory),
   /** The commit whose patch is open, `null` when none is, and the patch once read. */
@@ -539,12 +647,29 @@ const historyView = SkillsDef.fragment((h, model: SkillsModel, name: string) => 
                   : [
                       h.pre
                         .attr('data-skill-diff', model.commit)
-                        .class(styles.instructions)
+                        .class(styles.patch)
                         .children(model.diff.patch === '' ? 'This commit changed none of its files.' : model.diff.patch),
                       ...(model.diff.truncated ? [h.p.class(settingsNote).children('The diff is cut: it is longer than what is shown here.')] : []),
                     ]),
             ]),
     )
+})
+
+const pageTopRef = Html.ref('SkillPageTop', 'span')
+
+/** The file the drawer shows: Markdown rendered, anything else as its text. */
+const fileView = SkillsDef.fragment((h, model: SkillsModel, detail: SkillDetailValue) => {
+  const file = model.file
+  if (model.filesError !== '') return h.p.attr('role', 'alert').class(inlineError).children(model.filesError)
+  if (file !== 'SKILL.md' && model.contents === null) return h.p.attr('role', 'status').class(settingsNote).children(`Reading ${file}…`)
+  const text = file === 'SKILL.md' ? detail.instructions : (model.contents?.[file] ?? '')
+  if (text === '') return h.p.class(settingsNote).children(file === 'SKILL.md' ? 'Its SKILL.md has no instructions.' : `${file} is empty or is not text.`)
+  return file.endsWith('.md')
+    ? h.div
+        .attr('data-skill-instructions', detail.name)
+        .class(classes(prose, styles.document))
+        .children(...markdownNodes(h, text))
+    : h.pre.attr('data-skill-text', file).class(styles.text).children(text)
 })
 
 /** One skill's drawer: what it is, where it lives, its files and the SKILL.md body, and Remove for an installed one. */
@@ -573,15 +698,27 @@ const drawerView = SkillsDef.fragment((h, model: SkillsModel, name: string, deta
         ? h.p.attr('data-skill-loading', name).attr('role', 'status').class(settingsNote).children(`Reading ${name}…`)
         : [
             h.p.class(styles.description).children(detail.description),
-            h.dl
-              .class(styles.facts2)
+            h.dl.class(styles.facts2).children(h.dt.class(styles.factName).children('Folder'), h.dd.class(styles.factValue).children(detail.path)),
+            h.div
+              .attr('data-skill-page', name)
+              .class(styles.page)
               .children(
-                h.dt.class(styles.factName).children('Folder'),
-                h.dd.class(styles.factValue).children(detail.path),
-                h.dt.class(styles.factName).children('Files'),
-                h.dd.class(styles.factValue).children(detail.files.join(', ')),
+                h.span.ref(pageTopRef).attr('aria-hidden', 'true').class(styles.pageTop),
+                h.div
+                  .attr('role', 'group')
+                  .attr('aria-label', 'Files')
+                  .class(styles.files)
+                  .children(
+                    ...detail.files.map(file =>
+                      Button(h, { props: { type: 'button' }, onPress: SkillsMessage.ClickedFile({ name, file }) })
+                        .attr('data-skill-file', file)
+                        .attr('aria-pressed', String(model.file === file))
+                        .class(styles.file)
+                        .children(file),
+                    ),
+                  ),
+                h.div.class(styles.pageBody).children(fileView(h, model, detail)),
               ),
-            h.pre.class(styles.instructions).children(detail.instructions === '' ? 'Its SKILL.md has no instructions.' : detail.instructions),
             historyView(h, model, name),
           ],
       // A project skill is a file in the project: `skills.remove` leaves it, so its drawer offers no Remove.
@@ -604,6 +741,9 @@ export const SkillsNoDeps = SkillsDef.make({
       query: '',
       requested: null,
       detail: null,
+      file: 'SKILL.md',
+      contents: null,
+      filesError: '',
       history: null,
       commit: null,
       diff: null,
@@ -648,20 +788,47 @@ export const SkillsNoDeps = SkillsDef.make({
     ClickedShow: ($, { name }) => {
       // The open skill is what a link carries, so it is the address bar's along with `skills.get`.
       // The row says it is reading: the instructions it replaces go, with the failure the previous read left.
-      return $.evolve({ requested: name, detail: null, history: null, commit: null, diff: null, error: '' }).run(
-        skillsUrl.save({ skill: name }, 'push'),
-        LoadDetail.make({ name }),
-      )
+      return $.evolve({
+        requested: name,
+        detail: null,
+        file: 'SKILL.md',
+        contents: null,
+        filesError: '',
+        history: null,
+        commit: null,
+        diff: null,
+        error: '',
+      }).run(skillsUrl.save({ skill: name }, 'push'), LoadDetail.make({ name }))
     },
     /** A keystroke in the search refines the current history entry: a long search does not fill the history. */
     TypedSearch: ($, { value }) => $.evolve({ query: value }).run(skillsUrl.save({ q: value.trim() === '' ? '' : value })),
     /** The section opened, or the address bar moved (Back or Forward): the search and the open skill are the ones it names now. */
     OpenedByUrl: ($, { query, name }) => {
       // A skill the address bar no longer names is not asked for again, so its answer is obsolete without a new read.
-      const next = $.evolve({ query, requested: name === '' ? null : name, detail: null, history: null, commit: null, diff: null, error: '' })
+      const next = $.evolve({
+        query,
+        requested: name === '' ? null : name,
+        detail: null,
+        file: 'SKILL.md',
+        contents: null,
+        filesError: '',
+        history: null,
+        commit: null,
+        diff: null,
+        error: '',
+      })
       return name === '' ? next : next.run(LoadDetail.make({ name }))
     },
     ClosedDetail: $ => $.evolve({ requested: null, detail: null, history: null, commit: null, diff: null }).run(skillsUrl.save({ skill: '' })),
+    // SKILL.md came with the skill; the others are read together, once, when the first of them is asked for.
+    ClickedFile: ($, { name, file }) => {
+      // A file picked halfway down another starts at its own beginning; at the top nothing moves.
+      const next = $.evolve({ file, filesError: '' }).run(HtmlCommand.scrollIntoView(pageTopRef, () => SkillsMessage.Scrolled(), { block: 'nearest' }))
+      return file === 'SKILL.md' || $.model.contents !== null ? next : next.run(LoadFiles.make({ name }))
+    },
+    Scrolled: $ => $,
+    LoadedFiles: ($, { name, contents }) => (name === $.model.requested ? $.evolve({ contents, filesError: '' }) : $),
+    FailedFiles: ($, { name, message }) => (name === $.model.requested ? $.evolve({ filesError: message }) : $),
     ClickedRemove: ($, { name }) => $.evolve({ notice: '' }).run(AskRemoveSkill.make({ name })),
     ClickedFindImportable: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadImportable.make()),
     ClickedImport: ($, { source, name, replace }) => $.evolve({ busy: true, notice: '', error: '' }).run(ImportSkill.make({ source, name, replace })),
@@ -741,6 +908,7 @@ export const Skills = SkillsNoDeps.pipe(
   Component.provide([
     LoadSkills.layer,
     LoadDetail.layer,
+    LoadFiles.layer,
     LoadHistory.layer,
     LoadDiff.layer,
     LoadImportable.layer,
