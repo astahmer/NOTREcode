@@ -1,9 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, FileSystem, Ref } from 'effect'
+import { Effect, FileSystem, Ref, Schema } from 'effect'
 import type { ModuleLoader, PluginDeclarations } from '../src/index.ts'
 import { greet } from './fixtures.ts'
 import { expectTag, platform, workspace } from './workspace.ts'
+
+/** The data a test loader builds its plugin from: the id it names. */
+const decodeNamed = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 /**
  * M65: what a plugin file declares beside its plugin (the runtime's notification kinds) follows the plugin set that
@@ -15,6 +18,7 @@ import { expectTag, platform, workspace } from './workspace.ts'
 const recorder = Effect.gen(function* () {
   const composed = yield* Ref.make<ReadonlyArray<ReadonlyArray<unknown>>>([])
   const accepted = yield* Ref.make<ReadonlyArray<{ readonly plugin: string; readonly value: unknown }>>([])
+
   const declarations: PluginDeclarations = {
     export: 'notificationKinds',
     accept: request =>
@@ -74,7 +78,7 @@ describe.concurrent('plugin host declarations', () => {
       const { declarations, last, accepted } = yield* recorder
       const loader: ModuleLoader = {
         export: 'polyglot',
-        load: request => Effect.succeed(definePlugin({ id: (request.value as { readonly id: string }).id, version: '1.0.0', setup: Effect.succeed([]) })),
+        load: request => Effect.succeed(definePlugin({ id: decodeNamed(request.value).id, version: '1.0.0', setup: Effect.succeed([]) })),
       }
       const kinds = [{ id: 'chime.rang', title: 'The chime rang', severity: 'blocking' }]
       yield* fs.writeFileString(

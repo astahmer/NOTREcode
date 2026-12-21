@@ -2,13 +2,19 @@ import { Effect, Schema, type Scope } from 'effect'
 
 type SqlValue = string | number | null
 
+/** A value SQLite hands back for one column: text, a number (a bigint past 2^53 when the driver reads it so), a blob or NULL. */
+type SqlCell = string | number | bigint | Uint8Array | null
+
+/** One result row, by column name. */
+type SqlRow = { readonly [column: string]: SqlCell }
+
 /**
  * One SQLite file read and written synchronously, statement by statement: the shape of a Durable Object's
  * `storage.sql.exec`, so rules written for the Cloudflare Worker (the chat-bridge router) run unchanged on a server.
  * Synchronous on purpose: those rules are plain functions that read and write in one go, with nothing to wait on.
  */
 export interface SyncSqlite {
-  readonly exec: (query: string, ...bindings: Array<SqlValue>) => { readonly toArray: () => Array<Record<string, unknown>> }
+  readonly exec: (query: string, ...bindings: Array<SqlValue>) => { readonly toArray: () => Array<SqlRow> }
   /** Runs `body` in one transaction: all of its writes land, or none do. */
   readonly transaction: <A>(body: () => A) => A
 }
@@ -21,8 +27,8 @@ export class SyncSqliteFailed extends Schema.TaggedError<SyncSqliteFailed>()('Sy
 
 /** What both platforms' synchronous drivers have in common: a prepared statement's `all`, `exec` and `close`. */
 interface Driver {
-  readonly prepare: (query: string) => { readonly all: (...bindings: Array<SqlValue>) => Array<unknown> }
-  readonly exec: (query: string) => unknown
+  readonly prepare: (query: string) => { readonly all: (...bindings: Array<SqlValue>) => Array<SqlRow> }
+  readonly exec: (query: string) => void
   readonly close: () => void
 }
 
@@ -40,8 +46,6 @@ const openDriver = async (filename: string): Promise<Driver> => {
   const module: { readonly DatabaseSync: new (filename: string) => Driver } = await import(specifier)
   return new module.DatabaseSync(filename)
 }
-
-const isRow = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
 /**
  * Opens `filename` for the scope: WAL, a 5 s busy timeout and NORMAL sync, the pragmas every other home database gets
@@ -68,10 +72,7 @@ export const openSyncSqlite = (filename: string): Effect.Effect<SyncSqlite, Sync
     Effect.map((driver): SyncSqlite => ({
       // Run now, as `storage.sql.exec` does: a write is never followed by `toArray`, and must still land.
       exec: (query, ...bindings) => {
-        const rows = driver
-          .prepare(query)
-          .all(...bindings)
-          .filter(isRow)
+        const rows = driver.prepare(query).all(...bindings)
         return { toArray: () => rows }
       },
       transaction: body => {
