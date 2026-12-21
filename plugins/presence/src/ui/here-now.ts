@@ -382,9 +382,6 @@ interface Row extends HereEntry {
 /** A line of the list: someone, or the agents folded into one row. */
 type Line = { readonly _tag: 'Someone'; readonly row: Row } | { readonly _tag: 'Agents'; readonly rows: ReadonlyArray<Row> }
 
-/** A guest's participant id: an invitation's or a bridged chat poster's (`isGuestSubject`). */
-const isGuest = isGuestSubject
-
 /** Each face of the overview as a row: the page's open thread names a message by its place, any other `reading`. */
 const rowsOf = (model: Model): ReadonlyArray<Row> =>
   (model.overview?.threads ?? []).flatMap(thread =>
@@ -406,7 +403,7 @@ const rowsOf = (model: Model): ReadonlyArray<Row> =>
           messageId: focus?.panel === 'thread' ? anchor : null,
           callId: focus?.panel === 'tool' ? anchor : null,
           busy: focus !== null || watcher.typing === true,
-          guest: isGuest(watcher.participant),
+          guest: isGuestSubject(watcher.participant),
         }
       }),
   )

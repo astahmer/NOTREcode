@@ -667,6 +667,14 @@ const paintOf = (watcher: Watcher, color: string | undefined, followed: boolean)
   return classes(fillOf(watcher, color), followed && styles.followed, followed && ring)
 }
 
+/** What the Present row says beside its label: how to stop, why this person cannot present, or what presenting does. */
+const presentHint = (model: WatchingModel) => {
+  if (model.presenting) return 'Esc'
+  if (model.status === 'invisible') return 'Be visible to present'
+  if (model.shareWhere === false) return 'Show where you are to present'
+  return 'Others can follow you'
+}
+
 /** Who left this thread lately (M22), to list dimmed under the people here: never one listed here again, never counted. */
 const leftHere = (model: WatchingModel) => {
   const view = model.view
@@ -1152,20 +1160,7 @@ export const WatchingNoDeps = WatchingDef.make({
         .attr('aria-pressed', model.presenting ? 'true' : 'false')
         .class(classes(styles.row, styles.follow))
         .on('click', WatchingMessage.PressedPresent({ on: !model.presenting }))
-        .children(
-          h.span.class(styles.name).children(model.presenting ? 'Stop presenting' : 'Present'),
-          h.span
-            .class(styles.meta)
-            .children(
-              model.presenting
-                ? 'Esc'
-                : model.status === 'invisible'
-                  ? 'Be visible to present'
-                  : model.shareWhere === false
-                    ? 'Show where you are to present'
-                    : 'Others can follow you',
-            ),
-        ),
+        .children(h.span.class(styles.name).children(model.presenting ? 'Stop presenting' : 'Present'), h.span.class(styles.meta).children(presentHint(model))),
     )
     const list = h.div.class(styles.list).children(
       h.ul

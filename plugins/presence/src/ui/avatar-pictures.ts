@@ -1,7 +1,7 @@
 import { participantsAvatar, participantsResolve } from '@notrecode/participants/contracts'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
-import { Deferred, Effect, Stream } from 'effect'
+import { Deferred, Effect, Record, Stream } from 'effect'
 import { Avatar, type Face } from './avatar.ts'
 
 /**
@@ -18,14 +18,14 @@ type Client = KernelClient['Service']
 
 /** What one resolve names per face: its colour, and its picture's hash when it has one. */
 export interface Resolved {
-  readonly colors: Readonly<Record<string, string>>
-  readonly avatars: Readonly<Record<string, string>>
+  readonly colors: Record.ReadonlyRecord<string, string>
+  readonly avatars: Record.ReadonlyRecord<string, string>
 }
 
 /** The model fields a face's picture is read from: each face's hash by participant, each picture's URL by hash. */
 export interface Pictured {
-  readonly avatars: Readonly<Record<string, string>>
-  readonly pictures: Readonly<Record<string, string>>
+  readonly avatars: Record.ReadonlyRecord<string, string>
+  readonly pictures: Record.ReadonlyRecord<string, string>
 }
 
 /** The page's pictures by hash, each one read's answer; a read that failed answers `''` and is dropped. */
@@ -70,9 +70,9 @@ export class AvatarPictures {
    * are the faces the resolve named (its colours' keys): their hash is replaced whole, so a picture its person removed
    * goes when they are resolved again (M44); a refused resolve names none and every face keeps what it drew.
    */
-  static readonly unloaded = (model: Pictured, avatars: Readonly<Record<string, string>>, answered: ReadonlyArray<string> = []) => {
+  static readonly unloaded = (model: Pictured, avatars: Record.ReadonlyRecord<string, string>, answered: ReadonlyArray<string> = []) => {
     const hashes = [...new Set(Object.values(avatars))].filter(hash => model.pictures[hash] === undefined)
-    const kept = Object.fromEntries(Object.entries(model.avatars).filter(([participant]) => !answered.includes(participant)))
+    const kept = Record.filter(model.avatars, (_, participant) => !answered.includes(participant))
     return {
       avatars: { ...kept, ...avatars },
       pictures: { ...model.pictures, ...Object.fromEntries(hashes.map(hash => [hash, ''])) },

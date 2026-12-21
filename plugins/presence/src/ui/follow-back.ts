@@ -16,7 +16,7 @@ import { Duration, Effect, Match, Queue, Stream } from 'effect'
 export type BackPlace = { readonly thread: string; readonly messageId: string | null; readonly scrollTop: number }
 
 /** The offer to go back: to `place`, drawn in `shownIn`'s thread view (where the follow left the page), numbered by `id`. */
-export type BackOffer = { readonly place: BackPlace; readonly shownIn: string; readonly id: number }
+type BackOffer = { readonly place: BackPlace; readonly shownIn: string; readonly id: number }
 
 /** What the page remembers: who it follows, the place saved when that began, a fresh press's place, and the offer up. */
 export type BackMemory = {
