@@ -136,7 +136,16 @@ describe('a table laid out for a pipe', () => {
   })
 
   it('keeps the one-line table when its prose still reads at that width', () => {
-    const narrow: RenderSpec = { ...spec, columns: spec._tag === 'Table' ? spec.columns.filter(column => ['kind', 'role', 'id'].includes(column.label)) : [] }
+    const narrow: RenderSpec = {
+      _tag: 'Table',
+      rows: 'rows',
+      columns: [
+        { label: 'kind', value: '{kind}' },
+        { label: 'role', value: '{role}' },
+        { label: 'id', value: '{id}' },
+      ],
+      after: ['{@count} shared'],
+    }
     const rendered = renderOutput({ spec: narrow, output: { rows }, now })
     if (rendered?.table === undefined) return assert.fail('a Table spec renders a table')
     const piped = TableLayout.piped({ table: rendered.table, after: rendered.after, width: 80 })
