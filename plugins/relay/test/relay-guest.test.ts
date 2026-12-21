@@ -138,6 +138,25 @@ describe('a relay device paired from an invitation (D122)', () => {
   )
 
   it.live(
+    'ends when its invitation ends, like a browser guest, however long a lifetime the caller asked for',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invite, pairGuest } = yield* installation
+          const { pairing, credentials } = yield* pairGuest
+          // The invitation lasts an hour here, sooner than a browser guest's 7-day session: the phone never outlives it.
+          assert.strictEqual(pairing.deviceExpiresAt, invite.expiresAt)
+          const device = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)
+          assert.strictEqual(device?.expiresAt, invite.expiresAt, 'the device row carries the same end, so the host refuses it then')
+
+          const longer = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true, deviceTtlSeconds: 30 * 86_400 }).pipe(asRoot)
+          assert.strictEqual(longer.deviceExpiresAt, invite.expiresAt, 'a caller may shorten a guest phone, never lengthen it')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'waits in Share with the relay code, then runs as the guest on the invited thread only, and invites.revoke cuts it off',
     () =>
       provided(

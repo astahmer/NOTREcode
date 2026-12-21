@@ -1229,7 +1229,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser`,
               'They are in already; to move them to a phone, revoke this invitation and invite them again.',
             )
-          return { guest: guestOf(row.id), thread: row.thread }
+          return { guest: guestOf(row.id), thread: row.thread, expiresAt: row.expires_at }
         })
 
       /**

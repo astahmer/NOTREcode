@@ -139,8 +139,18 @@ const PairingAsk = Schema.Struct({
 
 const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
 
-/** What `invites.relayGuest` answers (D122): the guest a phone paired from that invitation speaks for, and its thread. */
-const decodeRelayGuest = Schema.decodeUnknownOption(Schema.Struct({ guest: Schema.String.check(Schema.isStartingWith('guest:')), thread: Schema.String }))
+/**
+ * What `invites.relayGuest` answers (D122): the guest a phone paired from that invitation speaks for, its thread, and
+ * when the invitation ends (the phone never outlives it).
+ */
+const decodeRelayGuest = Schema.decodeUnknownOption(
+  Schema.Struct({ guest: Schema.String.check(Schema.isStartingWith('guest:')), thread: Schema.String, expiresAt: Schema.Number }),
+)
+/**
+ * How long a guest phone lasts (D122): the same 7 days as a browser guest's session (web-auth's `sessionDays` default),
+ * so a phone is no stronger a guest than a browser. Mirrored, not imported: plugins do not import one another.
+ */
+const guestDeviceTtlSeconds = 7 * 24 * 60 * 60
 /** An invitation refusal, as the kernel hands it over: the failure itself or wrapped in `OperationFailed`. */
 const decodeRefusal = Schema.decodeUnknownOption(
   Schema.Union([
@@ -335,7 +345,10 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           return yield* mint(input, invited)
         })
 
-      const mint = (input: PairInput, invited: { readonly invite: string; readonly guest: string; readonly thread: string } | undefined) =>
+      const mint = (
+        input: PairInput,
+        invited: { readonly invite: string; readonly guest: string; readonly thread: string; readonly expiresAt: number } | undefined,
+      ) =>
         Effect.gen(function* () {
           if (options.url === undefined) return yield* notConfigured('url')
           const peer = input.peer === true
@@ -346,7 +359,12 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
           const ttlSeconds = input.ttlSeconds ?? options.pairingTtlSeconds ?? 600
           // Peer pairings are another installation joining the federation: their device row is this installation's own
           // key, so neither a lifetime nor an approval grant applies.
-          const deviceTtl = peer ? undefined : input.deviceTtlSeconds
+          // A guest phone ends like a browser guest; the caller may only shorten that (D122).
+          const deviceTtl = peer
+            ? undefined
+            : invited !== undefined
+              ? Math.min(input.deviceTtlSeconds ?? guestDeviceTtlSeconds, guestDeviceTtlSeconds)
+              : input.deviceTtlSeconds
           const approve = peer || invited !== undefined ? false : input.approve === true
           // Peer pairings hand federation channels to another installation; holding one on a code only the terminal shows
           // would strand it. A device that will act for a person is the case confirmation is for.
@@ -358,7 +376,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               deviceTtlMs: deviceTtl === undefined ? null : deviceTtl * 1_000,
               approve,
               confirm,
-              bind: invited === undefined ? undefined : { guest: invited.guest, invite: invited.invite },
+              bind: invited === undefined ? undefined : { guest: invited.guest, invite: invited.invite, expiresBy: invited.expiresAt },
             })
             .pipe(withCrypto)
 
@@ -427,7 +445,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               message: 'invites.relayGuest returned an unexpected answer',
               hint: 'Retry; if it keeps failing, run `notre doctor`.',
             })
-          return { invite: input.invite, guest: decoded.value.guest, thread: decoded.value.thread }
+          return { invite: input.invite, guest: decoded.value.guest, thread: decoded.value.thread, expiresAt: decoded.value.expiresAt }
         })
 
       const pairPeer = (input: { readonly link: string; readonly name?: string | undefined }) =>

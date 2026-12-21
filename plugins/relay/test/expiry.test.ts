@@ -63,6 +63,46 @@ describe('a paired device lifetime', () => {
     }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
   )
 
+  it.effect('a guest phone ends at the earlier of its own lifetime and its invitation, then must pair again (D122)', () =>
+    Effect.gen(function* () {
+      yield* migrate({ plugin: 'relay', migrations })
+      const store = makeDeviceStore(yield* SqlClient.SqlClient)
+      const now = yield* Clock.currentTimeMillis
+      const week = Duration.toMillis(Duration.days(7))
+      const pairGuest = (options: { readonly did: string; readonly invite: string; readonly expiresBy: number }) =>
+        Effect.gen(function* () {
+          const pairing = yield* store.createPairing({
+            expose: ['@guest'],
+            ttlMs: 600_000,
+            deviceTtlMs: week,
+            approve: false,
+            confirm: true,
+            bind: { guest: `guest:${options.invite}:1`, invite: options.invite, expiresBy: options.expiresBy },
+          })
+          const completed = yield* store.completePairing({ pairing: pairing.id, did: options.did, name: 'phone', sas: '0000-0000' })
+          if (completed === undefined) throw new Error('the pairing did not complete')
+          return { pairing, device: completed.device }
+        })
+
+      // The invitation ends in an hour: the phone ends with it, not a week later.
+      const soon = yield* pairGuest({ did: 'did:key:z6MkguestSoon', invite: 'inv_soon', expiresBy: now + 3_600_000 })
+      assert.strictEqual(soon.pairing.deviceExpiresAt, now + 3_600_000)
+      assert.strictEqual(soon.device.expiresAt, now + 3_600_000)
+      // An invitation that outlasts a browser guest's session leaves the phone that session's 7 days.
+      const later = yield* pairGuest({ did: 'did:key:z6MkguestLater', invite: 'inv_later', expiresBy: now + 2 * week })
+      assert.strictEqual(later.device.expiresAt, now + week)
+
+      yield* TestClock.adjust(Duration.hours(1))
+      const ended = yield* store.byDid('did:key:z6MkguestSoon')
+      if (ended === undefined) throw new Error('the device disappeared')
+      assert.strictEqual(deviceRefusal(ended, yield* Clock.currentTimeMillis), 'expired')
+      yield* TestClock.adjust(Duration.days(7))
+      const week7 = yield* store.byDid('did:key:z6MkguestLater')
+      if (week7 === undefined) throw new Error('the device disappeared')
+      assert.strictEqual(deviceRefusal(week7, yield* Clock.currentTimeMillis), 'expired')
+    }).pipe(Effect.provide(database), Effect.provide(relayCryptoLayer)),
+  )
+
   it.effect('sqlite keeps a lasting device and the list shows the expiry and the approval grant', () =>
     Effect.gen(function* () {
       const paired = yield* pairedDevice({ deviceTtlMs: null, approve: true })
