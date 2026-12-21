@@ -97,7 +97,8 @@ export const makeDeviceSignIns = (deps: DeviceSignInDeps) => {
           account: input.account.id,
           provider: input.provider,
           where: 'on the machine that serves this installation',
-          command: `notre accounts login ${input.account.id} --mode device`,
+          // The running server keeps the login: a one-shot `notre` refuses a device sign-in, so the line asks the server.
+          command: `notre accounts login ${input.account.id} --mode device --remote`,
         }).pipe(
           Effect.tap(receipt =>
             Effect.sync(() => {

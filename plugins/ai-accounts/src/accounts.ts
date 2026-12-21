@@ -170,6 +170,12 @@ export interface AccountsDeps {
   readonly http: Option.Option<HttpClient.HttpClient>
   /** The plugin's scope: refreshes that outlive a select's deadline finish in it and stop with the plugin. */
   readonly scope: Scope.Scope
+  /**
+   * The host lives for one call (`HostLifetime.submitOnly`, a one-shot `notre` command): work forked into `scope` stops
+   * when the call answers, so a device sign-in, whose CLI must outlive the answer, is refused here instead of printing a
+   * code for a login that is already gone.
+   */
+  readonly oneShot?: boolean
 }
 
 /** CLI reads running at once across accounts: each is a process start. */
@@ -1174,6 +1180,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
         return yield* new InvalidAccount({
           message: 'a device sign-in runs only on this machine, in the account’s own profile',
           hint: `Use mode: 'instructions' and run the command on worker ${account.host}.`,
+        })
+      if (deps.oneShot === true)
+        return yield* new InvalidAccount({
+          message: 'this notre process ends when it answers, and the device sign-in would stop with it before anyone enters the code',
+          hint: `Ask the running server instead: notre accounts login ${account.id} --mode device --remote (start one with notre serve).`,
         })
       if (pendingLogins.has(account.id))
         return yield* new InvalidAccount({

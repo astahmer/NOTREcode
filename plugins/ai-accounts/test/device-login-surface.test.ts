@@ -6,6 +6,7 @@ import { inboxList, type InboxItem } from '@notrecode/inbox/contracts'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { Duration, Effect, Exit, Option, Schedule } from 'effect'
 import { accountsAdd, accountsList, accountsLogin } from '../src/contracts.ts'
 import { deviceLoginNotificationKinds, deviceLoginWaitingKind } from '../src/device-login-notification.ts'
@@ -160,6 +161,25 @@ describe('a device sign-in asked for from another device', () => {
           assert.include(row?.body, login.device?.receipt ?? 'no receipt')
           const [view] = yield* kernel.invoke(accountsList, {})
           assert.strictEqual(view?.auth?.state, 'authenticated', 'the CLI status read after the login is what the card shows')
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'is refused in a one-shot process, whose exit would stop the CLI the code belongs to',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // `notre accounts login <id> --mode device` without `--remote` boots this process's own runtime, which ends
+          // when the call answers: the code it printed would point at a CLI that is already gone.
+          yield* withMode('hang')
+          const { kernel } = yield* kernelWithInbox.pipe(Effect.provideService(HostLifetime, { submitOnly: true }))
+          yield* kernel.invoke(accountsAdd, { id: 'codex-4', kind: 'codex' })
+          const refused = yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'codex-4', mode: 'device' }).pipe(remote(owner)))
+          assert.strictEqual(refused._tag, 'InvalidAccount')
+          assert.include(refused.hint, '--remote')
+          assert.lengthOf(yield* notices(kernel, owner), 0, 'no notice for a login that never ran')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     30_000,

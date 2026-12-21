@@ -120,7 +120,8 @@ notre accounts list                                         # both accounts, eac
 ```
 
 `notre accounts login` also takes `--mode interactive` to run the CLI in this terminal. From another device (a phone, a
-remote owner), `--mode device` runs a Codex or Copilot account's documented device flow on the serving machine instead:
+remote owner), `--mode device --remote` runs a Codex or Copilot account's documented device flow on the serving machine instead
+(a one-shot `notre` without `--remote` refuses it, since its exit would stop the CLI before anyone enters the code):
 the answer carries the page and the one-time code, the `ai-accounts` producer raises the blocking
 `accounts.device-login-waiting` notice in the caller's inbox (never with the code), a repeat by the same person reads
 the same login again, anyone else is refused while it waits, and the notice closes once the login ends. An account
