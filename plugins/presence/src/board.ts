@@ -96,9 +96,16 @@ export interface RowsAnswer {
 export class Reader<Named> {
   private readonly rights = new Map<string, { readonly answer: RowsAnswer; readonly at: number }>()
   private naming: { readonly key: string; readonly at: number; readonly named: Named } | undefined
+  /**
+   * How many membership or sharing changes this reader was told of. An answer asked before the latest one may have been
+   * decided on the rights it took away (the call was under way when the change came), so it answers the read that asked
+   * it and is not remembered: the next read asks again.
+   */
+  private changes = 0
 
   /** A membership or sharing change: every right is asked again, and every name with it. */
   forget() {
+    this.changes += 1
     this.rights.clear()
     this.naming = undefined
   }
@@ -112,9 +119,11 @@ export class Reader<Named> {
   rightOf<E, R>(thread: string, now: number, ask: Effect.Effect<RowsAnswer, E, R>) {
     const known = this.rights.get(thread)
     if (known !== undefined && now - known.at < readerTrustMillis) return Effect.succeed(known)
+    const asked = this.changes
     return Effect.map(ask, answer => {
-      if (this.rights.size >= rememberedThreads) this.rights.clear()
       const fresh = { answer, at: now }
+      if (asked !== this.changes) return fresh
+      if (this.rights.size >= rememberedThreads) this.rights.clear()
       this.rights.set(thread, fresh)
       return fresh
     })
@@ -124,8 +133,9 @@ export class Reader<Named> {
   namedFor<E, R>(key: string, now: number, name: Effect.Effect<Named, E, R>) {
     const known = this.naming
     if (known !== undefined && known.key === key && now - known.at < readerTrustMillis) return Effect.succeed({ named: known.named, at: known.at })
+    const asked = this.changes
     return Effect.map(name, named => {
-      this.naming = { key, at: now, named }
+      if (asked === this.changes) this.naming = { key, at: now, named }
       return { named, at: now }
     })
   }
