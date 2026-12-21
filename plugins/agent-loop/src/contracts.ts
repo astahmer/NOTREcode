@@ -237,11 +237,12 @@ export const agentRun = defineOperation({
      * again. Ignored when the call joins an active turn (like `runId`): that turn already resolved its own effort.
      */
     reasoningEffort: Schema.optionalKey(ReasoningEffort),
-    freshSession: Schema.optionalKey(Schema.Literal(true)).annotate({
+    /** A Boolean with its own flag, not `true`-only: a generated command read that as the confirm `--yes` sets (M72, D171). */
+    freshSession: Schema.optionalKey(Schema.Boolean).annotate({
       description:
         'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn instead of resuming the one the thread stored; the next run resumes the new one. The native loop ignores it. Ignored when the call joins an active turn.',
     }),
-    retry: Schema.optionalKey(Schema.Literal(true)).annotate({
+    retry: Schema.optionalKey(Schema.Boolean).annotate({
       description:
         'Run the last turn again when nothing is pending, instead of refusing with NothingToRun; an external CLI resumes its session with the latest input. A thread with no input is still refused.',
     }),

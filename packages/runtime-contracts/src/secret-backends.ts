@@ -1,6 +1,6 @@
 import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
@@ -98,8 +98,9 @@ export const secretsSet = defineOperation({
     value: RedactedString('The credential. The CLI reads it from a prompt or stdin, never a flag.'),
     alias: Schema.optionalKey(SecretAlias),
     for: Schema.optionalKey(SecretProvider),
+    /** `--replace`, its own flag: `--yes` once set it, so a terminal asked before storing any key (M72, D171). */
     replace: Schema.optionalKey(
-      Schema.Literal(true).annotate({ description: 'Overwrite an alias that is already stored. Omitted: SecretExists, with the --replace hint.' }),
+      PlainOptIn.annotate({ description: 'Overwrite an alias that is already stored. Omitted: SecretExists, with the --replace hint.' }),
     ),
   }),
   output: Schema.Struct({ alias: SecretAlias, reference: Schema.String, store: Schema.NonEmptyString, location: Schema.String }),

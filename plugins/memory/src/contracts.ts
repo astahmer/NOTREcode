@@ -330,7 +330,8 @@ export const memoryApply = defineOperation({
     items: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))).annotate({
       description: 'The item ids to apply; they win over all.',
     }),
-    all: Schema.optionalKey(Schema.Literal(true)).annotate({ description: 'Apply every pending item.' }),
+    /** A Boolean with its own flag, not `true`-only: a generated command read that as the confirm `--yes` sets (M72, D171). */
+    all: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Apply every pending item.' }),
   }),
   output: Schema.Struct({
     proposal: Proposal,

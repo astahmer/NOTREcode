@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel/operation'
+import { defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { minTtlSeconds, maxTtlSeconds } from './settings.ts'
 
@@ -246,8 +246,8 @@ export const dropSend = defineOperation({
     viewOnce: Schema.optionalKey(Schema.Boolean),
     /** The chat this drop belongs to, so the inbox badge counts it there; a participant target already carries its thread. */
     thread: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))),
-    /** An agent sending a `secret:ALIAS`: the explicit per-call opt-in, no default. */
-    approveSecret: Schema.optionalKey(Schema.Literal(true)),
+    /** An agent sending a `secret:ALIAS`: the explicit per-call opt-in, no default; its own flag, never set by `--yes`. */
+    approveSecret: Schema.optionalKey(PlainOptIn),
   }),
   output: Schema.Struct({ drop: Drop }),
   error: DropFailure,

@@ -1,5 +1,5 @@
 import { OperationDenied } from '@notrecode/kernel/errors'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 
 /** What the steward watches and what it may do: plain data, so it is exported, diffed and edited like any setting. */
@@ -171,7 +171,7 @@ export const prStewardMerge = defineOperation({
     'Merges the PR with gh, as a person’s explicit decision: requires `approved: true`, refuses any caller that is not a human (agents and automations never merge) and a PR that is not open. Runs only when the user asked.',
   input: Schema.Struct({
     ...Id.fields,
-    approved: Schema.Literal(true).annotate({ description: 'Required: the person merging confirms it.' }),
+    approved: ConfirmOptIn.annotate({ description: 'Required: the person merging confirms it.' }),
     method: Schema.optionalKey(Schema.Literals(['merge', 'squash', 'rebase'])).annotate({ description: 'Default merge.' }),
   }),
   output: StewardStatus,

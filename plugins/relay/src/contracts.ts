@@ -1,4 +1,4 @@
-import { defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { CarrierPath, DirectReach } from './carrier.ts'
 
@@ -209,7 +209,7 @@ export const devicesSelf = defineOperation({
   exposure: ['default'],
   description:
     'The paired device making this call: its name, exposure and last use. With `revoke: true` the device revokes itself (its token and key stop working and its sessions close); that part runs only when the user asked. Fails for a caller that is not a paired device.',
-  input: Schema.Struct({ revoke: Schema.optionalKey(Schema.Literal(true)) }),
+  input: Schema.Struct({ revoke: Schema.optionalKey(ConfirmOptIn) }),
   output: Device,
   error: RelayFailure,
 })
