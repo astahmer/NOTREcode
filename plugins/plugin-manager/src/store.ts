@@ -117,7 +117,8 @@ const contentDirectory = (integrity: string) => `content/${integrity.slice('sha2
  * The plugin file the plugin host loads for an installed plugin. It points at an immutable, content-addressed directory,
  * so an update is a new file content (a new hot-plugin version, with history and revert) and every module it imports has a
  * new URL. With an `isolation` grant (the plugin is not trusted) it holds no import at all: it tells the host to run the
- * entry in its own permission-limited process, so a grant change is a new version too.
+ * entry in its own permission-limited process, so a grant change is a new version too. A trusted shim hands through what
+ * the host reads beside the plugin (its check, the notification kinds it declares), since the host never sees the entry.
  */
 /** What a trusted plugin written in another language may do: everything a TypeScript one in-process could. */
 const trustedGrant: IsolationGrant = { read: [], write: ['/'], childProcess: true, net: true, secrets: [], operations: ['*'] }
@@ -158,6 +159,7 @@ import * as entry from '${target}'
 
 export default entry.default
 export const check = entry.check
+export const notificationKinds = entry.notificationKinds
 `
 }
 

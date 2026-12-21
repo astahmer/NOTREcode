@@ -1,6 +1,7 @@
+import type { PluginDeclarations } from '@notrecode/plugin-host'
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
-import { inAppChannel, NotificationInstallation, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { inAppChannel, NotificationInstallation, NotificationSeverity, type ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
+import { Effect, Layer, Option, Ref, Schema } from 'effect'
 import { type BuiltinPlugin, enabledBuiltinIds } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
 
@@ -57,6 +58,88 @@ export const declaringEntries = (options: { readonly catalog: ReadonlyArray<Buil
   return [...hosted, ...(options.distribution ?? []).filter(entry => !listed.has(entry.id))]
 }
 
+/** A plugin file's declaration, as far as the center relies on it: the kind `NotificationKinds.define` returned, and its owner. */
+const isDeclaredKind = (value: unknown): value is ProducedNotificationKind => {
+  if (typeof value !== 'object' || value === null || !('kind' in value) || !('owner' in value)) return false
+  const { kind, owner } = value
+  if (typeof kind !== 'object' || kind === null || typeof owner !== 'object' || owner === null) return false
+  return (
+    'id' in kind &&
+    typeof kind.id === 'string' &&
+    'title' in kind &&
+    typeof kind.title === 'string' &&
+    'version' in kind &&
+    Number.isInteger(kind.version) &&
+    'payload' in kind &&
+    Schema.isSchema(kind.payload) &&
+    'severity' in kind &&
+    Schema.is(NotificationSeverity)(kind.severity) &&
+    'producer' in kind &&
+    typeof kind.producer === 'string' &&
+    'definition' in kind &&
+    typeof kind.definition === 'object' &&
+    'id' in owner &&
+    typeof owner.id === 'string' &&
+    'kind' in owner &&
+    typeof owner.kind === 'string' &&
+    'installation' in owner &&
+    owner.installation === null
+  )
+}
+
+/**
+ * Checks the kinds one plugin file declares (M65). The file is a producer like a built-in entry, with less standing: its
+ * kinds are its own (published as `<plugin>`, ids under `<plugin>.`), and none takes an id a built-in declares. Anything
+ * else is refused here, so the file does not load, instead of reaching the inbox, whose setup refuses a conflicting
+ * registration by failing, which would serve the generation without the center.
+ */
+export const acceptPluginFileKinds = (request: {
+  readonly plugin: string
+  readonly value: unknown
+  readonly builtin: ReadonlyArray<ProducedNotificationKind>
+}): Effect.Effect<ReadonlyArray<ProducedNotificationKind>, { readonly reason: string }> => {
+  const refuse = (reason: string) => Effect.fail({ reason })
+  if (!Array.isArray(request.value)) return refuse('must be an array of { kind: NotificationKinds.define(…), owner }')
+  const taken = new Map(request.builtin.map(entry => [entry.kind.id, entry.kind.producer]))
+  const kept = new Map<string, ProducedNotificationKind>()
+  for (const entry of request.value as ReadonlyArray<unknown>) {
+    if (!isDeclaredKind(entry)) return refuse('each entry is { kind: NotificationKinds.define(…), owner: { id, kind, installation: null } }')
+    const { kind, owner } = entry
+    if (kind.producer !== request.plugin || owner.id !== request.plugin)
+      return refuse(
+        `${kind.id} names producer ${kind.producer} and owner ${owner.id}; a plugin file declares the kinds it publishes itself, as ${request.plugin}`,
+      )
+    if (!kind.id.startsWith(`${request.plugin}.`)) return refuse(`${kind.id} must start with "${request.plugin}.", the plugin's own id`)
+    const builtin = taken.get(kind.id)
+    if (builtin !== undefined) return refuse(`${kind.id} is already declared by the built-in ${builtin}`)
+    const key = `${kind.id}@${kind.version}`
+    const same = kept.get(key)
+    if (same !== undefined && same.kind.definition !== kind.definition) return refuse(`${key} is declared twice`)
+    kept.set(key, entry)
+  }
+  return Effect.succeed([...kept.values()])
+}
+
+/**
+ * The kinds the plugin files a generation serves declare, beside the built-in ones (M65): the plugin host hands each
+ * file's `notificationKinds` export to `accept` when it imports it, and the set of the files it is about to serve to
+ * `compose` before each generation, which the inbox and the router then read like any other kind. A file taken out (or
+ * switched off) is not in the next set, so its kinds go with it.
+ */
+export const makePluginFileKinds = (options: { readonly builtin: Effect.Effect<ReadonlyArray<ProducedNotificationKind>> }) =>
+  Effect.map(Ref.make<ReadonlyArray<ProducedNotificationKind>>([]), composed => {
+    const declarations: PluginDeclarations = {
+      export: 'notificationKinds',
+      accept: request => Effect.flatMap(options.builtin, builtin => acceptPluginFileKinds({ plugin: request.plugin, value: request.value, builtin })),
+      compose: declared =>
+        Ref.set(
+          composed,
+          declared.flatMap(each => each as ReadonlyArray<ProducedNotificationKind>),
+        ),
+    }
+    return { kinds: Ref.get(composed), declarations }
+  })
+
 /**
  * What the inbox and the router read about notifications from this runtime, against the configuration as it is now. A
  * people built-in the configuration leaves off (D95) declares no kind and observes no mention: its notification module
@@ -68,11 +151,17 @@ export const notificationInstallationLayer = (options: {
   readonly catalog: ReadonlyArray<BuiltinPlugin>
   /** The build's own entries before the host's changes (`declaringEntries`). */
   readonly distribution?: ReadonlyArray<BuiltinPlugin>
+  /** The kinds the plugin files of the generation being built declare (`makePluginFileKinds`), after the built-ins'. */
+  readonly pluginFiles?: Effect.Effect<ReadonlyArray<ProducedNotificationKind>>
 }) => {
   const enabled = Effect.map(options.currentConfig, config => enabledBuiltinIds({ builtins: options.catalog, config }))
   const entries = declaringEntries(options)
+  const builtin = Effect.flatMap(enabled, on =>
+    Effect.promise(() => installedNotificationKinds(entries.filter(entry => entry.people !== true || on.has(entry.id)))),
+  )
+  const pluginFiles = options.pluginFiles ?? Effect.succeed([])
   return Layer.succeed(NotificationInstallation, {
-    kinds: Effect.flatMap(enabled, on => Effect.promise(() => installedNotificationKinds(entries.filter(entry => entry.people !== true || on.has(entry.id))))),
+    kinds: Effect.zipWith(builtin, pluginFiles, (own, files) => [...own, ...files]),
     channels: Effect.map(options.currentConfig, installedChannels),
     mentionObservers: Effect.flatMap(enabled, on => Effect.promise(() => mentionWriters(on))),
   })

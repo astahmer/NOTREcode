@@ -66,4 +66,6 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/runtime-contracts/redacted-string', load: () => import('@notrecode/runtime-contracts/redacted-string') },
   { specifier: '@notrecode/runtime-contracts/secrets', load: () => import('@notrecode/runtime-contracts/secrets') },
   { specifier: '@notrecode/runtime-contracts/services', load: () => import('@notrecode/runtime-contracts/services') },
+  // A plugin file declares and publishes its notification kinds as a built-in does (M65): one `NotificationKinds`.
+  { specifier: '@notrecode/runtime-contracts/notifications', load: () => import('@notrecode/runtime-contracts/notifications') },
 ]
