@@ -6,12 +6,12 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Record } from 'effect'
+import { sha256Hex } from '@notrecode/transport/sha256'
+import { Effect, Record } from 'effect'
 import { Coerce } from '../lang/coerce.ts'
 import type { Program, Value } from '../lang/types.ts'
 import { parseProgram } from '../lang/parse.ts'
 import { Catalog } from './registry.ts'
-import { sha256Hex } from './sha256.ts'
 
 const { canonicalName } = Catalog
 const { isAction, isBinding, isComponent, isList, isOptions, isRecord, text } = Coerce
@@ -257,12 +257,12 @@ let lastProgram: Program | null = null
 
 export class CardState {
   /** The `cardKey` a program is stored under: its `Card({id})` when it names one, else the first 16 hex of its sha-256. */
-  static readonly key = async (source: string): Promise<string> => {
+  static readonly key = (source: string): Effect.Effect<string> => {
     const cardId = CardState.program(source).cardId
-    if (cardId !== null && cardId.trim() !== '') return `id:${cardId.trim().slice(0, 190)}`
+    if (cardId !== null && cardId.trim() !== '') return Effect.succeed(`id:${cardId.trim().slice(0, 190)}`)
+
     // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page over plain HTTP has no `crypto.subtle` and `sha256Hex` hashes in pure TypeScript to the same hex
-    const digest = await sha256Hex(source, globalThis.crypto?.subtle)
-    return `hash:${digest.slice(0, 16)}`
+    return Effect.map(sha256Hex(source, globalThis.crypto?.subtle), digest => `hash:${digest.slice(0, 16)}`)
   }
 
   /** The parsed program, parsed once per source: the view and every press evaluate the same program again. */

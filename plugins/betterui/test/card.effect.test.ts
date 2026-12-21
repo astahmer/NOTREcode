@@ -163,7 +163,7 @@ describe('the betterui card island', () => {
       assert.strictEqual(element.querySelector('[data-betterui-answered]')?.getAttribute('data-betterui-answered'), 'Canary')
       assert.isTrue(buttonNamed(element, 'Rolling').disabled, 'a locked card disables its options')
 
-      const cardKey = yield* Effect.promise(() => CardState.key(choice))
+      const cardKey = yield* CardState.key(choice)
       const stored = yield* kernel.invoke(betteruiStateGet, { threadId: 't1', cardKey })
       assert.deepStrictEqual({ locked: stored.locked, answered: stored.answered }, { locked: true, answered: ['Canary'] })
 

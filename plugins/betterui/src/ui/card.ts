@@ -114,11 +114,11 @@ class Configure extends Command.Service<Configure>()('betterui/CardConfigure', {
     Effect.gen(function* () {
       const params = yield* IslandParams
 
-      return () =>
-        Effect.promise(async () => {
-          const source = params['text'] ?? ''
-          return CardMessage.Configured({ source, threadId: params['threadId'] ?? '', cardKey: await CardState.key(source) })
-        })
+      return () => {
+        const source = params['text'] ?? ''
+
+        return Effect.map(CardState.key(source), cardKey => CardMessage.Configured({ source, threadId: params['threadId'] ?? '', cardKey }))
+      }
     }),
   )
 }

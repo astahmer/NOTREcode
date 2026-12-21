@@ -3534,6 +3534,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
