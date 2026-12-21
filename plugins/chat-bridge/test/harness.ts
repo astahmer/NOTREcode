@@ -201,7 +201,10 @@ export const session = <A, E>(
     const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
     if (options.sharing === true) {
       yield* fs.makeDirectory(home, { recursive: true })
-      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
+      // `owner`, the default caller, owns the installation as the person who set the bridge up does: with no
+      // organization only an installation owner may let Discord guests in (D126).
+      const config = { sharing: true, plugins: { builtin: { members: { config: { owners: ['owner'] } } } } }
+      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify(config)}\n`)
     }
     const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))

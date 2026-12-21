@@ -6,6 +6,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
 import { discordReplyProfile } from '@notrecode/agent-loop/settings'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { modelsList } from '@notrecode/models/contracts'
 import { RunStates, runsApprove, runsGet, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -1155,6 +1156,30 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }),
       })
 
+      /**
+       * Whether the caller may change `thread`'s Discord guests (D126 PROPOSED), the one rule the switch and
+       * `chatBridge.guests` share. Under an organization: whoever may share the thread (`mayShare`, the creator rule
+       * included). With none, the members guard lets every token holder through, so only the installation owner may,
+       * as invitations decide (`invites` `requireManage`): letting strangers in spends the owner's tokens. A guest never
+       * may, and an answer the members plugin cannot give is no.
+       */
+      const mayFlipGuests = (thread: string) =>
+        Effect.gen(function* () {
+          const caller = (yield* CurrentInvocation).participant
+          if (isGuestSubject(caller.id)) return false
+          const kernel = yield* handle.ready
+          const access = yield* kernel.invokeEncoded(ChatGuests.accessOperation, { thread }).pipe(
+            Effect.map(ChatGuests.accessOf),
+            Effect.orElseSucceed(() => undefined),
+          )
+          if (access === undefined) return false
+          if (access.enforced === true) return access.mayShare === true
+          return yield* kernel.invokeEncoded(ChatGuests.meOperation, {}).pipe(
+            Effect.map(ChatGuests.ownsInstallation),
+            Effect.orElseSucceed(() => false),
+          )
+        })
+
       const threadState = contribute(chatBridgeThread).impl({
         name: 'chat-bridge',
         run: input =>
@@ -1164,19 +1189,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const pause = (yield* pausesNow).find(each => ChatPauses.covers(each, binding)) ?? null
             const guests = (yield* store.guests(input.thread))?.rights ?? 'off'
             // The switch is the caller's only where `chatBridge.guests` would let them flip it: a person, sharing on
-            // (the members plugin answers access at all), and allowed to share this thread. Not `manage` among their
-            // rights: a member's role carries it through renaming, yet shares only threads they created, and would
-            // see a switch that always refuses. Anything else fails closed.
-            const caller = (yield* CurrentInvocation).participant
-            const kernel = yield* handle.ready
-            const access =
-              caller.kind === 'human'
-                ? yield* kernel.invokeEncoded(ChatGuests.accessOperation, { thread: input.thread }).pipe(
-                    Effect.map(ChatGuests.accessOf),
-                    Effect.orElseSucceed(() => undefined),
-                  )
-                : undefined
-            const guestsSwitch = access?.mayShare === true
+            // (the members plugin answers access at all), and `mayFlipGuests`. Not `manage` among their rights: a
+            // member's role carries it through renaming, yet shares only threads they created, and would see a switch
+            // that always refuses. Anything else fails closed.
+            const guestsSwitch = (yield* CurrentInvocation).participant.kind === 'human' && (yield* mayFlipGuests(input.thread))
 
             return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null, guests, guestsSwitch }
           }),
@@ -1272,17 +1288,21 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 hint: `Mirror it first with \`notre chat-bridge bind --thread ${input.thread}\`.`,
               })
             const kernel = yield* handle.ready
-            if (input.rights !== 'off') {
-              const confined = yield* kernel.operation(ChatGuests.shareOperation).pipe(
-                Effect.as(true),
-                Effect.orElseSucceed(() => false),
-              )
-              if (!confined)
-                return yield* new ChatBridgeRefused({
-                  message: `${where} guests need sharing on: nothing here would hold them to this one thread`,
-                  hint: 'Turn sharing on with `notre sharing start`, then let guests in again.',
-                })
-            }
+            const confined = yield* kernel.operation(ChatGuests.shareOperation).pipe(
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            )
+            if (!confined && input.rights !== 'off')
+              return yield* new ChatBridgeRefused({
+                message: `${where} guests need sharing on: nothing here would hold them to this one thread`,
+                hint: 'Turn sharing on with `notre sharing start`, then let guests in again.',
+              })
+            // With sharing off nobody can be admitted, so turning guests off stays open to whoever passed the guard.
+            if (confined && !(yield* mayFlipGuests(input.thread)))
+              return yield* new ChatBridgeRefused({
+                message: `only the owner of this installation, or under an organization whoever may share thread ${input.thread}, changes its ${where} guests`,
+                hint: 'Ask the installation owner, or the thread’s creator or an organization admin, to change it from the thread’s card.',
+              })
             const by = (yield* CurrentInvocation).participant.id
             yield* store.setGuests({ thread: input.thread, rights: input.rights, by, at: yield* Clock.currentTimeMillis })
             if (input.rights === 'comment') yield* demote(input.thread)

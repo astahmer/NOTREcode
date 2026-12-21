@@ -175,6 +175,30 @@ describe('Discord guests, the M50 follow-ups', () => {
   )
 
   it.live(
+    'with no organization, only the installation owner flips the guests switch: a sharee holding a token sees none and is refused (D126)',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          // lee reaches the server with her own token and was shared the thread; nobody made an organization yet, so the
+          // members guard lets every person through and only the owner rule below holds the switch.
+          yield* kernel.invokeEncoded('threads.share', { thread, with: 'lee', rights: ['read', 'queue'] })
+          assert.isFalse((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('lee'))).guestsSwitch, 'no switch for a sharee')
+          const flipped = yield* Effect.flip(kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' }).pipe(as('lee')))
+          assert.strictEqual(flipped._tag, 'ChatBridgeRefused')
+          assert.include(flipped.message, 'owner')
+          assert.strictEqual((yield* kernel.invoke(chatBridgeThread, { thread })).guests, 'off', 'nothing changed')
+          const off = yield* Effect.flip(kernel.invoke(chatBridgeGuests, { thread, rights: 'off' }).pipe(as('lee')))
+          assert.strictEqual(off._tag, 'ChatBridgeRefused', 'turning it off is the same switch')
+          // The installation owner (the configured participant, `local` and the server owner token) keeps it.
+          assert.isTrue((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('local'))).guestsSwitch)
+          assert.strictEqual((yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' }).pipe(as('local'))).rights, 'queue')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
     'with an organization, a viewer may not record a link verdict or draft a plan on the thread; a member may reach the bridge',
     () =>
       session({ sharing: true }, ({ kernel, chat }) =>
