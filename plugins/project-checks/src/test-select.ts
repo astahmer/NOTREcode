@@ -163,6 +163,7 @@ const ModuleRecord = Schema.Union([
     skeleton: Schema.String,
     called: Schema.Record(Schema.String, Schema.String),
     bindings: Schema.Record(Schema.String, Schema.String),
+    loads: Schema.Array(Schema.String),
   }),
   Schema.Struct({ blob: Schema.String, opaque: Schema.String }),
 ])

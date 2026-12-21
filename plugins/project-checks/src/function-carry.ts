@@ -4,10 +4,11 @@
  *
  * A module is cut three ways, comments and type-only statements removed first:
  *
- * - its **bindings**: every top-level statement that only declares names and runs nothing when the module loads (an
- *   import, a function or method-only class declaration, a `const` or `let` whose value is a literal, a function or an
- *   object or array of those). Each binding is hashed by its statement's text with its functions cut out, and keeps
- *   how many skeleton statements precede it (moving it across one changes what the module may read before it exists).
+ * - its **bindings**: every top-level statement that only declares names and runs none of this checkout's code when the
+ *   module loads (an import, a function or method-only class declaration, a `const` or `let` whose value is a literal,
+ *   a function, a name already bound, a Schema or a lazy Effect built by `effect`'s constructors, or an object or array
+ *   of those; see `pure`). Each binding is hashed by its statement's text with its functions cut out, and keeps how
+ *   many skeleton statements precede it (moving it across one changes what the module may read before it exists).
  * - its **skeleton**: every other top-level statement (what loading the module runs), in order, with its functions cut
  *   out, and the ordered list of modules it imports (a new import loads a module the recording never saw).
  * - its **functions**, each named by the statement that holds it and its path in the nesting tree under it (`@limit:0`,
@@ -54,6 +55,8 @@ interface Binding {
   readonly signature: string
   readonly reads: ReadonlyArray<string>
   readonly imports: string | undefined
+  /** The names it imports from this checkout and reads while the module loads (a Schema built from another module's). */
+  readonly loads: ReadonlyArray<string>
 }
 
 /** A module cut for comparison (see the top of this file). */
@@ -73,11 +76,16 @@ export interface EntityTable {
   readonly whole: boolean
 }
 
-/** What a test file observed of one module: its skeleton, the functions it called, and what each name it read resolved to. */
-export interface ModuleObservation {
+/**
+ * What a test file observed of one module: its skeleton, the functions it called, what each name it read resolved to,
+ * and the imported names loading it read (`loads`: one a cycle leaves unbound throws, so no binding may start reading a
+ * new one).
+ */
+interface ModuleObservation {
   readonly skeleton: string
   readonly called: Readonly<Record<string, string>>
   readonly bindings: Readonly<Record<string, string>>
+  readonly loads: ReadonlyArray<string>
 }
 
 /**
@@ -114,14 +122,68 @@ const typeOnly = (statement: Statement | Directive): boolean => {
   }
 }
 
-/** A value whose evaluation runs no code and reads no name: a literal, a function, or an object or array of those. */
-const inert = (expression: Expression | null): boolean => {
+/**
+ * The names a declaration's value may read while the module loads, and the imports it may call: every import and
+ * function declaration (both bound before any statement runs) and every binding an earlier statement declared, so
+ * reading one never throws; `trusted` maps the local names of `effect`'s `Schema` and `Effect` to which one they are.
+ */
+interface Scope {
+  readonly known: (name: string) => boolean
+  readonly trusted: ReadonlyMap<string, 'Schema' | 'Effect'>
+}
+
+/** The methods of a Schema or an Effect value that only build another value (`pipe` only with built arguments). */
+const building = new Set(['pipe', 'annotate', 'annotations'])
+
+/** A `Schema.x` or `Effect.x` reference (no `Effect.run*`: running an effect runs code), with the root it names. */
+const trustedMember = (expression: Expression, scope: Scope): 'Schema' | 'Effect' | undefined => {
+  if (expression.type !== 'MemberExpression' || expression.computed || expression.object.type !== 'Identifier') return undefined
+  const root = scope.trusted.get(expression.object.name)
+  return root === 'Effect' && expression.property.name.startsWith('run') ? undefined : root
+}
+
+/**
+ * Whether a call only builds a value: a `Schema` or `Effect` constructor (`Schema.Struct(…)`, `Effect.gen(…)`), the
+ * function `Effect.fn(…)` returns applied to its body, or `pipe`/`annotate` on such a value, with pure arguments.
+ * Trusted, not proven: `effect`'s constructors build descriptions and run none of the code handed to them, and the
+ * gate's typecheck keeps their arguments well typed.
+ */
+const buildingCall = (expression: Expression, scope: Scope): boolean => {
+  if (expression.type !== 'CallExpression') return false
+  if (!expression.arguments.every(argument => argument.type !== 'SpreadElement' && pure(argument, scope))) return false
+  const callee = expression.callee
+  if (trustedMember(callee, scope) !== undefined) return true
+  if (callee.type === 'CallExpression') {
+    const inner = callee.callee
+    return (
+      inner.type === 'MemberExpression' &&
+      !inner.computed &&
+      trustedMember(inner, scope) === 'Effect' &&
+      (inner.property.name === 'fn' || inner.property.name === 'fnUntraced') &&
+      buildingCall(callee, scope)
+    )
+  }
+  if (callee.type !== 'MemberExpression' || callee.computed || !building.has(callee.property.name) || !built(callee.object, scope)) return false
+  // `pipe` calls each argument with the value: only one that is itself a Schema or Effect value runs no checkout code.
+  return callee.property.name !== 'pipe' || expression.arguments.every(argument => argument.type !== 'SpreadElement' && built(argument, scope))
+}
+
+/** A Schema or Effect value: a trusted member (`Schema.String`) or what a building call returns. */
+const built = (expression: Expression, scope: Scope): boolean => trustedMember(expression, scope) !== undefined || buildingCall(expression, scope)
+
+/**
+ * A value whose evaluation runs none of this checkout's code and cannot throw: a literal, a function, a name `scope`
+ * knows is bound, a Schema or Effect value, or an object or array of those.
+ */
+const pure = (expression: Expression | null, scope: Scope): boolean => {
   if (expression === null) return true
   switch (expression.type) {
     case 'Literal':
     case 'ArrowFunctionExpression':
     case 'FunctionExpression':
       return true
+    case 'Identifier':
+      return scope.known(expression.name)
     case 'TemplateLiteral':
       return expression.expressions.length === 0
     case 'UnaryExpression':
@@ -130,15 +192,15 @@ const inert = (expression: Expression | null): boolean => {
     case 'TSSatisfiesExpression':
     case 'TSNonNullExpression':
     case 'TSTypeAssertion':
-      return inert(expression.expression)
+      return pure(expression.expression, scope)
     case 'ArrayExpression':
-      return expression.elements.every(element => element === null || (element.type !== 'SpreadElement' && inert(element)))
+      return expression.elements.every(element => element === null || (element.type !== 'SpreadElement' && pure(element, scope)))
     case 'ObjectExpression':
       return expression.properties.every(
-        property => property.type === 'Property' && !property.computed && !property.shorthand && property.kind === 'init' && inert(property.value),
+        property => property.type === 'Property' && !property.computed && property.kind === 'init' && pure(property.value, scope),
       )
     default:
-      return false
+      return built(expression, scope)
   }
 }
 
@@ -148,6 +210,7 @@ const inert = (expression: Expression | null): boolean => {
  */
 const declares = (
   statement: Statement | Directive,
+  scope: Scope,
 ): ReadonlyArray<readonly [string, { readonly source: string; readonly name: string } | undefined]> | undefined => {
   const declaration = statement.type === 'ExportNamedDeclaration' && statement.source === null ? statement.declaration : statement
   if (declaration === null) return undefined
@@ -180,7 +243,7 @@ const declares = (
         : undefined
     case 'VariableDeclaration':
       return (declaration.kind === 'const' || declaration.kind === 'let') &&
-        declaration.declarations.every(declarator => declarator.id.type === 'Identifier' && inert(declarator.init))
+        declaration.declarations.every(declarator => declarator.id.type === 'Identifier' && pure(declarator.init, scope))
         ? declaration.declarations.flatMap(declarator => (declarator.id.type === 'Identifier' ? [[declarator.id.name, undefined] as const] : []))
         : undefined
     default:
@@ -315,6 +378,24 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
   const sources: Array<string> = []
   const skeletonReads: Array<string> = []
   const readsIn = (start: number, end: number) => reads.filter(entry => entry.in === undefined && entry.at >= start && entry.at < end).map(entry => entry.name)
+  // Bound before any statement runs: every import and function declaration. `local` imports are the ones a cycle can
+  // leave unbound while this module loads, so a binding reading one at load records it (`loads`).
+  const hoisted = new Set<string>()
+  const localImports = new Set<string>()
+  const trusted = new Map<string, 'Schema' | 'Effect'>()
+  for (const statement of parsed.program.body) {
+    const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement
+    if (declaration?.type === 'FunctionDeclaration' && declaration.id !== null && declaration.body !== null) hoisted.add(declaration.id.name)
+    if (declaration?.type !== 'ImportDeclaration' || declaration.importKind === 'type') continue
+    for (const specifier of declaration.specifiers) {
+      if (specifier.type === 'ImportSpecifier' && specifier.importKind === 'type') continue
+      hoisted.add(specifier.local.name)
+      if (local(declaration.source.value)) localImports.add(specifier.local.name)
+      const imported = specifier.type === 'ImportSpecifier' ? moduleName(specifier.imported) : undefined
+      if (declaration.source.value === 'effect' && (imported === 'Schema' || imported === 'Effect')) trusted.set(specifier.local.name, imported)
+    }
+  }
+  const scope: Scope = { known: name => hoisted.has(name) || bindings.has(name), trusted }
   for (const statement of parsed.program.body) {
     if (typeOnly(statement)) continue
     if (
@@ -323,7 +404,7 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
     )
       sources.push(String(statement.source?.value))
     const inside = tops.filter(node => node.start >= statement.start && node.end <= statement.end)
-    const names = declares(statement)
+    const names = declares(statement, scope)
     if (names === undefined || names.length === 0) {
       walk(inside, `#${String(skeletonParts.length)}`, ':')
       skeletonParts.push(textOf(statement.start, statement.end, inside))
@@ -340,6 +421,7 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
         signature: `${place}:${from === undefined ? own : hash(`${from.source}\u0000${from.name}`)}`,
         reads: statementReads,
         imports: from?.name,
+        loads: statementReads.filter(read => localImports.has(read)),
       })
     if (statement.type === 'ExportNamedDeclaration') exported.push(...names.map(([name]) => name))
   }
@@ -385,6 +467,9 @@ const functionAt = (table: EntityTable, start: number, end: number): FunctionEnt
   return table.functions.find(entry => entry.start === start)
 }
 
+/** The imported names loading a module reads through its bindings, sorted. */
+const loadsOf = (table: EntityTable): ReadonlyArray<string> => [...new Set([...table.bindings.values()].flatMap(binding => binding.loads))].toSorted()
+
 /** What a name resolves to in a module: its binding's place and hash, or `free` when no top-level binding has it. */
 const resolved = (table: EntityTable, name: string) => table.bindings.get(name)?.signature ?? 'free'
 
@@ -397,7 +482,9 @@ const observe = (table: EntityTable, called: ReadonlyArray<string>, importedElse
   const own = new Map(table.functions.map(entry => [entry.path, entry.own]))
   const calledHashes: Record<string, string> = {}
   for (const path of called) calledHashes[path] = own.get(path) ?? ''
+  const loads = loadsOf(table)
   const pending = [
+    ...loads,
     ...table.skeletonReads,
     ...called.flatMap(path => table.functionReads.get(path) ?? []),
     ...table.exported.filter(name => importedElsewhere === 'all' || importedElsewhere.has(name)),
@@ -408,7 +495,7 @@ const observe = (table: EntityTable, called: ReadonlyArray<string>, importedElse
     bindings[name] = resolved(table, name)
     pending.push(...(table.bindings.get(name)?.reads ?? []))
   }
-  return { skeleton: table.skeleton, called: calledHashes, bindings }
+  return { skeleton: table.skeleton, called: calledHashes, bindings, loads }
 }
 
 /** The names a module's observation reads from other modules: its imports the run reached, and what it re-exports. */
@@ -473,7 +560,7 @@ const observationHolds = (observation: ModuleObservation, now: EntityTable | und
   const byPath = new Map(now.functions.map(entry => [entry.path, entry.own]))
   for (const [path, own] of Object.entries(observation.called)) if (byPath.get(path) !== own) return false
   for (const [name, signature] of Object.entries(observation.bindings)) if (resolved(now, name) !== signature) return false
-  return true
+  return loadsOf(now).every(name => observation.loads.includes(name))
 }
 
 /**

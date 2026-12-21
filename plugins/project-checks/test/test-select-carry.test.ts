@@ -206,4 +206,64 @@ describe('function-level carry', () => {
     expect(Object.keys(twoModules([])?.bindings ?? {})).toStrictEqual([])
     expect(Object.keys(twoModules(undefined)?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
   })
+
+  it('a Schema or a lazy Effect value declared at top level is a binding; a call that runs code when the module loads is not', () => {
+    const head = [
+      "import { Effect, Schema } from 'effect'",
+      "import { other } from './other.ts'",
+      "export const Item = Schema.Struct({ id: Schema.String, tags: Schema.Array(Schema.String) }).annotate({ title: 'item' })",
+      'export const Items = Schema.Array(Item)',
+      'export const decodeItem = Schema.decodeUnknownOption(Item)',
+      "export const load = Effect.fn('load')(function* () { return yield* Effect.succeed(other) })",
+      'export const Name = Schema.String.pipe(Schema.check(Schema.isMinLength(1)))',
+      'export const Pair = [Item, { name: Name }] as const',
+      '',
+    ].join('\n')
+    const table = FunctionCarry.entityTable('src/a.ts', head)
+    if (table === undefined) return expect.fail('fixture does not parse')
+    expect([...table.bindings.keys()].filter(name => /^[A-Z]|^(?:decodeItem|load)$/u.test(name))).toStrictEqual([
+      'Effect',
+      'Schema',
+      'Item',
+      'Items',
+      'decodeItem',
+      'load',
+      'Name',
+      'Pair',
+    ])
+    const edited = FunctionCarry.entityTable('src/a.ts', head.replace('tags: Schema.Array(Schema.String)', 'tags: Schema.Array(Schema.Number)'))
+    expect(FunctionCarry.observationHolds(FunctionCarry.observe(table, [], new Set()), edited)).toBe(true)
+    expect(FunctionCarry.observationHolds(FunctionCarry.observe(table, [], new Set(['Items'])), edited)).toBe(false)
+    // A binding that starts reading another module's export while this one loads selects: in an import cycle that
+    // export may not be bound yet. One the recording already read at load carries like any other.
+    const linked = `${head}export const Linked = Schema.Struct({ other })\n`
+    const linkedTable = FunctionCarry.entityTable('src/a.ts', linked)
+    if (linkedTable === undefined) return expect.fail('fixture does not parse')
+    expect(linkedTable.bindings.has('Linked')).toBe(true)
+    expect(FunctionCarry.observationHolds(FunctionCarry.observe(table, [], new Set()), linkedTable)).toBe(false)
+    const linkedEdit = FunctionCarry.entityTable('src/a.ts', linked.replace('Struct({ other })', 'Struct({ other, more: Item })'))
+    expect(FunctionCarry.observationHolds(FunctionCarry.observe(linkedTable, [], new Set()), linkedEdit)).toBe(true)
+    // Each of these runs code that is not a Schema or Effect constructor while the module loads, or reads a name that
+    // is not bound yet (or not bound by this module), so it stays part of the skeleton.
+    const runs: ReadonlyArray<readonly [string, string]> = [
+      ['parsed', "export const parsed = Schema.decodeUnknownSync(Item)({ id: 'a', tags: [] })"],
+      ['ran', 'export const ran = Effect.runSync(Effect.succeed(1))'],
+      ['called', 'export const called = Schema.Array(other())'],
+      ['early', 'export const early = Schema.Array(Later)\nexport const Later = Schema.String'],
+      ['free', 'export const free = Schema.instanceOf(Uint8Array)'],
+      ['piped', 'export const piped = Schema.String.pipe(other)'],
+      ['member', 'export const member = Schema.Array(other.schema)'],
+      ['spread', 'export const spread = Schema.Struct({ ...other })'],
+    ]
+    for (const [name, line] of runs) {
+      const ran = FunctionCarry.entityTable('src/a.ts', `${head}${line}\n`)
+      expect([name, ran?.bindings.has(name)]).toStrictEqual([name, false])
+      expect([name, ran?.skeleton === table.skeleton]).toStrictEqual([name, false])
+    }
+    const shadowed = FunctionCarry.entityTable(
+      'src/a.ts',
+      head.replace("import { Effect, Schema } from 'effect'", "import { Effect } from 'effect'\nimport { Schema } from './schema.ts'"),
+    )
+    expect(shadowed?.bindings.has('Item')).toBe(false)
+  })
 })
