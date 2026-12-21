@@ -656,6 +656,7 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
           cell('Expires', until(row.expiresAt, model.now), styles.muted),
           cell('Opened', age(row.lastOpenedAt, model.now), styles.muted),
           h.span.class(styles.action).children(
+            // Reset is the neutral bordered button beside the danger Revoke (M64): a ghost read as a lesser Revoke.
             row.kind === 'public-page' &&
               h.button
                 .attr('type', 'button')
@@ -663,9 +664,9 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
                 .attr('aria-label', `Reset the link of the ${labelOf(row)}`)
                 .attr('data-tip', 'A new link with the Public page expiry; the current one stops working')
                 .attr('disabled', model.busy ? '' : undefined)
-                .class(buttonClasses.ghost)
+                .class(buttonClasses.secondarySm)
                 .on('click', MultiplayerMessage.ResetPressed({ target: targetOf(row) }))
-                .children('Reset'),
+                .children('Reset link'),
             h.button
               .attr('type', 'button')
               .attr('data-exposure-revoke', `${row.kind}/${row.id}`)
