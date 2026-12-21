@@ -273,6 +273,7 @@ const encodeBase32 = (bytes: Uint8Array, length: number): string => {
 }
 
 const prefixOf = (id: string) => `guest:${id}`
+const decodeThreadTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
 const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
 const guestOf = (id: string) => `guest:${id}:1`
@@ -1361,6 +1362,23 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
+       * The invitation's thread title as its sharer reads it (D133): the sharer knows a thread by its title, not its id. Read
+       * as the sharer, since the caller is the waiting guest or the relay, who may not read it yet. Null when the thread is
+       * gone, unreadable, or threads is off; the row then names the id.
+       */
+      const sharerTitleOf = (row: StoredInvite) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('threads.get', { thread: row.thread })).pipe(
+          Effect.map(output => Option.getOrNull(Option.map(decodeThreadTitle(output), found => found.title))),
+          withInvocation({
+            participant: { id: row.created_by, kind: 'human' },
+            scope: { thread: row.thread },
+            correlationId: `invite-title:${row.id}`.slice(0, 200),
+          }),
+          Effect.provideService(CallerGrant, undefined),
+          Effect.orElseSucceed(() => null),
+        )
+
+      /**
        * D66: a browser waits on a named link, so its sharer hears of it where a web-auth sign-in request reaches its owner:
        * a blocking notification with Approve and Deny, the two words in the title. Best effort: the row also shows in Share.
        */
@@ -1373,9 +1391,11 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const who = row.name ?? 'A guest'
           const on = input.device === undefined || input.device === null ? '' : ` on ${input.device}`
           const decideBy = `Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`.`
-          const browserBody = `${who} opened your link${on} and waits to join thread ${row.thread}. Check they see ${input.matchCode}. ${decideBy} The request expires in ten minutes.`
+          const title = yield* sharerTitleOf(row)
+          const thread = title === null ? `thread ${row.thread}` : `“${title}”`
+          const browserBody = `${who} opened your link${on} and waits to join ${thread}. Check they see ${input.matchCode}. ${decideBy} The request expires in ten minutes.`
           // A phone paired through the relay waits until its invitation ends, so it gets no ten minutes (M53).
-          const phoneBody = `${who} paired a phone${on} from your invitation and waits to join thread ${row.thread}. Check the phone shows ${input.matchCode}. ${decideBy}`
+          const phoneBody = `${who} paired a phone${on} from your invitation and waits to join ${thread}. Check the phone shows ${input.matchCode}. ${decideBy}`
           const receipt = yield* asProducer(
             NotificationKinds.publish({
               kind: inviteJoinRequestKind,

@@ -421,6 +421,45 @@ describe('a phone waiting on an invitation raises one inbox row (VISION §6 item
       ),
     30_000,
   )
+
+  it.live(
+    'the row names the thread by its title, for a phone and for a browser, and by its id when the title cannot be read (D133)',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, pairPhone, invite, invited } = yield* installation
+          const phone = yield* pairPhone({ invite: invite.id, confirm: true }, 'Bea phone')
+          const phoneBody = (yield* raised(kernel, phone.deviceId))[0]?.body ?? ''
+          assert.include(phoneBody, 'waits to join “Fix login”', 'the phone’s row names the thread as its sharer sees it')
+          assert.notInclude(phoneBody, invited.id)
+
+          // A browser on the link: web-auth tells invitations as the guest, who may not read the thread yet.
+          const joined = (id: string, thread: string) =>
+            Effect.gen(function* () {
+              yield* kernel
+                .invokeEncoded('invites.joinRequested', {
+                  prefix: `guest:${invite.id}`,
+                  id,
+                  matchCode: 'amber-otter',
+                  expiresAt: Date.now() + 600_000,
+                  device: 'Safari on iPhone',
+                })
+                .pipe(withInvocation({ participant: { id: `guest:${invite.id}:1`, kind: 'human' }, scope: {}, correlationId: id }))
+              const listed = yield* kernel.invoke(inboxList, { view: 'needs-action' }).pipe(asRoot)
+              const body = listed.items.find(item => item.notification?.subject.id === id)?.body ?? ''
+              assert.include(body, `waits to join ${thread}`)
+              return body
+            })
+          yield* joined('browser-request', '“Fix login”')
+
+          // The thread can no longer be read: the row still says which one, by its id.
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`UPDATE invites SET thread = ${'gone-thread'} WHERE id = ${invite.id}`
+          yield* joined('browser-request-2', 'thread gone-thread')
+        }),
+      ),
+    30_000,
+  )
 })
 
 describe('a waiting phone decided outside invitations closes its row (D133)', () => {
