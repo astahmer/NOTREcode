@@ -18,13 +18,13 @@ import { ConfigFile } from './config-file.ts'
  * order, the first that answers wins:
  *
  * 1. the team profile in effect (`profiles use team`, `sharing start --team`): it switches every people built-in on, so
- *    the home shares whatever else it says, and the way back drops it (D186);
+ *    the home shares whatever else it says, and the way back drops it (D189);
  * 2. `sharing` in the installation file, which a person or a Share wrote;
  * 3. a server token for another human: someone else already signs in here (a deliberate config fact, read live, D184);
  * 4. the kept answer in `sharing-recognised.json`, for the database it was decided for;
  * 5. once: a row in a people table (an organization, a grant, an invitation, a share link or a comment), then, on a
  *    home whose database already exists (an older build ran it), a people built-in a config layer switches on, which
- *    shared the home before this build (D187). A boot keeps the answer.
+ *    shared the home before this build (D190). A boot keeps the answer.
  *
  * Otherwise the installation is solo.
  */

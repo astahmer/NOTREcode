@@ -311,7 +311,7 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
     Effect.map(actionOf(targetOf(file.path), file.sha256), action => ({ path: targetOf(file.path), entry: file.path, action })),
   )
   // The only file a restore removes: the target's kept sharing answer was decided for the database being replaced, so an
-  // archive without one (an older build's) leaves the restored rows to be recognised at the next start (D188).
+  // archive without one (an older build's) leaves the restored rows to be recognised at the next start (D191).
   const answer = path.join(home, recognised)
   const stale = !manifest.files.some(file => file.path === `home/${recognised}`) && (yield* exists(answer))
   const files = stale ? [...restored, { path: answer, entry: undefined, action: 'remove' as const }] : restored
