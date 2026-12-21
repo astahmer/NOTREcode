@@ -482,6 +482,10 @@ export const webPushPlugin = (options: WebPushOptions) =>
             // The route decides where a notification goes, exactly like the desktop tap: a row that names `push`
             // is pushed even when its category left it out of the in-app badge.
             if (!notify || item.participant.kind !== 'human' || !route.channels.includes('push')) return Effect.void
+            // Subscriptions are filed by participant id, made by people who live here: `alice` from another installation
+            // has none of her own, and the ones under `alice` are the local namesake's devices (PR #82 review). Her row
+            // pushes nothing rather than her title reaching someone else's phone; it stays in her inbox.
+            if (item.participant.installation !== null) return Effect.void
             return guestReads(item.participant.id, item.thread).pipe(
               Effect.flatMap(reads =>
                 reads

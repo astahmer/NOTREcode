@@ -14,7 +14,7 @@ import { Effect, Layer, Queue, Schema, type Scope } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { type AttentionKind, notificationsDeliver } from '../src/contracts.ts'
 import { routedDeliveryPolicy } from '../src/delivery-policy.ts'
-import { makeInboxPlugin, pushList, pushSubscribe, pushTest, webPushPlugin } from '../src/index.ts'
+import { makeInboxPlugin, notificationsSend, pushList, pushSubscribe, pushTest, webPushPlugin } from '../src/index.ts'
 import { WebPush, webPushCryptoLayer } from '../src/web-push/crypto.ts'
 import { alice, aliceRef, bob, bobRef, createThread, database, fixtureKinds, listInbox, send, startRun, takeUntil } from './harness.ts'
 import { makePushStub, subscriptionInput } from './push-stub.ts'
@@ -253,6 +253,30 @@ describe('the inbox’s own rows go through quiet hours and per-device rules (PR
         assert.isDefined(asked, 'the router decides an approval too')
         // The router's default breakthrough is `blocking`: an approval asked as blocking would interrupt quiet hours.
         assert.notStrictEqual(asked?.severity, 'blocking')
+      }),
+    ),
+  )
+
+  it.live('a row for alice from another installation never reaches the devices the local alice subscribed', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup
+        const phone = yield* fixture.subscribe('/push/phone', 'iPhone · Safari')
+        // Push subscriptions are filed by participant id, the local alice's: alice@B has none here, so her row pushes nothing.
+        yield* fixture.kernel
+          .invoke(notificationsSend, { participant: { ...aliceRef, installation: 'did:key:zInstallationB' }, title: 'for alice@B', body: 'hers' })
+          .pipe(withInvocation(bob))
+        const federated = yield* fixture.deliveredFor('notification')
+        assert.strictEqual(federated.item.participant.installation, 'did:key:zInstallationB')
+        yield* fixture.kernel.invoke(notificationsSend, { participant: aliceRef, title: 'for the local alice', body: 'hers' }).pipe(withInvocation(bob))
+        yield* fixture.deliveredFor('notification')
+        yield* awaitDelivered(fixture, phone.id)
+
+        assert.deepStrictEqual(yield* pushedPaths(fixture, 1), ['/push/phone'], 'one push: the local alice’s own row')
+        assert.deepStrictEqual(
+          fixture.stub.received.filter(entry => entry.payload?.category !== 'test').map(entry => entry.payload?.title),
+          ['for the local alice'],
+        )
       }),
     ),
   )
