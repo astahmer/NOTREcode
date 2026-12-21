@@ -112,6 +112,13 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  // A member's own address, the one part of inbox.email they write (`notre inbox email set-address`).
+  {
+    _tag: 'Tool',
+    operation: 'inbox.email.setAddress',
+    render: { _tag: 'Text', lines: ['your address: {address|default:none, you get no mail}'] },
+  },
+
   { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
 
   {

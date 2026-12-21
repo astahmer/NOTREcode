@@ -275,11 +275,21 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
        * The device row a setting may write. A local caller may write the account row and any of its own device rows; a
        * transport caller (a paired device, an MCP session, another person's browser) may only narrow its own device: its
        * installation, or one of the push subscriptions it made itself (`push.list` answers only the caller's own).
+       *
+       * One exception, `optInChannel`: a rule for a channel nobody gets until they ask (email) may land on the account row
+       * too. A remote member has no machine of their own here, so the account row is the only place their "mail me" can
+       * live (M51), and it is keyed by the caller's own principal: it never reaches another person's rows, and turning it
+       * on only sends to the address that member set for themselves.
        */
-      const writableDevice = (invocation: Invocation, device: string | undefined): Effect.Effect<string | null, NotificationSettingDenied, Kernel> =>
+      const writableDevice = (
+        invocation: Invocation,
+        device: string | undefined,
+        optInChannel = false,
+      ): Effect.Effect<string | null, NotificationSettingDenied, Kernel> =>
         Effect.gen(function* () {
           const grant = yield* CallerGrant
           if (grant === undefined) return device ?? null
+          if (device === undefined && optInChannel) return null
           if (device !== undefined && device === invocation.participant.installation) return device
           if (device !== undefined && (yield* pushDevices).some(entry => entry.id === device)) return device
           return yield* Effect.fail(
@@ -490,7 +500,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                 'Mute the kind or the subject instead: the row stays readable and the interruptions stop.',
               ),
             )
-          const device = yield* writableDevice(invocation, input.device)
+          const device = yield* writableDevice(invocation, input.device, optIn.has(input.channel))
           yield* store.saveRule({
             principal,
             rule: { kind: input.kind, subject: input.subject ?? null, channel: input.channel, decision: input.decision, device },

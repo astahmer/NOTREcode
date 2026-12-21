@@ -3,7 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { NotificationKinds, notifyPublish, notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
@@ -14,7 +15,7 @@ import { routedDeliveryPolicy } from '../src/delivery-policy.ts'
 import { drainObserversOnClose } from '../src/drain-observers.ts'
 import { EmailText, emailPlugin } from '../src/email/plugin.ts'
 import { nodeSmtpConnect } from '../src/email/node.ts'
-import { emailStatus, emailTest } from '../src/email/contracts.ts'
+import { emailSetAddress, emailStatus, emailTest } from '../src/email/contracts.ts'
 import { Smtp } from '../src/email/smtp.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, createThread, database } from './harness.ts'
@@ -95,6 +96,43 @@ const fakeRouter = (state: {
     ]),
   })
 
+/** `config.set` as the config plugin serves it, by id, recorded: what a member's own address write asked it for. */
+const configSetStub = defineOperation({
+  id: 'config.set',
+  kind: 'mutation',
+  input: Schema.Struct({ key: Schema.String, value: Schema.Json }),
+  output: Schema.Struct({}),
+})
+const configUnsetStub = defineOperation({ id: 'config.unset', kind: 'mutation', input: Schema.Struct({ key: Schema.String }), output: Schema.Struct({}) })
+
+/** The writes `config.set`/`config.unset` received, with who the history would name and whether a grant still applied. */
+const configWrites = (writes: Array<{ readonly op: string; readonly key: string; readonly value?: unknown; readonly by: string; readonly granted: boolean }>) =>
+  definePlugin({
+    id: 'config-stub',
+    version: '0',
+    operations: [configSetStub, configUnsetStub],
+    setup: Effect.succeed([
+      contribute(configSetStub).impl({
+        name: 'stub',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            writes.push({ op: 'set', ...input, by: (yield* CurrentInvocation).participant.id, granted: (yield* CallerGrant) !== undefined })
+            return {}
+          }),
+      }),
+      contribute(configUnsetStub).impl({
+        name: 'stub',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            writes.push({ op: 'unset', ...input, by: (yield* CurrentInvocation).participant.id, granted: (yield* CallerGrant) !== undefined })
+            return {}
+          }),
+      }),
+    ]),
+  })
+
 const setup = (input: {
   readonly mode: 'each' | 'digest'
   readonly email: 'deliver' | 'quiet' | 'off'
@@ -111,6 +149,7 @@ const setup = (input: {
     }
     /** Who may not read which thread: the membership check the real installation runs on `threads.get`. */
     const hidden = { from: new Map<string, ReadonlySet<string>>() }
+    const writes: Parameters<typeof configWrites>[0] = []
     const threadAccess = definePlugin({
       id: 'fixture-thread-access',
       version: '1',
@@ -131,6 +170,7 @@ const setup = (input: {
       runsPlugin(),
       makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], deliveryPolicy: routedDeliveryPolicy }),
       fakeRouter(router),
+      configWrites(writes),
       // As the built-in entry loads it: a closing runtime lets a running tap finish before storage closes.
       drainObserversOnClose(
         emailPlugin({
@@ -151,7 +191,7 @@ const setup = (input: {
       Effect.flatMap(kernel.invoke(notifyPublish, event).pipe(withInvocation(alice)), outcome =>
         Effect.sync(() => assert.strictEqual(outcome._tag, 'Accepted')),
       )
-    return { kernel, relay, router, publish, hidden }
+    return { kernel, relay, router, publish, hidden, writes }
   })
 
 describe('email delivery (VISION §6.5)', () => {
@@ -360,6 +400,40 @@ describe('email delivery follow-ups (M51)', () => {
 
         const nobody = yield* Effect.flip(fixture.kernel.invoke(emailTest, {}).pipe(withInvocation({ ...alice, participant: { id: 'carol', kind: 'human' } })))
         assert.strictEqual(nobody._tag, 'EmailAddressMissing')
+      }),
+    ),
+  )
+})
+
+describe('a member’s own address (M51)', () => {
+  it.live('a remote member saves and clears their own address, and only theirs', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'off' })
+        const josselin = { ...alice, participant: { id: 'josselin', kind: 'human' as const } }
+        const asMember = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(withInvocation(josselin), Effect.provideService(CallerGrant, new Set([emailSetAddress.id, emailStatus.id])))
+        const saved = yield* asMember(fixture.kernel.invoke(emailSetAddress, { address: 'josselin@home.test' }))
+        assert.deepStrictEqual(saved, { address: 'josselin@home.test' })
+        const cleared = yield* asMember(fixture.kernel.invoke(emailSetAddress, { address: null }))
+        assert.deepStrictEqual(cleared, { address: null })
+        assert.deepStrictEqual(fixture.writes, [
+          { op: 'set', key: 'inbox.email.recipients.josselin', value: 'josselin@home.test', by: 'josselin', granted: false },
+          { op: 'unset', key: 'inbox.email.recipients.josselin', by: 'josselin', granted: false },
+        ])
+
+        // As a transport calls it: the input decoded against the operation's Schema before the implementation runs.
+        const header = yield* asMember(fixture.kernel.invokeEncoded(emailSetAddress.id, { address: 'a@b.test>\r\nRCPT TO:<c@d.test' })).pipe(Effect.flip)
+        assert.strictEqual(header._tag, 'InvalidInput', 'an address that could close the envelope never reaches the file')
+        const dotted = yield* fixture.kernel
+          .invoke(emailSetAddress, { address: 'x@home.test' })
+          .pipe(
+            withInvocation({ ...alice, participant: { id: 'smtp.host', kind: 'human' } }),
+            Effect.provideService(CallerGrant, new Set([emailSetAddress.id])),
+            Effect.flip,
+          )
+        assert.strictEqual(dotted._tag, 'EmailAddressRefused', 'an id with a dot would name another key')
+        assert.lengthOf(fixture.writes, 2)
       }),
     ),
   )

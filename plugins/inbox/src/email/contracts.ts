@@ -77,4 +77,33 @@ export const emailStatus = defineOperation({
   exposure: ['default'],
 })
 
-export const emailOperations = [emailTest, emailStatus] as const
+/** A participant id `config.set` could not name as one row of `inbox.email.recipients`, or a write the store refused. */
+export class EmailAddressRefused extends Schema.TaggedError<EmailAddressRefused>()('EmailAddressRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** An address as the SMTP envelope carries it: nothing that could close its angle brackets or start another line. */
+const OwnAddress = Schema.String.check(
+  Schema.isMaxLength(254),
+  Schema.isPattern(/^[^\s<>@,;"]+@[^\s<>@,;"]+$/u, { message: 'an email address such as you@example.com, with no spaces or angle brackets' }),
+)
+
+export const emailSetAddress = defineOperation({
+  id: 'inbox.email.setAddress',
+  kind: 'mutation',
+  description:
+    'Save the calling person’s own email address in inbox.email.recipients, or clear it with null. Writes only the caller’s own row, never another person’s and never the relay settings. Runs only when the user asked to change their address.',
+  input: Schema.Struct({
+    address: Schema.NullOr(OwnAddress).annotate({ description: 'Your address, or null to stop getting mail.' }),
+  }),
+  output: Schema.Struct({ address: Schema.NullOr(Schema.String) }),
+  error: EmailAddressRefused,
+  /**
+   * A remote member has no other way to give their address: `config.set` is the owner's (admin). Safe for any caller,
+   * since the row it writes is keyed by the caller's own participant id.
+   */
+  exposure: ['default'],
+})
+
+export const emailOperations = [emailTest, emailStatus, emailSetAddress] as const

@@ -508,6 +508,44 @@ describe('notification preferences', () => {
       }),
     ),
   )
+
+  it.effect('lets a remote member turn email on for themselves, and nothing else on the account row (M51)', () =>
+    scenario({ channels: [...installationChannels, 'email'] }, ({ kernel, route }) =>
+      Effect.gen(function* () {
+        const member = human('josselin')
+        const grant = new Set([notificationsSetPreference.id, notificationsSetQuietHours.id, notificationsMute.id])
+        const asMember = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInvocation(member), Effect.provideService(CallerGrant, grant))
+        const on = yield* asMember(kernel.invoke(notificationsSetPreference, { kind: 'runs.failed', channel: 'email', decision: 'enabled' }))
+        assert.deepStrictEqual(
+          on.rules.map(rule => [rule.kind, rule.channel, rule.decision, rule.device]),
+          [['runs.failed', 'email', 'enabled', null]],
+          'the account row, scoped to the member who wrote it',
+        )
+        const mailed = yield* route({ request: request({ audience: { _tag: 'Participant', participant: 'josselin' }, channels: ['in-app', 'email'] }) })
+        assert.deepStrictEqual(
+          channelsOf(mailed)
+            .filter(each => each.decision === 'deliver')
+            .map(each => each.channel),
+          ['in-app', 'email'],
+        )
+        const others = yield* route({ request: request({ channels: ['in-app', 'email'] }) })
+        assert.deepStrictEqual(
+          channelsOf(others)
+            .filter(each => each.decision === 'deliver')
+            .map(each => each.channel),
+          ['in-app'],
+          "another person's row is untouched",
+        )
+
+        const desktop = yield* asMember(kernel.invoke(notificationsSetPreference, { kind: '*', channel: 'desktop', decision: 'muted' })).pipe(Effect.flip)
+        assert.strictEqual(desktop._tag, 'NotificationSettingDenied', 'only the opt-in channel opens the account row')
+        const every = yield* asMember(kernel.invoke(notificationsSetPreference, { kind: '*', channel: '*', decision: 'enabled' })).pipe(Effect.flip)
+        assert.strictEqual(every._tag, 'NotificationSettingDenied')
+        const quiet = yield* asMember(kernel.invoke(notificationsSetQuietHours, { quiet: null })).pipe(Effect.flip)
+        assert.strictEqual(quiet._tag, 'NotificationSettingDenied')
+      }),
+    ),
+  )
 })
 
 /** `notifications.send` as the inbox serves it, recorded: what the test notice asked the real delivery path for. */

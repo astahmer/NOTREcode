@@ -6,11 +6,11 @@ import { NotificationRoutes, notifyPublish, type RouteOutcome } from '@notrecode
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Effect, Result, type Redacted, Semaphore } from 'effect'
+import { Cause, Clock, Effect, Option, Result, type Redacted, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
 import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity } from './smtp.ts'
-import { EmailAddressMissing, emailOperations, emailStatus, EmailStorageFailure, emailTest } from './contracts.ts'
+import { EmailAddressMissing, EmailAddressRefused, emailOperations, emailSetAddress, emailStatus, EmailStorageFailure, emailTest } from './contracts.ts'
 
 /** The channel id the router decides and Settings › Notification rules draws a column for. */
 export const emailChannel = 'email'
@@ -294,6 +294,41 @@ export const emailPlugin = (options: EmailOptions) =>
                 reason,
                 routed: decision === undefined ? null : { decision: decision.decision, reason: decision.reason },
               }
+            }),
+        }),
+        /**
+         * The caller's own address (M51), the one piece of `inbox.email` a member writes: `config.set` is the owner's,
+         * so this writes one row of `recipients`, keyed by the caller's participant id, through the config plugin by id
+         * (the inbox imports no config package). The write runs as the caller, so the history names who made it, without
+         * the caller's grant: the grant decided this operation, and the row cannot be anyone else's.
+         */
+        contribute(emailSetAddress).impl({
+          name: 'config',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const participant = (yield* CurrentInvocation).participant.id
+              if (participant.includes('.') || participant.length === 0)
+                return yield* new EmailAddressRefused({
+                  message: `"${participant}" cannot be named as one row of inbox.email.recipients`,
+                  hint: 'Ask the owner to add your address under Settings › Notifications › Email.',
+                })
+              const kernel = yield* Kernel
+              const key = `inbox.email.recipients.${participant}`
+              const write =
+                input.address === null ? kernel.invokeEncoded('config.unset', { key }) : kernel.invokeEncoded('config.set', { key, value: input.address })
+              yield* write.pipe(
+                Effect.provideService(CallerGrant, undefined),
+                Effect.catchCause(cause =>
+                  Effect.fail(
+                    new EmailAddressRefused({
+                      message: `your address was not saved: ${Option.getOrElse(Option.fromNullishOr(Cause.pretty(cause).split('\n')[0]), () => 'the settings store refused it').slice(0, 300)}`,
+                      hint: 'Try again; if it keeps failing, ask the owner to check `notre config get inbox.email`.',
+                    }),
+                  ),
+                ),
+              )
+              return { address: input.address }
             }),
         }),
         /** The caller's own mail state: their address, the mode, and what the relay refused for good and why. */
