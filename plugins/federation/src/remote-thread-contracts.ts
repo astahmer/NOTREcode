@@ -29,8 +29,8 @@ export const peersThreadRead = defineOperation({
   id: 'peers.thread.read',
   kind: 'query',
   description:
-    'Reads a shared thread from the installation hosting it: its runs (runs.list, runs.get), its export (threads.export), who watches it there (presence.get) and its composer draft (drafts.get), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread (messages.send too for drafts.get: the draft is for co-editors).',
-  input: forward(['runs.list', 'runs.get', 'threads.export', 'presence.get', 'drafts.get']),
+    'Reads a shared thread from the installation hosting it: its runs (runs.list, runs.get), its export (threads.export), who watches it there (presence.get), its composer draft (drafts.get), the agents a co-editor may write to there (agents.list: who each is, never what it runs with) and their profiles (participants.resolve, of that installation’s own agents only), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread (messages.send too for drafts.get and for the whole agents.list: the draft and the agents to write to are for co-editors; a share that only reads is answered the agents it names).',
+  input: forward(['runs.list', 'runs.get', 'threads.export', 'presence.get', 'drafts.get', 'agents.list', 'participants.resolve']),
   output: Schema.Json,
   error: PeerError,
 })
@@ -39,8 +39,8 @@ export const peersThreadWatch = defineOperation({
   id: 'peers.thread.watch',
   kind: 'subscription',
   description:
-    'Streams a shared thread from the installation hosting it: the lifecycle and activity events of runs.watch and the live progress of agent.events, the live edits and carets of its composer draft (drafts.watch), and who watches it there (presence.changed), as JSON elements. Internal: a peer calls it, and its grant needs messages.watch on the thread (messages.send too for drafts.watch: the draft is for co-editors).',
-  input: forward(['runs.watch', 'agent.events', 'drafts.watch', 'presence.changed']),
+    'Streams a shared thread from the installation hosting it: the lifecycle and activity events of runs.watch and the live progress of agent.events, the live edits and carets of its composer draft (drafts.watch), who watches it there (presence.changed) and where one of that installation’s own agents works in it (presence.whereabouts), as JSON elements. Internal: a peer calls it, and its grant needs messages.watch on the thread (messages.send too for drafts.watch: the draft is for co-editors).',
+  input: forward(['runs.watch', 'agent.events', 'drafts.watch', 'presence.changed', 'presence.whereabouts']),
   output: Schema.Json,
   error: PeerError,
 })
@@ -49,7 +49,7 @@ export const peersThreadAct = defineOperation({
   id: 'peers.thread.act',
   kind: 'mutation',
   description:
-    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), opens, edits, adds a moved message to, moves a caret in or claims a send of its composer draft (drafts.open, drafts.update, drafts.append, drafts.cursor, drafts.claim), keeps or ends the peer’s presence lease on it (presence.watch, presence.leave) and marks the peer typing in its composer (presence.typing), as the peer participant, so the host’s own membership, budget and approval guards decide. The run or the draft must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
+    'Steers or interrupts a run of a shared thread on the installation hosting it (agent.steer, agent.interrupt), opens, edits, adds a moved message to, moves a caret in or claims a send of its composer draft (drafts.open, drafts.update, drafts.append, drafts.cursor, drafts.claim), keeps or ends the peer’s presence lease on it (presence.watch, presence.leave), marks the peer typing in its composer (presence.typing) and runs one of that installation’s own agents on the thread for a message written to it (agent.run, naming the agent only: the host picks the model and pays, and refuses an agent its roster does not offer, one turned off included), as the peer participant, so the host’s own membership, budget and approval guards decide. The run or the draft must belong to the named thread. Internal: a peer calls it, and its grant needs messages.send on the thread. Runs only when a peer participant asked.',
   input: forward([
     'agent.steer',
     'agent.interrupt',
@@ -61,6 +61,7 @@ export const peersThreadAct = defineOperation({
     'presence.watch',
     'presence.leave',
     'presence.typing',
+    'agent.run',
   ]),
   output: Schema.Json,
   error: PeerError,

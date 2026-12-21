@@ -136,3 +136,61 @@ describe('a sent message settles in place', () => {
     assert.strictEqual(sent[1]?.[0]?.key, sent[2]?.[0]?.key)
   })
 })
+
+/**
+ * Multiplayer M54: in a thread another installation hosts, every person of every other installation writes under a did,
+ * so "the next human message under a did" settled this page's bubble on a third installation's words. The press stamps
+ * its send with a correlation id of this page's own, which the host keeps on its copy; only that copy settles it.
+ */
+describe("a message sent in another installation's thread settles on its own copy", () => {
+  const thread = 'notre://did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/thread/t1'
+  const bobKey = { id: 'did:key:z6MkiL5PPcjh6S214Xq7n6aPtuwvT4hFbsvGyEZpkB8rWHyg', kind: 'human', installation: null } as const
+  const carolKey = { id: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH', kind: 'human', installation: null } as const
+  const posted = (seq: number, author: ThreadMessage['author'], text: string, correlationId: string): ThreadMessage => ({
+    id: `m${seq}`,
+    thread,
+    seq,
+    parts: [{ _tag: 'Text', text }],
+    author,
+    onBehalfOf: null,
+    correlationId,
+    at: base + seq * minute,
+  })
+  const peered = (draft: string): ThreadViewModel => {
+    const opened = openThread(ThreadViewPart.init().model, thread, 'Banner', undefined)
+    const known = send(opened, ThreadViewMessage.ReceivedContext({ me: 'bob', agentId: 'default', model: 'scripted/default', agents: {}, profiles: [] }))
+    return { ...send(known, arrived(posted(1, { id: 'josselin', kind: 'human', installation: null }, 'Retries?', 'c1'))), draft }
+  }
+  const pendingOf = (model: ThreadViewModel) =>
+    Recording.timeline(model).items.flatMap((item: Item) => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
+  const sentWith = (step: ReturnType<typeof ThreadViewPart.update>) => {
+    const command = step.commands.find(each => each.name === 'SendMessage')
+    return command === undefined || command._tag === 'Interrupt' ? undefined : (command.args as { readonly correlationId: string }).correlationId
+  }
+
+  it("stays Sending… under a third installation's message, and settles on the copy carrying its correlation id", () => {
+    const pressed = ThreadViewPart.update(peered('Ask the scout'), ThreadViewMessage.Submitted({}))
+    const correlationId = sentWith(pressed)
+    assert.isString(correlationId)
+    assert.notStrictEqual(correlationId, '', 'the press names its send')
+    const carols = send(pressed.model, arrived(posted(2, carolKey, 'Mine first', 'carol-web:7')))
+    assert.deepStrictEqual(pendingOf(carols), ['Retries?:false', 'Mine first:false', 'Ask the scout:true'])
+    const settled = send(carols, arrived(posted(3, bobKey, 'Ask the scout', correlationId ?? '')))
+    assert.deepStrictEqual(pendingOf(settled), ['Retries?:false', 'Mine first:false', 'Ask the scout:false'])
+  })
+
+  it('names each press apart, and a retry of a send that may have posted keeps its name', () => {
+    const first = ThreadViewPart.update(peered('One'), ThreadViewMessage.Submitted({}))
+    const failed = send(first.model, ThreadViewMessage.SendFailed({ message: 'offline', tag: 'Offline', posted: false, key: 'k1' }))
+    const retried = ThreadViewPart.update(failed, ThreadViewMessage.Submitted({}))
+    assert.strictEqual(sentWith(retried), sentWith(first), 'the same send, perhaps already posted, keeps the id its copy carries')
+    const landed = send(send(retried.model, arrived(posted(2, bobKey, 'One', sentWith(first) ?? ''))), ThreadViewMessage.StartedRun({ runId: 'run-1' }))
+    const next = ThreadViewPart.update({ ...landed, draft: 'Two', busy: false }, ThreadViewMessage.Submitted({}))
+    assert.notStrictEqual(sentWith(next), sentWith(first), 'the next send is another')
+  })
+
+  it("a send in this installation's own thread is stamped as before", () => {
+    const local = ThreadViewPart.update(idle({ draft: 'Fix the banner' }), ThreadViewMessage.Submitted({}))
+    assert.strictEqual(sentWith(local), '')
+  })
+})

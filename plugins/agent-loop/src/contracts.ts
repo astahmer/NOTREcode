@@ -343,6 +343,24 @@ export const agentsList = defineOperation({
     readModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'With includeModels: start each stale CLI profile once to read its catalog (process time, no tokens). Off by default.',
     }),
+    /**
+     * The thread a composer lists agents for (M54): a thread another installation hosts and shares with the caller to
+     * write in also lists that installation's agents, by identity, so a message can be written to one of them. This
+     * installation's own list ignores it.
+     */
+    thread: Schema.optionalKey(Schema.String).annotate({
+      description:
+        "The thread being written in: one another installation hosts and lets the caller write in also lists that installation's agents as `<handle>@<did>`, by who they are only. Ignored otherwise.",
+    }),
+    /**
+     * Agents of other installations to list as well, by identity (M54): a chip in a message names `scout@<did>` long
+     * after the composer listed it, so it reads that one agent back from its installation, through a thread that
+     * installation shares with the caller. Handles of this installation's own agents are ignored.
+     */
+    agents: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description:
+        "Identities (`<handle>@<did>`) of other installations' agents to list too, read from the installation that runs each one through a thread it shares with the caller; one nothing shares is left out.",
+    }),
   }),
   output: Schema.Array(AgentInfo),
 })

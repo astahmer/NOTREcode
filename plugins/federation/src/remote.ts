@@ -26,6 +26,7 @@ import type { KeyIdentity } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
 import type { Json, Redactor } from './redaction.ts'
 import type { FederationStore } from './store.ts'
+import { ResourceIds } from './resources.ts'
 import { Redirect, RequestWire, StreamLine } from './wire.ts'
 
 const maxMoveHops = 3
@@ -71,9 +72,27 @@ const decodeWatchEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesW
 /**
  * An agent (`agent:default`) signs as the did of the key created for it, so the host records that did. Reading the
  * thread back, this installation shows its own agents under their local ids again: an agent loop running here for a
- * remote thread recognises its own messages.
+ * remote thread recognises its own messages. The host's own agents write under their bare handle there, which here
+ * would name this installation's agent of the same handle: they read as their identity, `agent:<handle>@<host did>`
+ * (M54), so their face, name and follow are the host's agent's.
  */
 const localAuthors = Effect.fn('local authors')(function* (deps: FederationDeps, messages: ReadonlyArray<Message>): Effect.fn.Return<ReadonlyArray<Message>> {
+  const hosts = new Map<string, string | undefined>()
+  const hostOf = (thread: string) =>
+    Effect.gen(function* () {
+      if (!hosts.has(thread)) {
+        const known = yield* deps.store.hostRecord(thread).pipe(Effect.orElseSucceed(() => undefined))
+        hosts.set(thread, known?.record.installation ?? ResourceIds.ownerOf(thread))
+      }
+      return hosts.get(thread)
+    })
+  const identified = (message: Message) =>
+    Effect.gen(function* () {
+      const id = message.author.id
+      if (message.author.kind !== 'agent' || !id.startsWith('agent:') || id.includes('@')) return message
+      const host = yield* hostOf(message.thread)
+      return host === undefined ? message : { ...message, author: { ...message.author, id: `${id}@${host}` } }
+    })
   const names = new Map<string, string | undefined>()
   const localOf = (did: string) =>
     Effect.gen(function* () {
@@ -85,7 +104,9 @@ const localAuthors = Effect.fn('local authors')(function* (deps: FederationDeps,
       return name?.startsWith('participant:agent:') === true ? name.slice('participant:'.length) : did
     })
   return yield* Effect.forEach(messages, message =>
-    Effect.map(localOf(message.author.id), id => (id === message.author.id ? message : { ...message, author: { ...message.author, id } })),
+    message.author.id.startsWith('agent:')
+      ? identified(message)
+      : Effect.map(localOf(message.author.id), id => (id === message.author.id ? message : { ...message, author: { ...message.author, id } })),
   )
 })
 

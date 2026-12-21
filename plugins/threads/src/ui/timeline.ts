@@ -270,7 +270,29 @@ export interface TimelineInput {
     readonly after: number
     readonly text: string
     readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly dataUrl: string; readonly imageRef?: string }>
+    /**
+     * The thread is another installation's (M49): the copy comes back under the person's peer key, a did, never `me`, so
+     * the first human message under a did after `after` is it. The host's own people write under their plain ids.
+     */
+    readonly underPeerKey?: boolean
+    /**
+     * The correlation id the send was posted under, kept by the host on its copy: with it, that copy alone is the echo.
+     * Under a peer key every person of every other installation writes under a did too, so with three installations
+     * "the first did" could be someone else's words (M54). Absent or `''`: matched by author, as before.
+     */
+    readonly key?: string
   }
+}
+
+/** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
+export const echoesSend = (
+  message: { readonly author: { readonly id: string }; readonly correlationId: string },
+  me: string,
+  sending: { readonly underPeerKey?: boolean; readonly key?: string },
+): boolean => {
+  if (sending.key !== undefined && sending.key !== '') return message.correlationId === sending.key
+  const author = message.author.id
+  return me === '' || author === me || (sending.underPeerKey === true && author.startsWith('did:'))
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -464,7 +486,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (isHuman || MailTexts.parse(text) !== null) {
       const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
-      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && (input.me === '' || message.author.id === input.me)
+      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && echoesSend(message, input.me, sending)
       if (echo) echoed = true
       const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
