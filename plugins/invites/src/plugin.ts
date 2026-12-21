@@ -1710,7 +1710,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return { notified: failed.length < receipts.length }
         })
 
-      /** D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks. */
+      /**
+       * D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks, and
+       * again as `devices.confirm` lets the phone in (`confirming`, PR #82 review): a browser let in or a live in-person
+       * code holds the guest whichever door confirms the phone. A browser only waiting does not: the phone was there
+       * first, and that browser is refused at its own approval instead.
+       */
       const relayGuest = (input: typeof invitesRelayGuest.input.Type) =>
         Effect.gen(function* () {
           const row = yield* store.byId(input.id)
@@ -1733,7 +1738,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               'They are in already; to move them to a phone, revoke this invitation and invite them again.',
             )
           // One holder per guest id: a browser at the door would join as the same guest the phone binds to.
-          const waiting = (yield* guestRequests([prefixOf(row.id)])).filter(request => request.prefix === prefixOf(row.id))
+          const waiting = input.confirming === true ? [] : (yield* guestRequests([prefixOf(row.id)])).filter(request => request.prefix === prefixOf(row.id))
           if (waiting.length > 0)
             return yield* invalid(
               `a browser is waiting on invitation ${row.id} with the code ${waiting[0]?.matchCode ?? ''}`,

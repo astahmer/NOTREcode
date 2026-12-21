@@ -25,7 +25,7 @@ import { Deferred, Effect, FileSystem, Layer, Option, Path, Scope, Stream } from
 import { Socket } from 'effect/socket'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
-import { devicesList, devicesPair, devicesRevoke, relayServe } from '../src/contracts.ts'
+import { devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe } from '../src/contracts.ts'
 import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -392,6 +392,59 @@ describe('a relay device paired from an invitation (D122)', () => {
           assert.strictEqual(approve._tag === 'InviteFailure' ? approve.reason : approve._tag, 'invalid')
           assert.include(approve.message, 'in-person code')
           assert.include(approve.hint, `notre invites reset ${second.id} --yes`)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'one guest, one holder: confirming the phone itself (`devices.confirm`) lets it in no more than Approve does (PR #82 review)',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, invite, openInBrowser } = yield* installation
+          const pairingLink = (id: string) =>
+            Effect.map(kernel.invoke(devicesPair, { invite: id, confirm: true }).pipe(asRoot), pairing => {
+              const parsed = PairingLinks.parse(pairing.link)
+              if (Option.isNone(parsed)) throw new Error(`unparseable pairing link ${pairing.link}`)
+              return parsed.value
+            })
+          const person = (name: string) =>
+            Effect.map(
+              kernel
+                .invoke(invitesCreate, { thread: invited.id, role: 'commenter', target: 'person', name, origin: 'https://mates.tail1234.ts.net:7340' })
+                .pipe(asRoot),
+              created => created.invite,
+            )
+          const unconfirmed = (deviceId: string) =>
+            Effect.map(kernel.invoke(devicesList, {}).pipe(asRoot), ({ devices }) => devices.find(each => each.id === deviceId)?.confirmedAt ?? null)
+
+          // A browser let in after a pairing link was handed out: the phone that opens it later is refused here too.
+          const early = yield* pairingLink(invite.id)
+          const browser = yield* Effect.flip(openInBrowser)
+          if (browser._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${browser._tag}`)
+          yield* kernel.invoke(invitesApprove, { code: browser.matchCode }).pipe(asRoot)
+          const phone = yield* pairDevice({ link: early, name: 'Bea phone' })
+          const besideBrowser = yield* Effect.flip(kernel.invoke(devicesConfirm, { id: phone.deviceId, code: phone.sas }).pipe(asRoot))
+          assert.include(besideBrowser.message, 'from a browser')
+          assert.isNull(yield* unconfirmed(phone.deviceId), 'the phone still waits')
+          assert.strictEqual((yield* Effect.flip(clientOf(phone)))._tag, 'Unauthenticated', 'and reaches nothing')
+
+          // An in-person code still live: the phone waits it out, whichever door confirms it.
+          const cy = yield* person('Cy')
+          const cyLink = yield* pairingLink(cy.id)
+          yield* kernel.invoke(invitesCode, { id: cy.id }).pipe(asRoot)
+          const cyPhone = yield* pairDevice({ link: cyLink, name: 'Cy phone' })
+          const besideCode = yield* Effect.flip(kernel.invoke(devicesConfirm, { id: cyPhone.deviceId, code: cyPhone.sas }).pipe(asRoot))
+          assert.include(besideCode.message, 'in-person code')
+          assert.isNull(yield* unconfirmed(cyPhone.deviceId))
+
+          // A phone nothing else holds the guest beside is confirmed here as before, even with a browser at the door.
+          const dee = yield* person('Dee')
+          const deePhone = yield* pairDevice({ link: yield* pairingLink(dee.id), name: 'Dee phone' })
+          const confirmed = yield* kernel.invoke(devicesConfirm, { id: deePhone.deviceId, code: deePhone.sas }).pipe(asRoot)
+          assert.isNotNull(confirmed.confirmedAt)
+          assert.strictEqual((yield* clientOf(deePhone)).participant.id, `guest:${dee.id}:1`)
         }),
       ),
     20_000,

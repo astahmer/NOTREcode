@@ -420,8 +420,16 @@ export const invitesRelayGuest = defineOperation({
   id: 'invites.relayGuest',
   kind: 'query',
   description:
-    'In-process: the guest (`guest:<invite>:1`) and thread a phone paired through the relay from this invitation joins as, when the invitation ends (the phone ends then at the latest), and its label (the person’s name) for device lists. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough), or the installation owner while no organization exists; refuses an invitation for anyone, one no longer live, or one a browser already joined.',
-  input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)) }),
+    'In-process: the guest (`guest:<invite>:1`) and thread a phone paired through the relay from this invitation joins as, when the invitation ends (the phone ends then at the latest), and its label (the person’s name) for device lists. Needs the right to share the thread (`threads.share`; `manage` from renaming or archiving is not enough), or the installation owner while no organization exists; refuses an invitation for anyone, one no longer live, one a browser already joined or was let in on, one a browser waits on, or one whose in-person code is live. With `confirming` (a phone paired from it waits for its match code, `devices.confirm`), a browser waiting on the link does not stop it.',
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+    confirming: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          'A phone paired from this invitation waits for its match code: whether it may still be let in. One holder per guest id (PR #82 review): asked again when the phone is confirmed, so confirming it is no way round the check pairing made.',
+      }),
+    ),
+  }),
   output: Schema.Struct({ guest: Schema.String, thread: Schema.String, expiresAt: Schema.Number, label: Schema.String }),
   error: InviteFailure,
 })
