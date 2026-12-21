@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { threadsShare } from '@notrecode/members/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { webRedeem, webRequestStatus } from '@notrecode/web-auth'
+import { webGuestRequests, webRedeem, webRequestStatus } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
 import { invitesApprove, invitesCode, invitesDeny, invitesList, invitesPending, invitesPhoneLink } from '../src/index.ts'
 import { alice, as, createInvite, createThread, database, failureText, invitesKernel, open, origin, reasonOf, root, send } from './harness.ts'
@@ -72,6 +74,52 @@ describe('invites: a named person waits for the sharer', () => {
         'a guest manages nothing',
       )
       assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(root))).pending, 0, 'decided, so no longer waiting')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('two browsers showing the same two words decide nothing by those words: the refusal names each id (PR #82 review)', () =>
+    Effect.gen(function* () {
+      // Two words come from a short list, so two waiting browsers can show the same ones; this makes them collide.
+      const collide = definePlugin({
+        id: 'invites-test-collide',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(webGuestRequests).finalize({
+            name: 'same-words',
+            map: answer => Effect.succeed({ requests: answer.requests.map(request => ({ ...request, matchCode: 'amber-otter' })) }),
+          }),
+        ]),
+      })
+      const kernel = yield* invitesKernel({}, [collide])
+      const thread = yield* createThread(kernel, root, 'Review')
+      const ana = yield* createInvite(kernel, root, { thread: thread.id, name: 'Ana' })
+      const bob = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bob' })
+      const anas = yield* Effect.flip(open(kernel, ana.link))
+      const bobs = yield* Effect.flip(open(kernel, bob.link))
+      if (anas._tag !== 'GuestWaiting' || bobs._tag !== 'GuestWaiting') throw new Error('expected two browsers waiting')
+
+      const { pending } = yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        pending.map(row => row.matchCode),
+        ['amber-otter', 'amber-otter'],
+      )
+      for (const decide of [invitesApprove, invitesDeny]) {
+        const refused = failureText(yield* Effect.exit(kernel.invoke(decide, { code: 'amber-otter' }).pipe(withInvocation(root))))
+        assert.strictEqual(reasonOf(refused), 'invalid', refused)
+        for (const row of pending) assert.include(refused, row.id, 'the hint names the id that decides each one')
+      }
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: anas.requestId }))._tag, 'Pending', 'nobody was let in')
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: bobs.requestId }))._tag, 'Pending')
+
+      const anasRow = pending.find(row => row.invite === ana.invite.id)
+      if (anasRow === undefined) throw new Error('Ana waits')
+      const approved = yield* kernel.invoke(invitesApprove, { code: anasRow.id }).pipe(withInvocation(root))
+      assert.strictEqual(approved.invite, ana.invite.id)
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: anas.requestId }))._tag, 'Approved')
+      assert.strictEqual((yield* kernel.invoke(webRequestStatus, { requestId: bobs.requestId }))._tag, 'Pending', 'only the one named by id')
+      // One left with those words: they decide it again.
+      const denied = yield* kernel.invoke(invitesDeny, { code: 'amber-otter' }).pipe(withInvocation(root))
+      assert.strictEqual(denied.invite, bob.invite.id)
     }).pipe(Effect.provide(database)),
   )
 

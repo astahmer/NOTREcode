@@ -198,6 +198,32 @@ const relayCodeKey = (code: string) =>
 /** How Share names a phone that joins through the relay, beside a browser's own summary. */
 const relayLabel = (device: RelayDevice) => `${device.name} · relay`
 type GuestRequest = (typeof GuestRequests.Type.requests)[number]
+
+/** One request waiting for a decision that answers to a typed code or an id, with the thread whose sharers decide it. */
+type Waiting =
+  | {
+      readonly _tag: 'Phone'
+      readonly thread: string
+      readonly byId: boolean
+      readonly device: RelayDevice
+      readonly sas: string
+      readonly row: StoredInvite
+    }
+  | { readonly _tag: 'Ask'; readonly thread: string; readonly byId: boolean; readonly ask: RelayAsk }
+  | { readonly _tag: 'Browser'; readonly thread: string; readonly byId: boolean; readonly request: GuestRequest; readonly row: StoredInvite }
+
+/** The id one waiting request is decided by, as `notre invites pending <thread> --json` lists it. */
+const waitingId = (waiting: Waiting) => (waiting._tag === 'Phone' ? waiting.device.id : waiting._tag === 'Ask' ? waiting.ask.id : waiting.request.id)
+
+/**
+ * Two requests the caller may decide show the same words (PR #82 review): nothing is decided, since the first match
+ * could be someone other than the person whose screen was checked. The hint names the ids, which each name one request.
+ */
+const ambiguousCode = (code: string, waiting: ReadonlyArray<Waiting>) =>
+  invalid(
+    `${waiting.length} requests are waiting with ${code}, so it does not say which one to decide`,
+    `Decide from Share or the inbox, or by id: ${waiting.map(waitingId).join(', ')} (\`notre invites approve <id>\`; \`notre invites pending ${waiting[0]?.thread ?? '<thread>'} --json\` lists who each is).`,
+  )
 const GuestCode = Schema.Struct({ code: Schema.String, expiresAt: Schema.Int })
 const decodeGuestCode = Schema.decodeUnknownOption(GuestCode)
 const ResolutionError = Schema.Struct({ _tag: Schema.Literal('ResolutionError'), kind: Schema.String })
@@ -1411,24 +1437,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
       /**
-       * D122: the same decision for a phone paired through the relay, matched by its row id (Share's button) or its match
-       * code as typed. Approving confirms the device with the code it showed; denying revokes it, never leaving it waiting.
-       * `undefined` when no waiting phone matches, so the browsers on the links are tried next.
+       * D122: the same decision for a phone paired through the relay, found by {@link waitingFor}. Approving confirms the
+       * device with the code it showed; denying revokes it, never leaving it waiting.
        */
-      const decideRelay = (input: { readonly decision: 'approve' | 'deny'; readonly code: string; readonly rows: ReadonlyArray<StoredInvite> }) =>
+      const decideRelay = (input: { readonly decision: 'approve' | 'deny'; readonly device: RelayDevice; readonly sas: string; readonly row: StoredInvite }) =>
         Effect.gen(function* () {
-          const byId = new Map(input.rows.filter(row => row.target === 'person').map(row => [row.id, row] as const))
-          const typed = relayCodeKey(input.code)
-          const device = (yield* relayDevices([...byId.keys()]))
-            .filter(waitingOnRelay)
-            .find(each => each.id === input.code || (typed.length === 8 && each.sas !== null && relayCodeKey(each.sas) === typed))
-          const row = device?.invite === undefined || device.invite === null ? undefined : byId.get(device.invite)
-          if (device === undefined || row === undefined || device.sas === null) return undefined
-          yield* requireManage(row.thread).pipe(Effect.catch(() => notWaiting(input.code)))
+          const { device, row } = input
           const kernel = yield* Kernel
           yield* (
             input.decision === 'approve'
-              ? kernel.invokeEncoded('devices.confirm', { id: device.id, code: device.sas })
+              ? kernel.invokeEncoded('devices.confirm', { id: device.id, code: input.sas })
               : kernel.invokeEncoded('devices.revoke', { id: device.id, confirm: true })
           ).pipe(
             Effect.catch(error =>
@@ -1438,7 +1456,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           // The relay raised the sharer's inbox row under the device id (M53): Share's decision closes it as the inbox's does.
           yield* closeJoin(device.id, yield* now)
 
-          return { invite: row.id, thread: row.thread, matchCode: device.sas, decision: input.decision }
+          return { invite: row.id, thread: row.thread, matchCode: input.sas, decision: input.decision }
         })
 
       /**
@@ -1493,16 +1511,13 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
-       * M58: the same decision for a phone asking through the relay, matched by its request id (Share's button and the
-       * inbox's) or its two words as typed. Approving admits it as the one guest of a new invitation to that thread for the
-       * role it asked (as the sign-in page's request is, D92), then binds the phone to that guest; denying turns it down.
-       * `undefined` when no such phone waits, so the browsers on the links are tried next.
+       * M58: the same decision for a phone asking through the relay, found by {@link waitingFor}. Approving admits it as
+       * the one guest of a new invitation to that thread for the role it asked (as the sign-in page's request is, D92),
+       * then binds the phone to that guest; denying turns it down.
        */
-      const decideAsk = (input: { readonly decision: 'approve' | 'deny'; readonly code: string }) =>
+      const decideAsk = (input: { readonly decision: 'approve' | 'deny'; readonly code: string; readonly ask: RelayAsk }) =>
         Effect.gen(function* () {
-          const ask = (yield* relayAsks({})).find(each => each.id === input.code || each.code === input.code.toLowerCase())
-          if (ask === undefined) return undefined
-          yield* requireManage(ask.thread).pipe(Effect.catch(() => notWaiting(input.code)))
+          const ask = input.ask
           const kernel = yield* Kernel
           const at = yield* now
           const relayFailed = (error: unknown) =>
@@ -1661,31 +1676,71 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
-       * Approve or deny the browser waiting with these two words (or the notification's id). The same not-found answer for
-       * an unknown, expired or decided code and for a thread the caller cannot manage, so a code is never probed.
+       * Everything waiting that answers to `code`, the caller may decide: a relay phone on a named invitation (D122), a
+       * phone asking for a thread (M58), a browser on a named link (D65). An id (Share's and the inbox's buttons) names one
+       * request, so when one matches the typed words are not read. A request on a thread the caller may not share is
+       * dropped here, before anything is said about it, so a code is never probed through a refusal.
+       */
+      const waitingFor = (code: string, at: number) =>
+        Effect.gen(function* () {
+          const rows = yield* store.livePeople(at)
+          const byInvite = new Map(rows.map(row => [row.id, row] as const))
+          const typed = relayCodeKey(code)
+          const phones = (yield* relayDevices([...byInvite.keys()])).filter(waitingOnRelay).flatMap((device): ReadonlyArray<Waiting> => {
+            const row = device.invite === null || device.invite === undefined ? undefined : byInvite.get(device.invite)
+            const byId = device.id === code
+            if (row === undefined || device.sas === null || !(byId || (typed.length === 8 && relayCodeKey(device.sas) === typed))) return []
+            return [{ _tag: 'Phone', thread: row.thread, byId, device, sas: device.sas, row }]
+          })
+          const asks = (yield* relayAsks({}))
+            .filter(ask => ask.id === code || ask.code === code.toLowerCase())
+            .map((ask): Waiting => ({ _tag: 'Ask', thread: ask.thread, byId: ask.id === code, ask }))
+          const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
+          const browsers = (yield* guestRequests([...byPrefix.keys()])).flatMap((request): ReadonlyArray<Waiting> => {
+            const row = byPrefix.get(request.prefix)
+            const byId = request.id === code.toUpperCase()
+            if (row === undefined || !(byId || request.matchCode === code.toLowerCase())) return []
+            return [{ _tag: 'Browser', thread: row.thread, byId, request, row }]
+          })
+          const found = [...phones, ...asks, ...browsers]
+          const named = found.some(each => each.byId) ? found.filter(each => each.byId) : found
+          const mayDecide = new Map<string, boolean>()
+          for (const thread of new Set(named.map(each => each.thread)))
+            mayDecide.set(
+              thread,
+              yield* requireManage(thread).pipe(
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ),
+            )
+          return named.filter(each => mayDecide.get(each.thread) === true)
+        })
+
+      /**
+       * Approve or deny the browser or phone waiting with these two words (or the notification's id). The same not-found
+       * answer for an unknown, expired or decided code and for a thread the caller cannot manage, so a code is never
+       * probed. Two words come from a short list, so two requests the caller may decide can show the same ones: then
+       * nothing is decided and the refusal asks for the request's id (PR #82 review), never the first match, which could
+       * let in someone other than the person whose screen was checked.
        */
       const decide = (decision: 'approve' | 'deny') => (input: { readonly code: string }) =>
         Effect.gen(function* () {
           const at = yield* now
           const code = input.code.trim()
-          const rows = yield* store.livePeople(at)
-          const phone = yield* decideRelay({ decision, code, rows })
-          if (phone !== undefined) return phone
-          const asking = yield* decideAsk({ decision, code })
-          if (asking !== undefined) return asking
-          const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
-          const requests = yield* guestRequests([...byPrefix.keys()])
-          const match = requests.find(request => request.id === code.toUpperCase() || request.matchCode === code.toLowerCase())
-          const row = match === undefined ? undefined : byPrefix.get(match.prefix)
-          if (match === undefined || row === undefined) return yield* notWaiting(code)
-          yield* requireManage(row.thread).pipe(Effect.catch(() => notWaiting(code)))
+          const waiting = yield* waitingFor(code, at)
+          const only = waiting[0]
+          if (only === undefined) return yield* notWaiting(code)
+          if (waiting.length > 1) return yield* ambiguousCode(code, waiting)
+          if (only._tag === 'Phone') return yield* decideRelay({ decision, device: only.device, sas: only.sas, row: only.row })
+          if (only._tag === 'Ask') return yield* decideAsk({ decision, code, ask: only.ask })
+          const { request, row } = only
           const kernel = yield* Kernel
           yield* kernel
-            .invokeEncoded('web.guestDecide', { prefix: match.prefix, id: match.id, decision })
+            .invokeEncoded('web.guestDecide', { prefix: request.prefix, id: request.id, decision })
             .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(notWaiting(code)))))
-          yield* closeJoin(match.id, at)
+          yield* closeJoin(request.id, at)
 
-          return { invite: row.id, thread: row.thread, matchCode: match.matchCode, decision }
+          return { invite: row.id, thread: row.thread, matchCode: request.matchCode, decision }
         })
 
       /**
