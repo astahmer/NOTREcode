@@ -11,11 +11,13 @@ The chat bridge mirrors one NOTREcode thread into one Discord thread: the thread
 3. **Prompt from Discord**: as the Discord account that owns the bot (or anyone `chat-bridge.prompters` allows), your message in the thread starts a turn, and a top-level post in the channel opens a new thread and starts one; `/model`, `/effort` and `/profile` there pick what the next turns run on.
 4. **Several channels and servers**: `--channel <id> --guild <id>` on `bind` mirrors into any channel the bot can see; `notre chat-bridge move --thread <id> --channel <id> --confirm` moves a mirror and leaves a pointer in the old thread.
 5. **Stop mirroring**: `notre chat-bridge unbind --thread <id> --confirm --remote` stops both directions; the Discord thread keeps its history.
-6. **Check the connection**: `notre chat-bridge status --remote` says whether the bot is connected and, when not, the one repair (store the token, switch on the Message Content intent, invite the bot).
+6. **On Slack instead**: `notre config set chat-bridge.platform slack` with `chat-bridge.slackChannel` mirrors into Slack threads; Slack posts events to `/chat-bridge/events/slack`, signed with the app's signing secret. Guests there are `bridge:slack:<member id>`.
+7. **Check the connection**: `notre chat-bridge status --remote` says whether the bot is connected and, when not, the one repair (store the token, switch on the Message Content intent, invite the bot).
 
 ## Key settings
 
 1. `chat-bridge.discordGuild`, `chat-bridge.discordChannel`: the Discord server and the text channel mirrors open in.
 2. `chat-bridge.discordToken`: the bot token as a secret reference (default `secret:DISCORD_BOT_TOKEN`; store it with `notre secrets set DISCORD_BOT_TOKEN`).
 3. `chat-bridge.prompters`, `chat-bridge.promptChannels`: who may start turns from Discord (`owner` by default, `all`, or Discord user ids) and in which channels (`all` bound ones by default, or channel ids).
-4. `chat-bridge.enabled`: load the plugin at all (default off).
+4. `chat-bridge.platform`: `discord` (default) or `slack`; on Slack, `chat-bridge.slackChannel`, `chat-bridge.slackToken` (default `secret:SLACK_BOT_TOKEN`) and `chat-bridge.slackSigningSecret` (default `secret:SLACK_SIGNING_SECRET`).
+5. `chat-bridge.enabled`: load the plugin at all (default off).

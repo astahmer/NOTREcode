@@ -7,7 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schedule, Schema, Stream } from 'effect'
 import { ChatCatchUpInput, ChatGuestRights, ChatThreadState, chatBridgeCatchUp, chatBridgeGuests, chatBridgeThread } from '../contracts.ts'
-import { guestsSentence, guestsSwitch } from './guests-switch.ts'
+import { guestsSentence, guestsSwitch, ChatPlatform } from './guests-switch.ts'
 
 const Action = ChatCatchUpInput.fields.action
 export const Message = UiSchema.TaggedEnum({
@@ -132,13 +132,14 @@ export const ThreadCardNoDeps = Def.make({
     Failed: ($, value) => $.evolve({ busy: false, error: value.message }),
   },
   view: (h, model) => {
+    const platform = ChatPlatform.label(model.state?.platform)
     const pause = model.state?.pause
     if (pause != null)
       return h.div
         .class(styles.card)
         .attr('role', 'status')
         .attr('data-chat-bridge', 'paused')
-        .children(`⏸ Discord answers paused by ${pause.pausedBy}${pause.until === null ? '' : ` until ${new Date(pause.until).toLocaleString()}`}`)
+        .children(`⏸ ${platform} answers paused by ${pause.pausedBy}${pause.until === null ? '' : ` until ${new Date(pause.until).toLocaleString()}`}`)
     const offer = model.state?.offer
     const guests = model.state?.guests ?? 'off'
     // Multiplayer M45 (D116): guests are off by default. M50: who may share the thread gets the switch, in every state;
@@ -155,8 +156,8 @@ export const ThreadCardNoDeps = Def.make({
               h.span
                 .attr('role', 'status')
                 .class(guestsOn ? '' : styles.muted)
-                .children(guestsSentence(guests)),
-              switchable && guestsSwitch(h, { value: guests, onPick: rights => Message.PickGuests({ rights }) }),
+                .children(guestsSentence(guests, platform)),
+              switchable && guestsSwitch(h, { value: guests, platform, onPick: rights => Message.PickGuests({ rights }) }),
             )
     if (offer == null && model.error === '' && !guestsOn && !switchable) return h.span.attr('hidden', '')
     return h.div
@@ -166,7 +167,7 @@ export const ThreadCardNoDeps = Def.make({
         offer == null
           ? []
           : [
-              h.span.attr('role', 'status').children(`${offer.count} Discord ${offer.count === 1 ? 'message' : 'messages'} to catch up on`),
+              h.span.attr('role', 'status').children(`${offer.count} ${platform} ${offer.count === 1 ? 'message' : 'messages'} to catch up on`),
               h.div.class(styles.actions).children(
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: Message.Choose({ action: 'run' }) })
                   .attr('data-chat-action', 'run')

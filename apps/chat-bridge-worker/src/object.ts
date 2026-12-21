@@ -466,6 +466,7 @@ export class ChatBridgeObject {
                 guild: state.guild,
                 authorId: message.authorId,
                 authorName: message.authorName,
+                ...(message.authorAvatar === undefined ? {} : { authorAvatar: message.authorAvatar }),
                 text: message.text,
               },
             },

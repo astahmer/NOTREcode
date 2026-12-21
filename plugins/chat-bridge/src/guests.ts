@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
 import type { ChatGuestRights } from './contracts.ts'
 
 /**
@@ -64,6 +65,23 @@ export class ChatGuests {
     const trimmed = name.trim().slice(0, 60).trim()
     return trimmed === '' ? undefined : trimmed
   }
+
+  /**
+   * A platform picture as `participants.setFor` takes it (M57): PNG, JPEG or WebP sniffed from the bytes, the declared
+   * type of which participants checks against the same sniff, and at most 64 KiB, the participants default. Anything
+   * else is undefined and the guest keeps their initials.
+   */
+  static readonly avatarOf = (bytes: Uint8Array): { readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp'; readonly base64: string } | undefined => {
+    if (bytes.length === 0 || bytes.length > ChatGuests.maxAvatarBytes) return undefined
+    const starts = (prefix: ReadonlyArray<number>, at = 0) => prefix.every((byte, index) => bytes[at + index] === byte)
+    if (starts([0x89, 0x50, 0x4e, 0x47])) return { mediaType: 'image/png', base64: Base64.encode(bytes) }
+    if (starts([0xff, 0xd8, 0xff])) return { mediaType: 'image/jpeg', base64: Base64.encode(bytes) }
+    if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return { mediaType: 'image/webp', base64: Base64.encode(bytes) }
+    return undefined
+  }
+
+  /** The largest picture the bridge hands participants: its own default limit, so a stock install takes every one. */
+  static readonly maxAvatarBytes = 65_536
 
   /** The rights one admission grants: reading the thread, and the one right the owner picked. */
   static readonly grantOf = (rights: Exclude<ChatGuestRights, 'off'>): ReadonlyArray<string> => ['read', rights]

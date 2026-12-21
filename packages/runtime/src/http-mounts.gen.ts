@@ -7,6 +7,7 @@ export const httpMounts: ReadonlyArray<{ readonly plugin: string; readonly prefi
   { plugin: "agent-runtimes", prefix: "/agent-runtimes/shell-hook", load: () => import('@notrecode/agent-runtimes/http-mount') },
   { plugin: "artifacts", prefix: "/artifacts/", load: () => import('@notrecode/artifacts/http-mount') },
   { plugin: "cache", prefix: "/v8/artifacts/", load: () => import('@notrecode/cache/http-mount') },
+  { plugin: "chat-bridge", prefix: "/chat-bridge/events/", load: () => import('@notrecode/chat-bridge/http-mount') },
   { plugin: "mcp", prefix: "/mcp", load: () => import('@notrecode/mcp/http-mount') },
   { plugin: "share-links", prefix: "/share/", load: () => import('@notrecode/share-links/http-mount') },
   { plugin: "triggers", prefix: "/hooks/", load: () => import('@notrecode/triggers/http-mount') },

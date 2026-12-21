@@ -175,11 +175,23 @@ export const migrations: ReadonlyArray<Migration> = [
       ).pipe(Effect.asVoid),
     ),
   },
+  {
+    /**
+     * Multiplayer M57 (D140): the picture a guest's profile holds, by the platform's key for it, written only once
+     * `participants.setFor` took the bytes. Empty until then, so a failed try is tried again on the next post. Additive.
+     */
+    id: '010-chat-bridge-avatar-m57',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE chat_guests ADD COLUMN avatar TEXT NOT NULL DEFAULT ''`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const GuestSettingRow = Schema.Struct({ rights: ChatGuestRights, set_by: Schema.String })
 const decodeGuestSettings = Schema.decodeUnknownEffect(Schema.Array(GuestSettingRow))
-const decodeAdmitted = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ user: Schema.String, name: Schema.String, rights: Schema.String })))
+const decodeAdmitted = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ user: Schema.String, name: Schema.String, rights: Schema.String, avatar: Schema.String })),
+)
 
 const OutboxRow = Schema.Struct({
   message_id: Schema.String,
@@ -470,20 +482,30 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
       ).pipe(Effect.asVoid, Effect.mapError(failure('save the chat guest setting'))),
     /** The rights a person was admitted with on this thread and the name they had then, or undefined when they never were. */
     admitted: (input: { readonly thread: string; readonly platform: string; readonly user: string }) =>
-      sql`SELECT user, name, rights FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`.pipe(
+      sql`SELECT user, name, rights, avatar FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`.pipe(
         Effect.flatMap(decodeAdmitted),
         Effect.map(rows => rows[0]),
         Effect.mapError(failure('read the chat guests')),
       ),
     /** Everyone one thread admitted from one platform, for narrowing their shares when the setting narrows (M50). */
     admittedOn: (input: { readonly thread: string; readonly platform: string }) =>
-      sql`SELECT user, name, rights FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform}`.pipe(
+      sql`SELECT user, name, rights, avatar FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform}`.pipe(
         Effect.flatMap(decodeAdmitted),
         Effect.mapError(failure('read the chat guests')),
       ),
-    /** A guest's narrowed rights or new display name, in place: the admission itself stays, so a revoke still holds. */
-    updateGuest: (input: { readonly thread: string; readonly platform: string; readonly user: string; readonly name?: string; readonly rights?: string }) =>
+    /** A guest's narrowed rights, new display name or picture, in place: the admission itself stays, so a revoke still holds. */
+    updateGuest: (input: {
+      readonly thread: string
+      readonly platform: string
+      readonly user: string
+      readonly name?: string
+      readonly rights?: string
+      readonly avatar?: string
+    }) =>
       Effect.all([
+        input.avatar === undefined
+          ? Effect.void
+          : sql`UPDATE chat_guests SET avatar = ${input.avatar} WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`,
         input.name === undefined
           ? Effect.void
           : sql`UPDATE chat_guests SET name = ${input.name} WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`,

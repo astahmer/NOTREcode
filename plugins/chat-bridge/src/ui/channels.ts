@@ -26,7 +26,7 @@ import {
   chatBridgeGuests,
   chatBridgeThread,
 } from '../contracts.ts'
-import { guestsSentence, guestsSwitch } from './guests-switch.ts'
+import { guestsSentence, guestsSwitch, ChatPlatform } from './guests-switch.ts'
 
 /**
  * Settings › Chat bridge: the channels the bot listens in, each with its agent profile and mode, and Add channels; then
@@ -47,6 +47,8 @@ export const GuestThread = Schema.Struct({
   name: Schema.String,
   guests: ChatGuestRights,
   switchable: Schema.Boolean,
+  /** The platform the thread is bridged to (M57), so the section names Slack's guests as Slack's. */
+  platform: Schema.optionalKey(Schema.String),
 })
 export type GuestThread = typeof GuestThread.Type
 
@@ -88,7 +90,15 @@ const guestThreads = (client: KernelClient['Service']) =>
         bindings,
         binding =>
           client.invoke(chatBridgeThread, { thread: binding.thread }).pipe(
-            Effect.map(state => [{ thread: binding.thread, name: binding.name, guests: state.guests ?? 'off', switchable: state.guestsSwitch === true }]),
+            Effect.map(state => [
+              {
+                thread: binding.thread,
+                name: binding.name,
+                guests: state.guests ?? 'off',
+                switchable: state.guestsSwitch === true,
+                ...(state.platform === undefined ? {} : { platform: state.platform }),
+              },
+            ]),
             Effect.orElseSucceed(() => []),
           ),
         { concurrency: 4 },
@@ -508,10 +518,10 @@ export const ChannelsNoDeps = Def.make({
         model.guests.length > 0 &&
           h.section
             .class(styles.guestSection)
-            .attr('aria-label', 'Discord guests')
+            .attr('aria-label', `${ChatPlatform.label(model.guests[0]?.platform)} guests`)
             .attr('data-chat-guest-threads', '')
             .children(
-              h.h3.class(styles.guestTitle).children('Discord guests'),
+              h.h3.class(styles.guestTitle).children(`${ChatPlatform.label(model.guests[0]?.platform)} guests`),
               h.div.class(styles.rows).children(
                 model.guests.map(row =>
                   h.div
@@ -523,9 +533,14 @@ export const ChannelsNoDeps = Def.make({
                         .class(styles.guestName)
                         .children(
                           h.span.class(classes(styles.channel, truncate)).children(row.name),
-                          h.span.class(classes(styles.server, truncate)).children(guestsSentence(row.guests)),
+                          h.span.class(classes(styles.server, truncate)).children(guestsSentence(row.guests, row.platform)),
                         ),
-                      row.switchable && guestsSwitch(h, { value: row.guests, onPick: rights => ChannelsMessage.PickedGuests({ thread: row.thread, rights }) }),
+                      row.switchable &&
+                        guestsSwitch(h, {
+                          value: row.guests,
+                          platform: row.platform,
+                          onPick: rights => ChannelsMessage.PickedGuests({ thread: row.thread, rights }),
+                        }),
                     ),
                 ),
               ),

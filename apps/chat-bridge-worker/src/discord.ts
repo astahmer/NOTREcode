@@ -1,4 +1,4 @@
-import { DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-discord/message'
+import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-discord/message'
 import { Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { BucketState, PolledMessage } from './schedule.ts'
@@ -58,8 +58,7 @@ export const readPage = Effect.fn('chat-bridge-worker history read')(function* (
     messages: page.map(message => ({
       id: message.id,
       human: isHumanMessage(message),
-      authorId: message.author.id,
-      authorName: message.author.global_name ?? message.author.username,
+      ...DiscordAuthor.of(message.author),
       text: message.content,
     })),
     bucket: { remaining: header(response.headers, 'x-ratelimit-remaining'), resetAfterMs: resetAfter === null ? null : Math.ceil(resetAfter * 1_000) },

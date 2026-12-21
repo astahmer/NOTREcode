@@ -48,7 +48,7 @@ export const messageCreate = (input: {
   readonly id: string
   readonly channel: string
   readonly guild?: string
-  readonly author?: { readonly id: string; readonly username: string; readonly bot?: boolean }
+  readonly author?: { readonly id: string; readonly username: string; readonly bot?: boolean; readonly avatar?: string | null }
   readonly content: string
   readonly type?: number
   readonly webhook?: string

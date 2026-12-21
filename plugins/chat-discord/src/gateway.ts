@@ -1,6 +1,6 @@
 import { Duration, Effect, Fiber, Redacted, Ref, Schedule, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { DiscordMessagePayload, isHumanMessage } from './message.ts'
+import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from './message.ts'
 
 /** Discord's Gateway address, version 10 with JSON frames. */
 export const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'
@@ -116,6 +116,8 @@ export interface DiscordMessage {
   readonly channelId: string
   readonly authorId: string
   readonly authorName: string
+  /** The author's avatar hash, when they set one (M57). */
+  readonly authorAvatar?: string
   readonly content: string
 }
 
@@ -208,8 +210,7 @@ export const runGatewaySession = (options: GatewayOptions) =>
             id: message.id,
             guildId: message.guild_id,
             channelId: message.channel_id,
-            authorId: message.author.id,
-            authorName: message.author.global_name ?? message.author.username,
+            ...DiscordAuthor.of(message.author),
             content: message.content,
           })
         })

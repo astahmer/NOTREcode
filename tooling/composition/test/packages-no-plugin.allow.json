@@ -17,6 +17,7 @@
     "packages/runtime → @notrecode/cache",
     "packages/runtime → @notrecode/chat-bridge",
     "packages/runtime → @notrecode/chat-discord",
+    "packages/runtime → @notrecode/chat-slack",
     "packages/runtime → @notrecode/comments",
     "packages/runtime → @notrecode/compositions",
     "packages/runtime → @notrecode/compute",

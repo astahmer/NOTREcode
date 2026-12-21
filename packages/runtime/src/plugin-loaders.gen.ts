@@ -12,6 +12,7 @@ export type PluginModules = {
   '@notrecode/cache': typeof import('@notrecode/cache')
   '@notrecode/chat-bridge': typeof import('@notrecode/chat-bridge')
   '@notrecode/chat-discord': typeof import('@notrecode/chat-discord')
+  '@notrecode/chat-slack': typeof import('@notrecode/chat-slack')
   '@notrecode/compositions': typeof import('@notrecode/compositions')
   '@notrecode/drafts': typeof import('@notrecode/drafts')
   '@notrecode/dsh-compat': typeof import('@notrecode/dsh-compat')
@@ -49,6 +50,7 @@ export const pluginLoaders: PluginLoaders = {
   '@notrecode/cache': () => import('@notrecode/cache'),
   '@notrecode/chat-bridge': () => import('@notrecode/chat-bridge'),
   '@notrecode/chat-discord': () => import('@notrecode/chat-discord'),
+  '@notrecode/chat-slack': () => import('@notrecode/chat-slack'),
   '@notrecode/compositions': () => import('@notrecode/compositions'),
   '@notrecode/drafts': () => import('@notrecode/drafts'),
   '@notrecode/dsh-compat': () => import('@notrecode/dsh-compat'),

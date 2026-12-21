@@ -38,6 +38,7 @@
     "@notrecode/cache": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-discord": "workspace:*",
+    "@notrecode/chat-slack": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/compositions": "workspace:*",
     "@notrecode/docklayout": "workspace:*",

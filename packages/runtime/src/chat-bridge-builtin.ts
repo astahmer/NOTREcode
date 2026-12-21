@@ -1,9 +1,10 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
-import { ChatBridgeConfig, unconfiguredHint } from '@notrecode/chat-bridge/config'
+import { ChatBridgeConfig, slackUnconfiguredHint, unconfiguredHint } from '@notrecode/chat-bridge/config'
 import type { ChatAdapter } from '@notrecode/chat-bridge/contracts'
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Option, Ref, Stream } from 'effect'
+import { Effect, type Layer, Option, Ref, Stream } from 'effect'
+import type { HttpClient } from 'effect/http'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loader.ts'
 import { Secrets } from './secrets.ts'
@@ -13,7 +14,8 @@ import { Secrets } from './secrets.ts'
  * Off by default: when on, it holds a resident Gateway connection under the installation's bot token, or with
  * `chat-bridge.transport: relay` dials out to the Cloudflare chat-bridge Worker instead. The tokens are the `secret:`
  * references in `chat-bridge.discordToken` and `chat-bridge.relayToken`, resolved here, server-side; neither package
- * loads until enabled.
+ * loads until enabled. With `chat-bridge.platform: slack` (M57, D140 PROPOSED) the mirror is a Slack thread instead,
+ * heard through the Events API on `/chat-bridge/events/slack` and posted to with the bot token.
  */
 /** The relay transport when `chat-bridge.transport` is `relay`: its Worker address and resolved token, or what is missing. */
 const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBridgeConfig, instance: { readonly host: string; readonly home: string }) {
@@ -42,7 +44,7 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
  * An adapter that builds the real one the first time it is used and keeps it once it is configured; an unconfigured
  * answer (a token not stored yet) is built again on the next use, so storing the token needs no restart.
  */
-const onFirstUse = (build: Effect.Effect<ChatAdapter>) =>
+const onFirstUse = (build: Effect.Effect<ChatAdapter>, platform: { readonly id: 'discord' | 'slack'; readonly mention: (user: string) => string }) =>
   Effect.map(Ref.make<Option.Option<ChatAdapter>>(Option.none()), built => {
     const current = Effect.flatMap(Ref.get(built), kept =>
       Option.match(kept, {
@@ -51,7 +53,7 @@ const onFirstUse = (build: Effect.Effect<ChatAdapter>) =>
       }),
     )
     return {
-      platform: 'discord',
+      platform: platform.id,
       openThread: input => Effect.flatMap(current, adapter => adapter.openThread(input)),
       history: input => Stream.unwrap(Effect.map(current, adapter => adapter.history(input))),
       post: input => Effect.flatMap(current, adapter => adapter.post(input)),
@@ -59,13 +61,65 @@ const onFirstUse = (build: Effect.Effect<ChatAdapter>) =>
       connection: Effect.flatMap(current, adapter => adapter.connection),
       channels: Effect.flatMap(current, adapter => adapter.channels),
       admitGuild: guild => Effect.flatMap(current, adapter => adapter.admitGuild(guild)),
-      // Discord's own mention form: synchronous, so it cannot wait for the adapter, and it needs nothing from it.
-      mention: user => `<@${user}>`,
+      // The platform's own mention form: synchronous, so it cannot wait for the adapter, and it needs nothing from it.
+      mention: platform.mention,
       owners: Effect.flatMap(current, adapter => adapter.owners),
       relay: Effect.flatMap(current, adapter => adapter.relay),
       takeover: Effect.flatMap(current, adapter => adapter.takeover),
+      // M57: a guest's picture, and the events a platform pushes over HTTP (Slack), each from the adapter once built.
+      avatar: input => Effect.flatMap(current, adapter => (adapter.avatar === undefined ? Effect.succeed(undefined) : adapter.avatar(input))),
+      receive: delivery =>
+        Effect.flatMap(current, adapter =>
+          adapter.receive === undefined
+            ? Effect.succeed({ status: 503, body: 'the chat bridge is not configured for this platform yet', contentType: 'text/plain' as const })
+            : adapter.receive(delivery),
+        ),
     } satisfies ChatAdapter
   })
+
+/**
+ * The bridge on Slack (M57, D140 PROPOSED): one channel, one workspace, both secrets resolved on first use like
+ * Discord's token, so storing them needs no restart. Without a channel the bridge says how to set one.
+ */
+const slackBridge = async (
+  config: ChatBridgeConfig,
+  loaded: { readonly bridge: Awaited<ReturnType<typeof loadPlugin<'@notrecode/chat-bridge'>>>; readonly fetchClient: Layer.Layer<HttpClient.HttpClient> },
+) => {
+  const slack = await loadPlugin('@notrecode/chat-slack')
+  const { chatBridgePlugin, unconfiguredAdapter } = loaded.bridge
+  const declared = chatBridgePlugin({ adapter: unconfiguredAdapter({ problem: 'no Slack channel is set', hint: slackUnconfiguredHint }) })
+  return definePlugin({
+    id: declared.id,
+    version: declared.version,
+    operations: declared.operations ?? [],
+    setup: Effect.gen(function* () {
+      const channel = config.slackChannel
+      if (channel === undefined) return yield* declared.setup
+      const secrets = yield* Secrets
+      const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
+        const tokenReference = config.slackToken ?? 'secret:SLACK_BOT_TOKEN'
+        const signingReference = config.slackSigningSecret ?? 'secret:SLACK_SIGNING_SECRET'
+        const token = yield* secrets.resolve(tokenReference).pipe(Effect.option)
+        const signingSecret = yield* secrets.resolve(signingReference).pipe(Effect.option)
+        if (token._tag === 'None' || signingSecret._tag === 'None')
+          return unconfiguredAdapter({
+            problem: `${token._tag === 'None' ? tokenReference : signingReference} is not set`,
+            hint: 'Store the Slack app’s Bot User OAuth Token and Signing Secret with `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`.',
+          })
+        return yield* slack
+          .slackAdapter({ token: token.value, signingSecret: signingSecret.value, channelId: channel, teamId: config.slackTeam, baseUrl: config.slackApi })
+          .pipe(Effect.provide(loaded.fetchClient))
+      })
+      return yield* chatBridgePlugin({
+        adapter: yield* onFirstUse(build, { id: 'slack', mention: user => `@${user}` }),
+        prompters: config.prompters ?? 'owner',
+        promptChannels: config.promptChannels ?? 'all',
+        catchUp: config.catchUp ?? 'offer',
+        profile: config.profile,
+      }).setup
+    }),
+  })
+}
 
 export const chatBridgeBuiltin = (): BuiltinPlugin =>
   builtin({
@@ -81,19 +135,17 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       capabilities: {
         operations: ['chatBridge.*'],
         permissions: ['net', 'secrets'],
-        access: { net: true, secrets: ['DISCORD_BOT_TOKEN', 'CHAT_BRIDGE_RELAY_TOKEN'] },
+        access: { net: true, secrets: ['DISCORD_BOT_TOKEN', 'CHAT_BRIDGE_RELAY_TOKEN', 'SLACK_BOT_TOKEN', 'SLACK_SIGNING_SECRET'] },
       },
     },
     // A served installation keeps its chat connection (the Discord Gateway) while it serves.
     serves: [{ operation: 'chatBridge.serve', hint: 'the chat bridge stopped listening; run notre chat-bridge status, then restart notre serve' }],
     load: async config => {
       // The fetch client loads with the bridge: a static import put it in the boot closure of every command.
-      const [bridge, discord, fetchClient] = await Promise.all([
-        loadPlugin('@notrecode/chat-bridge'),
-        loadPlugin('@notrecode/chat-discord'),
-        import('effect/http/FetchHttpClient'),
-      ])
+      const [bridge, fetchClient] = await Promise.all([loadPlugin('@notrecode/chat-bridge'), import('effect/http/FetchHttpClient')])
       const { chatBridgePlugin, unconfiguredAdapter } = bridge
+      if (config.platform === 'slack') return [await slackBridge(config, { bridge, fetchClient: fetchClient.layer })]
+      const discord = await loadPlugin('@notrecode/chat-discord')
       const declared = chatBridgePlugin({
         adapter: unconfiguredAdapter({ problem: 'no Discord server and channel are set', hint: unconfiguredHint }),
       })
@@ -130,12 +182,13 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                   lockChannelId: config.lockChannel,
                   instance,
                   baseUrl: config.discordApi,
+                  cdn: config.discordCdn,
                   relay: relay._tag === 'Relay' ? relay.transport : undefined,
                 })
                 .pipe(Effect.provide(fetchClient.layer))
             })
             return yield* chatBridgePlugin({
-              adapter: yield* onFirstUse(build),
+              adapter: yield* onFirstUse(build, { id: 'discord', mention: user => `<@${user}>` }),
               prompters: config.prompters ?? 'owner',
               promptChannels: config.promptChannels ?? 'all',
               catchUp: config.catchUp ?? 'offer',

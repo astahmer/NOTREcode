@@ -54,6 +54,9 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
     const commands = yield* Queue.unbounded<{ readonly command: ChatCommand; readonly answer: Deferred.Deferred<ChatCommandAnswer> }>()
     const presses = yield* Queue.unbounded<{ readonly press: ChatPress; readonly answer: Deferred.Deferred<ChatPressAnswer> }>()
 
+    /** The pictures the platform serves by key (M57), and every key the bridge fetched. */
+    const pictures = new Map<string, Uint8Array>()
+    const pictureFetches: Array<string> = []
     let listeners = 0
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
@@ -117,6 +120,11 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
             Effect.forkScoped,
           )
         }),
+      avatar: input =>
+        Effect.sync(() => {
+          pictureFetches.push(input.key)
+          return pictures.get(input.key)
+        }),
       channels: Effect.sync(() => visible),
       admitGuild: guild =>
         Effect.sync(() => {
@@ -148,6 +156,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         }),
       failedPosts: () => failedPosts,
       historyReads,
+      pictures,
+      pictureFetches,
       /** The next listener is told these places moved to another server while it was away, as a routed relay says. */
       movedWhileAway: (places: ReadonlyArray<string>) =>
         Effect.sync(() => {
@@ -196,6 +206,8 @@ export interface SessionOptions {
   readonly retryDelay?: Duration.Input
   /** A home that shares (`sharing: true`), so the people plugins (members, comments) load as a release boots them. */
   readonly sharing?: boolean
+  /** A real platform adapter (Slack's against its fake, M57) in place of the recording one; `chat` is then unused. */
+  readonly adapter?: ChatAdapter
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -247,7 +259,7 @@ export const session = <A, E>(
       plugins: [
         ...(options.plugins ?? []),
         chatBridgePlugin({
-          adapter: chat.adapter,
+          adapter: options.adapter ?? chat.adapter,
           prompters: options.prompters ?? 'owner',
           promptChannels: options.promptChannels ?? 'all',
           profile: options.profile === null ? undefined : (options.profile ?? 'default'),

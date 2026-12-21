@@ -32,6 +32,7 @@ import {
   chatBridgeLinksList,
   chatBridgeLinksPlan,
   chatBridgeLinksVerdict,
+  chatBridgeEvents,
   chatBridgeGuests,
   type ChatGuestRights,
   chatBridgeThread,
@@ -195,6 +196,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         const owners = yield* adapter.owners
 
         if (owners.length > 0) return { who: `the ${where} bot’s owner${owners.length > 1 ? ` (${owners.length} team members)` : ''}`, hint: null }
+        // Slack never tells a bot token who installed the app (M57), so `owner` there always needs the person's own id.
+        if (adapter.platform === 'slack')
+          return {
+            who: 'nobody yet',
+            hint: 'chat-bridge.prompters is `owner`, but Slack does not tell a bot who owns it, so no message starts a turn. Name yourself: open your Slack profile, choose ⋯ then Copy member ID, and run `notre config set chat-bridge.prompters \'["<your member id>"]\'`.',
+          }
         return {
           who: 'nobody yet',
           hint: `chat-bridge.prompters is \`owner\`, but this server could not read who owns the ${where} bot, so no message starts a turn. Check the bot token (\`notre secrets set DISCORD_BOT_TOKEN\`, then \`notre serve --restart\`), or name yourself: copy your ${where} user id (Developer Mode, right-click your name, Copy User ID) and run \`notre config set chat-bridge.prompters '["<your id>"]'\`.`,
@@ -702,6 +709,25 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               Effect.orElseSucceed(() => false),
             )
             if (named) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
+          }
+          const picture = input.inbound.authorAvatar
+          const fetchAvatar = adapter.avatar
+          if (picture !== undefined && picture !== '' && picture !== admitted?.avatar && fetchAvatar !== undefined) {
+            // Multiplayer M57 (D140): the guest's platform picture on their profile, so the timeline and presence show
+            // their face rather than initials. Profiles hold bytes, never a URL, so the bridge fetches them. Like the
+            // name, the key is stored only once `participants.setFor` took it, so a failure is tried again next post.
+            const avatar = yield* fetchAvatar({ user: input.inbound.authorId, key: picture }).pipe(
+              Effect.map(bytes => (bytes === undefined ? undefined : ChatGuests.avatarOf(bytes))),
+              Effect.orElseSucceed(() => undefined),
+            )
+            const pictured =
+              avatar !== undefined &&
+              (yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: subject, avatar }).pipe(
+                withInvocation(owner),
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ))
+            if (pictured) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, avatar: picture })
           }
           // The thread's setting now, read at each post, not the one they were admitted with (M50): a guest demoted to
           // comment queues again once the setting goes back to queue. Their share follows the setting while it still
@@ -1261,7 +1287,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             // that always refuses. Anything else fails closed.
             const guestsSwitch = (yield* CurrentInvocation).participant.kind === 'human' && (yield* mayFlipGuests(input.thread))
 
-            return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null, guests, guestsSwitch }
+            return {
+              pause,
+              offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null,
+              guests,
+              guestsSwitch,
+              platform: binding.platform,
+            }
           }),
       })
 
@@ -1309,7 +1341,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.map(Effect.service(CurrentInvocation), invocation =>
             invocation.participant.kind === 'human'
               ? Verdict.allow
-              : Verdict.deny('only a person lets Discord guests into a thread; ask the user to run `notre chat-bridge guests --thread <id> --rights queue`'),
+              : Verdict.deny('only a person lets chat guests into a thread; ask the user to run `notre chat-bridge guests --thread <id> --rights queue`'),
           ),
       })
 
@@ -1675,7 +1707,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           {
             _tag: 'Tool',
             operation: chatBridgeGuests.id,
-            render: { _tag: 'Text', lines: ['{thread}: Discord guests {rights}[[ on behalf of {setBy}]]'] },
+            render: { _tag: 'Text', lines: ['{thread}: chat guests {rights}[[ on behalf of {setBy}]]'] },
           },
           { _tag: 'Tool', operation: chatBridgeCatchUp.id },
           {
@@ -1755,6 +1787,27 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           ),
       })
 
+      /**
+       * A delivery a platform pushed over HTTP (Slack's Events API, M57): the adapter checks its signature and hands each
+       * message to the listener `chatBridge.serve` runs. A platform this installation does not bridge, or one read over
+       * a socket, has no such route: 404, so a misdirected sender learns it is knocking on the wrong door.
+       */
+      const events = contribute(chatBridgeEvents).impl({
+        name: 'chat-bridge',
+        run: input => {
+          const receive = adapter.receive
+          if (input.platform !== adapter.platform || receive === undefined)
+            return Effect.succeed({
+              status: 404,
+              body: `this server bridges ${where}, not ${input.platform}`,
+              contentType: 'text/plain' as const,
+            })
+          const headers: Record<string, string> = {}
+          for (const [name, value] of Object.entries(input.headers)) headers[name.toLowerCase()] = value
+          return receive({ headers, body: input.body })
+        },
+      })
+
       const threadCard = contributeUi({
         plugin: 'chat-bridge',
         entries: [
@@ -1763,7 +1816,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             plugin: 'chat-bridge',
             slot: 'thread.composer.dock',
             id: 'chat-bridge.thread-card',
-            title: 'Discord bridge',
+            title: adapter.platform === 'slack' ? 'Slack bridge' : 'Discord bridge',
             source: { _tag: 'Island', module: '@notrecode/chat-bridge/ui/thread-card' },
           },
           chatBridgeSettingsSection,
@@ -1794,6 +1847,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         linksVerdict,
         linksPlan,
         serve,
+        events,
         threadCard,
         whenLoaded(exposures),
       ]

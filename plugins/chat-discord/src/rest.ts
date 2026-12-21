@@ -1,6 +1,6 @@
 import { Duration, Effect, Match, Option, Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
-import { DiscordMessagePayload, isHumanMessage } from './message.ts'
+import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from './message.ts'
 
 /** Discord's REST root; a test points the client at its own loopback fixture instead. */
 export const discordApi = 'https://discord.com/api/v10'
@@ -331,8 +331,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
               id: message.id,
               place: message.channel_id,
               guild: input.guildId,
-              authorId: message.author.id,
-              authorName: message.author.global_name ?? message.author.username,
+              ...DiscordAuthor.of(message.author),
               text: message.content,
             }))
           return [messages, next === after ? Option.none() : Option.fromUndefinedOr(next)] as const

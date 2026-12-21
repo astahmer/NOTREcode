@@ -1,0 +1,17 @@
+{
+  "name": "@notrecode/chat-slack",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/adapter.ts",
+    "./events": "./src/events.ts",
+    "./signature": "./src/signature.ts",
+    "./web-api": "./src/web-api.ts"
+  },
+  "dependencies": {
+    "@notrecode/chat-bridge": "workspace:*",
+    "effect": "catalog:"
+  }
+}

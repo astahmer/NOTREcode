@@ -29,6 +29,7 @@
     "@notrecode/catch-up",
     "@notrecode/chat-bridge",
     "@notrecode/chat-discord",
+    "@notrecode/chat-slack",
     "@notrecode/checkpoints",
     "@notrecode/cli-chat",
     "@notrecode/cli-headless",
