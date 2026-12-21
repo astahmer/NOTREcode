@@ -1,7 +1,7 @@
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type AgentsChoice, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'
+import { type AgentsChoice, type PresenceStatus, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'
 
 /**
  * One row per (thread, participant, session), renewed in place by each heartbeat.
@@ -95,6 +95,19 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE presence_prefs ADD COLUMN agents TEXT NOT NULL DEFAULT 'grouped'`),
     ),
   },
+  {
+    // Who sees a person at all (M75). `status` is `visible` or `invisible`; "Hide where I am" stays `share_where = 0`, so
+    // every stored row keeps its meaning. `show_idle = 0` is "Don't show when I'm idle". A lease's `invisible` is a
+    // heartbeat another installation forwarded for a person Invisible there: shown to its holder only.
+    id: '009-presence-status-m75',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE presence_prefs ADD COLUMN status TEXT NOT NULL DEFAULT 'visible'`
+        yield* sql`ALTER TABLE presence_prefs ADD COLUMN show_idle INTEGER NOT NULL DEFAULT 1`
+        yield* sql`ALTER TABLE presence_leases ADD COLUMN invisible INTEGER NOT NULL DEFAULT 0`
+      }),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -110,6 +123,7 @@ const LeaseRow = Schema.Struct({
   host: Schema.NullOr(Schema.String),
   owner: Schema.NullOr(Schema.String),
   presenting: Schema.Number,
+  invisible: Schema.Number,
   since: Schema.Number,
   seen_at: Schema.Number,
 })
@@ -124,6 +138,7 @@ const decodeFocus = Schema.decodeUnknownEffect(
       focus_anchor: Schema.NullOr(Schema.String),
       following: Schema.NullOr(Schema.String),
       presenting: Schema.Number,
+      invisible: Schema.Number,
     }),
   ),
 )
@@ -151,8 +166,9 @@ const decodeTyping = Schema.decodeUnknownEffect(Schema.Array(TypingRow))
 const typistsLimit = 500
 const decodeUntil = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ until: Schema.Number })))
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
-const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
-const decodeAgents = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ agents: Schema.String })))
+const decodePrefs = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ share_where: Schema.Number, agents: Schema.String, status: Schema.String, show_idle: Schema.Number })),
+)
 
 const storageFailure = (cause: { readonly message: string }) =>
   new PresenceStorageFailure({
@@ -174,6 +190,8 @@ export interface Heartbeat {
   readonly following: string | null | undefined
   /** Omit to keep whether the tab presents. */
   readonly presenting: boolean | undefined
+  /** Shown to its holder only (M75); each heartbeat sets it again. */
+  readonly invisible: boolean
   /** The machine this heartbeat runs on, from the host facts (`null` when unknown). */
   readonly host: string | null
   /** The person the caller acts for: itself, or the person whose turn an agent runs. */
@@ -212,7 +230,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
         Effect.gen(function* () {
           // The focus before this heartbeat decides whether it changed, and an omitted focus keeps it.
           const before = yield* Effect.flatMap(
-            sql`SELECT focus_panel, focus_anchor, following, presenting FROM presence_leases
+            sql`SELECT focus_panel, focus_anchor, following, presenting, invisible FROM presence_leases
               WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
                 AND expires_at > ${heartbeat.now}`,
             decodeFocus,
@@ -228,18 +246,20 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
           const followChanged = renewed && (previous?.following ?? null) !== following
           const presenting = heartbeat.presenting === undefined ? (previous?.presenting ?? 0) === 1 : heartbeat.presenting
           const presentingChanged = renewed && ((previous?.presenting ?? 0) === 1) !== presenting
+          // Turning a lease invisible or back is a change everyone else sees: the holder leaves or comes back.
+          const invisibleChanged = renewed && ((previous?.invisible ?? 0) === 1) !== heartbeat.invisible
           if (renewed) {
             yield* sql`UPDATE presence_leases
               SET kind = ${heartbeat.kind}, via = ${heartbeat.via}, name = ${heartbeat.name}, run_id = ${heartbeat.runId},
                   focus_panel = ${panel}, focus_anchor = ${anchor}, focus_at = CASE WHEN ${changed ? 1 : 0} = 1 THEN ${heartbeat.now} ELSE focus_at END, following = ${following},
-                  presenting = ${presenting ? 1 : 0}, host = ${heartbeat.host}, owner = ${heartbeat.owner}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
+                  presenting = ${presenting ? 1 : 0}, invisible = ${heartbeat.invisible ? 1 : 0}, host = ${heartbeat.host}, owner = ${heartbeat.owner}, seen_at = ${heartbeat.now}, expires_at = ${heartbeat.expiresAt}
               WHERE thread = ${heartbeat.thread} AND participant = ${heartbeat.participant} AND session = ${heartbeat.session}
                 AND expires_at > ${heartbeat.now}`
-            return { joined: false, focusChanged: changed || followChanged || presentingChanged }
+            return { joined: false, focusChanged: changed || followChanged || presentingChanged || invisibleChanged }
           }
 
-          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, following, presenting, host, owner, since, seen_at, expires_at)
-            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${following}, ${presenting ? 1 : 0}, ${heartbeat.host}, ${heartbeat.owner}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
+          yield* sql`INSERT OR REPLACE INTO presence_leases (thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, focus_at, following, presenting, invisible, host, owner, since, seen_at, expires_at)
+            VALUES (${heartbeat.thread}, ${heartbeat.participant}, ${heartbeat.session}, ${heartbeat.kind}, ${heartbeat.via}, ${heartbeat.name}, ${heartbeat.runId}, ${panel}, ${anchor}, ${heartbeat.now}, ${following}, ${presenting ? 1 : 0}, ${heartbeat.invisible ? 1 : 0}, ${heartbeat.host}, ${heartbeat.owner}, ${heartbeat.now}, ${heartbeat.now}, ${heartbeat.expiresAt})`
 
           return { joined: true, focusChanged: false }
         }),
@@ -250,7 +270,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   const live = (options: { readonly thread: string; readonly now: number; readonly limit: number }) =>
     run(
       Effect.flatMap(
-        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, host, owner, since, seen_at FROM presence_leases
+        sql`SELECT participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
           WHERE thread = ${options.thread} AND expires_at > ${options.now} ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeLeases,
       ),
@@ -258,13 +278,21 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
 
   /**
    * Every live lease of one participant (or of the leases an agent run announced), the latest move first: where a
-   * follower goes. The caller filters out the threads its follower cannot read.
+   * follower goes. The caller filters out the threads its follower cannot read. `shown` leaves out the leases shown to
+   * their holder only (M75): a follower never learns where those are; the holder's own announcements need them all.
    */
-  const moves = (options: { readonly participant: string; readonly runId: string | null; readonly now: number; readonly limit: number }) =>
+  const moves = (options: {
+    readonly participant: string
+    readonly runId: string | null
+    readonly now: number
+    readonly limit: number
+    readonly shown?: boolean
+  }) =>
     run(
       Effect.flatMap(
         sql`SELECT thread, run_id, focus_panel, focus_anchor FROM presence_leases
           WHERE (participant = ${options.participant} OR (${options.runId} IS NOT NULL AND run_id = ${options.runId})) AND expires_at > ${options.now}
+            AND (${options.shown === true ? 1 : 0} = 0 OR invisible = 0)
           ORDER BY COALESCE(focus_at, since) DESC, seen_at DESC LIMIT ${options.limit}`,
         decodeMoves,
       ),
@@ -272,15 +300,15 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
 
   /**
    * Fresh leases on every thread (seen after `freshAfter`), most recently seen first, leaving out every participant that
-   * hides where it is: the thread list's rows, where the thread itself is the place. The caller drops the threads its
-   * reader cannot read.
+   * hides where it is or is Invisible, and every lease shown to its holder only: the thread list's rows, where the thread
+   * itself is the place. The caller drops the threads its reader cannot read (and itself: an Invisible reader loses nothing).
    */
   const everywhere = (options: { readonly now: number; readonly freshAfter: number; readonly limit: number }) =>
     run(
       Effect.flatMap(
-        sql`SELECT thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, host, owner, since, seen_at FROM presence_leases
-          WHERE expires_at > ${options.now} AND seen_at > ${options.freshAfter}
-            AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0)
+        sql`SELECT thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
+          WHERE expires_at > ${options.now} AND seen_at > ${options.freshAfter} AND invisible = 0
+            AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status = 'invisible')
           ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeEverywhere,
       ),
@@ -295,12 +323,61 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  /** Whether a participant shares where it is; sharing is the default. */
-  const sharesWhere = (participant: string) =>
+  /**
+   * One participant's stored choices, the defaults when it has no row: shares where, agents grouped, Visible, shows idle.
+   * An unknown stored value reads as the default.
+   */
+  const prefsOf = (participant: string) =>
     run(
       Effect.map(
-        Effect.flatMap(sql`SELECT share_where FROM presence_prefs WHERE participant = ${participant}`, decodeWhere),
-        rows => rows[0]?.share_where !== 0,
+        Effect.flatMap(sql`SELECT share_where, agents, status, show_idle FROM presence_prefs WHERE participant = ${participant}`, decodePrefs),
+        rows => {
+          const row = rows[0]
+          const agents: AgentsChoice = row?.agents === 'all' || row?.agents === 'hidden' ? row.agents : 'grouped'
+          const invisible = row?.status === 'invisible'
+          const shareWhere = row?.share_where !== 0
+          const status: PresenceStatus = invisible ? 'invisible' : shareWhere ? 'visible' : 'hide-where'
+
+          return { status, where: shareWhere && !invisible, agents, showIdle: row?.show_idle !== 0 }
+        },
+      ),
+    )
+
+  /** Whether a participant shares where it is; sharing is the default, and an Invisible participant shares nothing. */
+  const sharesWhere = (participant: string) => Effect.map(prefsOf(participant), prefs => prefs.where)
+
+  /** The participants among `participants` that are Invisible, or that chose not to show idle (M75). */
+  const invisibleAmong = (participants: ReadonlyArray<string>) =>
+    run(
+      Effect.map(
+        Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE status = 'invisible'`, decodeHidden),
+        rows => new Set(rows.flatMap(row => (participants.includes(row.participant) ? [row.participant] : []))),
+      ),
+    )
+  const hidingIdleAmong = (participants: ReadonlyArray<string>) =>
+    run(
+      Effect.map(
+        Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE show_idle = 0`, decodeHidden),
+        rows => new Set(rows.flatMap(row => (participants.includes(row.participant) ? [row.participant] : []))),
+      ),
+    )
+
+  /**
+   * Stores a status (M75): `hide-where` is `share_where = 0` with the status visible, so the older switch and this choice
+   * stay one setting; `invisible` keeps `share_where` as it was, for the day the person shows again. Omitted fields keep
+   * their value.
+   */
+  const setStatus = (options: { readonly participant: string; readonly status: PresenceStatus | undefined; readonly showIdle: boolean | undefined }) =>
+    run(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO presence_prefs (participant, share_where) VALUES (${options.participant}, 1) ON CONFLICT (participant) DO NOTHING`
+          if (options.status === 'invisible') yield* sql`UPDATE presence_prefs SET status = 'invisible' WHERE participant = ${options.participant}`
+          if (options.status === 'visible' || options.status === 'hide-where')
+            yield* sql`UPDATE presence_prefs SET status = 'visible', share_where = ${options.status === 'visible' ? 1 : 0} WHERE participant = ${options.participant}`
+          if (options.showIdle !== undefined)
+            yield* sql`UPDATE presence_prefs SET show_idle = ${options.showIdle ? 1 : 0} WHERE participant = ${options.participant}`
+        }),
       ),
     )
 
@@ -311,14 +388,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     )
 
   /** How agents show to a participant; `grouped` is the default, and an unknown stored value reads as it. */
-  const agentsOf = (participant: string) =>
-    run(
-      Effect.map(Effect.flatMap(sql`SELECT agents FROM presence_prefs WHERE participant = ${participant}`, decodeAgents), (rows): AgentsChoice => {
-        const stored = rows[0]?.agents
-
-        return stored === 'all' || stored === 'hidden' ? stored : 'grouped'
-      }),
-    )
+  const agentsOf = (participant: string) => Effect.map(prefsOf(participant), prefs => prefs.agents)
 
   /** Stores how agents show to a participant; a first row keeps sharing where (the default). */
   const setAgents = (options: { readonly participant: string; readonly agents: AgentsChoice }) =>
@@ -399,7 +469,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     )
 
   /**
-   * Live typing flags, leaving out each participant that hides where it is: typing in a thread is being there. Bounded
+   * Live typing flags, leaving out each participant that hides where it is or is Invisible: typing in a thread is being there. Bounded
    * to the latest 500 (`typistsLimit`), as the leases are (`overviewLeases`): every overview follower reads this on each
    * notice, so a flood of flags (many threads, a buggy client) costs one bounded read, and past it the oldest go unshown.
    */
@@ -407,7 +477,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     run(
       Effect.flatMap(
         sql`SELECT thread, participant, kind, since, until FROM presence_typing
-          WHERE until > ${now} AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0)
+          WHERE until > ${now} AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status = 'invisible')
           ORDER BY since DESC LIMIT ${typistsLimit}`,
         decodeTyping,
       ),
@@ -424,6 +494,10 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     hidden,
     sharesWhere,
     setSharesWhere,
+    prefsOf,
+    invisibleAmong,
+    hidingIdleAmong,
+    setStatus,
     agentsOf,
     setAgents,
     startTyping,

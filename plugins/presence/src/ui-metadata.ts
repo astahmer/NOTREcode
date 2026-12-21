@@ -142,6 +142,37 @@ export const presentCommand = {
 } satisfies UiContribution
 
 /**
+ * Who sees you (M75) from the palette: the same `presence.setStatus` the people list, Settings › Presence and `notre
+ * presence status` run, so a person can go invisible without first opening a thread's people list. A person's own
+ * choice: an agent driving the page is refused (`human`).
+ */
+export const statusCommand = {
+  _tag: 'PageCommand',
+  plugin: 'presence',
+  id: 'page.presence.status',
+  title: 'Who sees you',
+  description:
+    'Sets who sees you on every thread: visible, hiding which thread you are on, or invisible (no avatar, Here now, reading mark nor typing for anyone else). Also whether others see you idle.',
+  input: {
+    type: 'object',
+    properties: {
+      status: { type: 'string', enum: ['visible', 'hide-where', 'invisible'], description: 'Who sees you.' },
+      showIdle: { type: 'boolean', description: '`false`: others never see you faded or "idle".' },
+    },
+    additionalProperties: false,
+  },
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'presence.setStatus', input: { status: '{input.status}', showIdle: '{input.showIdle}' } },
+  palette: [
+    { label: 'Go invisible', icon: 'eye', keywords: 'presence invisible hide offline appear away status', input: { status: 'invisible' } },
+    { label: 'Hide where I am', icon: 'eye', keywords: 'presence hide where thread status private', input: { status: 'hide-where' }, onQuery: true },
+    { label: 'Be visible', icon: 'eye', keywords: 'presence visible show online status', input: { status: 'visible' }, onQuery: true },
+    { label: 'Don’t show when I’m idle', icon: 'eye', keywords: 'presence idle away faded status', input: { showIdle: false }, onQuery: true },
+    { label: 'Show when I’m idle', icon: 'eye', keywords: 'presence idle away faded status', input: { showIdle: true }, onQuery: true },
+  ],
+} satisfies UiContribution
+
+/**
  * Present's bar (M12): a 32 px line under the thread's header, never over the composer; it shrinks to a chip in the
  * header after 8 s. The thread's watching chip says what it draws. It sits in the conversation's own row under the header
  * (`thread.rail`'s region, before the rail: the one region there that does not scroll), so neither a long transcript
@@ -170,8 +201,8 @@ export const presenceSettings = {
   category: 'people',
   rank: 3,
   icon: 'eye',
-  keywords: 'presence agents here now grouped all hidden watching avatars approval',
-  description: 'How agents show in Here now, the avatars and the reading marks.',
+  keywords: 'presence agents here now grouped all hidden watching avatars approval invisible visible status idle',
+  description: 'Who sees you (visible, hide where you are, invisible), whether they see you idle, and how agents show in Here now.',
   source: { _tag: 'Island', module: '@notrecode/presence/ui/settings' },
 } satisfies UiContribution
 

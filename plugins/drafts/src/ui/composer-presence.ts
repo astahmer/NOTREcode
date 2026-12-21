@@ -21,6 +21,7 @@ const PresenceAnswer = Schema.Struct({
       kind: Schema.String,
       name: Schema.NullOr(Schema.String),
       stale: Schema.Boolean,
+      invisible: Schema.optionalKey(Schema.Boolean),
     }),
   ),
 })

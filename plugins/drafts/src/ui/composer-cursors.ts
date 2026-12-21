@@ -20,14 +20,18 @@ export interface CursorWatcher {
   readonly kind: string
   readonly name: string | null
   readonly stale: boolean
+  /** Set on this page's own entry while its person is Invisible (presence M75). */
+  readonly invisible?: boolean | undefined
 }
 
 /**
  * Whether the composer binds to the thread's shared draft: two different people watch it, this page among them. The
  * same person in two tabs is one participant (their own heartbeats collapse), an agent run is not a co-editor, and a
- * stale watcher no longer counts. Requiring this page in the listing makes a broker without presence stay local.
+ * stale watcher no longer counts. Requiring this page in the listing makes a broker without presence stay local. A
+ * person who chose Invisible stays local too: nobody sees her, so neither her caret nor her draft may reach them.
  */
 export const shouldShare = (watchers: ReadonlyArray<CursorWatcher>, self: string): boolean => {
+  if (watchers.some(watcher => watcher.participant === self && watcher.invisible === true)) return false
   const people = new Set(watchers.filter(watcher => !watcher.stale && watcher.kind !== 'agent').map(watcher => watcher.participant))
   return people.has(self) && people.size >= 2
 }

@@ -86,6 +86,8 @@ describe('the shared composer decides when to bind', () => {
     assert.isTrue(shouldShare([watcher('alice'), watcher('guest:inv_a:1', 'human')], 'alice'), 'a guest counts as a person')
     assert.isFalse(shouldShare([watcher('alice'), watcher('bob', 'human', true)], 'alice'), 'a stale guest does not')
     assert.isFalse(shouldShare([watcher('bob'), watcher('carol')], 'alice'), 'without this page in the listing, presence is not trusted')
+    // M75: an Invisible person is seen by nobody, so her caret and her draft must not reach them either.
+    assert.isFalse(shouldShare([{ ...watcher('alice'), invisible: true }, watcher('bob')], 'alice'), 'Invisible keeps the composer local')
   })
 
   it('folds carets by participant and session, and drops one after 30 s of silence', () => {

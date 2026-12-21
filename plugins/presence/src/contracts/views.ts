@@ -27,7 +27,29 @@ export const AgentsChoice = Schema.Literals(['grouped', 'all', 'hidden']).annota
 })
 export type AgentsChoice = typeof AgentsChoice.Type
 
-const Visibility = Schema.Struct({ where: WhereShared, agents: AgentsChoice })
+/**
+ * Who sees the caller at all (M75): `visible` (the default), `hide-where` (seen watching, never where: the same choice as
+ * `where: false`), or `invisible` (in no presence read anyone else makes; the caller still sees everyone, and what it does
+ * stays authored as it).
+ */
+export const PresenceStatus = Schema.Literals(['visible', 'hide-where', 'invisible']).annotate({
+  description:
+    'visible (others see you watching and where), hide-where (others see you watching, never where), or invisible (others see no presence of you at all: no avatar, no reading mark, no typing, not in Here now, cannot be followed).',
+})
+export type PresenceStatus = typeof PresenceStatus.Type
+
+const ShowIdle = Schema.Boolean.annotate({
+  description: 'False keeps the caller present for others but never faded nor "away N min" while it is idle; true (the default) shows idle as before.',
+})
+
+const Visibility = Schema.Struct({
+  /** Whether others see where the caller is: false while `hide-where` or `invisible`. */
+  where: WhereShared,
+  agents: AgentsChoice,
+  status: PresenceStatus,
+  showIdle: ShowIdle,
+})
+export type Visibility = typeof Visibility.Type
 const VisibilityInput = Schema.Struct({ where: Schema.optionalKey(WhereShared), agents: Schema.optionalKey(AgentsChoice) })
 
 export const presenceSetVisibility = defineOperation({
@@ -47,6 +69,17 @@ export const presenceVisibility = defineOperation({
   exposure: ['default', 'guest'],
   description: 'Whether the caller shares where it is in a thread (sharing is the default), and how agents show to it (grouped is the default). Read-only.',
   input: Schema.Struct({}),
+  output: Visibility,
+  error: PresenceError,
+})
+
+export const presenceSetStatus = defineOperation({
+  id: 'presence.setStatus',
+  kind: 'mutation',
+  exposure: ['default', 'guest'],
+  description:
+    'Set who sees the caller: `visible`, `hide-where` (seen watching, never where) or `invisible` (no avatar, reading mark, typing flag, Here now entry or follow anywhere, for anyone else, including other installations; the caller still sees everyone). `showIdle: false` keeps the caller present but never idle for others. A field left out keeps its value; stored per participant on the server, so it holds across tabs, devices and terminals. Runs only when the user asked.',
+  input: Schema.Struct({ status: Schema.optionalKey(PresenceStatus), showIdle: Schema.optionalKey(ShowIdle) }),
   output: Visibility,
   error: PresenceError,
 })
@@ -190,6 +223,7 @@ export const operations = [
   presenceChanged,
   presenceSetVisibility,
   presenceVisibility,
+  presenceSetStatus,
   presenceWhereabouts,
   presenceOverview,
   presenceHere,

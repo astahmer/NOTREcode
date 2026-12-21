@@ -1,6 +1,6 @@
 import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import type { OperationDenied } from '@notrecode/kernel/errors'
-import type { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { InvalidRecord } from './errors.ts'
@@ -24,12 +24,15 @@ export const presenceWatchOperation = 'presence.watch'
  * typing, so the host's people see the typing line where the draft lives rather than nobody seeing it.
  */
 export const presenceLeaseOperations: ReadonlySet<string> = new Set([presenceWatchOperation, 'presence.leave', 'presence.typing'])
+/** The caller's own presence choices, read here before a lease or a keystroke leaves for the host (M75). */
+export const presenceVisibilityOperation = 'presence.visibility'
 /** The view a co-editor's tab follows on the host (`peers.thread.watch`). */
 export const presenceFollowOperation = 'presence.changed'
 export const presenceThreadOperations: ReadonlySet<string> = new Set([...presenceLeaseOperations, presenceFollowOperation])
 
 const ThreadInput = Schema.Struct({ thread: Schema.String })
 const decodeThreadInput = Schema.decodeUnknownOption(ThreadInput)
+const decodeStatus = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }))
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 const decodeJsonObject = Schema.decodeUnknownOption(JsonObject)
 
@@ -57,6 +60,29 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
       if (thread === undefined || (yield* options.routeOf(thread)) !== 'remote') return undefined
       return (yield* options.coEditor(thread)) ? thread : undefined
     })
+
+  /**
+   * Whether the caller chose Invisible here (M75): the host never learns this installation's choices, so each forwarded
+   * heartbeat carries it as a lease shown to its holder only, and a keystroke goes as a stop. A presence that cannot say
+   * reads as Invisible: hiding someone by mistake costs less than showing someone who asked not to be seen. An older
+   * presence without a status reads as visible, as it always did.
+   */
+  const invisibleHere = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    return yield* kernel.invokeEncoded(presenceVisibilityOperation, {}).pipe(
+      Effect.map(answer => Option.getOrUndefined(decodeStatus(answer))?.status === 'invisible'),
+      Effect.catch(() => Effect.succeed(true)),
+    )
+  })
+
+  /** What leaves for the host: an Invisible person's lease marked so, and its typing as never started. */
+  const forwardedInput = (operation: AnyOperation, input: unknown): Effect.Effect<unknown, never, Kernel> =>
+    operation.id !== presenceWatchOperation && operation.id !== 'presence.typing'
+      ? Effect.succeed(input)
+      : Effect.map(invisibleHere, invisible => {
+          if (!invisible || typeof input !== 'object' || input === null) return input
+          return operation.id === presenceWatchOperation ? { ...input, invisible: true } : { ...input, typing: false }
+        })
 
   /**
    * A peer failure as the presence operation's own error: the host's typed one when it sent one, a storage failure
@@ -134,7 +160,8 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
             Effect.gen(function* () {
               const resource = yield* resourceOf(input)
               if (resource === undefined) return yield* next(input) as Effect.Effect<unknown, unknown, Kernel>
-              const answer = yield* options.callPeer(call(resource, input)).pipe(Effect.mapError(failureOf(operation)))
+              const forwarded = yield* forwardedInput(operation, input)
+              const answer = yield* options.callPeer(call(resource, forwarded)).pipe(Effect.mapError(failureOf(operation)))
               return yield* decodeOutput(operation)(presenceInResourceTerms(answer, resource))
             }),
         }

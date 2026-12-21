@@ -261,6 +261,18 @@ describe('the presence reading marks', () => {
     s.expect(mark('bea')).toHaveAttribute('data-stale', 'false')
   })
 
+  it('never dims nor drops a person who chose not to show idle (M75): still on one message, she is still reading', () => {
+    const s = messageRow('m1')
+    const steady = { ...bea, hidesIdle: true }
+    s.subscription(changes, changed([me, steady], 1_000))
+    s.resolve(ResolveColors, ReadingMarksMessage.Colored({ colors: {} }))
+    s.expect(mark('bea')).toHaveAttribute('data-stale', 'false')
+    assert.notInclude(s.subscriptions, clock, 'no clock: nothing about her mark changes with time')
+    s.subscription(changes, changed([me, steady], 400_000))
+    s.expect(mark('bea')).toHaveAttribute('data-stale', 'false')
+    s.expect(mark('bea')).toHaveAttribute('data-tip', 'Bea is reading here')
+  })
+
   it('fades in a mark that moves onto the row, never the ones drawn with it, nor while the page scrolls', () => {
     const s = messageRow('m1')
     const cy = watcher({ participant: 'cy', name: 'Cy', focus: on('m2') })
