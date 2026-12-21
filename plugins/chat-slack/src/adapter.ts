@@ -202,9 +202,11 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
    * workspace it bridges. Only `ours` is let through.
    */
   const workspaceOf = (claimed: string | undefined) =>
-    Effect.map(ours, (known): 'ours' | 'elsewhere' | 'unknown' =>
-      claimed === undefined || claimed === '' ? 'elsewhere' : Option.isNone(known) ? 'unknown' : claimed === known.value ? 'ours' : 'elsewhere',
-    )
+    Effect.map(ours, (known): 'ours' | 'elsewhere' | 'unknown' => {
+      if (claimed === undefined || claimed === '') return 'elsewhere'
+      if (Option.isNone(known)) return 'unknown'
+      return claimed === known.value ? 'ours' : 'elsewhere'
+    })
   /** The line a refused press or command is answered with. */
   const refusal = (verdict: 'elsewhere' | 'unknown') => (verdict === 'unknown' ? unconfirmed : elsewhere)
   /** The bot as Slack shows it, for a line that says how to mention it. */

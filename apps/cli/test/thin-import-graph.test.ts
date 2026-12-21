@@ -238,10 +238,10 @@ describe('the thin clients’ import graph', () => {
           built => Effect.promise(() => built.generate({ format: 'esm' })),
           built => Effect.promise(() => built.close()),
         ).pipe(Effect.map(built => built.output.flatMap(file => (file.type === 'chunk' ? Object.keys(file.modules) : []))))
-        const catalogue = modules.filter(id => /exposed\/builtin-operations\.gen\.ts$/u.test(id))
+        const catalogue = modules.filter(id => id.endsWith('exposed/builtin-operations.gen.ts'))
         assert.deepStrictEqual(catalogue, [], 'the off-plugin guard loads the operation catalogue: read builtin-placements.gen.ts instead')
         assert.isTrue(
-          modules.some(id => /exposed\/builtin-placements\.gen\.ts$/u.test(id)),
+          modules.some(id => id.endsWith('exposed/builtin-placements.gen.ts')),
           'plugin-state.ts no longer reads the generated placements',
         )
       }),

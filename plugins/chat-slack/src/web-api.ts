@@ -123,7 +123,7 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
       for (let attempt = 0; ; attempt++) {
         // The time limit covers the answer's body too: a server that sends headers and then stalls is as hung as a silent one.
         const { response, body } = yield* client.execute(request).pipe(
-          Effect.flatMap(response => Effect.map(response.json.pipe(Effect.orElseSucceed((): unknown => ({}))), body => ({ response, body }))),
+          Effect.flatMap(response => Effect.map(response.json.pipe(Effect.orElseSucceed(() => ({}))), body => ({ response, body }))),
           Effect.mapError(
             error =>
               new SlackRequestFailed({ message: `${what}: Slack could not be reached (${error._tag})`, hint: hintOf('unreachable'), code: 'unreachable' }),

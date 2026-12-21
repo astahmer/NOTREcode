@@ -15,8 +15,6 @@ import { requireBuiltinOperations } from './coverage.ts'
  * flags from a shipped module instead of a per-project cache.
  */
 
-const target = cliExposedFile
-
 /** The file a run rewrote does not match the boot it just made: a failure, with the one command that refreshes it. */
 class SnapshotStale extends Schema.TaggedError<SnapshotStale>()('SnapshotStale', { message: Schema.String, hint: Schema.String }) {}
 
@@ -201,7 +199,7 @@ const program = Effect.gen(function* () {
   // A boot that lost an enabled plugin's operations writes a table where its commands vanish, and every regen copies it.
   yield* requireBuiltinOperations({ operations, placements })
   const files = [
-    { relative: target, text: renderOperations(operations) },
+    { relative: cliExposedFile, text: renderOperations(operations) },
     { relative: cliPlacementsFile, text: renderPlacements(operations, placements) },
   ]
   if (!check) {

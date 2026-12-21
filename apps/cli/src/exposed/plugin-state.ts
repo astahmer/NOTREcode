@@ -124,16 +124,19 @@ export interface BuiltinGroup {
   readonly group: string
 }
 
+/** What `./builtin-placements.gen.ts` exports; empty when a build ships without it. */
+interface GeneratedPlacements {
+  readonly builtinPlacements: ReadonlyArray<BuiltinPlacement>
+  readonly builtinGroups: ReadonlyArray<BuiltinGroup>
+}
+
 /**
  * The guard's generated slice (PR #82 review, should-fix 4): a few KiB, where the operations table beside it is 1.2 MB of
  * schemas. Every typed command that names a known line asks the guard, so only `notre ops` and the help that lists
  * every operation load the whole table.
  */
 const generatedPlacements = Effect.promise(() => import('./builtin-placements.gen.ts')).pipe(
-  Effect.orElseSucceed((): { readonly builtinPlacements: ReadonlyArray<BuiltinPlacement>; readonly builtinGroups: ReadonlyArray<BuiltinGroup> } => ({
-    builtinPlacements: [],
-    builtinGroups: [],
-  })),
+  Effect.orElseSucceed((): GeneratedPlacements => ({ builtinPlacements: [], builtinGroups: [] })),
 )
 
 const builtinPlacements = Effect.map(generatedPlacements, module => module.builtinPlacements)
