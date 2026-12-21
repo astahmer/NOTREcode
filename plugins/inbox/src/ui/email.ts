@@ -548,7 +548,13 @@ export const EmailSettingsNoDeps = Definition.make({
               .attr('id', 'email-relay')
               .attr('role', 'alert')
               .class(inlineError)
-              .children(`The mail server refuses the server settings: ${model.relay.reason}. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`),
+              .children(
+                // A member's status carries the server's generic words for them, not the relay's answer (the login and
+                // the sender are the owner's): the page says it in its own words once rather than quoting them twice.
+                model.owner
+                  ? `The mail server refuses the server settings: ${model.relay.reason}. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`
+                  : `The mail server refuses the server settings, and only the owner can fix them. Mail waits; it is tried again at ${whenOf(model.relay.retryAt)}.`,
+              ),
         !editable
           ? null
           : h.form

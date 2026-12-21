@@ -55,7 +55,7 @@ describe('Settings › Notifications › Email reads', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.live('a member who is not the owner is drawn the member form, and reads the relay problem as members read it', () =>
+  it.live('a member who is not the owner is drawn the member form, and reads the relay problem once, in words for a member', () =>
     Effect.gen(function* () {
       const answers: Record<string, Json> = {
         'config.get': {
@@ -92,7 +92,9 @@ describe('Settings › Notifications › Email reads', () => {
         Effect.timeout('5 seconds'),
       )
       assert.isNull(element.querySelector('#email-host'), 'the relay is the owner’s')
-      assert.include(element.querySelector('#email-relay')?.textContent ?? '', 'the owner has to fix them')
+      const relay = element.querySelector('#email-relay')?.textContent ?? ''
+      assert.include(relay, 'only the owner can fix them')
+      assert.notInclude(relay, 'the owner has to fix them', 'the server’s words for members are not said twice over the page’s own')
     }).pipe(Effect.scoped),
   )
 })
