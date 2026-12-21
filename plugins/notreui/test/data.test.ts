@@ -131,6 +131,22 @@ describe('notreui data components', () => {
     }),
   )
 
+  it.effect('a smooth line never draws a value the data does not have: each curve stays between its two points', () =>
+    Effect.gen(function* () {
+      const s = yield* mount(C('LineChart', ['a', 'b', 'c', 'd', 'e'], [0, 10, 10, 0, 5]))
+      const d = s.get(mark('line')).attrs?.['d'] ?? ''
+      const segments = [...d.matchAll(/C[\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+) [\d.-]+ ([\d.-]+)/gu)]
+      assert.strictEqual(segments.length, 4)
+      let from = Number(/^M[\d.-]+ ([\d.-]+)/u.exec(d)?.[1])
+      for (const [, c1, c2, to] of segments) {
+        const lo = Math.min(from, Number(to)) - 0.01
+        const hi = Math.max(from, Number(to)) + 0.01
+        for (const c of [Number(c1), Number(c2)]) assert.isTrue(c >= lo && c <= hi, `control ${c} outside ${lo}..${hi} in ${d}`)
+        from = Number(to)
+      }
+    }),
+  )
+
   it.effect('past six entries, bar and donut charts fold the rest into one neutral entry', () =>
     Effect.gen(function* () {
       const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']

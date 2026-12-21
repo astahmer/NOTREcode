@@ -10,8 +10,8 @@ const { formatNumber, isComponent, isOptions, list, number, text, unbind } = Coe
 
 /**
  * The SVG chart engine and the chart renderers, ported from `rune-betterui` `charts.js` and the chart parts of
- * `components.js` (MIT): the same scales (`niceMax`, `bounds`), curve and shapes, drawn as inline SVG with Effect UI
- * builders instead of a rasterised image. Every chart scales to its box through its `viewBox`; series paint through
+ * `components.js` (MIT): the same scales (`niceMax`, `bounds`) and shapes, with a monotone curve where upstream's
+ * overshot its points, drawn as inline SVG with Effect UI builders instead of a rasterised image. Every chart scales to its box through its `viewBox`; series paint through
  * `currentColor` from a token class (`graph-1` … `graph-6`, the house's chart inks, or a status tone), so a theme
  * switch repaints them and no colour is ever written as hex. Axis figures, labels and legends are HTML text beside
  * the plot, and each chart carries an SVG `<title>` and a visually hidden table of its values.
@@ -80,20 +80,35 @@ type Point = readonly [number, number]
 
 const linePath = (points: ReadonlyArray<Point>): string => points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${round2(x)} ${round2(y)}`).join(' ')
 
-/** Catmull-Rom through the points as cubic Béziers, with upstream's tension (0.18). */
+/**
+ * A monotone cubic through the points (Steffen's tangents, as d3's `curveMonotoneX`): smooth, yet each segment stays
+ * between its two values, so the curve never draws a peak or dip the data does not have.
+ */
 const smoothPath = (points: ReadonlyArray<Point>): string => {
   const first = points[0]
   if (first === undefined) return ''
+  const n = points.length
+  const xs = points.map(p => p[0])
+  const ys = points.map(p => p[1])
+  const h = (i: number) => (xs[i + 1] ?? 0) - (xs[i] ?? 0)
+  const slope = (i: number) => (h(i) === 0 ? 0 : ((ys[i + 1] ?? 0) - (ys[i] ?? 0)) / h(i))
+  const tangents = points.map((_, i) => {
+    if (i === 0) return slope(0)
+    if (i === n - 1) return slope(n - 2)
+    const s0 = slope(i - 1)
+    const s1 = slope(i)
+    if (s0 * s1 <= 0) return 0
+    const p = (s0 * h(i) + s1 * h(i - 1)) / (h(i - 1) + h(i))
+    return (Math.sign(s0) + Math.sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p))
+  })
   let d = `M${round2(first[0])} ${round2(first[1])}`
-  for (let i = 0; i < points.length - 1; i++) {
-    const p1 = points[i] ?? first
-    const p0 = points[i - 1] ?? p1
-    const p2 = points[i + 1] ?? p1
-    const p3 = points[i + 2] ?? p2
-    const t = 0.18
-    const c1: Point = [p1[0] + (p2[0] - p0[0]) * t, p1[1] + (p2[1] - p0[1]) * t]
-    const c2: Point = [p2[0] - (p3[0] - p1[0]) * t, p2[1] - (p3[1] - p1[1]) * t]
-    d += ` C${round2(c1[0])} ${round2(c1[1])} ${round2(c2[0])} ${round2(c2[1])} ${round2(p2[0])} ${round2(p2[1])}`
+  for (let i = 0; i < n - 1; i++) {
+    const third = h(i) / 3
+    const x0 = xs[i] ?? 0
+    const x1 = xs[i + 1] ?? 0
+    const y0 = ys[i] ?? 0
+    const y1 = ys[i + 1] ?? 0
+    d += ` C${round2(x0 + third)} ${round2(y0 + (tangents[i] ?? 0) * third)} ${round2(x1 - third)} ${round2(y1 - (tangents[i + 1] ?? 0) * third)} ${round2(x1)} ${round2(y1)}`
   }
   return d
 }
