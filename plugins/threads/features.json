@@ -56,16 +56,6 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/web-app/test/server-threads-started-by.test.ts",
-          "test": "asks each paired server for the same creators and keeps only theirs; a narrowed page never replaces the last full one"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/federation/test/remote-list.test.ts",
-          "test": "startedBy reads a shared row in its owner's frame: the owner's person is the owner's, never this installation's namesake"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/threads/test/list-scope.test.ts",
           "test": "asks threads.list for the refs it names, Me as the reader here, and for every creator when none is picked"
         },
