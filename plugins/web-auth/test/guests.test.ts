@@ -28,7 +28,7 @@ import {
   threadsRename,
 } from '../../threads/src/contracts.ts'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
-import { exposureOf, guestExposure } from '../../../packages/runtime/src/exposure.ts'
+import { exposureOf, guestExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { WebSessions, webAuthPlugin, webGuestLogin, webGuestRemove, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
 
 /**

@@ -12,6 +12,7 @@ import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
@@ -82,6 +83,8 @@ export const BranchMapMessage = UiSchema.TaggedEnum({
   /** How many live branches of each state the canvas leaves off screen. */
   OffScreen: { counts: OffScreenCounts },
   OpenedConversation: { id: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
+  /** A plugin's entry on the branch's tip revision (`MenuItem` on `revision`, "Open in viewer"): the page runs its command. */
+  PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   ClickedCount: { state: Schema.String },
   ClickedZoom: { kind: Schema.Literals(['fit', 'zoomIn', 'zoomOut']) },
   ToggledLegend: {},
@@ -327,6 +330,7 @@ const styles = {
   }),
   threadTitle: css.class({ margin: 0, minWidth: 0, fontSize: 'sm', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
   open: css.class({ alignSelf: 'flex-start' }),
+  entries: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5 }),
   stackName: css.class({ minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }),
   sub: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   heading: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
@@ -660,9 +664,20 @@ const stackRows = (branches: ReadonlyArray<Branch>, selected: Branch) => {
   return rows
 }
 
+/**
+ * The entries plugins add to a revision (VS Code's `scm/history/item/context`, the VCS history's own row menu), on the
+ * branch's tip: the code viewer's "Open in viewer" and "Open changes since trunk in viewer". The trunk is its bookmark.
+ */
+const tipEntries = (model: BranchMapModel, branch: Branch) => {
+  const tip = branch.revisions[0]
+  if (model.snapshot === null || tip === undefined) return []
+  return pageMenuItems.entries({ menu: 'revision', facts: { root: model.snapshot.root, revision: tip.commitId, trunk: model.snapshot.trunk } })
+}
+
 const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) => {
   const branches = branchesOf(model)
   const now = model.snapshot?.readAt ?? 0
+  const entries = tipEntries(model, branch)
   return h.aside
     .attr('data-branch-map-drawer', branch.id)
     .attr('aria-label', `Details of ${branch.name}`)
@@ -701,6 +716,22 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
                 activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
               }).children('Open thread', ' ', h.kbd.class(styles.kbd).children('O')),
             ],
+        entries.length === 0
+          ? []
+          : h.div
+              .attr('data-branch-map-entries', '')
+              .class(styles.entries)
+              .children(
+                ...entries.map(entry =>
+                  h.button
+                    .key(entry.value)
+                    .attr('type', 'button')
+                    .attr('data-branch-map-entry', entry.value)
+                    .class(buttonClasses.secondarySm)
+                    .on('click', BranchMapMessage.PickedEntry(pageMenuItems.runArgs(entry)))
+                    .children(entry.label),
+                ),
+              ),
         branch.question === null
           ? []
           : h.div.children(
@@ -954,6 +985,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
     Zoomed: ($, { percent }) => $.evolve({ zoom: percent }),
     Moved: ($, { view }) => $.evolve({ view }).run(branchMapUrl.save({ view }, 'replace')),
     OffScreen: ($, { counts }) => $.evolve({ offScreen: counts }),
+    PickedEntry: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     OpenedConversation: ($, { id, intent }) => {
       const thread = branchesOf($.model).find(branch => branch.id === id)?.thread
       return thread == null

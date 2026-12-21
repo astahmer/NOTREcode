@@ -30,4 +30,9 @@ describe('PathOpener', () => {
     assert.isTrue(decode({ ...editor, extensions: ['.ts'] })._tag === 'Failure', 'an extension is written without its dot')
     assert.isTrue(decode({ ...editor, input: { path: '{text}' } })._tag === 'Failure', 'a path has no text to fill')
   })
+
+  it('names the link facts it needs from the ones a link carries', () => {
+    assert.isTrue(decode({ ...editor, needs: ['revision'] })._tag === 'Success')
+    assert.isTrue(decode({ ...editor, needs: ['text'] })._tag === 'Failure', 'a link carries no text')
+  })
 })

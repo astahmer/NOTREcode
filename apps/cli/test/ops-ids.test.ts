@@ -93,7 +93,11 @@ checkpoints.list
 checkpoints.rewind
 code.actions
 code.applyAction
+code.definition
 code.diagnostics
+code.hover
+code.outline
+code.references
 code.rename
 code.renamePreview
 code.symbols
@@ -129,6 +133,7 @@ decisions.recent
 delegation.activity
 delegation.callSubagents
 delegation.childCounts
+delegation.fill
 delegation.lineage
 delegation.pageTurnChildren
 delegation.report
@@ -271,10 +276,13 @@ memory.clean
 memory.digest
 memory.dismiss
 memory.forget
+memory.history
 memory.list
 memory.note
+memory.pin
 memory.proposals
 memory.propose
+memory.purify
 memory.search
 memory.unarchive
 messages.list
@@ -325,6 +333,7 @@ plugins.conformance
 plugins.create
 plugins.disable
 plugins.enable
+plugins.followRevert
 plugins.impact
 plugins.info
 plugins.install
@@ -443,7 +452,9 @@ shell.kill
 shell.output
 shell.run
 skills.add
+skills.diff
 skills.get
+skills.history
 skills.import
 skills.importable
 skills.list
@@ -481,6 +492,7 @@ tests.plan
 tests.run
 thread.pullRequest.list
 thread.pullRequest.open
+threads.adopt
 threads.archive
 threads.archiveHolds
 threads.create
@@ -551,10 +563,15 @@ vcs.file
 vcs.log
 vcs.new
 vcs.paths
+vcs.pullRequest.refs
 vcs.push
 vcs.rebase
+vcs.resolveSource
 vcs.revert
 vcs.show
+vcs.snapshot
+vcs.snapshot.release
+vcs.source.trust
 vcs.tag.set
 vcs.undo
 wake.me

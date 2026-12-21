@@ -1282,7 +1282,7 @@ export const AccountStatusNoDeps = StatusDef.make({
       const prefs = { ...$.model.prefs, hidden: $.model.prefs.hidden.filter(id => id !== account) }
       return $.evolve({ prefs, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs }))
     },
-    PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
+    PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },
   subscriptions: () => [
     Subscription.make('tick', refreshTicks),

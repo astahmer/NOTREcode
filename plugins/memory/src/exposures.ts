@@ -25,6 +25,8 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'memory.list' },
 
+  { _tag: 'Tool', operation: 'memory.history' },
+
   { _tag: 'Tool', operation: 'memory.forget', destructive: true },
 
   {
@@ -35,6 +37,8 @@ export const entries: ReadonlyArray<Exposure> = [
       lines: [{ each: '', lines: ['archived n:{id} [{kind}, {scope}] {text}'] }, { status: '`notre memory unarchive --ids <id>` brings a note back.' }],
     },
   },
+
+  { _tag: 'Tool', operation: 'memory.pin' },
 
   { _tag: 'Tool', operation: 'memory.unarchive', render: { _tag: 'Text', lines: [{ each: '', lines: ['back n:{id} [{kind}, {scope}] {text}'] }] } },
 
@@ -54,6 +58,15 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'memory.clean',
+    render: {
+      _tag: 'Text',
+      lines: ['{hint}', { each: 'proposal.items', lines: ['  {id}\t{action}\t{reason}'] }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'memory.purify',
     render: {
       _tag: 'Text',
       lines: ['{hint}', { each: 'proposal.items', lines: ['  {id}\t{action}\t{reason}'] }],

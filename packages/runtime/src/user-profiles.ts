@@ -1,5 +1,6 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { Effect, Option, Record, Result, Schema } from 'effect'
+import { LegacyConfig } from './legacy-config.ts'
 import { ProfileParts } from './profile-parts.ts'
 import { teamBuiltins } from './profile-sets.ts'
 import { sharedProfileProblem } from './shared-profile.ts'
@@ -290,7 +291,9 @@ type BuiltProfileConfig = { -readonly [K in keyof ProfileConfig]: ProfileConfig[
 const contribute = (options: { readonly document: UserProfileFile; readonly parts: ReadonlyArray<ProfilePart> }): ProfileConfig => {
   const config = options.document.config
   const contribution: BuiltProfileConfig = {}
-  if (options.parts.includes('plugins') && config?.plugins !== undefined) contribution.plugins = config.plugins
+  const plugins = config?.plugins
+  if (options.parts.includes('plugins') && plugins !== undefined)
+    contribution.plugins = plugins.builtin === undefined ? plugins : { ...plugins, builtin: LegacyConfig.currentIds(plugins.builtin) }
   const mode = options.parts.includes('approvals') ? config?.approvals?.mode : undefined
   if (mode !== undefined) contribution.approvals = { mode }
   return contribution

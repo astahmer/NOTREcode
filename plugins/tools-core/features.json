@@ -200,6 +200,11 @@
           "kind": "screenshot",
           "desktop": "plugins/tools-core/artifacts/desktop-files-04-changes.png",
           "phone": "plugins/tools-core/artifacts/phone-files-04-changes.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
+          "test": "comments on a line range, keeps the comments as drafts and sends them together to a thread the person picks"
         }
       ],
       "evidence": {
@@ -218,6 +223,20 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "working-folder",
+      "title": "File tools work in the thread’s folder",
+      "summary": "A thread started in a folder runs its file tools in that folder; a label or no project keeps them in the installation root.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/fs.test.ts",
+          "test": "a thread started in a folder works in that folder; a label or no project keeps the installation root"
+        }
+      ]
     }
   ]
 }

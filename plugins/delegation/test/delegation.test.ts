@@ -140,6 +140,7 @@ const session = <A, E>(
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
   fixtures: ReadonlyArray<Plugin<never>> = [],
   delegation: Parameters<typeof delegationPlugin>[0] = {},
+  omitBuiltins: ReadonlyArray<string> = [],
 ) => {
   const extra = [
     builtin({
@@ -179,7 +180,7 @@ const session = <A, E>(
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...distribution.filter(entry => !['triggers', 'delegation', ...omitBuiltins].includes(entry.id)), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(delegation), ...fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -221,6 +222,47 @@ const whoamiFixture = (seen: Queue.Queue<ReadonlyArray<string>>) =>
   })
 
 const hold = defineOperation({ id: 'fixture.hold', kind: 'query', input: Schema.Struct({}), output: Schema.Struct({ released: Schema.Boolean }) })
+
+class HostLoadFailure extends Schema.TaggedError<HostLoadFailure>()('HostLoadFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const hostMetrics = defineOperation({
+  id: 'host.metrics',
+  kind: 'query',
+  description: 'test: the host load average',
+  input: Schema.Struct({}),
+  output: Schema.Json,
+  error: HostLoadFailure,
+})
+
+interface HostReading {
+  load: number | null
+  error: boolean
+}
+
+/** Stands in for host-monitor's `host.metrics`: one mutable reading and the number of reads made. */
+const hostLoadFixture = (input: { readonly reads: Ref.Ref<number>; readonly reading: HostReading }) =>
+  definePlugin({
+    id: 'fixture-host-load',
+    version: '1.0.0',
+    operations: [hostMetrics],
+    setup: Effect.succeed([
+      contribute(hostMetrics).impl({
+        name: 'fixture',
+        strength: 'default',
+        run: () =>
+          Effect.gen(function* () {
+            yield* Ref.update(input.reads, count => count + 1)
+            if (input.reading.error) return yield* new HostLoadFailure({ message: 'the load probe did not answer', hint: 'Check host-monitor.' })
+            const one = input.reading.load
+
+            return { load: one === null ? null : { one, five: one, fifteen: one } }
+          }),
+      }),
+    ]),
+  })
 
 /** A tool call that answers once the test releases it: the child that made it is still working until then. */
 const holdFixture = (released: Deferred.Deferred<void>) =>
@@ -715,6 +757,65 @@ describe('coordinator and subagents', () => {
           { maxChildren: 6 },
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+  it.live(
+    'agent.delegate refuses while the host load is at or above loadBelow, and starts children below it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-load-' })
+        const reads = yield* Ref.make(0)
+        const reading: HostReading = { load: 15, error: false }
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'loaded' })
+            const delegate = () => kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: nothing 0', agent: 'worker' }] })
+            const refused = yield* Effect.flip(delegate())
+            assert.strictEqual(refused._tag, 'DelegationRefused')
+            assert.include(refused._tag === 'DelegationRefused' ? refused.message : '', 'host load 15 is at or above 14')
+            assert.include(refused._tag === 'DelegationRefused' ? refused.hint : '', 'loadBelow')
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 0, 'no subagent was started')
+            reading.load = 3
+            assert.lengthOf((yield* delegate()).children, 1)
+            reading.load = null
+            assert.lengthOf((yield* delegate()).children, 1)
+            reading.error = true
+            assert.lengthOf((yield* delegate()).children, 1)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [hostLoadFixture({ reads, reading })],
+          { loadBelow: 14 },
+          ['host-monitor'],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite) and starts three scripted subagent turns.
+    15_000,
+  )
+  it.live(
+    'agent.delegate never reads host.metrics when loadBelow is unset',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-no-load-' })
+        const reads = yield* Ref.make(0)
+        const reading: HostReading = { load: 999, error: false }
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'unlimited' })
+            const started = yield* kernel.invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: nothing 0', agent: 'worker' }] })
+            assert.lengthOf(started.children, 1)
+            assert.strictEqual(yield* Ref.get(reads), 0)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [hostLoadFixture({ reads, reading })],
+          {},
+          ['host-monitor'],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite) and starts one scripted subagent turn.
     15_000,
   )
   it.live(

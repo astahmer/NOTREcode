@@ -201,7 +201,7 @@ Each guard was removed once to prove its test can fail (2026-11-26, this workspa
 1. **No carrier yet.** The relay `portal` channel (`Resume { channel: 'portal' }`), `portals.attach` and the
    `raceCarriers` dial are chunks C and E.
 2. **No gateway yet.** `portals.ticket` mints the ticket; the listener, cookie and 302 are chunk E, wired by
-   `packages/runtime/src/portals-builtin.ts`.
+   `plugins/portals/src/builtin.ts`.
 3. **No web panel or TUI slash.** Chunk F.
 4. **No multi-port services file.** One portal per port in v1; an app's own proxy reaches its backend locally.
 5. **The wire protocol, mux and forwarder live in chunk B**, not here.

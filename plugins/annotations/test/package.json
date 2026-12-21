@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
@@ -15,6 +16,7 @@
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",

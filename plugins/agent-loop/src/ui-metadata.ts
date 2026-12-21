@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The Questions panel (`plugins/agent-loop/README.md`): every question of a thread, or the
@@ -280,4 +282,82 @@ export const agentsMentionSource = {
     tone: 'tone',
     glyph: 'glyph',
   },
+} satisfies UiContribution
+
+const takesNothing = PageCommands.input(Schema.Struct({}))
+
+/**
+ * Approves the call the focused thread's run waits on, as the run card's Approve does: bound to the call the card shows
+ * (M6), once per press however often it is retried. The shell's id from before it moved here stays an alias.
+ */
+export const approveCommand = {
+  _tag: 'PageCommand',
+  plugin: 'agent-loop',
+  id: 'page.agentloop.approve',
+  aliases: ['page.approval.approve'],
+  title: 'Approve the pending tool call',
+  description: "Approves the tool call the focused thread's run waits on, as its Approve button does. Run only when the user asked.",
+  input: takesNothing,
+  authority: 'human',
+  when: 'approval',
+  run: {
+    _tag: 'Operation',
+    operation: 'runs.approve',
+    input: { runId: '{run.id}', approval: '{run.approval}', request: '{run.request}', idempotencyKey: '{run.intent}' },
+  },
+  palette: [{ label: 'Approve pending tool call', icon: 'check', keywords: 'allow accept', input: {} }],
+} satisfies UiContribution
+
+/** Approves the waiting call and lets the same tool run unasked in this thread (D49), as Allow for this thread does. */
+export const rememberCommand = {
+  _tag: 'PageCommand',
+  plugin: 'agent-loop',
+  id: 'page.agentloop.remember',
+  aliases: ['page.approval.remember'],
+  title: 'Allow the pending tool for this thread',
+  description:
+    "Approves the tool call the focused thread's run waits on and lets the same tool run unasked in this thread for the rest of your turns, as its Allow for this thread button does. Run only when the user asked.",
+  input: takesNothing,
+  authority: 'human',
+  when: 'approval',
+  run: {
+    _tag: 'Operation',
+    operation: 'runs.approve',
+    input: { runId: '{run.id}', approval: '{run.approval}', request: '{run.request}', remember: 'thread', idempotencyKey: '{run.intent}' },
+  },
+  palette: [{ label: 'Allow pending tool for this thread', icon: 'shield', keywords: 'approve always remember', input: {} }],
+} satisfies UiContribution
+
+/** Rejects the waiting call, as the run card's Reject does; the run goes on without it. */
+export const rejectCommand = {
+  _tag: 'PageCommand',
+  plugin: 'agent-loop',
+  id: 'page.agentloop.reject',
+  aliases: ['page.approval.reject'],
+  title: 'Reject the pending tool call',
+  description: "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the user asked.",
+  input: takesNothing,
+  authority: 'human',
+  when: 'approval',
+  run: {
+    _tag: 'Operation',
+    operation: 'runs.reject',
+    input: { runId: '{run.id}', approval: '{run.approval}', reason: 'rejected in the command palette', idempotencyKey: '{run.intent}' },
+  },
+  palette: [{ label: 'Reject pending tool call', icon: 'close', keywords: 'deny decline', input: {} }],
+} satisfies UiContribution
+
+/** Stops the focused thread's running turn, as Stop does. */
+export const interruptCommand = {
+  _tag: 'PageCommand',
+  plugin: 'agent-loop',
+  id: 'page.agentloop.interrupt',
+  aliases: ['page.run.interrupt'],
+  title: 'Interrupt the turn',
+  description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",
+  input: takesNothing,
+  authority: 'human',
+  when: 'running',
+  run: { _tag: 'Operation', operation: 'agent.interrupt', input: { runId: '{run.id}' } },
+  palette: [{ label: 'Interrupt turn', icon: 'stop', keywords: 'stop cancel', input: {} }],
 } satisfies UiContribution

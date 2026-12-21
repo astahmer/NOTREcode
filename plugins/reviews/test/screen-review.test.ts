@@ -28,7 +28,7 @@ const changeSet: ThreadDiff = {
       additions: 2,
       deletions: 0,
       binary: false,
-      fingerprint: 'v1',
+      hunkHash: 'v1',
       viewed: false,
       hunks: [
         {
@@ -51,7 +51,7 @@ const changeSet: ThreadDiff = {
       additions: 1,
       deletions: 1,
       binary: false,
-      fingerprint: 'v2',
+      hunkHash: 'v2',
       viewed: false,
       hunks: [
         {
@@ -75,7 +75,7 @@ const changeSet: ThreadDiff = {
       additions: 0,
       deletions: 1,
       binary: false,
-      fingerprint: 'v3',
+      hunkHash: 'v3',
       viewed: false,
       hunks: [
         {
@@ -158,7 +158,7 @@ describe('the review screen', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inReview, 'the changed files')
         assert.deepStrictEqual(yield* Ref.get(asked), [{ threadId: thread.id }], 'the screen asks for the open thread’s change set')
-        assert.match(opened.text, /Review · \. · 3/u, 'the title names the directory Tab is in and the row count')
+        assert.match(opened.text, /Changes · \. · 3/u, 'the title names the directory Tab is in and the row count')
         assert.include(opened.text, 'A feature.txt')
         assert.include(opened.text, '+2 −0')
         assert.include(opened.text, 'M README.md')

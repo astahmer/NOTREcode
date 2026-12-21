@@ -57,6 +57,8 @@ export const Note = Schema.Struct({
   archivedAt: Schema.optionalKey(Millis),
   /** Why it was archived, in a person's or proposal's words. */
   archiveReason: Schema.optionalKey(Schema.String),
+  /** True when a person pinned the note: purify passes leave it alone. Absent when not pinned. */
+  pinned: Schema.optionalKey(Schema.Boolean),
 })
 export type Note = typeof Note.Type
 
@@ -81,6 +83,25 @@ export const Digest = Schema.Struct({
   truncated: Schema.Boolean,
 })
 export type Digest = typeof Digest.Type
+
+/** What happened to a note, as the append-only, content-free history records it. */
+const historyActions = ['note', 'archive', 'unarchive', 'pin', 'unpin', 'apply', 'replace'] as const
+export const HistoryAction = Schema.Literals(historyActions)
+export type HistoryAction = typeof HistoryAction.Type
+
+export const HistoryEntry = Schema.Struct({
+  action: HistoryAction,
+  /** The invocation participant's id that did it, or `unknown` when there was none. */
+  actor: Schema.String,
+  /** The proposal whose application made the change; absent otherwise. */
+  proposal: Schema.optionalKey(Schema.String),
+  /** SHA-256 (hex) of the note text at that moment; the text itself is never stored. */
+  textSha256: Schema.optionalKey(Schema.String),
+  at: Millis,
+})
+export type HistoryEntry = typeof HistoryEntry.Type
+
+const MemoryHistory = Schema.Struct({ entries: Schema.Array(HistoryEntry) })
 
 export class MemoryNoteNotFound extends Schema.TaggedError<MemoryNoteNotFound>()('MemoryNoteNotFound', {
   id: Schema.String,
@@ -171,6 +192,17 @@ export const memoryList = defineOperation({
   error: MemoryStorageFailure,
 })
 
+export const memoryHistory = defineOperation({
+  id: 'memory.history',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'The content-free history of one note, newest first: each action (note, archive, unarchive, pin, unpin, apply, replace), who did it, when, the proposal that applied it and the sha256 of its text at that moment. Never the text itself, and forgotten with the note.',
+  input: Schema.Struct({ id: Schema.String }),
+  output: MemoryHistory,
+  error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
+})
+
 export const memoryForget = defineOperation({
   id: 'memory.forget',
   kind: 'mutation',
@@ -225,6 +257,16 @@ export const memoryUnarchive = defineOperation({
   description: 'Bring archived notes back into search and the digest. Runs only when the user asked.',
   input: Schema.Struct({ ids: NoteIds }),
   output: Schema.Array(Note),
+  error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
+})
+
+export const memoryPin = defineOperation({
+  id: 'memory.pin',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description: 'Pin or unpin one note: a pinned note is never proposed by memory.purify, however old or unused. Runs only when the user asked.',
+  input: Schema.Struct({ id: Schema.String, pinned: Schema.Boolean }),
+  output: Note,
   error: Schema.Union([MemoryNoteNotFound, MemoryStorageFailure]),
 })
 
@@ -305,6 +347,27 @@ export const memoryClean = defineOperation({
   error: proposalErrors,
 })
 
+export const memoryPurify = defineOperation({
+  id: 'memory.purify',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Check notes against the repository without a model and store a proposal: archive a note naming a path, symbol or package.json script the default branch no longer has, rewrite one naming a path that was renamed. Pinned notes and notes in an open proposal are skipped. Changes no note; returns the proposal, or null when there is nothing to suggest. Runs only when the user or agent asked.',
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String).annotate({
+      description:
+        'The repository folder to check against, and the project whose notes are checked with the unfiled ones; defaults to the calling thread’s project.',
+    }),
+    kinds: Schema.optionalKey(Schema.Array(NoteKind).check(Schema.isMinLength(1))).annotate({
+      description: 'The note kinds to check; user and feedback by default.',
+    }),
+    exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Note ids to leave alone.' }),
+    scope: Schema.optionalKey(AnyNoteScope).annotate({ description: 'Only notes of this scope.' }),
+  }),
+  output: Schema.Struct({ proposal: Schema.NullOr(Proposal), hint: Schema.String }),
+  error: proposalErrors,
+})
+
 export const memoryProposals = defineOperation({
   id: 'memory.proposals',
   kind: 'query',
@@ -362,12 +425,15 @@ export const operations = [
   memoryNote,
   memorySearch,
   memoryList,
+  memoryHistory,
   memoryForget,
   memoryDigest,
   memoryArchive,
   memoryUnarchive,
+  memoryPin,
   memoryPropose,
   memoryClean,
+  memoryPurify,
   memoryProposals,
   memoryApply,
   memoryDismiss,

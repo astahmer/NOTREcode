@@ -247,8 +247,14 @@ export const pluginsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.optionalKey(Schema.String), grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
+    'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. A git tag that now points at another commit is refused (PluginOperationFailed naming both commits) until `acceptMovedTag: true`; a moved branch updates. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.optionalKey(Schema.String),
+    grant: Schema.optionalKey(Schema.Array(GrantToken)),
+    acceptMovedTag: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Take the new commit of a git tag that moved since it was installed. No default: without it such an update is refused.',
+    }),
+  }),
   output: Schema.Array(Schema.Struct({ id: Schema.String, from: Schema.String, to: Schema.String, changed: Schema.Boolean })),
   error: PluginManagerError,
 })
@@ -261,6 +267,17 @@ export const pluginsSync = defineOperation({
     'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ id: Schema.String, integrity: Schema.String, fetched: Schema.Boolean })),
+  error: PluginManagerError,
+})
+
+/** Called by the plugin host after `plugins.revert`, only when the manager is loaded: the lock entry follows the files back. */
+export const pluginsFollowRevert = defineOperation({
+  id: 'plugins.followRevert',
+  kind: 'mutation',
+  description:
+    'Put the lock entry (source, resolved commit, integrity) of a reverted plugin version back in plugins.lock.json, so the pin matches the files that serve. The plugin host calls it after plugins.revert; it never runs on its own request.',
+  input: Schema.Struct({ _tag: Schema.String, plugins: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  output: Schema.Void,
   error: PluginManagerError,
 })
 
@@ -897,6 +914,23 @@ export type PackMcpServer = typeof PackMcpServer.Type
 export const packFormat = 'notrecode.pack'
 export const packSchema = 2
 
+/** Where a pack keeps its history: a git URL (https or ssh only) and, optionally, the pack's folder inside that repository. */
+export const PackRepository = Schema.Struct({
+  url: Schema.String.check(
+    Schema.makeFilter(url => (/^(https:\/\/|ssh:\/\/|git@)/.test(url) ? true : `repository url ${url} is not accepted: only https and ssh URLs are accepted`)),
+  ),
+  path: Schema.optionalKey(
+    Schema.String.check(
+      Schema.makeFilter(path =>
+        path.startsWith('/') || path.includes('\\') || path.split('/').includes('..')
+          ? `repository path ${path} must be a relative folder: no "..", no leading slash, no backslash`
+          : true,
+      ),
+    ),
+  ),
+})
+export type PackRepository = typeof PackRepository.Type
+
 /** Where a pack came from, recorded with its installation so `packs.update` can read it again. */
 export const PackOrigin = Schema.Literals(['notrecode', 'claude-code'])
 export type PackOrigin = typeof PackOrigin.Type
@@ -920,6 +954,8 @@ export const PackDocument = Schema.Struct({
   triggers: Schema.optionalKey(Schema.Array(TriggerSpec)),
   mcpServers: Schema.optionalKey(Schema.Array(PackMcpServer)),
   prompts: Schema.optionalKey(Schema.Array(PromptContent)),
+  /** Where the pack's history lives. */
+  repository: Schema.optionalKey(PackRepository),
   /** Set when the pack was converted from another format (a Claude Code plugin). */
   origin: Schema.optionalKey(Schema.Struct({ kind: PackOrigin, name: Schema.String, version: Schema.optionalKey(Schema.String) })),
 })
@@ -973,6 +1009,10 @@ export const PackPlan = Schema.Struct({
   unmapped: Schema.Array(Unmapped),
   warnings: Schema.Array(Schema.String),
   readme: Schema.NullOr(Schema.String),
+  /** The repository the pack declares for its history. */
+  repository: Schema.optionalKey(PackRepository),
+  /** The git commit of the checkout the pack folder was read from, when it is one. */
+  commit: Schema.optionalKey(Schema.String),
 })
 export type PackPlan = typeof PackPlan.Type
 
@@ -1765,6 +1805,7 @@ export const operations = [
   pluginsInstall,
   pluginsUpdate,
   pluginsSync,
+  pluginsFollowRevert,
   pluginsRemove,
   pluginsEnable,
   pluginsDisable,

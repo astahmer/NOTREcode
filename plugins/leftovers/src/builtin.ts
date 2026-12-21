@@ -32,9 +32,18 @@ export const leftoversBuiltin = {
         operations: leftoversPlugin(config).operations ?? [],
         setup: Effect.gen(function* () {
           const active = yield* (yield* PluginControl).active
-          // Only the fleet coordinator lists `worker-run`, and only a server with fleet enabled hosts it: without it the
-          // default kind would answer `unavailable` on every installation, a row nobody can act on.
-          const kinds = config.kinds ?? leftoverKinds.filter(kind => kind !== 'worker-run' || active.builtin.includes('fleet'))
+          // Only the fleet coordinator lists `worker-run` and only the GitHub plugin lists `pull-request-ref`: without
+          // their plugin those default kinds would answer `unavailable` on every installation, a row nobody can act on.
+          const ownerOf = new Map<string, string>([
+            ['worker-run', 'fleet'],
+            ['pull-request-ref', 'workstream-github'],
+          ])
+          const kinds =
+            config.kinds ??
+            leftoverKinds.filter(kind => {
+              const owner = ownerOf.get(kind)
+              return owner === undefined || active.builtin.includes(owner)
+            })
 
           return yield* leftoversPlugin({ ...config, kinds }).setup
         }),

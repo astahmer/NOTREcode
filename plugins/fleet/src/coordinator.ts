@@ -129,6 +129,8 @@ export interface WorkerInfo {
   readonly reading: HostReading | undefined
   /** Snapshot directories the worker last reported it holds, newest first; empty until its first cache report. */
   readonly runs: ReadonlyArray<CachedRun>
+  /** Stream frames this worker sent that no consumer has taken yet, over all its streams: what its output costs this host. */
+  readonly buffered: number
 }
 
 /** The free-disk floor placement applies to what a worker reported, and the default it applies when a home sets none. */
@@ -155,6 +157,12 @@ interface Connection {
 /** Frames a streamed request produces: live output, the collected files, the program's changes, then its end, or a failure. A worker sends nothing else for its id. */
 export type StreamFrame = Extract<WorkerMessage, { _tag: 'Output' | 'Collected' | 'Changed' | 'StreamDone' | 'Failed' }>
 
+/** One in-flight stream: its frame queue, and how many of the frames in it (or in its consumer's batch) are not taken yet. */
+interface StreamEntry {
+  readonly queue: Queue.Queue<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>
+  held: number
+}
+
 interface WorkerSession {
   readonly id: string
   readonly capabilities: WorkerCapabilities
@@ -162,7 +170,12 @@ interface WorkerSession {
   readonly cachedBlobs: Set<string>
   readonly pending: Map<string, Deferred.Deferred<WorkerMessage, WorkerUnavailable>>
   /** In-flight `RunStream` requests, by request id: their frame queues until the program exits or the stream is cancelled. */
-  readonly streams: Map<string, Queue.Queue<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>>
+  readonly streams: Map<string, StreamEntry>
+  /**
+   * Stream frames received from this worker that their consumer has not taken yet, over every stream of the session,
+   * ended ones included: a stream's frames are still held after its terminal frame removed it from `streams`.
+   */
+  buffered: number
   /**
    * Admission tickets this session holds for work that is still preparing. A ticket counts as one slot, and the frames
    * the work sends while it holds the ticket are counted by it: `covered` names those request ids, so a sync's own
@@ -278,7 +291,21 @@ export interface CoordinatorOptions {
    * claimed does not listen. Unset binds as before.
    */
   readonly portClaim?: { readonly directory: string; readonly owner: string } | undefined
+  /**
+   * `Output` frames one stream may hold unconsumed: the credit a `RunStream` carries, returned in `Credit` frames as its
+   * consumer takes them. Default `defaultStreamWindow`.
+   */
+  readonly streamWindow?: number | undefined
 }
+
+/** The default `streamWindow`: the window `packages/transport` grants a stream, at most 64 pipe reads (~4 MiB) per stream. */
+export const defaultStreamWindow = 64
+
+/**
+ * Frames a stream may hold beyond its credit: the one-off frames no credit gates (`Collected`, `Changed`, the worker's
+ * cleanup note on stderr, and the terminal `StreamDone` or `Failed`).
+ */
+const unmeteredStreamFrames = 4
 
 /** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
 export const defaultBlobBatchBytes = 8 * 1024 * 1024
@@ -325,6 +352,7 @@ const infoOf = (session: WorkerSession): WorkerInfo => ({
   threads: [...new Set([...session.tickets.values()].flatMap(thread => (thread === undefined ? [] : [thread])))],
   reading: session.reading,
   runs: session.runs,
+  buffered: session.buffered,
 })
 
 const toHex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -609,7 +637,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const pending of session.pending.values())
         Deferred.doneUnsafe(pending, Effect.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.pending.clear()
-      for (const stream of session.streams.values()) Queue.failCauseUnsafe(stream, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+      for (const stream of session.streams.values())
+        Queue.failCauseUnsafe(stream.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
       session.covered.clear()
       for (const ticket of session.tickets.keys()) admissions.delete(ticket)
@@ -656,6 +685,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         cachedBlobs: new Set(message.cachedBlobs),
         pending: new Map(),
         streams: new Map(),
+        buffered: 0,
         tickets: new Map(),
         covered: new Set(),
         epoch: ++sessionEpoch,
@@ -747,9 +777,18 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         stream !== undefined &&
         (message._tag === 'Output' || message._tag === 'Collected' || message._tag === 'Changed' || message._tag === 'StreamDone' || message._tag === 'Failed')
       ) {
-        Queue.offerUnsafe(stream, message)
+        if (!Queue.offerUnsafe(stream.queue, message)) {
+          // The queue holds the credit this side granted plus the one-off frames: a full one means the worker sent output
+          // it was given no credit for. Holding it would make the host's memory the worker's to grow, so the stream fails.
+          const reason = `worker ${session.id} sent output past the credit its stream was granted; upgrade it (notre upgrade) and rejoin`
+          Queue.failCauseUnsafe(stream.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+          session.streams.delete(message.requestId)
+          return Effect.as(session.connection.send({ _tag: 'Cancel', requestId: message.requestId }), session)
+        }
+        stream.held += 1
+        session.buffered += 1
         if (message._tag !== 'Output' && message._tag !== 'Collected' && message._tag !== 'Changed') {
-          Queue.endUnsafe(stream)
+          Queue.endUnsafe(stream.queue)
           session.streams.delete(message.requestId)
           publish({ _tag: 'RequestSettled', workerId: session.id, requestId: message.requestId })
         }
@@ -799,6 +838,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         )
       }),
     ).pipe(Effect.ignore)
+
+  const streamWindow = Math.max(1, options.streamWindow ?? defaultStreamWindow)
 
   const listen = options.listen ?? nodeListen
   const listenInput = {
@@ -1061,13 +1102,17 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const unsupported = streamsUnsupported(input.workerId, session.capabilities)
         if (unsupported !== undefined) return yield* unsupported
         const requestId = yield* random.uuidV4()
-        const queue = yield* Queue.unbounded<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>()
-        session.streams.set(requestId, queue)
+        // Never full while the worker keeps to its credit: at most `streamWindow` unconsumed `Output` frames, plus the
+        // one-off frames no credit gates. A worker that overruns it fails its stream (`receive`), it never grows the host.
+        const queue = yield* Queue.bounded<StreamFrame, WorkerUnavailable | LeaseExpired | Cause.Done>(streamWindow + unmeteredStreamFrames)
+        const entry: StreamEntry = { queue, held: 0 }
+        session.streams.set(requestId, entry)
         // A stream admitted with a ticket is covered by it, exactly as a command's pending entry is.
         if (input.admission !== undefined) session.covered.add(requestId)
         let frame: Extract<CoordinatorMessage, { _tag: 'RunStream' }> = {
           _tag: 'RunStream',
           requestId,
+          credit: streamWindow,
           snapshotId: input.snapshotId,
           binary: input.binary,
           args: [...input.args],
@@ -1085,11 +1130,28 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const finished = yield* Ref.make(false)
         const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
 
+        /** `Output` frames the consumer took since the last `Credit`: returned in batches, as `packages/transport` does. */
+        let consumed = 0
+        const grantEvery = Math.max(1, Math.floor(streamWindow / 2))
+
         return Stream.fromQueue(queue).pipe(
-          Stream.tap(frame => (frame._tag === 'StreamDone' || frame._tag === 'Failed' ? Ref.set(finished, true) : Effect.void)),
+          Stream.tap(frame => {
+            entry.held -= 1
+            session.buffered -= 1
+            if (frame._tag === 'StreamDone' || frame._tag === 'Failed') return Ref.set(finished, true)
+            if (frame._tag !== 'Output') return Effect.void
+            consumed += 1
+            if (consumed < grantEvery) return Effect.void
+            const grant = session.connection.send({ _tag: 'Credit', requestId, n: consumed })
+            consumed = 0
+            return grant
+          }),
           Stream.ensuring(
             Effect.gen(function* () {
               yield* Fiber.interrupt(watcher)
+              // Frames a cancelled or failed stream never handed over are dropped with it.
+              session.buffered -= entry.held
+              entry.held = 0
               if (yield* Ref.get(finished)) return
               yield* session.connection.send({ _tag: 'Cancel', requestId })
               session.streams.delete(requestId)

@@ -1,0 +1,133 @@
+{
+  "plugin": "docklayout",
+  "features": [
+    {
+      "id": "layout-document",
+      "title": "A layout per device, and named layouts to switch between",
+      "summary": "docklayout.get and docklayout.set keep one checked layout document per device and refuse an invalid tree, keeping the stored one; docklayout.reset removes it. Named layouts are saved from a document or the arrangement a device last saved, listed newest first, read, applied as a device’s layout and removed; a missing one is refused with a hint.",
+      "surfaces": ["agent"],
+      "operations": [
+        "docklayout.get",
+        "docklayout.set",
+        "docklayout.reset",
+        "docklayout.presets.list",
+        "docklayout.presets.get",
+        "docklayout.presets.save",
+        "docklayout.presets.apply",
+        "docklayout.presets.remove"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/plugin.test.ts",
+          "test": "saves a layout per device, migrates on read, resets on request"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/plugin.test.ts",
+          "test": "names presets, lists them newest first, refuses a missing one with a hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/presets-switch.test.ts",
+          "test": "saves the arrangement a device last saved, or the named device’s, when no document is given"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/presets-switch.test.ts",
+          "test": "applies a preset as a device’s layout: the named one, else the one that saved last"
+        }
+      ]
+    },
+    {
+      "id": "panel-bodies",
+      "title": "A panel body opens another panel in its own place",
+      "summary": "A panel body asks the dock for another panel and it opens in that body’s place, as a new tab’s launcher does when it hands over to the view picked.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/ui-panels.test.ts",
+          "test": "opens the panel a body asks for in its own place, and the body closes (a new tab launcher)"
+        }
+      ]
+    },
+    {
+      "id": "count-badges",
+      "title": "A rail item and a tab draw their view’s count",
+      "summary": "The dock draws a panel kind’s count on its rail item and its tabs: 99+ past 99, in its tone, nothing at 0.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/badges.test.ts",
+          "test": "draws the count on a rail item and a tab, 99+ past 99, in its tone, and nothing at 0"
+        }
+      ]
+    },
+    {
+      "id": "rail-folders",
+      "title": "Rail folders: make, leave, draw and keep them",
+      "summary": "A view dropped on another makes a folder named after its first view, a view taken out leaves it and a folder of one dissolves, a folder tile draws its views’ counts as one pill and opens in place, the rail + adds a view as its last item, and folders and hidden views are kept with the layout document.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-folders.test.ts",
+          "test": "draws a folder tile named after its first view with its views’ counts as one mixed pill, and opens it in place"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-folders.test.ts",
+          "test": "the rail + lists the views it can add and opens one as the rail’s last item; New folder waits at the end"
+        }
+      ]
+    },
+    {
+      "id": "rail-polish",
+      "title": "A rail icon only shows its view, and a copy-drag opens a second panel of it",
+      "summary": "A rail icon holds no remove control, a copy-drag opens a second instance of a single-instance view where it drops, a thread or a host-drawn view is shown instead of copied, and a phone’s rail sheet lists the views and their folders.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
+          "test": "opens a second instance of a single-instance view where it drops and keeps the rail icon; opening the kind shows the first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
+          "test": "shows a thread or a host-drawn single view instead of copying it, and page.layout.move copies without a pointer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
+          "test": "a rail icon holds no remove control, so a click anywhere on it only shows its view"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
+          "test": "a phone's rail sheet lists the rail's views, its folders as sections that open in place"
+        }
+      ]
+    },
+    {
+      "id": "sidebar-stack",
+      "title": "A dock splits into two stacked groups and back",
+      "summary": "A drop on half of a dock splits it into two groups sharing its height; closing or moving the last tab of a group makes it whole again; the group, its half and the split are kept in the stored layout document.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/ui-panels.test.ts",
+          "test": "moves a tab onto a sidebar's top half without a pointer, as page.layout.move does"
+        }
+      ]
+    }
+  ]
+}

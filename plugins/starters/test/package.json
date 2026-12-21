@@ -10,6 +10,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/starters": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",

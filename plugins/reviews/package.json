@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./notification": "./src/notification.ts",
     "./settings": "./src/settings.ts",
@@ -21,6 +22,7 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/annotations": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",

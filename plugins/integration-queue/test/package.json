@@ -11,6 +11,7 @@
     "@notrecode/integration-queue": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/project-checks": "workspace:*",

@@ -8,7 +8,7 @@ import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrec
 /**
  * The composer card's own control: the send seat at the row's end (the `+` menu is `@notrecode/agent-loop/web/thread-context`). Each is a binding to
  * a thread view message the page's commands send too (`page.composer.pickfiles`, `page.composer.send`,
- * `page.composer.sendnow`, `page.run.interrupt`), drawn from the thread view's Model, so the row holds no state.
+ * `page.composer.sendnow`, `page.agentloop.interrupt`), drawn from the thread view's Model, so the row holds no state.
  */
 
 /** One round 32 px control (44 on a phone or touch), its own box: no shared button class decides its radius. */

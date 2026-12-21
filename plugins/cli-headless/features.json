@@ -47,7 +47,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/delegation-chain.txt"]
+          "recordings": ["plugins/delegation/artifacts/delegation-chain.txt"]
         }
       }
     }

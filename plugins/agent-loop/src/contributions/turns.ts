@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
 import { messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
@@ -430,6 +431,10 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
         Effect.fail(unchosen ? routeMissing(input.threadId, person) : missing),
       ),
     )
+    // Owner 2026-12-20: a model no account here serves is refused before the claim, naming the fix, unless a fallback covers it.
+    const unserved = agent.fallbacks.length === 0 ? yield* (yield* Kernel).invoke(modelsUnserved, { model }).pipe(Effect.orElseSucceed(() => null)) : null
+    if (unserved !== null && !(yield* fallbackCovers(model)))
+      return yield* new AgentLoopFailure({ message: `${unserved.message}, so no turn was started`, hint: unserved.hint })
     const route = asked ?? (startRoute !== undefined && model === startRoute.model ? startRoute : undefined)
     // The route the thread keeps when it has none: the call's, or the start choice a person's turn ran on.
     const pickedRoute = input.route ?? (asked === undefined ? route : undefined)

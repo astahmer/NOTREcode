@@ -125,6 +125,8 @@ type DevBuiltinSettings = {
 
 export const devConfig = (options: {
   readonly serverPort: number
+  /** The address the transport binds; default loopback. */
+  readonly host?: string | undefined
   readonly reviewMode: string | undefined
   readonly enable: ReadonlyArray<string>
   readonly modelsAccounts: ReadonlyArray<Account> | undefined
@@ -168,7 +170,7 @@ export const devConfig = (options: {
     participant: { ...devParticipant },
     plugins,
     server: {
-      host: '127.0.0.1',
+      host: options.host ?? '127.0.0.1',
       port: options.serverPort,
       tokens: [
         // The owner's credential row `notre serve` mints: its participant is the dev page's, so that page is the owner.
@@ -189,6 +191,12 @@ export interface DevOptions {
   readonly port: number
   /** The transport port. 0 picks a free one. */
   readonly serverPort: number
+  /**
+   * The address both servers bind (`--host`), default `127.0.0.1`: a private network address such as the machine's
+   * Tailscale IP lets a phone or another computer on that network open the page. The page's token is in its HTML, so
+   * never pass a public address.
+   */
+  readonly host?: string | undefined
   /** The installation home: its config, SQLite file and plugin directory. */
   readonly home: string
   /** The project `.notrecode/` is read from; omitted means no project. */
@@ -262,6 +270,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
         seed,
         dev: devConfig({
           serverPort: options.serverPort,
+          host: options.host,
           reviewMode: options.reviewMode,
           enable,
           modelsAccounts: options.modelsAccounts,
@@ -349,7 +358,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
         ],
         server: {
           ...shared.server,
-          host: '127.0.0.1',
+          host: options.host ?? '127.0.0.1',
           port: options.port,
           strictPort: options.port !== 0,
           open,
@@ -367,7 +376,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
 
   const address = vite.httpServer?.address()
   const port = address !== null && typeof address === 'object' ? address.port : options.port
-  return { url: `http://127.0.0.1:${port}`, wsUrl, home, project, scripted: scripted !== undefined, safe }
+  return { url: `http://${options.host ?? '127.0.0.1'}:${port}`, wsUrl, home, project, scripted: scripted !== undefined, safe }
 })
 
 const dev = Command.make(
@@ -375,6 +384,7 @@ const dev = Command.make(
   {
     port: Flag.Int('port').pipe(Flag.withDefault(5173)),
     'server-port': Flag.Int('server-port').pipe(Flag.withDefault(0)),
+    host: Flag.String('host').pipe(Flag.withDefault('127.0.0.1')),
     home: Flag.String('home').pipe(Flag.withDefault(`${packageDirectory}/.runtime/home`)),
     project: Flag.String('project').pipe(Flag.optional),
     token: Flag.String('token').pipe(Flag.optional),
@@ -396,6 +406,7 @@ const dev = Command.make(
         const started = yield* startDev({
           port: flags.port,
           serverPort: flags['server-port'],
+          host: flags.host,
           home: flags.home,
           project: Option.getOrUndefined(flags.project),
           token: Option.getOrUndefined(flags.token),

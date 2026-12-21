@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type ApprovalIssuerShape, makeApprovalIssuer } from '@notrecode/kernel/approval'
 import { type Invocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
@@ -54,6 +55,8 @@ export interface TestWorkspaceOptions {
   readonly approvals?: ApprovalsOptions
   /** Overrides the trusted approval issuers; `['code-intel']` by default. */
   readonly issuers?: ReadonlyArray<string>
+  /** More plugins in the same kernel, such as a stand-in for the workspace plugin's `vcs.snapshot`. */
+  readonly plugins?: (paths: ScriptPaths) => ReadonlyArray<Plugin<FileSystem.FileSystem | Path.Path>>
 }
 
 /**
@@ -81,6 +84,7 @@ export const testWorkspace = (options: TestWorkspaceOptions = {}) =>
       ...(options.tools === false ? [] : [toolsCorePlugin()]),
       ...(options.approvals === undefined ? [] : [approvalsPlugin(options.approvals)]),
       codeIntelPlugin(settings),
+      ...(options.plugins?.({ root, formatter, lsp, execPath }) ?? []),
     ]
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const issuer = makeApprovalIssuer()

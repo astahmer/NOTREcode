@@ -19,7 +19,7 @@ import { deviceGuest, deviceRefusal } from './store.ts'
 import { askRefusals, waitingRefusal } from './refusals.ts'
 
 /** Close codes the installation sends a device through the relay. */
-export const HostCloseCodes = {
+const HostCloseCodes = {
   /** Pairing done: reconnect in resume mode with the new credentials. */
   paired: 4000,
   /** Handshake, authentication or record failure; the reason says which. */

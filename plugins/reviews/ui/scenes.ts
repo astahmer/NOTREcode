@@ -51,7 +51,7 @@ const appHunks = [
 ]
 
 /** A realistic change set's other files: a nested package, a test, an added and a deleted file, and a manifest. */
-const modified = (path: string, fingerprint: string, hunks: ReadonlyArray<(typeof appHunks)[number]>) => {
+const modified = (path: string, hunkHash: string, hunks: ReadonlyArray<(typeof appHunks)[number]>) => {
   const lines = hunks.flatMap(hunk => hunk.lines)
   return {
     path,
@@ -60,7 +60,7 @@ const modified = (path: string, fingerprint: string, hunks: ReadonlyArray<(typeo
     additions: lines.filter(each => each.kind === 'add').length,
     deletions: lines.filter(each => each.kind === 'delete').length,
     binary: false,
-    fingerprint,
+    hunkHash,
     viewed: false,
     hunks,
   }
@@ -163,7 +163,7 @@ const moreFiles = [
     additions: retryLines.length,
     deletions: 0,
     binary: false,
-    fingerprint: 'v5',
+    hunkHash: 'v5',
     viewed: false,
     hunks: [
       {
@@ -184,7 +184,7 @@ const moreFiles = [
     additions: 0,
     deletions: legacyLines.length,
     binary: false,
-    fingerprint: 'v7',
+    hunkHash: 'v7',
     viewed: false,
     hunks: [
       {
@@ -213,7 +213,7 @@ const changeSet = {
       additions: 3,
       deletions: 1,
       binary: false,
-      fingerprint: 'v1',
+      hunkHash: 'v1',
       viewed: false,
       hunks: appHunks,
     },
@@ -224,7 +224,7 @@ const changeSet = {
       additions: 0,
       deletions: 0,
       binary: false,
-      fingerprint: 'v2',
+      hunkHash: 'v2',
       viewed: true,
       hunks: [],
     },
@@ -235,7 +235,7 @@ const changeSet = {
       additions: 0,
       deletions: 0,
       binary: true,
-      fingerprint: 'v3',
+      hunkHash: 'v3',
       viewed: false,
       hunks: [],
     },
@@ -295,6 +295,8 @@ const pendingComment = {
           startLine: 4,
           endLine: 4,
           side: 'new',
+          revision: '',
+          lineHash: '',
           createdAt: at,
         },
       ],

@@ -35,18 +35,6 @@ export const PaletteAction = Schema.Union([
     picker: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('ChangeModel', {}),
-  // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.
-  Schema.TaggedStruct('Approve', {
-    runId: Schema.String,
-    approval: Schema.String,
-    /** The digest of the call the card shows (multiplayer M6): the approval binds to it. */
-    request: Schema.NullOr(Schema.String),
-    /** `thread`: "Allow for this thread", the same tool runs unasked in this thread's later turns (D49). */
-    remember: Schema.optionalKey(Schema.Literal('thread')),
-    correlationId: Schema.optionalKey(Schema.String),
-  }),
-  Schema.TaggedStruct('Reject', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
-  Schema.TaggedStruct('Interrupt', { runId: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),
   /** An exposed operation from `tools.list`: opens its form. */
   Schema.TaggedStruct('OpenTool', { operation: Schema.String }),
   /** Calls the exposed operation with the input its form stands for. */

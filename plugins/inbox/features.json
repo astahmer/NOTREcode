@@ -61,7 +61,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/health-inbox.txt"
+          "recording": "plugins/inbox/artifacts/health-inbox.txt"
         },
         {
           "kind": "screenshot",
@@ -118,8 +118,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-access-04-inbox.png",
-          "phone": "apps/web/artifacts/served-phone-access-04-inbox.png"
+          "desktop": "plugins/inbox/artifacts/served-desktop-access-04-inbox.png",
+          "phone": "plugins/inbox/artifacts/served-phone-access-04-inbox.png"
         },
         {
           "kind": "cli",
@@ -511,8 +511,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-inbox-desktop-01-needs-action.png",
-          "phone": "apps/web/artifacts/multiplayer-inbox-phone-01-needs-action.png"
+          "desktop": "plugins/inbox/artifacts/multiplayer-inbox-desktop-01-needs-action.png",
+          "phone": "plugins/inbox/artifacts/multiplayer-inbox-phone-01-needs-action.png"
         }
       ]
     }

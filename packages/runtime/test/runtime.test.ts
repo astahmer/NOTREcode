@@ -122,6 +122,7 @@ describe('local profile', () => {
               'branch-map',
               'guards',
               'reviews',
+              'code-viewer',
               'agent-loop',
               'replay',
               'workflows',

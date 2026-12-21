@@ -15,16 +15,18 @@
   "dependencies": {
     "@notrecode/backlog": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
     "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
     "id": "workstream-github",
-    "name": "GitHub Issues tracker",
-    "description": "Projects the work files onto GitHub Issues: a phase owns a milestone, a plan an issue whose body is its task list."
+    "name": "GitHub",
+    "description": "Projects the work files onto GitHub Issues (a phase owns a milestone, a plan an issue whose body is its task list) and fetches GitHub pull requests for the code viewer."
   }
 }

@@ -37,4 +37,23 @@ describe('pathOpening', () => {
     assert.strictEqual(pathOpening({ openers: [opener({}), viewer], facts: facts('src/a.ts') })?.title, 'Open in editor')
     assert.isUndefined(pathOpening({ openers: [viewer], facts: facts('src/a.ts') }))
   })
+
+  it('runs an opener only for a link carrying the facts it needs, and fills the templates inside an object input', () => {
+    const viewer = opener({
+      plugin: 'code-viewer',
+      id: 'viewer',
+      title: 'Open in viewer',
+      command: 'page.codeviewer.open',
+      input: { source: { _tag: 'File', thread: '{threadId}', revision: '{revision}', path: '{path}' }, path: '{path}', line: '{line}' },
+      needs: ['revision'],
+      priority: 2,
+    })
+    const files = opener({ plugin: 'tools-core', id: 'files', title: 'Open in Files', command: 'page.files.open', priority: 1 })
+    assert.strictEqual(pathOpening({ openers: [files, viewer], facts: { path: 'src/a.ts', line: 3, threadId: 't1' } })?.title, 'Open in Files')
+    assert.deepStrictEqual(pathOpening({ openers: [files, viewer], facts: { path: 'src/a.ts', line: 3, threadId: '', revision: 'abc123' } }), {
+      title: 'Open in viewer',
+      command: 'page.codeviewer.open',
+      input: { source: { _tag: 'File', revision: 'abc123', path: 'src/a.ts' }, path: 'src/a.ts', line: 3 },
+    })
+  })
 })

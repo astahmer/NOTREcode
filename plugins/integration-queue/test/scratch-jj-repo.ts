@@ -34,5 +34,8 @@ export const scratchJjRepo = Effect.gen(function* () {
   const gitDir = yield* run('jj', ['git', 'root'])
   yield* run('git', ['--git-dir', gitDir, 'update-ref', 'refs/remotes/origin/main', main])
 
-  return { repo, clean: clean.slice(0, 12), conflicting: conflicting.slice(0, 12) }
+  /** Writes `<branch>@origin` at the clean line, as a push would, so the line reads as pushed. */
+  const pushClean = (branch: string) => run('git', ['--git-dir', gitDir, 'update-ref', `refs/remotes/origin/${branch}`, clean])
+
+  return { repo, clean: clean.slice(0, 12), conflicting: conflicting.slice(0, 12), pushClean }
 })

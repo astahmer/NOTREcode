@@ -36,8 +36,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/g2-onboarding-touch/desktop-light-01-before.png",
-          "phone": "apps/web/artifacts/g2-onboarding-touch/phone-light-01-before.png"
+          "desktop": "plugins/ai-accounts/artifacts/g2-onboarding-touch/desktop-light-01-before.png",
+          "phone": "plugins/ai-accounts/artifacts/g2-onboarding-touch/phone-light-01-before.png"
         },
         {
           "kind": "screenshot",
@@ -75,8 +75,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/accounts-desktop-01-detected.png",
-          "phone": "apps/web/artifacts/accounts-phone-01-detected.png"
+          "desktop": "plugins/ai-accounts/artifacts/accounts-desktop-01-detected.png",
+          "phone": "plugins/ai-accounts/artifacts/accounts-phone-01-detected.png"
         }
       ]
     },
@@ -115,8 +115,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/accounts-desktop-03-claude.png",
-          "phone": "apps/web/artifacts/accounts-phone-03-claude.png"
+          "desktop": "plugins/ai-accounts/artifacts/accounts-desktop-03-claude.png",
+          "phone": "plugins/ai-accounts/artifacts/accounts-phone-03-claude.png"
         }
       ]
     },
@@ -165,8 +165,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/accounts-desktop-02-signed-in.png",
-          "phone": "apps/web/artifacts/accounts-phone-02-signed-in.png"
+          "desktop": "plugins/ai-accounts/artifacts/accounts-desktop-02-signed-in.png",
+          "phone": "plugins/ai-accounts/artifacts/accounts-phone-02-signed-in.png"
         }
       ]
     },
@@ -516,7 +516,7 @@
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/panel.effect.test.ts",
-          "test": "scene: the Usage tab reads the rules on the account as sentences, and Budgets opens their settings"
+          "test": "scene: the Usage tab reads the rules on the account as sentences, and Budgets opens the Budgets panel"
         },
         {
           "kind": "unit",

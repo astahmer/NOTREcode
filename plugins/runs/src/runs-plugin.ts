@@ -78,6 +78,7 @@ import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
 import { makeDatabaseVacuum, makeVacuumOperations } from './database-vacuum.ts'
 import { makeRunArchive, type RunArchive } from './run-archive.ts'
+import { RunSlots, type SlotPool } from './run-slots.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
@@ -378,6 +379,8 @@ interface ProcessDrivers {
    * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`).
    */
   readonly forceStops: Map<string, Deferred.Deferred<void>>
+  /** The agent turns this process drives now and those waiting for a slot (`maxRunningTurns`). */
+  readonly slots: SlotPool
 }
 
 /** How long the recovery watch has, after a lease's deadline, to start the pass that takes the run. */
@@ -394,6 +397,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
     awaitingRecovery: new Map(),
     recovering: new Set(),
     forceStops: new Map(),
+    slots: RunSlots.make(),
   }
   driverLocks.set(sql, created)
   return created
@@ -1304,12 +1308,45 @@ const makeEngine = (options: {
       return summary(yield* load(runId))
     }).pipe(Effect.scoped, Effect.tap(notifyParent), Effect.withSpan('run force stop', { attributes: { runId } }))
 
+  const isTurnKind = (kind: string) =>
+    Effect.gen(function* () {
+      const kinds = yield* (yield* Kernel).invoke(runsKinds, {})
+
+      return kinds.some(entry => entry.kind === kind && entry.startOperation === 'agent.run')
+    })
+
+  const withSlotReason = (run: RunSummary): RunSummary =>
+    run.state === 'queued' && RunSlots.isWaiting({ pool: options.drivers.slots, runId: run.runId }) ? { ...run, reason: RunSlots.waitingReason } : run
+
+  /**
+   * A queued agent turn under `maxRunningTurns` waits for a slot before it is driven. A kick on a turn already waiting
+   * (a cancel) applies its signals without driving it, and a turn that settled so leaves the line.
+   */
+  const kickTurn = (row: RunRow): Effect.Effect<RunSummary, EngineError, Kernel> =>
+    Effect.gen(function* () {
+      const slots = options.drivers.slots
+      const runId = row.run_id
+      if (RunSlots.isWaiting({ pool: slots, runId })) {
+        const settled = yield* settleDriverless(runId)
+        if (Option.isSome(settled) && RunLifecycle.isFinal(settled.value.state)) yield* RunSlots.withdraw({ pool: slots, runId })
+        return withSlotReason(Option.getOrElse(settled, () => summary(row)))
+      }
+      return yield* RunSlots.withSlot({
+        pool: slots,
+        runId,
+        createdAt: row.created_at,
+        use: exclusiveAdvance(runId, { rePin: false, steal: false }),
+        onGone: Effect.map(load(runId), summary),
+      })
+    })
+
   /** After a signal: applies it at once to a parked run; a running run applies it at its next activity boundary. */
   const kick = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.gen(function* () {
       const row = yield* load(runId)
       const view = RunLifecycle.read(row.snapshot)
       if (RunLifecycle.isFinal(view.state)) return summary(row)
+      if (view.state === 'queued' && options.drivers.slots.limit !== undefined && (yield* isTurnKind(row.kind))) return yield* kickTurn(row)
       if (view.state === 'running') {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
         // signal is applied here or a cancel would be recorded and never seen.
@@ -1920,6 +1957,8 @@ const makeEngine = (options: {
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
       const timeoutMillis = input.timeoutMillis ?? kinds.find(entry => entry.kind === input.kind)?.timeoutMillis
+      // A turn under `maxRunningTurns` is journaled like a deferred start, then driven through `kick`, which waits for a slot.
+      const waitsForSlot = options.drivers.slots.limit !== undefined && kinds.some(entry => entry.kind === input.kind && entry.startOperation === 'agent.run')
       // Created under the run's lock, so recovery never sees it `queued` and unheld.
       const started = yield* exclusive(
         runId,
@@ -1948,13 +1987,18 @@ const makeEngine = (options: {
           if (timeoutMillis !== undefined) yield* PubSub.publish(options.timers, undefined)
           // A deferred start journals the row and answers; the caller's fork drives it by starting the same id again
           // (that call finds the row, and `kick` advances it). Recovery drives one left queued by a crash.
-          if (input.deferDrive === true) return Option.some(summary(yield* load(runId)))
+          if (input.deferDrive === true || waitsForSlot) return Option.some(summary(yield* load(runId)))
 
           parkedPins.set(runId, pin)
           // `advance` keeps the pin when the run parks and releases it otherwise; a failed or interrupted start releases it here.
           return Option.some(yield* advance(runId, { rePin: false, steal: true }))
         }).pipe(Effect.onError(() => releasePin(runId))),
       )
+      if (Option.isSome(started) && waitsForSlot && input.deferDrive !== true) {
+        const driven = yield* kick(runId)
+        yield* notifyParent(driven)
+        return driven
+      }
       if (Option.isSome(started)) {
         yield* notifyParent(started.value)
         return started.value
@@ -1988,7 +2032,7 @@ const makeEngine = (options: {
       const activities = yield* journal.activities(runId)
 
       const detail: RunDetail = {
-        ...summary(row),
+        ...withSlotReason(summary(row)),
         input: row.input,
         output: row.output,
         pin: pinOf(row),
@@ -2420,6 +2464,7 @@ const makeEngine = (options: {
     drive,
     exclusiveAdvance,
     kick,
+    withSlotReason,
     forceStop,
     answer,
     boundTo,
@@ -2471,6 +2516,11 @@ export interface RunsOptions {
    * would otherwise retry forever: past the cap recovery fails the run with the command that starts it again by hand.
    */
   readonly maxRedrives?: number
+  /**
+   * How many agent turns (runs of a kind `agent.run` starts) this process drives at once; unset is no cap. A turn over
+   * it stays `queued`, `waiting for a run slot`, and starts when a slot frees, oldest first.
+   */
+  readonly maxRunningTurns?: number
   /**
    * Stall watchdog (milliseconds): a running run with no run update or progress event for this long is failed as
    * stalled, freeing its exclusive slot so the next pass is not blocked. Unset by default: no watchdog runs.
@@ -2571,6 +2621,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
       drivers.bootedAt ??= yield* Clock.currentTimeMillis
+      yield* RunSlots.setLimit({ pool: drivers.slots, limit: options.maxRunningTurns })
       const recoversRuns = (yield* HostLifetime).recoverRuns !== false
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
@@ -2893,7 +2944,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 latestPerThread: input.latestPerThread,
               })
 
-              return rows.map(row => summaryOf(row, viewOf(row.snapshot)))
+              return rows.map(row => engine.withSlotReason(summaryOf(row, viewOf(row.snapshot))))
             }),
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),

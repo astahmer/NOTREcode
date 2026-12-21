@@ -68,7 +68,7 @@ export const Device = Schema.Struct({
 })
 export type Device = typeof Device.Type
 
-export const Pairing = Schema.Struct({
+const Pairing = Schema.Struct({
   id: Schema.String,
   /** Open it on the phone: `<relay.appUrl>#<link fields>`. The fragment never reaches a web server. */
   link: Schema.String,
@@ -93,7 +93,7 @@ export const Pairing = Schema.Struct({
   /** The one thread that guest was invited to, which the pair page opens; absent for an owner-side pairing. */
   thread: Schema.optionalKey(Schema.String),
 })
-export type Pairing = typeof Pairing.Type
+type Pairing = typeof Pairing.Type
 
 export const devicesPair = defineOperation({
   id: 'devices.pair',
@@ -225,14 +225,14 @@ export const relayStatus = defineOperation({
   error: RelayFailure,
 })
 
-export const RelayPeer = Schema.Struct({
+const RelayPeer = Schema.Struct({
   /** The did of the installation this one paired with: the device it now is there is this installation's own did. */
   installation: Schema.String,
   /** The `relays://…/<did>` URL its federation app answers on; what its host records and invitations carry. */
   url: Schema.String,
   deviceId: Schema.String,
 })
-export type RelayPeer = typeof RelayPeer.Type
+type RelayPeer = typeof RelayPeer.Type
 
 export const relayPair = defineOperation({
   id: 'relay.pair',

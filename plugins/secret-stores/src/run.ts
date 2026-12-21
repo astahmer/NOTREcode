@@ -14,9 +14,7 @@ const defaultTimeout = Duration.seconds(10)
 /** What to write on stdin, still redacted here: the stream builds the text only when the child is spawned. */
 interface RunInput {
   readonly value: Redacted.Redacted<string>
-  /** How many times the value is written: `/usr/bin/security add-generic-password -w` reads it twice. */
-  readonly repeat?: number | undefined
-  /** Whether each write ends in a newline (`security` reads lines; `secret-tool store` takes the raw stream). */
+  /** Whether the write ends in a newline (`security` reads lines; `secret-tool store` takes the raw stream). */
   readonly newline?: boolean | undefined
 }
 
@@ -144,9 +142,7 @@ const runFor = (
             // `Stream.suspend`: the plain text exists only while the child reads, and never in this process's argv.
             stream: Stream.suspend(() => {
               const text = Redacted.value(options.stdin!.value)
-              const repeat = options.stdin!.repeat ?? 1
-              const lines = Array.from({ length: repeat }, () => encoder.encode(options.stdin!.newline === false ? text : `${text}\n`))
-              return Stream.fromIterable(lines)
+              return Stream.succeed(encoder.encode(options.stdin!.newline === false ? text : `${text}\n`))
             }),
           }
     // A caller that names an environment owns it whole: a vault's session token is the only thing its CLIs read. A

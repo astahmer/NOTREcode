@@ -178,7 +178,10 @@ const subscriptionOnlyPlugin = definePlugin({
   ]),
 })
 
-/** The built-in checks a plugin may only append to; `secrets` is what secret-stores appends, `inhibitor` keep-awake. */
+/**
+ * The built-in checks a plugin may only append to; `skills` is what the skills plugin appends, `secrets` secret-stores,
+ * `inhibitor` keep-awake.
+ */
 const builtinChecks = [
   'home',
   'database',
@@ -195,6 +198,7 @@ const builtinChecks = [
   'tools',
   'network',
   'aliases',
+  'skills',
   'secrets',
   'inhibitor',
 ] as const

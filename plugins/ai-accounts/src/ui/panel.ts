@@ -154,7 +154,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     LoadedGuardHook: ($, { answer }) =>
       $.evolve(answer.account === accountOf($.model.selected) ? { guardHook: answer, guardPending: '' } : { guardPending: '' }),
     PressedGuardHook: ($, { account, action }) => $.evolve({ guardPending: action, error: '' }).run(GuardHook.make({ account, action })),
-    PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
+    PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
     Changed: ($, { notice }) => {
       const next = $.evolve({ busy: false, notice, error: '' })
       return $.model.tab === 'usage' ? next.run(LoadAccounts.make(), LoadRules.make()) : next.run(LoadAccounts.make())

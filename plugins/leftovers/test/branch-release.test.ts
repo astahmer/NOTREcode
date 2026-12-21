@@ -56,24 +56,27 @@ const isolated = [
 const git = (cwd: string, ...args: ReadonlyArray<string>) => run(cwd, args)
 
 /** A work clone of a bare `origin` whose `main` holds one commit, and a kernel whose ledger lives beside them. */
-const fixture = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-branch-release-' })
-  const remote = path.join(dir, 'origin.git')
-  const work = path.join(dir, 'work')
-  yield* git(dir, 'init', '--quiet', '--bare', '-b', 'main', remote)
-  yield* git(dir, 'init', '--quiet', '-b', 'main', work)
-  yield* git(work, 'remote', 'add', 'origin', remote)
-  const write = (file: string, text: string) => fs.writeFileString(path.join(work, file), text)
-  const commit = (message: string) => Effect.andThen(git(work, 'add', '-A'), git(work, 'commit', '--quiet', '-m', message))
-  yield* write('readme.md', 'base\n')
-  yield* commit('base')
-  yield* git(work, 'push', '--quiet', 'origin', 'main')
-  const kernel = yield* makeKernel([leftoversPlugin({ home: path.join(dir, 'home'), kinds: ['owned'] }), threadsFixture])
+const fixtureWith = (options: { readonly branchBudget?: number }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-branch-release-' })
+    const remote = path.join(dir, 'origin.git')
+    const work = path.join(dir, 'work')
+    yield* git(dir, 'init', '--quiet', '--bare', '-b', 'main', remote)
+    yield* git(dir, 'init', '--quiet', '-b', 'main', work)
+    yield* git(work, 'remote', 'add', 'origin', remote)
+    const write = (file: string, text: string) => fs.writeFileString(path.join(work, file), text)
+    const commit = (message: string) => Effect.andThen(git(work, 'add', '-A'), git(work, 'commit', '--quiet', '-m', message))
+    yield* write('readme.md', 'base\n')
+    yield* commit('base')
+    yield* git(work, 'push', '--quiet', 'origin', 'main')
+    const kernel = yield* makeKernel([leftoversPlugin({ ...options, home: path.join(dir, 'home'), kinds: ['owned'] }), threadsFixture])
 
-  return { kernel, remote, work, write, commit }
-})
+    return { kernel, remote, work, write, commit }
+  })
+
+const fixture = fixtureWith({})
 
 type Fixture = Effect.Success<typeof fixture>
 
@@ -228,6 +231,24 @@ describe('thread cleanup: declared refs', () => {
         })
         .pipe(agentIn, Effect.flip)
       assert.include(refused.message, 'repository as path')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a remote a declared branch lives on warns once its fetched branches pass the budget', () =>
+    Effect.gen(function* () {
+      const repo = yield* fixtureWith({ branchBudget: 3 })
+      const overBudget = Effect.map(repo.kernel.invoke(leftoversList, { thread: archived, refresh: true }), list => list.overBudget)
+      yield* git(repo.work, 'branch', 'l-one')
+      yield* git(repo.work, 'branch', 'l-two')
+      yield* pushAndDeclare(repo, 'l-one')
+      yield* git(repo.work, 'push', '--quiet', 'origin', 'l-two')
+      assert.deepStrictEqual(yield* overBudget, [], 'main and two lines are within a budget of 3')
+
+      // Made on origin itself: a push from this clone would write the tracking ref as a fetch does.
+      yield* git(repo.remote, 'branch', 'l-three', 'main')
+      assert.deepStrictEqual(yield* overBudget, [], 'a branch this machine never fetched is not counted')
+      yield* git(repo.work, 'fetch', '--quiet', 'origin')
+      assert.deepStrictEqual(yield* overBudget, [{ gitDir: repo.work, remote: 'origin', branches: 4, budget: 3 }])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

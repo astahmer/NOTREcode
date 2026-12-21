@@ -48,6 +48,12 @@ comments stay as cards under their lines, and one foot bar (Graphite's submit ba
 chosen thread. The agent reads `path:start-end` and the fenced code before the remark, as Cursor's and VS Code's "Add to
 chat" send it. "Comment on lines 4–5" stays visible under a selection, since a phone has no hover.
 
+A code comment is anchored by its `revision` (the change or commit id it was made on), `path`, line, `side` and
+`lineHash`, a hash of the line's content with its whitespace collapsed (`@notrecode/annotations/anchor`). `reanchor`
+places it on today's text: the same line when it still matches, the nearest line with the same content when it moved,
+Outdated when no line matches. Migration `004-annotation-anchor` adds the columns and fills `line_hash` from each
+stored quote in place.
+
 ## Design: a commenter's comments go to people (multiplayer M15)
 
 A commenter (the `comment` right without `queue`) drafts like anyone but never reaches the agent. `annotations.list`
@@ -57,4 +63,5 @@ once per draft, in order: a line draft becomes a discussion on `path:line` (its 
 "Lines 4–5:"), which quotes the line and reads Outdated once it is edited; a passage becomes a discussion on its message,
 the passage quoted. A removed line (`side: old`), a passage outside any message and a line the caller cannot read (a
 guest has no `fs.readText`) stay drafts. Nothing reaches the thread's messages, so the agent reads none of it. The
-Review panel draws the open line discussions under their lines, for everyone who reads the thread.
+Review panel draws the open line discussions under each file's code, their lines marked, for everyone who reads the
+thread.

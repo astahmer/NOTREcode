@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { approveCommand, interruptCommand, rejectCommand } from '@notrecode/agent-loop/ui-metadata'
 import { islands, type IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
@@ -8,6 +9,7 @@ import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { bootModel } from './fixtures/shell-root.ts'
 
 /**
@@ -33,6 +35,9 @@ const frame = (options: { readonly draft?: string; readonly busy?: boolean; read
   }
   return webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: tab } }, place, 1)
 }
+
+// Run control is agent-loop's, registered on every page that runs it.
+for (const command of [approveCommand, rejectCommand, interruptCommand]) pageRegistry.registerPageCommand(command)
 
 const commands = (await Effect.runPromise(loadShellActions))()
 const declared = WebCommands.of(commands)
@@ -64,7 +69,7 @@ describe('the web command catalog', () => {
         .toSorted(),
     )
     // The decisions a person answers: the approval, the send, the file chooser, the interrupt, the budget.
-    for (const name of ['approval.approve', 'approval.reject', 'composer.send', 'composer.pickfiles'])
+    for (const name of ['agentloop.approve', 'agentloop.reject', 'composer.send', 'composer.pickfiles'])
       assert.equal(byId.get(WebCommands.id(name))?.authority, 'human', name)
     for (const name of ['thread.new', 'thread.open', 'palette.open', 'panel.open', 'composer.type'])
       assert.equal(byId.get(WebCommands.id(name))?.authority, 'any', name)
@@ -72,14 +77,14 @@ describe('the web command catalog', () => {
 
   it('reads its preconditions off the frame, so commands() answers without running anything', () => {
     const idle = frame()
-    assert.isFalse(byId.get(WebCommands.id('approval.approve'))?.allows(idle))
-    assert.isFalse(byId.get(WebCommands.id('run.interrupt'))?.allows(idle))
+    assert.isFalse(byId.get(WebCommands.id('agentloop.approve'))?.allows(idle))
+    assert.isFalse(byId.get(WebCommands.id('agentloop.interrupt'))?.allows(idle))
     assert.isFalse(byId.get(WebCommands.id('overlays.dismiss'))?.allows(idle))
     assert.isFalse(byId.get(WebCommands.id('composer.removeattachment'))?.allows(idle))
     assert.isTrue(byId.get(WebCommands.id('palette.open'))?.allows(idle))
 
     const gate = frame({ draft: 'go', busy: true, approval: 'a7' })
-    for (const name of ['approval.approve', 'approval.reject', 'run.interrupt']) assert.isTrue(byId.get(WebCommands.id(name))?.allows(gate), name)
+    for (const name of ['agentloop.approve', 'agentloop.reject', 'agentloop.interrupt']) assert.isTrue(byId.get(WebCommands.id(name))?.allows(gate), name)
   })
 
   it('sets the focused panel’s turn scope through the typed page command', () => {
@@ -105,7 +110,7 @@ describe('the web command catalog', () => {
   it('names the state paths a command changes', () => {
     assert.deepEqual(byId.get(WebCommands.id('composer.type'))?.affects, ['composer.length'])
     assert.deepEqual(byId.get(WebCommands.id('thread.new'))?.affects, ['place', 'items.tabs'])
-    assert.deepEqual(byId.get(WebCommands.id('approval.approve'))?.affects, ['items.approvals'])
+    assert.deepEqual(byId.get(WebCommands.id('agentloop.approve'))?.affects, ['items.approvals'])
   })
 
   it('binds every generated island row to the command that opens it, and refuses a view it no longer registers', () => {

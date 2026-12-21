@@ -42,6 +42,19 @@ export const entries: ReadonlyArray<Exposure> = [
   },
 
   {
+    _tag: 'Tool',
+    operation: 'delegation.fill',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'active {active} · load {load|default:-} · ready {ready} · refused {refused}',
+        { each: 'started', lines: ['started b:{itemId} → {threadId}'], empty: 'started nothing' },
+        { each: 'failed', lines: ['failed b:{itemId}: {message}'] },
+      ],
+    },
+  },
+
+  {
     _tag: 'Internal',
     operation: 'delegation.settled',
     reason: 'stream: headless chat and the delegation views follow the subagent tree until quiet; delegation.activity is the exposed read',

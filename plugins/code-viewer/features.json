@@ -1,0 +1,161 @@
+{
+  "plugin": "code-viewer",
+  "features": [
+    {
+      "id": "read-a-change",
+      "title": "Read changes, a revision, a range or a pull request as code",
+      "summary": "The viewer panel lists the source's files as a tree, opens the first one and shows base and head side by side or in one column. j and k step through the files the filter keeps, v marks one viewed and u goes to the next unviewed one.",
+      "surfaces": ["web"],
+      "operations": ["vcs.resolveSource", "vcs.file"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "lists the files as a tree, opens the first one and hands both sides to the code mount"
+        },
+        { "kind": "unit", "file": "plugins/code-viewer/test/viewer.effect.test.ts", "test": "j and k step through the files the filter keeps, in tree order" },
+        { "kind": "unit", "file": "plugins/code-viewer/test/viewer.effect.test.ts", "test": "marks a file viewed with v, and u goes to the next unviewed one" },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "shows the loading state, then a source that does not resolve with its reason"
+        }
+      ]
+    },
+    {
+      "id": "filter-files",
+      "title": "Filter the files with tokens",
+      "summary": "The tree's filter reads status:, lang:, path:, is:unviewed, changed:only and generated:hide next to plain words; each token shows as a chip and an unknown one says what it expects.",
+      "surfaces": ["web"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "a filter token narrows the tree, shows as a chip and goes with the chip"
+        },
+        { "kind": "unit", "file": "plugins/code-viewer/test/filter.test.ts", "test": "names what an unknown key or value should be" }
+      ]
+    },
+    {
+      "id": "navigate-code",
+      "title": "Go to definition, references, hover and outline at the viewed commit",
+      "summary": "gd, gr, K and o ask code-intel at the viewed side's commit; one definition jumps there and Alt+Left comes back. Without code-intel the sheet names the plugin and the command that turns it on.",
+      "surfaces": ["web"],
+      "operations": ["code.definition", "code.references", "code.hover", "code.outline"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "gd with one definition goes there and pushes the place; Alt+Left comes back"
+        },
+        { "kind": "unit", "file": "plugins/code-viewer/test/viewer.effect.test.ts", "test": "navigation without code-intel says which plugin answers it" }
+      ]
+    },
+    {
+      "id": "open-from-anywhere",
+      "title": "Open in viewer from an agent, the CLI, MCP or the palette",
+      "summary": "viewer.open reuses the one open panel, opens one through the page when none is open, and names every open panel when several are; viewer.goto moves a panel and keeps the place it left.",
+      "surfaces": ["web", "cli", "mcp", "agent"],
+      "operations": ["viewer.open", "viewer.goto"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/registry.test.ts",
+          "test": "opens a panel through the page and answers with the id it joined under"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/registry.test.ts",
+          "test": "refuses an unknown panel, several panels and no page, with the next step"
+        },
+        { "kind": "unit", "file": "plugins/code-viewer/test/registry.test.ts", "test": "forgets a panel when its watch ends" },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "viewer.goto from an agent moves this panel and keeps the place it left"
+        }
+      ]
+    },
+    {
+      "id": "entry-points",
+      "title": "Open in viewer from a revision, a range, a thread's changes, a pull request or a file link",
+      "summary": "The history's row menu and detail offer Open in viewer and Open changes since trunk in viewer; a pull request row and the thread header menu open the pull request or the thread's changes; a file link pinned to a revision opens the viewer there; the palette lists the thread's changes and each pull request; notre viewer open takes rev:, range:, changeset:, pr: or file: text. Without the workspace plugin the viewer names notre plugins enable workspace.",
+      "surfaces": ["web", "cli", "mcp", "agent"],
+      "operations": ["viewer.open"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/entry-points.test.ts",
+          "test": "are UI contributions any client decodes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/entry-points.test.ts",
+          "test": "open a revision, and the changes since trunk only where the history names a trunk"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/entry-points.test.ts",
+          "test": "open a pull request row by its number, read as the thread's pull request"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/entry-points.test.ts",
+          "test": "open the focused thread's changes from its header, and nothing on a tab that is not a thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/entry-points.test.ts",
+          "test": "open a file link pinned to a revision, and leave a live link to the other openers"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/registry.test.ts",
+          "test": "opens what `notre viewer open rev:main` names, and refuses text that names no source with its forms"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "names the command that turns the workspace plugin back on when it is off, never a dead end"
+        }
+      ]
+    },
+    {
+      "id": "independent-panels",
+      "title": "Two viewer panels keep their own state",
+      "summary": "Each panel registers under its own id and keeps its own filter, address-bar names and layout.",
+      "surfaces": ["web"],
+      "operations": ["viewer.open"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer-instances.effect.test.ts",
+          "test": "each registers under its own id and keeps its own filter and layout"
+        }
+      ]
+    },
+    {
+      "id": "trust-fork",
+      "title": "Trust a fork's head before language servers run on it",
+      "summary": "A pull request from a fork shows a banner; trusting its head commit lets navigation run.",
+      "surfaces": ["web"],
+      "operations": ["vcs.source.trust"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-viewer/test/viewer.effect.test.ts",
+          "test": "a fork pull request asks a person to trust its head before language servers run"
+        }
+      ]
+    },
+    {
+      "id": "phone-layout",
+      "title": "The viewer on a phone",
+      "summary": "Below 700 px the panel is unified, the tree is a drawer and a bottom bar holds the main actions at 44 px.",
+      "surfaces": ["web"],
+      "operations": [],
+      "proof": [{ "kind": "unit", "file": "plugins/code-viewer/test/viewer.effect.test.ts", "test": "a narrow panel is unified and its tree is a drawer" }]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type LandingFleet,
@@ -206,9 +206,47 @@ const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDep
   const thread = (yield* CurrentInvocation).scope.thread
   const work = yield* workOf(deps, { repo: fleet.repo, directory: deps.path.dirname(fleet.ledger), id: input.id, bookmark: input.bookmark, thread })
   yield* ledger.enqueue(input.bookmark, thread === undefined ? 'notrecode' : `thread-${thread}`).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  if (thread !== undefined) yield* ownPushedLine(deps, { repo: fleet.repo, bookmark: input.bookmark, thread })
 
   return { entries: yield* entriesNow(deps), ...work }
 })
+
+/**
+ * Records the pushed line under the thread that queued it, at the commit origin holds, so that thread's cleanup deletes
+ * it on origin once its commits are proven on main, when the lander did not. By operation id: the queue needs no
+ * leftovers plugin, and without one nothing is recorded and the enqueue stands.
+ */
+const ownPushedLine = (deps: LandingDeps, input: { readonly repo: string; readonly bookmark: string; readonly thread: string }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const invocation = yield* CurrentInvocation
+    const gitDir = yield* gitDirOf({ spawner: deps.spawner, repo: input.repo })
+    const tip = yield* run({
+      spawner: deps.spawner,
+      command: 'git',
+      args: ['--git-dir', gitDir, 'rev-parse', '--verify', `refs/remotes/origin/${input.bookmark}`],
+    })
+    if (tip.exitCode !== 0) return yield* Effect.logWarning('integration-queue: the landing line has no origin ref to record', { branch: input.bookmark })
+    yield* kernel.invokeEncoded('leftovers.own', {
+      kind: 'remote-branch',
+      key: `origin/${input.bookmark}`,
+      title: input.bookmark,
+      detail: `the landing line ${input.bookmark} on origin`,
+      owner: {
+        thread: input.thread,
+        by: { id: invocation.participant.id, kind: invocation.participant.kind },
+        test: false,
+        pid: null,
+        since: yield* Clock.currentTimeMillis,
+      },
+      path: gitDir,
+      revision: tip.stdout.trim(),
+    })
+  }).pipe(
+    Effect.catch(error =>
+      Effect.logWarning('integration-queue: the landing line was not recorded for cleanup', { branch: input.bookmark, error: String(error) }),
+    ),
+  )
 
 const decodeThreadLinks = Schema.decodeUnknownOption(WorkStamp.ThreadLinks)
 

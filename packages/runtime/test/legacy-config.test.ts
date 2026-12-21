@@ -8,6 +8,46 @@ import { environment, platform, scratch } from './harness.ts'
  * refused the home's config.json ("Expected no excess property — at ["fleet"]") and the update never took over.
  */
 describe('a config written before fleet, compute and federation became built-in entries', () => {
+  it.effect('reads a profile, and a snapshot it embeds, that name a built-in by its former id under its current one, leaving the file as written', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const profileFile = `${dirs.home}/profiles/publisher.json`
+      const profile: Schema.Json = {
+        format: 'notrecode.profile',
+        version: 1,
+        name: 'publisher',
+        use: ['team/team-default'],
+        imports: {
+          'team/team-default': {
+            format: 'notrecode.profile',
+            version: 1,
+            name: 'team-default',
+            config: { plugins: { builtin: { discovery: { config: { publish: ['agent'] } } } } },
+          },
+        },
+        config: { plugins: { builtin: { discovery: { enabled: true } } } },
+      }
+      yield* dirs.writeJson(profileFile, profile)
+      const config = yield* loadConfig({ project: null, profile: 'publisher' }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.notProperty(config.plugins.builtin, 'discovery')
+      assert.deepInclude(config.plugins.builtin['federation-discovery'], { enabled: true, config: { publish: ['agent'] } })
+      assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(profileFile)), profile)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.effect('reads a project file that names a built-in by its former id under its current one, leaving the file as written', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* dirs.writeJson(dirs.projectFile, { plugins: { builtin: { discovery: { enabled: true, config: { publish: ['skill'] } } } } })
+      const config = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
+      assert.notProperty(config.plugins.builtin, 'discovery')
+      assert.deepInclude(config.plugins.builtin['federation-discovery'], { enabled: true, config: { publish: ['skill'] } })
+      assert.include(yield* fs.readFileString(dirs.projectFile), '"discovery"')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   it.effect('starts with each value moved into plugins.builtin, and keeps the old file beside it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

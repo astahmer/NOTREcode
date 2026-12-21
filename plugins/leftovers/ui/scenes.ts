@@ -70,7 +70,7 @@ const kinds: ReadonlyArray<KindReport> = [
 
 const list = (listed: ReadonlyArray<Leftover>) => ({
   ok: true as const,
-  output: { items: listed, kinds, asOf: now - 4 * 60_000, cached: false },
+  output: { items: listed, kinds, overBudget: [], asOf: now - 4 * 60_000, cached: false },
 })
 
 /** What the opened row holds: the commits nothing durable keeps, and the ignored file a delete would destroy. */

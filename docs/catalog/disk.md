@@ -1,6 +1,6 @@
 ---
 readme: plugins/disk/README.md
-screenshots: apps/web/artifacts/generated/panel-disk-desktop.png, apps/web/artifacts/generated/panel-disk-phone.png
+screenshots: plugins/disk/artifacts/generated/panel-disk-desktop.png, plugins/disk/artifacts/generated/panel-disk-phone.png
 recordings: apps/cli/artifacts/generated/disk.headroom.txt, apps/cli/artifacts/generated/disk.preview.txt, apps/cli/artifacts/generated/disk.reclaim.txt, apps/cli/artifacts/generated/disk.scan.txt
 ---
 

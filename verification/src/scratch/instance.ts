@@ -163,7 +163,13 @@ const sealedNames: ReadonlySet<string> = new Set([
  * The dev entry's arguments: an ephemeral port, the scratch home, and the project when `--project` named one (without
  * it the dev entry boots with no project, so the project-scoped built-ins, the file and shell tools, load nothing).
  */
-const devArguments = (options: { readonly dev: string; readonly home: string; readonly keepConfig: boolean; readonly project: string | undefined }) => [
+const devArguments = (options: {
+  readonly dev: string
+  readonly home: string
+  readonly keepConfig: boolean
+  readonly project: string | undefined
+  readonly host?: string | undefined
+}) => [
   options.dev,
   '--port',
   '0',
@@ -171,6 +177,7 @@ const devArguments = (options: { readonly dev: string; readonly home: string; re
   options.home,
   ...(options.keepConfig ? ['--keep-config'] : []),
   ...(options.project === undefined ? [] : ['--project', options.project]),
+  ...(options.host === undefined ? [] : ['--host', options.host]),
 ]
 
 const passedEnvironment = Effect.fn('scratch pass env')(function* (options: {
@@ -367,6 +374,8 @@ const up = Effect.fn('scratch up')(function* (options: {
   readonly leaseMs?: number | undefined
   /** `--project <dir>`: the folder the dev entry boots on, so the project-scoped built-ins load. */
   readonly project?: string | undefined
+  /** `--host <address>`: the address the instance binds instead of loopback, e.g. this machine's Tailscale IP. */
+  readonly host?: string | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -435,7 +444,7 @@ const up = Effect.fn('scratch up')(function* (options: {
               'exec "$@" >"$NOTRECODE_VERIFY_LOG" 2>&1',
               'sh',
               host.execPath,
-              ...devArguments({ dev: layout.dev, home: partial.home, keepConfig: (options.config ?? []).length > 0, project }),
+              ...devArguments({ dev: layout.dev, home: partial.home, keepConfig: (options.config ?? []).length > 0, project, host: options.host }),
             ],
             {
               cwd: layout.webDirectory,

@@ -76,7 +76,7 @@ describe('web: deciding a parked tool call from the palette', () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#approval', 'Demo write')
 
-          yield* decideFromPalette(page, 'approve', 'action:approval.approve')
+          yield* decideFromPalette(page, 'approve', 'action:agentloop.approve:0')
           yield* seeDetached(page, '#approval')
           yield* seeText(page, '#messages', 'Saved.')
           yield* seeAttached(page, '#run-state[data-state="completed"]')
@@ -90,7 +90,7 @@ describe('web: deciding a parked tool call from the palette', () => {
           yield* fill(page, '#message-draft', 'Write another note')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#approval', 'Demo write')
-          yield* decideFromPalette(page, 'reject', 'action:approval.reject')
+          yield* decideFromPalette(page, 'reject', 'action:agentloop.reject:0')
           yield* seeDetached(page, '#approval')
           yield* seeText(page, '#messages', 'Dropped.')
           yield* seeAttached(page, '#run-state[data-state="completed"]')

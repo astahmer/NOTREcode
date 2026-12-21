@@ -3539,7 +3539,10 @@ export const openThread = (
     | undefined,
   project = '',
 ): ThreadViewModel => {
-  const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
+  const recent = remember({
+    recent: current.recent,
+    left: { threadId: current.threadId, messages: current.messages, earlier: current.earlier, thumbs: current.thumbs },
+  })
   const shown = recent.find(entry => entry.threadId === threadId)
   const kept = Drafts.read(threadId)
   // A new-thread tab that names no folder starts where this device chose last.
@@ -3552,6 +3555,7 @@ export const openThread = (
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
     messages: shown?.messages ?? [],
+    earlier: shown?.earlier ?? null,
     thumbs: shown?.thumbs ?? {},
     recent,
     opened: current.opened + 1,

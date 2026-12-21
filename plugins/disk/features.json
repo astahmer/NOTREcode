@@ -72,8 +72,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/generated/panel-disk-desktop.png",
-          "phone": "apps/web/artifacts/generated/panel-disk-phone.png"
+          "desktop": "plugins/disk/artifacts/generated/panel-disk-desktop.png",
+          "phone": "plugins/disk/artifacts/generated/panel-disk-phone.png"
         }
       ]
     },

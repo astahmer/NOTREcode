@@ -1,7 +1,7 @@
 ---
 readme: plugins/config/README.md
-screenshots: apps/web/artifacts/config-desktop-01-general.png, apps/web/artifacts/config-desktop-02-modified.png, apps/web/artifacts/portable-desktop-02-exported.png, apps/web/artifacts/config-phone-02-modified.png, apps/web/artifacts/portable-phone-03-preview.png
-recordings: apps/cli/artifacts/config-session.txt
+screenshots: plugins/config/artifacts/config-desktop-01-general.png, plugins/config/artifacts/config-desktop-02-modified.png, plugins/config/artifacts/portable-desktop-02-exported.png, plugins/config/artifacts/config-phone-02-modified.png, plugins/config/artifacts/portable-phone-03-preview.png
+recordings: plugins/config/artifacts/config-session.txt
 ---
 
 Settings as operations: every setting with its schema, default and scopes; what differs from defaults; validated writes; and a versioned, shareable export without secrets.

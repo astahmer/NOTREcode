@@ -1,7 +1,7 @@
 ---
 readme: plugins/agent-loop/README.md
-screenshots: apps/web/artifacts/desktop-10-steer-queued.png, plugins/agent-loop/artifacts/context/desktop-01-breakdown.png, plugins/agent-loop/artifacts/context/desktop-02-plan-mode.png, plugins/agent-loop/artifacts/context/phone-02-plan-mode.png, apps/web/artifacts/phone-11-steer-applied.png
-recordings: apps/cli/artifacts/repl-steer.txt, plugins/agent-loop/artifacts/repl-plan.txt, apps/cli/artifacts/questions-list.txt
+screenshots: plugins/agent-loop/artifacts/desktop-10-steer-queued.png, plugins/agent-loop/artifacts/context/desktop-01-breakdown.png, plugins/agent-loop/artifacts/context/desktop-02-plan-mode.png, plugins/agent-loop/artifacts/context/phone-02-plan-mode.png, plugins/agent-loop/artifacts/phone-11-steer-applied.png
+recordings: plugins/agent-loop/artifacts/repl-steer.txt, plugins/agent-loop/artifacts/repl-plan.txt, plugins/agent-loop/artifacts/questions-list.txt
 ---
 
 The native agent loop: a durable turn that builds the prompt, streams the model, runs tool calls as operations and repeats; steering, plan mode, compaction, context breakdown, the ask-the-user question card and turn summaries.

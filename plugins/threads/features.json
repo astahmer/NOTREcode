@@ -36,8 +36,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
-          "phone": "apps/web/artifacts/phone-02-conversation.png"
+          "desktop": "plugins/threads/artifacts/desktop-02-conversation.png",
+          "phone": "plugins/threads/artifacts/phone-02-conversation.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-list-helpers.test.ts",
+          "test": "names who started a thread when that is not the viewer, and nothing for the viewer itself"
         }
       ]
     },
@@ -90,12 +95,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-messages.txt"
+          "recording": "plugins/threads/artifacts/threads-messages.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
-          "phone": "apps/web/artifacts/phone-02-conversation.png"
+          "desktop": "plugins/threads/artifacts/desktop-02-conversation.png",
+          "phone": "plugins/threads/artifacts/phone-02-conversation.png"
         }
       ]
     },
@@ -128,12 +133,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
+          "recording": "plugins/threads/artifacts/threads-tree-handoff.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-branches-01-tree.png",
-          "phone": "apps/web/artifacts/phone-branches-01-tree.png"
+          "desktop": "plugins/threads/artifacts/desktop-branches-01-tree.png",
+          "phone": "plugins/threads/artifacts/phone-branches-01-tree.png"
         }
       ]
     },
@@ -161,12 +166,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-search.txt"
+          "recording": "plugins/threads/artifacts/threads-search.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-09-search.png",
-          "phone": "apps/web/artifacts/phone-09-search.png"
+          "desktop": "plugins/threads/artifacts/desktop-09-search.png",
+          "phone": "plugins/threads/artifacts/phone-09-search.png"
         }
       ]
     },
@@ -199,7 +204,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-export-import.txt"
+          "recording": "plugins/threads/artifacts/threads-export-import.txt"
         }
       ]
     },
@@ -238,7 +243,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-archive-purge.txt"
+          "recording": "plugins/threads/artifacts/threads-archive-purge.txt"
         },
         {
           "kind": "unit",
@@ -254,44 +259,6 @@
           "kind": "unit",
           "file": "plugins/threads/test/housekeeping.test.ts",
           "test": "respectHolds: false archives a held thread like any other"
-        }
-      ]
-    },
-    {
-      "id": "share-and-handoff",
-      "title": "Share a thread and hand it off",
-      "summary": "A shared thread is readable by the members it is shared with and read-only to a viewer, a member works in shared threads but makes private only the ones it created, and making a thread private removes it from other members lists and refuses their reads. A handoff summarize starts a new linked thread with the brief and continue moves the same thread to another agent, later turns following it.",
-      "surfaces": ["agent", "server", "cli"],
-      "operations": ["threads.share", "threads.unshare", "threads.access", "threads.handoff"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/members.test.ts",
-          "test": "a viewer can read a shared thread but not send to it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/members.test.ts",
-          "test": "a non-member gets nothing: refused watch, empty lists, no upserts of threads it cannot read"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/members.test.ts",
-          "test": "making a thread private removes it from other members’ live lists and refuses their reads"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/handoff/test/handoff.test.ts",
-          "test": "summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/handoff/test/handoff.test.ts",
-          "test": "continue: the same thread goes to the new agent and model, later agent.run calls without an agent follow it, and handing back reverses it"
-        },
-        {
-          "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-tree-handoff.txt"
         }
       ]
     },
@@ -323,26 +290,6 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/agent-loop/test/model-visibility.test.ts",
-          "test": "records the first model, a pick and an effort change as old → new with who chose it, and threads.model lists them"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/agent-loop/test/model-visibility.test.ts",
-          "test": "a fallback chain answering on another model records a failover with the reason, and the way back once the model answers again"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/delegation/test/delegation.test.ts",
-          "test": "a delegated child shows its own model: one overrides the coordinator’s, the other inherits it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/federation/test/remote-ops.test.ts",
-          "test": "threads.model of a shared thread answers the model it runs on at the host, not the caller’s"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/threads/test/timeline.test.ts",
           "test": "draws the first model and each change as a notice inside the run, old → new with the reason"
         },
@@ -353,7 +300,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-model.txt"
+          "recording": "plugins/threads/artifacts/threads-model.txt"
         },
         {
           "kind": "system",
@@ -362,8 +309,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/model-change-desktop-02-failover.png",
-          "phone": "apps/web/artifacts/model-change-phone-02-failover.png"
+          "desktop": "plugins/threads/artifacts/model-change-desktop-02-failover.png",
+          "phone": "plugins/threads/artifacts/model-change-phone-02-failover.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
+          "test": "the next run uses the model and the effort the picker set for the thread"
         }
       ]
     },
@@ -371,6 +323,7 @@
       "id": "replay",
       "title": "Replay what happened in a thread",
       "summary": "threads.replay folds a thread's messages, read as the caller through messages.list and its redactions, into replay markers: turns, tool calls as spans that stay open until their result, file edits (a mutation tool naming a path), model switches, and the approvals its runs waited on; `through` freezes the end. The web thread's Replay mode draws them on a scrubber and shows the transcript as it was at the playhead.",
+      "tags": ["shell"],
       "surfaces": ["web", "cli", "agent"],
       "operations": ["threads.replay"],
       "proof": [
@@ -386,22 +339,17 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/runs/test/replay-approvals.test.ts",
-          "test": "a run of the thread that waited for an approval is a marker, open until the person decided"
-        },
-        {
-          "kind": "unit",
-          "file": "apps/web/test/thread-replay.test.ts",
+          "file": "plugins/threads/test/thread-replay.test.ts",
           "test": "follows a presenter, detaches on a local seek, and rejoins where the presenter is now"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view-replay.test.ts",
+          "file": "plugins/threads/test/thread-view-replay.test.ts",
           "test": "draws the transcript as it was at the playhead, and the live thread again once it closes"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/replay-scrub.test.ts",
+          "file": "plugins/threads/test/replay-scrub.test.ts",
           "test": "collapses an idle gap with nothing running into one band labelled with its real length, and keeps gaps a span covers"
         },
         {
@@ -416,16 +364,16 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-replay-desktop-01-edit.png",
-          "phone": "apps/web/artifacts/thread-replay-phone-01-dock.png"
+          "desktop": "plugins/threads/artifacts/thread-replay-desktop-01-edit.png",
+          "phone": "plugins/threads/artifacts/thread-replay-phone-01-dock.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-replay-desktop-02-following.png"
+          "desktop": "plugins/threads/artifacts/thread-replay-desktop-02-following.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-replay-desktop-03-detached.png"
+          "desktop": "plugins/threads/artifacts/thread-replay-desktop-03-detached.png"
         },
         {
           "kind": "cli",
@@ -442,27 +390,22 @@
       "proof": [
         {
           "kind": "scene",
-          "file": "plugins/web-app/test/timeline.effect.test.ts",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
           "test": "a long message folds to its first lines behind \"Show all N lines\", and opens to \"Show less\""
         },
         {
           "kind": "scene",
-          "file": "plugins/web-app/test/timeline.effect.test.ts",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
           "test": "nearing the top reads the page before, with no press"
         },
         {
-          "kind": "system",
-          "file": "plugins/timestamps/test/timeline-long.system.test.ts",
-          "test": "reads earlier pages ahead of the top with no button and no jump, jumps to an old message, folds a long message, and stamps every message"
-        },
-        {
           "kind": "screenshot",
-          "desktop": "plugins/timestamps/artifacts/long-message-folded-desktop.png",
-          "phone": "plugins/timestamps/artifacts/long-message-folded-phone.png"
+          "desktop": "plugins/threads/artifacts/long-message-folded-desktop.png",
+          "phone": "plugins/threads/artifacts/long-message-folded-phone.png"
         },
         {
           "kind": "unit",
-          "file": "plugins/models/test/thread-view-part.test.ts",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
           "test": "a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it"
         }
       ]
@@ -491,12 +434,7 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/tools-core/test/fs.test.ts",
-          "test": "a thread started in a folder works in that folder; a label or no project keeps the installation root"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/models/test/thread-view-part.test.ts",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
           "test": "a new thread is created in the folder its chip chose; a thread that exists never moves"
         },
         {
@@ -511,12 +449,17 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/project-picker/folder-chip-desktop.png",
-          "phone": "apps/web/artifacts/project-picker/folder-chip-phone.png"
+          "desktop": "plugins/threads/artifacts/project-picker/folder-chip-desktop.png",
+          "phone": "plugins/threads/artifacts/project-picker/folder-chip-phone.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/projects-session.txt"
+          "recording": "plugins/threads/artifacts/projects-session.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
+          "test": "the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves"
         }
       ]
     },
@@ -533,14 +476,58 @@
           "test": "a thread started with no folder records none, its file tool asks for one, and setProject gives it one"
         },
         {
-          "kind": "system",
-          "file": "plugins/workspace/test/new-thread-start-folder.system.test.ts",
-          "test": "a plain chat's first file tool asks for a folder, and Pick a folder gives it one without starting over"
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/new-thread-r13/desktop-04-plain-chat-pick-folder.png",
+          "phone": "plugins/threads/artifacts/new-thread-r13/phone-01-empty-page.png"
+        }
+      ]
+    },
+    {
+      "id": "timeline-groups",
+      "title": "The timeline folds a turn’s tool calls, thoughts and reports into quiet rows",
+      "summary": "The thread timeline groups a turn’s settled tool calls and the thoughts between them into one row keyed by its first call, keeps a call waiting on a person out of the group, and draws a subagents’ report as one line that stands for its message.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "stands for its message, whose text is left out"
         },
         {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/new-thread-r13/desktop-04-plain-chat-pick-folder.png",
-          "phone": "plugins/web-app/artifacts/new-thread-r13/phone-01-empty-page.png"
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "draws settled calls side by side as one closed group keyed by its first call, and a lone call as its row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "keeps a call waiting on a person out of the group, which it ends"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "takes a running call into its burst, so the burst is one row from its first call to its last"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "opens on its own key, and stays open while a call in it is open"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
+          "test": "reads \"Ran 2 commands, read 1 file\" with its failed count, and its head asks to open it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
+          "test": "open, one line per call in mono with its state; a line reveals its call, which then draws its whole row there"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/timeline.test.ts",
+          "test": "takes the thoughts before and between its calls into the group, in order, and leaves a trailing thought its row"
         }
       ]
     }

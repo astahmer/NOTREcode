@@ -1,0 +1,147 @@
+{
+ "kind": "decision",
+ "question": "Deterministic guards: is the reconciler (triggers condition source + ForEach/Decide + delegation.fill, Condition extracted into guards) the right primitive, and in what order?",
+ "seats": [
+  {
+   "name": "opus",
+   "provider": "claude",
+   "model": "claude-opus-5-5",
+   "images": [],
+   "answer": "opus.out"
+  },
+  {
+   "name": "astra",
+   "provider": "codex",
+   "model": "gpt-6.3-astra",
+   "images": [],
+   "answer": "astra.out"
+  },
+  {
+   "name": "flash",
+   "provider": "opencode",
+   "model": "deepseek-v4.1-flash-free",
+   "images": [],
+   "answer": "flash.out"
+  }
+ ],
+ "findings": [
+  {
+   "id": "f1",
+   "text": "Keep the reconciler inside triggers (source + steps), no new plugin; tag them kind: reconciler for listing",
+   "seats": [
+    "opus",
+    "astra",
+    "flash"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f2",
+   "text": "Dispatch arithmetic lives in delegation.fill, never in template strings",
+   "seats": [
+    "opus",
+    "astra",
+    "flash"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f3",
+   "text": "fill reserves capacity atomically (active + pending starts), rechecks load at admission; claim serialization alone does not bound capacity",
+   "seats": [
+    "astra"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f4",
+   "text": "Active = running turns doing work: exclude turns parked on a human question or a named wake, and the orchestrator itself",
+   "seats": [
+    "opus",
+    "flash"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f5",
+   "text": "Ship the overnight fix first: S0, maxRunningTurns 20, S4, R1 as timer 5m -> delegation.fill; the condition source and steps come after",
+   "seats": [
+    "opus",
+    "astra",
+    "flash"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f6",
+   "text": "S0 replays could-have-started: per tick load, ready backlog count, open asks/plan rows, quota; a deficit alone does not prove dispatch was possible",
+   "seats": [
+    "opus",
+    "astra"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f7",
+   "text": "R2 default without a model; Decide is an optional veto step, never a Judge inside the condition (breaks replay)",
+   "seats": [
+    "opus",
+    "flash"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f8",
+   "text": "R2 revalidates the exact run before interrupt, stability is per run, agent.run waits for the interrupt to finish",
+   "seats": [
+    "opus",
+    "astra"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f9",
+   "text": "Judge calls decide through the operation registry, not an import (guards <-> decide cycle)",
+   "seats": [
+    "opus",
+    "astra"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f10",
+   "text": "Dead-man switch: a reconciler that has not evaluated in 90 min mails the owner; stuck and dead-man mails never wake the orchestrator",
+   "seats": [
+    "opus",
+    "flash"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f11",
+   "text": "fill reports started / emptyQueue / refusedLoad separately",
+   "seats": [
+    "opus",
+    "astra"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f12",
+   "text": "while fires on the first stable mismatch after startup and keeps its cooldown across restarts",
+   "seats": [
+    "astra"
+   ],
+   "fate": "adopted"
+  },
+  {
+   "id": "f13",
+   "text": "Pull S9 (asks and plan rows into backlog) before the primitive if the ready queue was empty overnight",
+   "seats": [
+    "opus",
+    "astra"
+   ],
+   "fate": "open"
+  }
+ ]
+}

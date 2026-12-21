@@ -20,97 +20,97 @@ Workspace `/Users/astahmer/dev/notrecode-threads/agent-web-ux-fanout`, line `l-f
 
 All 30 are the kernel block (the root barrel's signature): 1,841–1,843 of 2,313. Kinds: `entry` = a package `exports` target, `barrel` = frozen no-barrel offender, `behind-barrel` = one importer (the barrel), `internal` = other.
 
-| # | module | fan-in | kind | direct importers | edits 30 d |
-|---|---|---|---|---|---|
-| 1 | `tooling/vitest/reset-url.ts` | 2313 | internal | 0 | 1 |
-| 2 | `packages/kernel/src/hash.ts` | 1843 | entry | 22 | 1 |
-| 3 | `packages/kernel/src/codecs.ts` | 1842 | entry | 3 | 1 |
-| 4 | `packages/kernel/src/id-prefix.ts` | 1842 | entry | 2 | 3 |
-| 5 | `packages/kernel/src/operation.ts` | 1842 | entry | 3 | 12 |
-| 6 | `packages/kernel/src/plan-cache.ts` | 1842 | entry | 3 | 3 |
-| 7 | `packages/kernel/src/approval-claim.ts` | 1841 | entry | 2 | 2 |
-| 8 | `packages/kernel/src/approval.ts` | 1841 | entry | 3 | 4 |
-| 9 | `packages/kernel/src/arrangement.ts` | 1841 | entry | 2 | 2 |
-| 10 | `packages/kernel/src/boot-trace.ts` | 1841 | entry | 2 | 6 |
-| 11 | `packages/kernel/src/boundary.ts` | 1841 | behind-barrel | 1 | 4 |
-| 12 | `packages/kernel/src/contribution.ts` | 1841 | entry | 3 | 3 |
-| 13 | `packages/kernel/src/delegation.ts` | 1841 | entry | 1 | 1 |
-| 14 | `packages/kernel/src/erase.ts` | 1841 | internal | 5 | 2 |
-| 15 | `packages/kernel/src/errors.ts` | 1841 | entry | 4 | 8 |
-| 16 | `packages/kernel/src/explain.ts` | 1841 | entry | 3 | 6 |
-| 17 | `packages/kernel/src/hints.ts` | 1841 | entry | 5 | 1 |
-| 18 | `packages/kernel/src/idempotency-key.ts` | 1841 | entry | 1 | 1 |
-| 19 | `packages/kernel/src/idempotency.ts` | 1841 | behind-barrel | 1 | 1 |
-| 20 | packages/kernel/src/index.ts | 1841 | barrel | 1684 | 25 |
-| 21 | `packages/kernel/src/invocation.ts` | 1841 | entry | 3 | 11 |
-| 22 | `packages/kernel/src/kernel-service.ts` | 1841 | entry | 2 | 15 |
-| 23 | `packages/kernel/src/kernel.ts` | 1841 | entry | 1 | 31 |
-| 24 | `packages/kernel/src/notices.ts` | 1841 | entry | 1 | 3 |
-| 25 | `packages/kernel/src/operation-kind.ts` | 1841 | entry | 3 | 1 |
-| 26 | `packages/kernel/src/pin.ts` | 1841 | entry | 2 | 2 |
-| 27 | `packages/kernel/src/plan.ts` | 1841 | entry | 1 | 11 |
-| 28 | `packages/kernel/src/plugin.ts` | 1841 | entry | 1 | 4 |
-| 29 | `packages/kernel/src/vocabulary.ts` | 1841 | entry | 4 | 3 |
-| 30 | `packages/kernel/src/when-loaded.ts` | 1841 | entry | 1 | 1 |
+| #   | module                                   | fan-in | kind          | direct importers | edits 30 d |
+| --- | ---------------------------------------- | ------ | ------------- | ---------------- | ---------- |
+| 1   | `tooling/vitest/reset-url.ts`            | 2313   | internal      | 0                | 1          |
+| 2   | `packages/kernel/src/hash.ts`            | 1843   | entry         | 22               | 1          |
+| 3   | `packages/kernel/src/codecs.ts`          | 1842   | entry         | 3                | 1          |
+| 4   | `packages/kernel/src/id-prefix.ts`       | 1842   | entry         | 2                | 3          |
+| 5   | `packages/kernel/src/operation.ts`       | 1842   | entry         | 3                | 12         |
+| 6   | `packages/kernel/src/plan-cache.ts`      | 1842   | entry         | 3                | 3          |
+| 7   | `packages/kernel/src/approval-claim.ts`  | 1841   | entry         | 2                | 2          |
+| 8   | `packages/kernel/src/approval.ts`        | 1841   | entry         | 3                | 4          |
+| 9   | `packages/kernel/src/arrangement.ts`     | 1841   | entry         | 2                | 2          |
+| 10  | `packages/kernel/src/boot-trace.ts`      | 1841   | entry         | 2                | 6          |
+| 11  | `packages/kernel/src/boundary.ts`        | 1841   | behind-barrel | 1                | 4          |
+| 12  | `packages/kernel/src/contribution.ts`    | 1841   | entry         | 3                | 3          |
+| 13  | `packages/kernel/src/delegation.ts`      | 1841   | entry         | 1                | 1          |
+| 14  | `packages/kernel/src/erase.ts`           | 1841   | internal      | 5                | 2          |
+| 15  | `packages/kernel/src/errors.ts`          | 1841   | entry         | 4                | 8          |
+| 16  | `packages/kernel/src/explain.ts`         | 1841   | entry         | 3                | 6          |
+| 17  | `packages/kernel/src/hints.ts`           | 1841   | entry         | 5                | 1          |
+| 18  | `packages/kernel/src/idempotency-key.ts` | 1841   | entry         | 1                | 1          |
+| 19  | `packages/kernel/src/idempotency.ts`     | 1841   | behind-barrel | 1                | 1          |
+| 20  | packages/kernel/src/index.ts             | 1841   | barrel        | 1684             | 25         |
+| 21  | `packages/kernel/src/invocation.ts`      | 1841   | entry         | 3                | 11         |
+| 22  | `packages/kernel/src/kernel-service.ts`  | 1841   | entry         | 2                | 15         |
+| 23  | `packages/kernel/src/kernel.ts`          | 1841   | entry         | 1                | 31         |
+| 24  | `packages/kernel/src/notices.ts`         | 1841   | entry         | 1                | 3          |
+| 25  | `packages/kernel/src/operation-kind.ts`  | 1841   | entry         | 3                | 1          |
+| 26  | `packages/kernel/src/pin.ts`             | 1841   | entry         | 2                | 2          |
+| 27  | `packages/kernel/src/plan.ts`            | 1841   | entry         | 1                | 11         |
+| 28  | `packages/kernel/src/plugin.ts`          | 1841   | entry         | 1                | 4          |
+| 29  | `packages/kernel/src/vocabulary.ts`      | 1841   | entry         | 4                | 3          |
+| 30  | `packages/kernel/src/when-loaded.ts`     | 1841   | entry         | 1                | 1          |
 
 ## Top 30 outside the kernel (before the root deletion)
 
-| # | module | fan-in | kind | direct importers | edits 30 d |
-|---|---|---|---|---|---|
-| 1 | `packages/runtime-contracts/src/text.ts` | 1476 | entry | 142 | 18 |
-| 2 | `packages/runtime-contracts/src/settings-category.ts` | 1344 | entry | 10 | 1 |
-| 3 | `packages/runtime-contracts/src/status-items.ts` | 1315 | entry | 9 | 2 |
-| 4 | `packages/runtime-contracts/src/approval-buttons.ts` | 1313 | entry | 5 | 3 |
-| 5 | `packages/runtime-contracts/src/context-cards.ts` | 1313 | entry | 9 | 23 |
-| 6 | `packages/runtime-contracts/src/setting-controls.ts` | 1311 | entry | 2 | 2 |
-| 7 | `packages/runtime-contracts/src/ui.ts` | 1311 | entry | 199 | 77 |
-| 8 | `packages/storage/src/index.ts` | 1241 | entry | 119 | 4 |
-| 9 | `plugins/threads/src/contracts.ts` | 1223 | barrel | 535 | 42 |
-| 10 | `plugins/threads/src/interrupts.ts` | 1223 | behind-barrel | 1 | 3 |
-| 11 | `plugins/threads/src/model-changes.ts` | 1223 | internal | 3 | 4 |
-| 12 | `plugins/threads/src/quotes.ts` | 1223 | internal | 2 | 3 |
-| 13 | `plugins/threads/src/remote-stalls.ts` | 1223 | behind-barrel | 1 | 2 |
-| 14 | `plugins/threads/src/titles.ts` | 1223 | behind-barrel | 1 | 2 |
-| 15 | `plugins/threads/src/tool-content-redaction.ts` | 1223 | behind-barrel | 1 | 2 |
-| 16 | `packages/runtime-contracts/src/settings.ts` | 1215 | entry | 34 | 23 |
-| 17 | `packages/runtime-contracts/src/wall-clock.ts` | 1204 | entry | 100 | 1 |
-| 18 | `plugins/runs/src/approval.ts` | 1131 | internal | 7 | 2 |
-| 19 | `plugins/runs/src/contracts.ts` | 1131 | entry | 148 | 57 |
-| 20 | `plugins/runs/src/run-schemas.ts` | 1131 | internal | 5 | 10 |
-| 21 | `packages/runtime-contracts/src/render.ts` | 1118 | entry | 29 | 10 |
-| 22 | packages/runtime-contracts/src/cli-naming.ts | 1090 | entry | 2 | 7 |
-| 23 | `plugins/mcp/src/contracts.ts` | 1090 | entry | 215 | 26 |
-| 24 | `packages/runtime-contracts/src/notifications.ts` | 1070 | entry | 65 | 14 |
-| 25 | `packages/transport/src/sha256.ts` | 1067 | entry | 5 | 5 |
-| 26 | `packages/transport/src/contract-documents.ts` | 1062 | behind-barrel | 1 | 1 |
-| 27 | `packages/transport/src/contracts.ts` | 1062 | entry | 5 | 7 |
-| 28 | `packages/design/src/tokens.ts` | 1058 | entry | 9 | 13 |
-| 29 | `packages/transport/src/protocol.ts` | 1058 | internal | 17 | 15 |
-| 30 | `packages/transport/src/errors.ts` | 1056 | internal | 6 | 7 |
+| #   | module                                                | fan-in | kind          | direct importers | edits 30 d |
+| --- | ----------------------------------------------------- | ------ | ------------- | ---------------- | ---------- |
+| 1   | `packages/runtime-contracts/src/text.ts`              | 1476   | entry         | 142              | 18         |
+| 2   | `packages/runtime-contracts/src/settings-category.ts` | 1344   | entry         | 10               | 1          |
+| 3   | `packages/runtime-contracts/src/status-items.ts`      | 1315   | entry         | 9                | 2          |
+| 4   | `packages/runtime-contracts/src/approval-buttons.ts`  | 1313   | entry         | 5                | 3          |
+| 5   | `packages/runtime-contracts/src/context-cards.ts`     | 1313   | entry         | 9                | 23         |
+| 6   | `packages/runtime-contracts/src/setting-controls.ts`  | 1311   | entry         | 2                | 2          |
+| 7   | `packages/runtime-contracts/src/ui.ts`                | 1311   | entry         | 199              | 77         |
+| 8   | `packages/storage/src/index.ts`                       | 1241   | entry         | 119              | 4          |
+| 9   | `plugins/threads/src/contracts.ts`                    | 1223   | barrel        | 535              | 42         |
+| 10  | `plugins/threads/src/interrupts.ts`                   | 1223   | behind-barrel | 1                | 3          |
+| 11  | `plugins/threads/src/model-changes.ts`                | 1223   | internal      | 3                | 4          |
+| 12  | `plugins/threads/src/quotes.ts`                       | 1223   | internal      | 2                | 3          |
+| 13  | `plugins/threads/src/remote-stalls.ts`                | 1223   | behind-barrel | 1                | 2          |
+| 14  | `plugins/threads/src/titles.ts`                       | 1223   | behind-barrel | 1                | 2          |
+| 15  | `plugins/threads/src/tool-content-redaction.ts`       | 1223   | behind-barrel | 1                | 2          |
+| 16  | `packages/runtime-contracts/src/settings.ts`          | 1215   | entry         | 34               | 23         |
+| 17  | `packages/runtime-contracts/src/wall-clock.ts`        | 1204   | entry         | 100              | 1          |
+| 18  | `plugins/runs/src/approval.ts`                        | 1131   | internal      | 7                | 2          |
+| 19  | `plugins/runs/src/contracts.ts`                       | 1131   | entry         | 148              | 57         |
+| 20  | `plugins/runs/src/run-schemas.ts`                     | 1131   | internal      | 5                | 10         |
+| 21  | `packages/runtime-contracts/src/render.ts`            | 1118   | entry         | 29               | 10         |
+| 22  | packages/runtime-contracts/src/cli-naming.ts          | 1090   | entry         | 2                | 7          |
+| 23  | `plugins/mcp/src/contracts.ts`                        | 1090   | entry         | 215              | 26         |
+| 24  | `packages/runtime-contracts/src/notifications.ts`     | 1070   | entry         | 65               | 14         |
+| 25  | `packages/transport/src/sha256.ts`                    | 1067   | entry         | 5                | 5          |
+| 26  | `packages/transport/src/contract-documents.ts`        | 1062   | behind-barrel | 1                | 1          |
+| 27  | `packages/transport/src/contracts.ts`                 | 1062   | entry         | 5                | 7          |
+| 28  | `packages/design/src/tokens.ts`                       | 1058   | entry         | 9                | 13         |
+| 29  | `packages/transport/src/protocol.ts`                  | 1058   | internal      | 17               | 15         |
+| 30  | `packages/transport/src/errors.ts`                    | 1056   | internal      | 6                | 7          |
 
 ## Split candidates: edit frequency × fan-in
 
 Score = fan-in × edits in 30 days (unit-test reloads caused by editing it, as an upper bound).
 
-| # | module | fan-in | edits 30 d | score | kind |
-|---|---|---|---|---|---|
-| 1 | `packages/runtime/src/exposure.ts` | 583 | 207 | 120681 | internal |
-| 2 | `packages/runtime-contracts/src/ui.ts` | 1311 | 77 | 100947 | entry |
-| 3 | `plugins/runs/src/runs-plugin.ts` | 940 | 82 | 77080 | behind-barrel |
-| 4 | plugins/mcp/src/harness-exposures.ts | 600 | 121 | 72600 | internal |
-| 5 | `apps/cli/src/exposed/builtin-operations.gen.ts` | 197 | 347 | 68359 | internal |
-| 6 | `plugins/runs/src/contracts.ts` | 1131 | 57 | 64467 | entry |
-| 7 | `packages/runtime/src/builtins.ts` | 580 | 111 | 64380 | internal |
-| 8 | `packages/kernel/src/kernel.ts` | 1841 | 31 | 57071 | entry |
-| 9 | `plugins/threads/src/contracts.ts` | 1223 | 42 | 51366 | barrel |
-| 10 | packages/kernel/src/index.ts | 1841 | 25 | 46025 | barrel |
-| 11 | `plugins/agent-loop/src/plugin.ts` | 591 | 68 | 40188 | behind-barrel |
-| 12 | `packages/runtime/src/profiles.ts` | 573 | 69 | 39537 | behind-barrel |
-| 13 | `plugins/models/src/contracts.ts` | 944 | 37 | 34928 | entry |
-| 14 | `plugins/agent-loop/src/contracts.ts` | 827 | 42 | 34734 | entry |
-| 15 | `plugins/runs/src/journal.ts` | 940 | 36 | 33840 | internal |
+| #   | module                                              | fan-in | edits 30 d | score  | kind          |
+| --- | --------------------------------------------------- | ------ | ---------- | ------ | ------------- |
+| 1   | `packages/runtime-contracts/src/exposure-groups.ts` | 583    | 207        | 120681 | internal      |
+| 2   | `packages/runtime-contracts/src/ui.ts`              | 1311   | 77         | 100947 | entry         |
+| 3   | `plugins/runs/src/runs-plugin.ts`                   | 940    | 82         | 77080  | behind-barrel |
+| 4   | plugins/mcp/src/harness-exposures.ts                | 600    | 121        | 72600  | internal      |
+| 5   | `apps/cli/src/exposed/builtin-operations.gen.ts`    | 197    | 347        | 68359  | internal      |
+| 6   | `plugins/runs/src/contracts.ts`                     | 1131   | 57         | 64467  | entry         |
+| 7   | `packages/runtime/src/builtins.ts`                  | 580    | 111        | 64380  | internal      |
+| 8   | `packages/kernel/src/kernel.ts`                     | 1841   | 31         | 57071  | entry         |
+| 9   | `plugins/threads/src/contracts.ts`                  | 1223   | 42         | 51366  | barrel        |
+| 10  | packages/kernel/src/index.ts                        | 1841   | 25         | 46025  | barrel        |
+| 11  | `plugins/agent-loop/src/plugin.ts`                  | 591    | 68         | 40188  | behind-barrel |
+| 12  | `packages/runtime/src/profiles.ts`                  | 573    | 69         | 39537  | behind-barrel |
+| 13  | `plugins/models/src/contracts.ts`                   | 944    | 37         | 34928  | entry         |
+| 14  | `plugins/agent-loop/src/contracts.ts`               | 827    | 42         | 34734  | entry         |
+| 15  | `plugins/runs/src/journal.ts`                       | 940    | 36         | 33840  | internal      |
 
-Reading: `packages/runtime/src/exposure.ts` (207 edits) and plugins/mcp/src/harness-exposures.ts (121) are generated-table hot spots (G8 already freezes their op-id literals); `packages/runtime-contracts/src/ui.ts` (1,311 × 77) is the best manual split: 199 direct importers, one file. `plugins/threads/src/contracts.ts` is a frozen barrel (1,223 × 42).
+Reading: `packages/runtime-contracts/src/exposure-groups.ts` (207 edits) and plugins/mcp/src/harness-exposures.ts (121) are generated-table hot spots (G8 already freezes their op-id literals); `packages/runtime-contracts/src/ui.ts` (1,311 × 77) is the best manual split: 199 direct importers, one file. `plugins/threads/src/contracts.ts` is a frozen barrel (1,223 × 42).
 
 ## Recorded map (advisory only)
 

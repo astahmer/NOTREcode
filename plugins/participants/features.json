@@ -54,12 +54,12 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/models/test/thread-view-part.test.ts",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
           "test": "an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)"
         },
         {
           "kind": "unit",
-          "file": "plugins/web-app/test/timeline.effect.test.ts",
+          "file": "plugins/threads/test/timeline.effect.test.ts",
           "test": "an agent author draws its glyph on its tone in a square tile; a person keeps the round initial"
         },
         {

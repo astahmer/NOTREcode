@@ -7,6 +7,7 @@ import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors } from '../src/errors.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { ProfileBuiltins } from '../src/runtime.ts'
+import { ProcessOwnership } from '../src/serve-exit.ts'
 
 /**
  * What `start.ts` does before any command runs: a plugin file resolves its imports through the shims written beside it,
@@ -61,6 +62,8 @@ const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false, live?:
 const environment = (options: CliRunOptions) =>
   Layer.mergeAll(
     NodeServices.layer,
+    // The test runner hosts these commands in its own process: a `notre serve` that stopped cleanly must never force-exit it.
+    Layer.succeed(ProcessOwnership, { owned: false }),
     ConfigProvider.layer(
       ConfigProvider.fromEnv({
         env: {

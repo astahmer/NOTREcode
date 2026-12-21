@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { IslandParams } from '@notrecode/web-plugin'
 import { Highlight } from '@notrecode/web-plugin/highlight'
+import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
 import { LentModules } from '@notrecode/web-plugin/shared-modules'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { buildIslands, IslandBuild } from '../src/island-build.ts'
@@ -27,9 +28,10 @@ export default { component: () => label, events: Schema.Struct({}), params: Isla
 /** A view that colours code with the page's highlighter, as an external plugin's diff does. */
 const codeView = `import { IslandParams } from '@notrecode/web-plugin'
 import { Highlight } from '@notrecode/web-plugin/highlight'
+import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
 import { Schema } from 'effect'
 
-export default { component: () => 'code', events: Schema.Struct({}), params: IslandParams, Highlight, keyword: Highlight.toneClasses.keyword }
+export default { component: () => 'code', events: Schema.Struct({}), params: IslandParams, Highlight, keyword: toneClasses.keyword }
 `
 
 /** What the page would lend these islands (`LentModules.lend` installs once, so every test hands it the same table). */
@@ -37,6 +39,7 @@ const pageModules = {
   effect: () => import('effect'),
   '@notrecode/web-plugin': () => import('@notrecode/web-plugin'),
   '@notrecode/web-plugin/highlight': () => import('@notrecode/web-plugin/highlight'),
+  '@notrecode/web-plugin/highlight-tones': () => import('@notrecode/web-plugin/highlight-tones'),
 }
 
 describe('a prebuilt plugin island', () => {
@@ -116,7 +119,7 @@ describe('a prebuilt plugin island', () => {
         )
         assert.isTrue(typeof island === 'object' && island !== null && 'Highlight' in island && island.Highlight === Highlight, 'the page’s Highlight')
         assert.isTrue(
-          typeof island === 'object' && island !== null && 'keyword' in island && island.keyword === Highlight.toneClasses.keyword,
+          typeof island === 'object' && island !== null && 'keyword' in island && island.keyword === toneClasses.keyword,
           'the page’s tone class names, whose atoms are in the page’s stylesheet',
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

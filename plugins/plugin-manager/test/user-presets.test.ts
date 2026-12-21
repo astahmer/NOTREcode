@@ -134,6 +134,35 @@ describe('user presets', () => {
   )
 
   it.live(
+    'a preset saved before federation discovery was renamed still switches it under its current id',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        yield* writeDocument({
+          file: path.join(dirs.home, 'presets.json'),
+          document: { presets: [preset({ id: 'publish', sentence: 'Discovery on.', plugins: { discovery: true } })] },
+        })
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const listed = yield* kernel.invoke(presetsList, {})
+            assert.deepStrictEqual(listed.find(entry => entry.name === 'publish')?.plugins, ['federation-discovery'])
+            const plan = yield* kernel.invoke(presetsPreview, { name: 'publish' })
+            assert.deepStrictEqual(
+              plan.items.filter(item => item.kind === 'plugin').map(item => `${item.id} ${item.action}`),
+              ['federation-discovery change'],
+            )
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot and a preview.
+    25_000,
+  )
+
+  it.live(
     'everything is refused as a preset id, naming what to do instead',
     () =>
       Effect.gen(function* () {

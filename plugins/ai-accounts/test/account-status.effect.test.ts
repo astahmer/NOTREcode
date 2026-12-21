@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import {
@@ -344,6 +345,20 @@ describe('the status bar account chips', () => {
         .toHaveAttribute('aria-checked', 'false')
         .resolve(SetEnabled, AccountStatusMessage.Refreshed())
         .resolve(LoadAccounts, loaded([chip(), claude, { ...mine, enabled: false }]))
+    }),
+  )
+
+  // Owner 2026-12-21: Budgets left Settings for its own rail panel; a card's Budgets link still opened Settings.
+  it.effect("scene: a card's Budgets link opens the Budgets panel", () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.resolve(RefreshAccounts, loaded([chip(), claude, mine]))
+        .click(Locator.attr('data-account-chip', 'codex-default'))
+        .resolve(RefreshAccounts, loaded([chip(), claude, mine]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [{ account: 'codex-default', words: 'Keeps 10% of Weekly', exhausted: false }] }))
+        .expectMount(ResizeCards({}))
+        .click(Locator.attr('data-part', 'account-budgets'))
+        .emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } }))
     }),
   )
 

@@ -4,7 +4,7 @@ import { pushOperations } from '@notrecode/inbox/web-push'
 import { pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert } from '@notrecode/plugin-host/contracts'
 import { Effect } from 'effect'
 import { distributionBuiltins } from '../src/builtins.ts'
-import { exposureOf } from '../src/exposure.ts'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { runtimeOperations } from '../src/runtime-plugin.ts'
 
 /**

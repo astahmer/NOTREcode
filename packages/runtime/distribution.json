@@ -35,6 +35,7 @@
     "@notrecode/cli-headless",
     "@notrecode/cli-repl",
     "@notrecode/code-intel",
+    "@notrecode/code-viewer",
     "@notrecode/codemode",
     "@notrecode/comments",
     "@notrecode/compositions",

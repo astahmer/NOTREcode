@@ -37,11 +37,12 @@ import {
   isReleasedThroughOwner,
   leftoverKinds,
   type Outcome,
+  type OverBudget,
   type OwnerState,
 } from './contracts.ts'
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
-import { branchReleaser } from './branch-release.ts'
+import { branchReleaser, remotesOverBudget } from './branch-release.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
@@ -67,6 +68,8 @@ export interface LeftoversOptions {
    * removed too: never a pinned or held artifact, nor anything of an open or unreadable thread. Default 7.
    */
   readonly autoReapAfterDays?: number
+  /** How many branches a remote the ledger names a branch on may hold before `leftovers.list` warns. Default 50. */
+  readonly branchBudget?: number
   /**
    * Installation home the ownership ledger lives under (`<home>/leftovers/owners.json`). Default `NOTRECODE_HOME`, else
    * `$HOME/.notrecode`, the same rule `packages/runtime` and the processes supervisor resolve.
@@ -91,6 +94,7 @@ interface Gated {
 
 const defaultOlderThanDays = 7
 const defaultAutoReapAfterDays = 7
+const defaultBranchBudget = 50
 const dayMillis = 86_400_000
 
 /** The kinds an unattended sweep may remove: their owners refuse unlanded work themselves, so no force is ever needed. */
@@ -332,7 +336,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const lastScan = yield* Ref.make<{
         readonly at: number
         readonly key: string
-        readonly answer: { items: Array<Leftover>; kinds: Array<KindReport> }
+        readonly answer: { items: Array<Leftover>; kinds: Array<KindReport>; overBudget: Array<OverBudget> }
       } | null>(null)
       const autoScanMs = options.autoScan === true ? (options.autoScanIntervalMinutes ?? 60) * 60_000 : 0
 
@@ -359,9 +363,18 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           )
           const sizes = yield* sizesOf(judged)
           const items = yield* Effect.forEach(judged, item => enriched(item, sizes), { concurrency: 6 })
+          // The remotes come from the ledger's branch records, so only a read that lists the ledger's kind counts them.
+          const overBudget: Array<OverBudget> = requested.includes('owned')
+            ? yield* owners.pipe(
+                Effect.flatMap(ledger => ledger.list),
+                Effect.flatMap(records => remotesOverBudget({ spawner, records, budget: options.branchBudget ?? defaultBranchBudget })),
+                Effect.orElseSucceed(() => []),
+              )
+            : []
           const answer = {
             items,
             kinds: buckets.map(({ kind, state, count, message }) => ({ kind, state, count, message })),
+            overBudget,
           }
           yield* Ref.set(lastScan, { at: now, key, answer })
 

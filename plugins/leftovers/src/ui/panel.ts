@@ -23,6 +23,7 @@ import {
   LeftoverAction,
   LeftoverDetail,
   LeftoverPreview,
+  OverBudget,
   type PreviewItem,
   leftoversAbandon,
   leftoversInspect,
@@ -69,7 +70,14 @@ export const url = PanelUrl.make({
 })
 
 export const PanelMessage = UiSchema.TaggedEnum({
-  Loaded: { items: Schema.Array(Leftover), kinds: Schema.Array(KindReport), asOf: Schema.Number, cached: Schema.Boolean, now: Schema.Number },
+  Loaded: {
+    items: Schema.Array(Leftover),
+    kinds: Schema.Array(KindReport),
+    overBudget: Schema.Array(OverBudget),
+    asOf: Schema.Number,
+    cached: Schema.Boolean,
+    now: Schema.Number,
+  },
   Failed: { message: Schema.String },
   ReadUrl: {
     group: Schema.String,
@@ -128,7 +136,14 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
           const answer = yield* client.invoke(leftoversList, { refresh })
           const now = yield* Clock.currentTimeMillis
 
-          return PanelMessage.Loaded({ items: [...answer.items], kinds: [...answer.kinds], asOf: answer.asOf, cached: answer.cached, now })
+          return PanelMessage.Loaded({
+            items: [...answer.items],
+            kinds: [...answer.kinds],
+            overBudget: [...answer.overBudget],
+            asOf: answer.asOf,
+            cached: answer.cached,
+            now,
+          })
         }).pipe(
           Effect.match({
             onSuccess: message => message,
@@ -636,6 +651,7 @@ const sortLabels = { size: 'Size', age: 'Age', name: 'Name' } as const
 const PanelModel = Schema.Struct({
   items: Schema.Array(Leftover),
   kinds: Schema.Array(KindReport),
+  overBudget: Schema.Array(OverBudget),
   asOf: Schema.Number,
   cached: Schema.Boolean,
   now: Schema.Number,
@@ -1320,6 +1336,7 @@ export const PanelNoDeps = PanelDef.make({
     $.set({
       items: [],
       kinds: [],
+      overBudget: [],
       asOf: 0,
       cached: false,
       now: 0,
@@ -1345,7 +1362,8 @@ export const PanelNoDeps = PanelDef.make({
       LoadLeftovers.make({ refresh: false }),
     ),
   update: {
-    Loaded: ($, { items, kinds, asOf, cached, now }) => $.evolve({ items, kinds, asOf, cached, now, loaded: true, busy: false, error: '' }),
+    Loaded: ($, { items, kinds, overBudget, asOf, cached, now }) =>
+      $.evolve({ items, kinds, overBudget, asOf, cached, now, loaded: true, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, busy: false }),
     ReadUrl: ($, values) =>
       $.evolve({
@@ -1544,6 +1562,14 @@ export const PanelNoDeps = PanelDef.make({
               onEmit: ({ value }) => PanelMessage.PickedSort({ value }),
             }),
           ),
+        ),
+        ...model.overBudget.map(remote =>
+          h.p
+            .key(`budget-${remote.gitDir}-${remote.remote}`)
+            .attr('role', 'status')
+            .attr('data-branch-budget', remote.remote)
+            .class(classes(settingsNote, inlineError))
+            .children(`${remote.remote} holds ${String(remote.branches)} branches, over the budget of ${String(remote.budget)}.`),
         ),
         !model.loaded
           ? [

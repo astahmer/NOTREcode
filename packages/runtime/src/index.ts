@@ -59,6 +59,7 @@ export {
   ServerToken,
   TrustSettings,
 } from './config.ts'
+export { LegacyConfig } from './legacy-config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
 export { joinBuiltins, profileSets, teamBuiltins } from './profile-sets.ts'
 export {
@@ -72,7 +73,7 @@ export {
   ProfileVersionUnsupported,
 } from './user-profiles.ts'
 export { type DeclaredAccount, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
-export { adminExposure, exposureOf, guestExposure, toolsExposure, uiExposure } from './exposure.ts'
+export { adminExposure, exposureOf, guestExposure, toolsExposure, uiExposure } from '@notrecode/runtime-contracts/exposure-groups'
 export { ConfigStores, type FileConfigStoreOptions } from './config-store.ts'
 export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
@@ -110,7 +111,6 @@ export const server = (options: ProfileOptions = {}) => runtimeLayer('server', o
  * plugin that needs the kernel loads, with plans pinned by its coordinator.
  */
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)
-export { TriggersRuntime } from './triggers-builtin.ts'
 export { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 export { OwnerTokens, ownerAuthorityOf, ownerNamedLan, type OwnerAuthority, type OwnerToken } from './owner-token.ts'
 export { RestartFailures } from './restart-failure.ts'

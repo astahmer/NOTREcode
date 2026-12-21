@@ -151,5 +151,5 @@ On a phone Share is a bottom sheet and every Publish control is 44 px tall. Proo
 
 `plugins/invites/test/invites.test.ts` drives real threads, members, participants and web-app plugins on a real SQLite
 file: a created link redeemed into a guest that reaches only its thread, the roles' refusals, every denial, a revoke that
-removes access before it ends sessions, and the bounded audit trail. `apps/cli/artifacts/invites-session.txt` records
+removes access before it ends sessions, and the bounded audit trail. `plugins/invites/artifacts/invites-session.txt` records
 `notre invites create`, `list`, `revoke` and `audit` on a scratch installation (refresh it with `NOTRECODE_SCREENSHOTS=1`).

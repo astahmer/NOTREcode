@@ -77,6 +77,13 @@ nor one whose recorded modules, reads, probes and listed folders all stayed unto
 way. Anything else is `unknown`, and the base rerun decides; a file with no result row or no input row is `unknown`,
 never green.
 
+## The pushed line is the thread's to clean up
+
+An enqueue from a thread records the line in the Leftovers ownership ledger (`leftovers.own`, kind `remote-branch`,
+key `origin/<bookmark>`, at the commit origin holds). Once the thread is archived, its cleanup deletes the line on origin
+only if it still points there and its commits are proven on main. Without the leftovers plugin, or without a thread,
+nothing is recorded and the enqueue stands.
+
 ## The fleet queue's preflight stamp
 
 `notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it queues the line in the ledger. A green

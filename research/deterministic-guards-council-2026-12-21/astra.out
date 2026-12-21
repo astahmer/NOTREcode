@@ -1,0 +1,17 @@
+OUGABOUGA
+
+## SHOWCASE
+
+1. **Q1. Extend triggers.** Scheduling, deduplication, rate limits, actions and history already belong there. Reconciliation adds level-triggered semantics. `while` must fire on the first stable mismatch after startup, survive restarts with its cooldown intact, and allow repeated action on unchanged evidence. `unknown` resets stability.
+
+2. **Q2. `delegation.fill` operation.** Dispatch arithmetic belongs beside admission and claiming. **Serialized backlog claims do not serialize capacity.** Two concurrent fills observing eight active turns can each start four toward target twelve. Reserve capacity atomically against active turns plus pending starts. Release failed reservations. The slot pool enforces the absolute ceiling, but queued surplus can still defeat the target. Recheck load at actual admission.
+
+3. **Q3. Veto-only `Decide` inside `ForEach` for R2.** Silence remains ambiguous even with workspace timestamps. Forced interruption warrants conservative judgment. Memoize by run ID, evidence hash and decision policy. Timeout skips. Require stability per run, since two consecutive unhealthy aggregate verdicts can describe different children. Immediately before interruption, revalidate the exact run ID, activity and waits. A stale verdict must never interrupt its replacement.
+
+4. **Q4. Extract into guards.** One contract, one evaluator, three consumers. Keep `Approval | Event` in plans. Resolve Judge through the operation registry to avoid a guards–decide dependency cycle. An unavailable provider returns `unknown`. A separate package becomes justified only if actual dependency constraints require it.
+
+5. **Q5. Biggest gap is S0’s falsifier.** Three hours below ten proves a deficit. It cannot establish that dispatch was possible. Replay each tick with load, eligible backlog, pending starts, quota and available capacity. Record how many could have started and why others were blocked. Missing historical evidence stays unknown. Journal suppressed actions and empty fills too.
+
+   **Reorder:** S0 → S4 alongside S1 → S5 → install R1 alone. Pull S9 forward if ready work is scarce. Prove sustained recovery through repeated deficits before building S2/S3/S6 and automating destructive recovery. R5 and the slot ceiling can ship independently.
+
+overall 8/10

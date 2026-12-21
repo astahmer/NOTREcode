@@ -635,8 +635,8 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             base: changes.base,
             source: changes.source,
             files: changes.files.map(file => {
-              const fingerprint = RunChanges.fingerprint(file)
-              return { ...file, fingerprint, viewed: viewed.get(file.path) === fingerprint }
+              const hunkHash = RunChanges.hunkHash(file)
+              return { ...file, hunkHash, viewed: viewed.get(file.path) === hunkHash }
             }),
             stats: changes.stats,
             repos: changes.repos,
@@ -654,7 +654,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const at = yield* Clock.currentTimeMillis
           yield* store.markViewed({ threadId: input.threadId, files: input.files, viewed: input.viewed, by, at })
 
-          return input.files.map(file => ({ path: file.path, fingerprint: file.fingerprint, viewed: input.viewed }))
+          return input.files.map(file => ({ path: file.path, hunkHash: file.hunkHash, viewed: input.viewed }))
         })
 
       /** Line comments ride the next message a person sends to the thread; the agent's own messages never carry them. */

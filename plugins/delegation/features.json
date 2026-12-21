@@ -51,12 +51,17 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/delegation-chain.txt"
+          "recording": "plugins/delegation/artifacts/delegation-chain.txt"
         },
         {
           "kind": "screenshot",
           "desktop": "plugins/delegation/artifacts/desktop-timeline-delegation-chain.png",
           "phone": "plugins/delegation/artifacts/phone-timeline-delegation-chain.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "a delegated child shows its own model: one overrides the coordinator’s, the other inherits it"
         }
       ]
     },
@@ -89,8 +94,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/stack-banners/desktop-02-open.png",
-          "phone": "apps/web/artifacts/stack-banners/phone-02-subagent-open.png"
+          "desktop": "plugins/delegation/artifacts/stack-banners/desktop-02-open.png",
+          "phone": "plugins/delegation/artifacts/stack-banners/phone-02-subagent-open.png"
         }
       ]
     },
@@ -251,19 +256,9 @@
           "test": "a resumed child keeps its line and Open thread"
         },
         {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "stands for its message, whose text is left out"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/web-app/test/timeline-groups.system.test.ts",
-          "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"1 subagent reported back\""
-        },
-        {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline-groups/desktop-04-subagent.png",
-          "phone": "apps/web/artifacts/timeline-groups/phone-04-subagent.png"
+          "desktop": "plugins/delegation/artifacts/timeline-groups/desktop-04-subagent.png",
+          "phone": "plugins/delegation/artifacts/timeline-groups/phone-04-subagent.png"
         }
       ]
     }

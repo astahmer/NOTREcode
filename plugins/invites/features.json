@@ -26,23 +26,23 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/invite-collab.system.test.ts",
+          "file": "plugins/invites/test/invite-collab.system.test.ts",
           "test": "the owner invites Bea, both share the thread and its composer, the guest is capped, and a revoke ends its access"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/invite-desktop-01-invite.png",
-          "phone": "apps/web/artifacts/invite-phone-02-joined.png"
+          "desktop": "plugins/invites/artifacts/invite-desktop-01-invite.png",
+          "phone": "plugins/invites/artifacts/invite-phone-02-joined.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/invite-desktop-01-invite.png", "apps/web/artifacts/invite-phone-02-joined.png"],
+          "screenshots": ["plugins/invites/artifacts/invite-desktop-01-invite.png", "plugins/invites/artifacts/invite-phone-02-joined.png"],
           "recordings": []
         }
       }
@@ -61,7 +61,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
     },
@@ -89,7 +89,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
     },
@@ -166,14 +166,9 @@
           "test": "after a reload, Copy hands out the kept links, and Reset link asks before it replaces the link for anyone"
         },
         {
-          "kind": "system",
-          "file": "plugins/comments/test/multiplayer-share.system.test.ts",
-          "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
-        },
-        {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-share/desktop-03-kept-link.png",
-          "phone": "apps/web/artifacts/multiplayer-share/phone-03-kept-link.png"
+          "desktop": "plugins/invites/artifacts/multiplayer-share/desktop-03-kept-link.png",
+          "phone": "plugins/invites/artifacts/multiplayer-share/phone-03-kept-link.png"
         },
         {
           "kind": "cli",
@@ -183,7 +178,10 @@
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-03-kept-link.png", "apps/web/artifacts/multiplayer-share/phone-03-kept-link.png"],
+          "screenshots": [
+            "plugins/invites/artifacts/multiplayer-share/desktop-03-kept-link.png",
+            "plugins/invites/artifacts/multiplayer-share/phone-03-kept-link.png"
+          ],
           "recordings": []
         }
       }
@@ -208,7 +206,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/invites-session.txt"
+          "recording": "plugins/invites/artifacts/invites-session.txt"
         }
       ]
     },
@@ -303,16 +301,6 @@
           "test": "who needs approval is picked in the foot: a choice applies, Nobody asks first (D39)"
         },
         {
-          "kind": "system",
-          "file": "plugins/members/test/share-permissions.system.test.ts",
-          "test": "the sharer writes unasked; another person’s turn asks by default and Sam allows it; after Nobody it writes unasked"
-        },
-        {
-          "kind": "system",
-          "file": "plugins/comments/test/multiplayer-share.system.test.ts",
-          "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
-        },
-        {
           "kind": "scene",
           "file": "plugins/invites/test/publish.effect.test.ts",
           "test": "\"Share from here\" starts the range at that message; the pickers and Hide ask the server for the new preview"
@@ -329,8 +317,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-share/desktop-01-share.png",
-          "phone": "apps/web/artifacts/multiplayer-share/phone-01-share.png"
+          "desktop": "plugins/invites/artifacts/multiplayer-share/desktop-01-share.png",
+          "phone": "plugins/invites/artifacts/multiplayer-share/phone-01-share.png"
         },
         {
           "kind": "unit",
@@ -341,7 +329,7 @@
       "evidence": {
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
-          "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-01-share.png", "apps/web/artifacts/multiplayer-share/phone-01-share.png"],
+          "screenshots": ["plugins/invites/artifacts/multiplayer-share/desktop-01-share.png", "plugins/invites/artifacts/multiplayer-share/phone-01-share.png"],
           "recordings": []
         }
       }

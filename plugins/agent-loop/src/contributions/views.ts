@@ -1,9 +1,19 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
-import { contextStatusItem, contextUpdatedRow, liveWorkItem, runningToolItem, turnWorkItem } from '../ui-metadata.ts'
+import {
+  approveCommand,
+  contextStatusItem,
+  contextUpdatedRow,
+  interruptCommand,
+  liveWorkItem,
+  rejectCommand,
+  rememberCommand,
+  runningToolItem,
+  turnWorkItem,
+} from '../ui-metadata.ts'
 import type { ContributionDomain } from './sources.ts'
 
-/** The loop's own web islands: the reminder row, the Working row with the tool it runs, and the context status item. */
+/** The loop's own web islands: the reminder row, the Working row with the tool it runs, the context status item, and the commands that answer its run (approve, reject, interrupt). */
 export const viewsDomain: ContributionDomain = {
   file: 'views.ts',
   order: 2,
@@ -14,5 +24,6 @@ export const viewsDomain: ContributionDomain = {
       // The running turn above and beside the composer: the Working row and the tool it runs now.
       contributeUi({ plugin: 'agent-loop', part: 'composer', entries: [liveWorkItem, runningToolItem] }),
       contributeUi({ plugin: 'agent-loop', part: 'status', entries: [contextStatusItem] }),
+      contributeUi({ plugin: 'agent-loop', part: 'run-control', entries: [approveCommand, rememberCommand, rejectCommand, interruptCommand] }),
     ]),
 }

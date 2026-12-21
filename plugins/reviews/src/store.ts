@@ -3,7 +3,7 @@ import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Envelope, EnvelopesFailure, Review, ReviewsFailure } from './contracts.ts'
 
-const reviewMigrations: ReadonlyArray<Migration> = [
+export const reviewMigrations: ReadonlyArray<Migration> = [
   {
     id: '001-reviews',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -59,6 +59,12 @@ const reviewMigrations: ReadonlyArray<Migration> = [
     id: '004-drop-thread-comments',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`DROP TABLE IF EXISTS thread_comments`)),
   },
+  {
+    // A Viewed mark is keyed by the hash of the file's hunks (the code viewer's slice 4 names it so); the stored values
+    // already are that hash, so the marks keep their meaning under the new name.
+    id: '005-viewed-hunk-hash',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE viewed_files RENAME COLUMN fingerprint TO hunk_hash`)),
+  },
 ]
 
 const envelopeMigrations: ReadonlyArray<Migration> = [
@@ -84,7 +90,7 @@ const envelopeMigrations: ReadonlyArray<Migration> = [
 const ReviewJson = Schema.fromJsonString(Review)
 const decodeReview = Schema.decodeUnknownEffect(ReviewJson)
 const encodeReview = Schema.encodeEffect(ReviewJson)
-const ViewedRows = Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String }))
+const ViewedRows = Schema.Array(Schema.Struct({ path: Schema.String, hunk_hash: Schema.String }))
 const decodeViewedRows = Schema.decodeUnknownEffect(ViewedRows)
 const Docs = Schema.Array(Schema.Struct({ doc: Schema.String }))
 const decodeDocs = Schema.decodeUnknownEffect(Docs)
@@ -156,15 +162,15 @@ export const makeReviewStore = Effect.gen(function* () {
 
   /** The version of each file of a thread's change set its Viewed mark was set on, by path. */
   const viewedFiles = (threadId: string) =>
-    Effect.flatMap(sql`SELECT path, fingerprint FROM viewed_files WHERE thread_id = ${threadId}`, decodeViewedRows).pipe(
-      Effect.map(rows => new Map(rows.map(row => [row.path, row.fingerprint]))),
+    Effect.flatMap(sql`SELECT path, hunk_hash FROM viewed_files WHERE thread_id = ${threadId}`, decodeViewedRows).pipe(
+      Effect.map(rows => new Map(rows.map(row => [row.path, row.hunk_hash]))),
       Effect.mapError(reviewsFailure('read viewed files')),
     )
 
   /** Sets (or clears) the Viewed mark of each file at the version it names, in one transaction. */
   const markViewed = (input: {
     readonly threadId: string
-    readonly files: ReadonlyArray<{ readonly path: string; readonly fingerprint: string }>
+    readonly files: ReadonlyArray<{ readonly path: string; readonly hunkHash: string }>
     readonly viewed: boolean
     readonly by: string
     readonly at: number
@@ -175,9 +181,9 @@ export const makeReviewStore = Effect.gen(function* () {
           input.files,
           file =>
             input.viewed
-              ? sql`INSERT INTO viewed_files (thread_id, path, fingerprint, viewed_by, viewed_at)
-                  VALUES (${input.threadId}, ${file.path}, ${file.fingerprint}, ${input.by}, ${input.at})
-                  ON CONFLICT (thread_id, path) DO UPDATE SET fingerprint = excluded.fingerprint, viewed_by = excluded.viewed_by, viewed_at = excluded.viewed_at`
+              ? sql`INSERT INTO viewed_files (thread_id, path, hunk_hash, viewed_by, viewed_at)
+                  VALUES (${input.threadId}, ${file.path}, ${file.hunkHash}, ${input.by}, ${input.at})
+                  ON CONFLICT (thread_id, path) DO UPDATE SET hunk_hash = excluded.hunk_hash, viewed_by = excluded.viewed_by, viewed_at = excluded.viewed_at`
               : sql`DELETE FROM viewed_files WHERE thread_id = ${input.threadId} AND path = ${file.path}`,
           { discard: true },
         ),

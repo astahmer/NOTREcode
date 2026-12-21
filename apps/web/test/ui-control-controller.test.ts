@@ -68,8 +68,8 @@ const fixture: UiControllerFixture = {
   open: { id: 'page.palette.open', input: {}, decoded: {}, rejected: { query: 7 } },
   // A preference: a person chooses the theme, an agent may not.
   human: { id: 'page.theme.choose', input: { mode: 'dark' }, decoded: { mode: 'dark' }, rejected: { mode: 'purple' } },
-  // Nothing is parked on a page that boots empty, so approving applies to no frame.
-  guarded: { id: 'page.approval.approve', input: {}, decoded: {}, rejected: [] },
+  // Nothing runs on a page that boots empty, so force stop applies to no frame.
+  guarded: { id: 'page.run.forcestop', input: {}, decoded: {}, rejected: [] },
   // Opens Settings, whose dispatch waits for the gate: work `settled()` has to see.
   slow: { id: 'page.settings.open', input: {}, decoded: {}, rejected: 3 },
 }

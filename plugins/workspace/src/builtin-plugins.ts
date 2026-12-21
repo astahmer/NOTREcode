@@ -1,7 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { RuntimeLocations, runtimeHome } from '@notrecode/runtime-contracts/profile'
-import { Effect, Option, Schema } from 'effect'
+import { Config, Effect, Option, Schema } from 'effect'
 import type { WorkspaceConfig } from './builtin.ts'
 import { workspaceOperations } from './contracts.ts'
 import { workspacePlugin } from './plugin.ts'
@@ -19,9 +19,11 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
     setup: Effect.gen(function* () {
       const home = yield* runtimeHome
       const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
+      const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       return yield* workspacePlugin({
         pullRequests: config.pullRequests,
         trailerDirectory: `${home}/shell-trailers`,
+        liveStores: Option.getOrUndefined(Option.map(userHome, found => ({ home, userHome: found }))),
         autoWorkspace:
           project === null
             ? undefined

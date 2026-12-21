@@ -25,6 +25,8 @@ export const leftoversExposureEntries = [
         // `map:0=,*=1` inverts the count: a line of a `when` block prints when its template renders something, and an
         // empty list must not offer the command that removes what is not there.
         { when: '{items|count|map:0=,*=1}', lines: ['next: notre leftovers remove <id> --yes'] },
+        // Past the budget, the lines nobody cleaned: worth a line even when nothing else is left over.
+        { each: 'overBudget', lines: ['{remote}: {branches} branches, over the budget of {budget} ({gitDir})'] },
         // A kind that could not be read is the one thing worth a row when nothing was found: it hides leftovers.
         { each: 'kinds', where: { field: 'state', equals: 'unavailable' }, lines: ['{kind}: no plugin lists it — {message}'] },
         { each: 'kinds', where: { field: 'state', equals: 'failed' }, lines: ['{kind}: could not be read — {message}'] },

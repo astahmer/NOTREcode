@@ -115,7 +115,7 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
         if (!(yield* fs.exists(local.path)))
           return yield* Store.failed(`${local.path} does not exist`, 'Pass an existing directory, or install from git or npm.')
 
-        return { root: local.path, resolved: {} satisfies Resolved }
+        return { root: local.path, resolved: {} satisfies Resolved, tag: false }
       }),
     Git: git =>
       Effect.gen(function* () {
@@ -124,8 +124,13 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
         const target = options.pin?.commit ?? git.ref
         if (target !== undefined) yield* runCommand({ command: 'git', args: ['checkout', '--quiet', '--detach', target], cwd: checkout, hint: gitHint })
         const commit = yield* runCommand({ command: 'git', args: ['rev-parse', 'HEAD'], cwd: checkout, hint: gitHint })
+        // A tag is meant to stay on one commit; a branch is meant to move. `git tag --list <ref>` prints the ref only for a tag.
+        const tag =
+          git.ref !== undefined &&
+          options.pin === undefined &&
+          (yield* runCommand({ command: 'git', args: ['tag', '--list', git.ref], cwd: checkout, hint: gitHint })) === git.ref
 
-        return { root: git.path === undefined ? checkout : path.join(checkout, git.path), resolved: { commit } satisfies Resolved }
+        return { root: git.path === undefined ? checkout : path.join(checkout, git.path), resolved: { commit } satisfies Resolved, tag }
       }),
     Npm: npm =>
       Effect.gen(function* () {
@@ -149,7 +154,7 @@ const fetchSource = Effect.fn('source fetch')(function* (options: {
           hint: 'Check that tar is installed.',
         })
 
-        return { root: path.join(unpacked, 'package'), resolved: { version: first.version } satisfies Resolved }
+        return { root: path.join(unpacked, 'package'), resolved: { version: first.version } satisfies Resolved, tag: false }
       }),
     Standard: standard =>
       Effect.fail(

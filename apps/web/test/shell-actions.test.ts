@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { approveCommand, interruptCommand, rejectCommand, rememberCommand } from '@notrecode/agent-loop/ui-metadata'
 import { WebMcpBridge } from '@notrecode/webmcp/bridge'
 import { pagePanels } from '@notrecode/web-plugin/page-panels'
 import { Effect } from 'effect'
@@ -12,7 +13,7 @@ import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
-import { type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
+import { type PaletteQuery, pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { ThreadPanelMessage, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { bootModel } from './fixtures/shell-root.ts'
 
@@ -277,6 +278,12 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { revision: 'abc' }, panel: rail } })],
         'it takes what else the opener names',
       )
+      // The code viewer's VCS button names no thread: it goes back to the graph open, not to one more copy of it.
+      assert.deepStrictEqual(
+        open(railed, {}),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: {}, panel: rail } })],
+        'an open naming no thread returns to the panel already open',
+      )
       // The Changes card's places chevron: a pick reuses only a panel already there, so the rail tab stays in the rail.
       const pick = (to: 'main' | 'left') =>
         opener?.run({ m: ShellMessage, model: railed, input: { kind: 'test.graph', params: { threadId: 't1' }, to }, correlationId: '' })
@@ -430,7 +437,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     const { list } = tools(() => withThread(''))
     const names = list.map(tool => tool.name)
     assert.includeMembers(names, ['page.composer.type', 'page.layout.open', 'page.thread.open'])
-    for (const name of ['approval.approve', 'approval.reject', 'composer.send', 'run.interrupt', 'theme.choose']) {
+    for (const name of ['composer.send', 'theme.choose']) {
       assert.notInclude(names, `page.${name}`)
       assert.isDefined(
         shellActions.find(action => action.name === name),
@@ -505,5 +512,93 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     const refused = await typed.byName('page.composer.type')?.execute({ text: 'x', append: true, thread: 't9' })
     assert.isTrue(refused?.isError, 'a thread no tab shows is refused, never typed into the focused one')
     assert.lengthOf(typed.dispatched, 1)
+  })
+})
+
+/** The focused thread's run waiting on approval `a1` for the call whose digest is `d1`. */
+const waitingOnApproval = () => {
+  const model = withThread('')
+  const thread = model.threads.p1
+  return {
+    ...model,
+    threads: {
+      p1: {
+        ...thread,
+        threadView: { ...thread.threadView, busy: true, runId: 'run-1' },
+        runControl: {
+          ...thread.runControl,
+          runId: 'run-1',
+          pendingApproval: { key: 'a1', reason: 'shell', request: { tool: 'shell', agent: null, cwd: null, digest: 'd1' } },
+        },
+      },
+    },
+  }
+}
+
+describe('run control: agent-loop page commands under their old ids', () => {
+  const runControl = [approveCommand, rememberCommand, rejectCommand, interruptCommand]
+
+  it('runs the moved command under its new id and its old one alike, and lists it once', () => {
+    const removes = runControl.map(command => registry.registerPageCommand(command))
+    try {
+      const actions = pageActions()
+      const run = (name: string) =>
+        actions.find(action => action.name === name)?.run({ m: ShellMessage, model: waitingOnApproval(), input: {}, correlationId: 'c1' })
+      for (const [moved, old] of [
+        ['agentloop.approve', 'approval.approve'],
+        ['agentloop.remember', 'approval.remember'],
+        ['agentloop.reject', 'approval.reject'],
+        ['agentloop.interrupt', 'run.interrupt'],
+      ] as const) {
+        assert.isArray(run(moved), `${moved} runs`)
+        assert.deepStrictEqual(run(old), run(moved), `${old} is ${moved}`)
+      }
+      // The card's own key for the same approval, so a palette press and a card press are one write.
+      assert.deepStrictEqual(run('agentloop.approve'), [
+        ShellMessage.PaletteRan({
+          action: {
+            _tag: 'Operation',
+            operation: 'runs.approve',
+            input: { runId: 'run-1', approval: 'a1', request: 'd1', idempotencyKey: 'approve:run-1:a1' },
+            correlationId: 'c1',
+          },
+        }),
+      ])
+      const keys = PaletteRows.rows({ query: '', context: everything, actions }).map(row => row.key)
+      assert.include(keys, 'action:agentloop.approve:0')
+      assert.notInclude(keys, 'action:approval.approve:0')
+    } finally {
+      for (const remove of removes) remove()
+    }
+  })
+
+  it('names no run fact outside the state its command answers', () => {
+    const removes = runControl.map(command => registry.registerPageCommand(command))
+    try {
+      const idle = withThread('')
+      const run = (name: string) =>
+        pageActions()
+          .find(action => action.name === name)
+          ?.run({ m: ShellMessage, model: idle, input: {}, correlationId: '' })
+      assert.strictEqual(run('agentloop.approve'), "The focused thread's run waits on no approval.")
+      assert.strictEqual(run('run.interrupt'), 'The focused thread runs no turn.')
+      const rows = PaletteRows.rows({ query: '', context: { ...everything, busy: false, pendingApproval: null }, actions: pageActions() })
+      assert.notInclude(
+        rows.map(row => row.key),
+        'action:agentloop.interrupt:0',
+      )
+    } finally {
+      for (const remove of removes) remove()
+    }
+  })
+
+  it('keeps the decisions in the human UI under both ids', () => {
+    const removes = runControl.map(command => registry.registerPageCommand(command))
+    try {
+      const names = tools(() => withThread('')).list.map(tool => tool.name)
+      for (const name of ['page.agentloop.approve', 'page.approval.approve', 'page.agentloop.interrupt', 'page.run.interrupt']) assert.notInclude(names, name)
+    } finally {
+      for (const remove of removes) remove()
+    }
   })
 })

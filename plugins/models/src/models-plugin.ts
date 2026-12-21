@@ -39,6 +39,8 @@ import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-cont
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
 import { modelsFallbacksGet, modelsFallbacksSet, modelsRouteGet, modelsRouteSet } from './picker-contracts.ts'
 import { pickerSettingsContributions } from './picker-settings.ts'
+import { unservedModel } from './serving.ts'
+import { modelsUnserved } from './serving-contracts.ts'
 
 /** Providers whose key buys a plan: every catalog row under their prefix is a model the key may call. */
 const planProviders: ReadonlyArray<string> = ['opencode-go']
@@ -271,6 +273,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       modelsRouteSet,
       modelsFallbacksGet,
       modelsFallbacksSet,
+      modelsUnserved,
     ],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
@@ -595,6 +598,11 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
 
               return recommend(input.vision === true ? models.filter(model => model.vision === true) : models)
             }),
+        }),
+        contribute(modelsUnserved).impl({
+          name: 'catalog',
+          strength: 'default',
+          run: input => unservedModel(input.model).pipe(Effect.map(Option.getOrNull)),
         }),
         contribute(modelsProviders).impl({
           name: 'catalog',

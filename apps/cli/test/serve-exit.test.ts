@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host, type HostShape } from '@notrecode/host'
 import { Deferred, Duration, Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { ServeExit } from '../src/serve-exit.ts'
+import { ProcessOwnership, ServeExit } from '../src/serve-exit.ts'
 
 type Sent = Parameters<HostShape['signal']>[0]
 
@@ -18,7 +18,11 @@ describe('a stopping `notre serve` exits within its grace', () => {
     const host = yield* Host
     const signals = yield* Ref.make<ReadonlyArray<Sent>>([])
     const lines = yield* Ref.make<ReadonlyArray<string>>([])
-    const fake: HostShape = { ...host, signal: input => Ref.update(signals, all => [...all, input]) }
+    const signaled = yield* Deferred.make<void>()
+    const fake: HostShape = {
+      ...host,
+      signal: input => Ref.update(signals, all => [...all, input]).pipe(Effect.andThen(Deferred.succeed(signaled, undefined))),
+    }
     // A drive whose interruption does not complete: the scope's teardown waits on it until the test lets it go.
     const stuck = yield* Deferred.make<void>()
 
@@ -26,6 +30,7 @@ describe('a stopping `notre serve` exits within its grace', () => {
       host: fake,
       signals,
       lines,
+      signaled,
       report: (line: string) => Ref.update(lines, all => [...all, line]),
       stuckDrive: Effect.addFinalizer(() => Deferred.await(stuck)),
       release: Deferred.succeed(stuck, undefined),
@@ -106,6 +111,48 @@ describe('a stopping `notre serve` exits within its grace', () => {
       }).pipe(Effect.provideService(Host, seen.host))
 
       yield* TestClock.adjust(Duration.times(grace, 4))
+
+      assert.deepStrictEqual(yield* Ref.get(seen.signals), [])
+      assert.deepStrictEqual(yield* Ref.get(seen.lines), [])
+    }),
+  )
+
+  /** A teardown that ends cleanly in a process the server owns still forces that process out if a fiber keeps it alive. */
+  it.live('an owned process whose teardown ended is still forced out once the grace elapses', () =>
+    Effect.gen(function* () {
+      const seen = yield* recorder
+      yield* ServeExit.bounded({
+        grace: Duration.millis(20),
+        report: seen.report,
+        serving: exit =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* exit.arm(Effect.succeed(['run-e']))
+            }),
+          ),
+      }).pipe(Effect.provideService(Host, seen.host))
+
+      yield* Deferred.await(seen.signaled)
+      assert.deepStrictEqual(yield* Ref.get(seen.signals), [{ pid: seen.host.pid, signal: 'SIGKILL' }])
+    }),
+  )
+
+  /** An in-process host (the unit-test runner, a worker thread) outlives the command: a clean teardown must never signal it. */
+  it.live('a hosted process is never signalled after its teardown ends', () =>
+    Effect.gen(function* () {
+      const seen = yield* recorder
+      yield* ServeExit.bounded({
+        grace: Duration.millis(20),
+        report: seen.report,
+        serving: exit =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* exit.arm(Effect.succeed(['run-f']))
+            }),
+          ),
+      }).pipe(Effect.provideService(Host, seen.host), Effect.provideService(ProcessOwnership, { owned: false }))
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the post-teardown timer is a real unref'd setTimeout outside the Effect clock; letting the grace pass is what proves a hosted process is never signalled
+      yield* Effect.sleep(Duration.millis(120))
 
       assert.deepStrictEqual(yield* Ref.get(seen.signals), [])
       assert.deepStrictEqual(yield* Ref.get(seen.lines), [])

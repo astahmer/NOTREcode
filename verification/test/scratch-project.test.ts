@@ -21,4 +21,9 @@ describe('scratch up --project', () => {
       '/tmp/demo',
     ])
   })
+  it('binds loopback unless --host names an address, such as the Tailscale IP', () => {
+    const base = { dev: '/repo/apps/web/src/dev.ts', home: '/tmp/s/home', keepConfig: false, project: undefined }
+    expect(Scratch.devArguments(base)).not.toContain('--host')
+    expect(Scratch.devArguments({ ...base, host: '100.64.0.7' }).slice(-2)).toEqual(['--host', '100.64.0.7'])
+  })
 })

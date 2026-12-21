@@ -578,7 +578,7 @@ describe('AI accounts panel', () => {
     }),
   )
 
-  it.effect('scene: the Usage tab reads the rules on the account as sentences, and Budgets opens their settings', () =>
+  it.effect('scene: the Usage tab reads the rules on the account as sentences, and Budgets opens the Budgets panel', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-tab', 'usage'))
@@ -600,7 +600,7 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-rule', 'exhausted'))
         .toHaveText('Uses all of Session for 2 windows · 1 of 2 · until 15:00')
         .click(Locator.attr('data-usage-budgets', ''))
-        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } }))
+        .emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } }))
     }),
   )
 

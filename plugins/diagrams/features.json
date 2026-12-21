@@ -5,6 +5,7 @@
       "id": "mermaid-blocks",
       "title": "Read a Mermaid fence as its diagram",
       "summary": "A closed mermaid fence in an answer, a backlog note or a plugin's anatomy card draws as its diagram in a sandboxed frame, its source first and the SVG once pele loads; an unsupported diagram keeps its source, and the block keeps its bar and Copy. The Markdown renderer only draws the markdown.code:<language> slot: with the plugin off the fence reads as code.",
+      "tags": ["shell"],
       "surfaces": ["web"],
       "operations": [],
       "settings": [],

@@ -2,7 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import type { Leftover, LeftoverPreview } from '../src/contracts.ts'
+import type { Leftover, LeftoverPreview, OverBudget } from '../src/contracts.ts'
 import { PanelNoDeps, InspectLeftovers, LoadLeftovers, PanelMessage, PreviewLeftovers, RunLeftovers, url } from '../src/ui/panel.ts'
 
 /**
@@ -68,10 +68,11 @@ const inUse = leftover({
 
 const items = [safeCopy, holdingWork, holdingFiles, inUse]
 
-const loaded = (list: ReadonlyArray<Leftover> = items) =>
+const loaded = (list: ReadonlyArray<Leftover> = items, overBudget: ReadonlyArray<OverBudget> = []) =>
   PanelMessage.Loaded({
     items: list,
     kinds: [{ kind: 'workspace', state: 'ok', count: list.filter(item => item.kind === 'workspace').length, message: null }],
+    overBudget,
     asOf: now - 240_000,
     cached: false,
     now,
@@ -389,6 +390,19 @@ describe('the Leftovers panel', () => {
         .toExist()
       const empty = yield* opened([])
       empty.expect(Locator.text('Nothing left over.')).toExist()
+    }),
+  )
+
+  it.effect('scene: a remote past its branch budget warns above the table, and one within it says nothing', () =>
+    Effect.gen(function* () {
+      const within = yield* opened()
+      within.expect(Locator.attr('data-branch-budget', 'origin')).toBeAbsent()
+      const over = yield* HtmlScene.make(PanelNoDeps, {})
+      over
+        .resolve(url.reading, url.defaults)
+        .resolve(LoadLeftovers, loaded(items, [{ gitDir: '/repo/.git', remote: 'origin', branches: 90, budget: 50 }]))
+        .expect(Locator.text('origin holds 90 branches, over the budget of 50.'))
+        .toExist()
     }),
   )
 

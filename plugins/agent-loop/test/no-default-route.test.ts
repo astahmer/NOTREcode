@@ -30,10 +30,20 @@ const hosted = defineProvider({
 const partial = defineProvider({
   id: 'partial',
   version: '1.0.0',
-  needsAccount: true,
+  needsAccount: false,
   catalog: [{ name: 'current' }],
   listModels: () => Effect.succeed([{ name: 'current' }]),
   languageModel: () => Effect.die('the partial fixture is never called'),
+})
+
+/** A provider that needs an account, loaded with none: nothing here can serve `unpaid/current`. */
+const unpaid = defineProvider({
+  id: 'unpaid',
+  version: '1.0.0',
+  needsAccount: true,
+  catalog: [{ name: 'current' }],
+  listModels: () => Effect.succeed([{ name: 'current' }]),
+  languageModel: () => Effect.die('the unpaid fixture is never called'),
 })
 
 /** A plan round, a trigger or a notice: not a person starting the thread. */
@@ -271,6 +281,30 @@ describe('no turn starts on a default', () => {
           yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: { model: unlisted, account: null, effort: null }, scope: 'thread', thread })
           const ran = yield* kernel.invoke(agentRun, { threadId: thread }).pipe(withInvocation(automation))
           assert.isTrue(ran.started, 'the turn starts; whatever the provider answers comes back as its own error')
+        }),
+      )
+    }),
+  )
+
+  live('a turn on a model no account here serves is refused with the fix and posts nothing, unless a fallback chain covers it', () =>
+    Effect.gen(function* () {
+      const booted = yield* boot({}, 2)
+      yield* session(
+        { ...booted, plugins: [unpaid] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'no unpaid account' })
+          const message = { parts: [{ _tag: 'Text', text: 'say ok' }] } as const
+          const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id, model: 'unpaid/current', message }))
+          assert.deepInclude(refused, { _tag: 'AgentLoopFailure', message: 'no unpaid account here can serve unpaid/current, so no turn was started' })
+          assert.include(refused._tag === 'AgentLoopFailure' ? refused.hint : '', 'UNPAID_API_KEY')
+          const page = yield* kernel.invoke(messagesList, { thread: thread.id })
+          assert.deepStrictEqual(page.messages, [], 'a refused turn posts no message')
+          const served = yield* kernel.invoke(agentRun, { threadId: thread.id, model, message, wait: true })
+          assert.deepInclude(served, { started: true, state: 'completed' }, 'a model an account serves runs')
+          yield* kernel.invokeEncoded('models.fallbacks.set', { chains: [['unpaid/current', model]] })
+          const covered = yield* kernel.invoke(agentRun, { threadId: thread.id, model: 'unpaid/current', message, wait: true })
+          assert.isTrue(covered.started, 'the configured chain decides instead')
         }),
       )
     }),

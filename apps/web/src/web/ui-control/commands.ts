@@ -70,10 +70,6 @@ const rowBindings = {
     input: { threadId: action.threadId, title: action.title, newTab: false },
   }),
   ChangeModel: () => ({ id: WebCommands.id('picker.open'), input: {} }),
-  // A decision reads the frame for the run and the approval it answers: the id is enough, and a stale row cannot name one.
-  Approve: () => ({ id: WebCommands.id('approval.approve'), input: {} }),
-  Reject: () => ({ id: WebCommands.id('approval.reject'), input: {} }),
-  Interrupt: () => ({ id: WebCommands.id('run.interrupt'), input: {} }),
   OpenTool: (action: Extract<PaletteAction, { _tag: 'OpenTool' }>) => ({ id: WebCommands.id('palette.tool'), input: { operation: action.operation } }),
   // A scope's create row names the one verb that runs it, with the input the scope's declaration built for this text.
   Capture: (action: Extract<PaletteAction, { _tag: 'Capture' }>) => ({

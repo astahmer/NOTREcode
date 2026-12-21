@@ -63,16 +63,16 @@
           "file": "plugins/models/test/picker-rows.test.ts",
           "test": "lists each model once under its provider or CLI, with every account that can pay, and never offers agent profiles"
         },
-        {
-          "kind": "unit",
-          "file": "plugins/models/test/thread-view-part.test.ts",
-          "test": "the next run uses the model and the effort the picker set for the thread"
-        },
         { "kind": "cli", "recording": "plugins/models/artifacts/models-providers.txt" },
         {
           "kind": "screenshot",
           "desktop": "plugins/models/artifacts/model-picker-desktop-01-route.png",
           "phone": "plugins/models/artifacts/model-picker-phone-01-route.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/picker.effect.test.ts",
+          "test": "the arrows move through the available rows, Enter picks the highlighted one, Escape closes"
         }
       ]
     },

@@ -3,6 +3,7 @@ import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { raiseNotice } from '@notrecode/kernel/notices'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -50,6 +51,7 @@ import {
 import { makeHandles } from './handles.ts'
 import { imageSizeOf } from './image-size.ts'
 import { makeThumbnails } from './thumbnails.ts'
+import { storeLossNotice } from './store-loss.ts'
 import { type MediaDraft, MediaIndex, type MediaMessage } from './media.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-source.ts'
@@ -469,6 +471,15 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       }).pipe(Effect.withSpan('artifacts prune'))
 
       yield* prune.pipe(Effect.catchCause(cause => Effect.logWarning('artifacts: pruning expired artifacts at start failed; run artifacts.prune', cause)))
+      if (store.kind === 'filesystem' && root !== undefined && Option.isSome(fs) && Option.isSome(path)) {
+        const lost = yield* entries.ids().pipe(
+          Effect.flatMap(ids => storeLossNotice({ root, ids })),
+          Effect.provideService(FileSystem.FileSystem, fs.value),
+          Effect.provideService(Path.Path, path.value),
+          Effect.catchCause(cause => Effect.as(Effect.logWarning('artifacts: checking the store against the catalog at start failed', cause), undefined)),
+        )
+        if (lost !== undefined) yield* raiseNotice(lost)
+      }
 
       /** Drops a holder and deletes what it alone kept: unpinned artifacts whose own expiry has passed. */
       const release = (holder: string) =>

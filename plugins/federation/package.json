@@ -166,6 +166,10 @@
           "capabilities.revoke"
         ]
       }
+    ],
+    "extends": [
+      "./node",
+      "./hosted"
     ]
   }
 }

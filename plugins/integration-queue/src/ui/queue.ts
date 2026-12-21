@@ -5,6 +5,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Layer, Schema, Stream } from 'effect'
@@ -63,6 +64,8 @@ export const QueueMessage = UiSchema.TaggedEnum({
   LineMoved: { entries: Schema.Array(IntegrationEntry) },
   ToggledLog: { id: Schema.String },
   LogSeen: { id: Schema.String, text: Schema.String },
+  /** A plugin's entry on the entry's thread (`MenuItem` on `thread.row`, "Open changes in viewer"): the page runs its command. */
+  PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 
 /** One `threads.get` per thread, four at a time: a thread the caller may not read, or no threads plugin, keeps its id. */
@@ -432,6 +435,9 @@ const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, now:
   const danger = section === 'attention'
   const row = h.li.attr('data-queue-entry', entry.id).attr('data-queue-state', entry.status).class(panelClasses.row, panelClasses.rowStack)
   const logOpen = model.openLogs.includes(entry.id)
+  // The entry's thread's entries other plugins add to a thread row (the code viewer's "Open changes in viewer"), as
+  // buttons beside Cancel and Retry: a phone has no right click.
+  const entries = pageMenuItems.entries({ menu: 'thread.row', facts: { threadId: entry.thread } })
   const placed =
     section !== 'waiting'
       ? row
@@ -505,7 +511,7 @@ const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, now:
           .attr('data-queue-reason', String(parked(entry)))
           .class(parked(entry) ? styles.reason : panelClasses.note)
           .children(entry.note),
-    isCancellable(entry.status) || retryable(entry) || entry.checkRunId !== null
+    isCancellable(entry.status) || retryable(entry) || entry.checkRunId !== null || entries.length > 0
       ? h.div.class(styles.actions).children(
           isCancellable(entry.status)
             ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ClickedCancel({ id: entry.id }) })
@@ -527,6 +533,13 @@ const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, now:
                 .attr('aria-controls', `queue-log-${entry.id}`)
                 .class(buttonClasses.secondarySm)
                 .children(logOpen ? 'Hide gate log' : 'Gate log'),
+          ...entries.map(item =>
+            Button(h, { props: { type: 'button' }, onPress: QueueMessage.PickedEntry(pageMenuItems.runArgs(item)) })
+              .key(item.value)
+              .attr('data-queue-entry-action', item.value)
+              .class(buttonClasses.secondarySm)
+              .children(item.label),
+          ),
         )
       : [],
     logOpen
@@ -571,6 +584,7 @@ export const QueueNoDeps = QueueDef.make({
     Loaded: ($, { entries, titles }) => $.evolve({ entries: [...entries], titles, busy: false, error: '', loaded: true }),
     TitlesSeen: ($, { titles }) => $.evolve({ titles: { ...$.model.titles, ...titles } }),
     ToggledDone: $ => $.evolve({ showDone: !$.model.showDone }),
+    PickedEntry: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     // The watch re-sends an entry on every change: the row moves in place instead of a reload losing the scroll.
     Watched: ($, { entry }) => {
       const known = $.model.entries.some(row => row.id === entry.id)

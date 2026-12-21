@@ -6,9 +6,11 @@ import { Record } from 'effect'
 import type { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import type { ShellRegistry } from './shell-layout.ts'
 
-/** Whether a command acts on the focused thread: it says so, or its run names `{threadId}`. */
+/** Whether a command acts on the focused thread: it says so, answers its run's state (`when`), or its run names `{threadId}`. */
 const actsOnThread = (command: PageCommand): boolean =>
-  command.needsThread === true || Object.values(command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input).includes('{threadId}')
+  command.needsThread === true ||
+  command.when !== undefined ||
+  Object.values(command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input).includes('{threadId}')
 
 /** The panel kind a command opens, given its input: the shell's own `page.panel.open`, or a plugin command's `OpenPanel`. */
 const opensKind = (options: { readonly action: PanelAction; readonly command: PageCommand | undefined }) => {

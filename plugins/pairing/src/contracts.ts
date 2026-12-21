@@ -19,29 +19,29 @@ const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Positive = Schema.Int.check(Schema.isGreaterThan(0))
 
 /** A method id: the one its plugin matches on, so it is lowercase and stable (`link`, `code`, `invite`). */
-export const PairingMethodId = Schema.String.check(
+const PairingMethodId = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u, { message: 'a pairing method id is lowercase letters, digits or "-", at most 32 characters' }),
 )
-export type PairingMethodId = typeof PairingMethodId.Type
+type PairingMethodId = typeof PairingMethodId.Type
 
 /** What an offer can show the other side: a link or QR to open, a short code to read out, free text to paste. */
-export const PairingPresentation = Schema.Literals(['link', 'qr', 'code', 'text'])
-export type PairingPresentation = typeof PairingPresentation.Type
+const PairingPresentation = Schema.Literals(['link', 'qr', 'code', 'text'])
+type PairingPresentation = typeof PairingPresentation.Type
 
 /** One way to hand the offer over: the kind and the value a client renders (a URL is never printed in a log). */
-export const PairingPresent = Schema.Struct({
+const PairingPresent = Schema.Struct({
   kind: PairingPresentation,
   /** A URL for `link`/`qr`, the code for `code`, the one-liner or blob for `text`. */
   value: Schema.NonEmptyString,
 })
-export type PairingPresent = typeof PairingPresent.Type
+type PairingPresent = typeof PairingPresent.Type
 
 /**
  * How a joiner can reach the offer: the carriers it offered, richest first. `lan` needs no relay and no third party,
  * `iroh` hole-punches, `relay` always works. A joiner races them and keeps the first handshake that completes.
  */
-export const CarrierKind = Schema.Literals(['lan', 'iroh', 'relay'])
-export type CarrierKind = typeof CarrierKind.Type
+const CarrierKind = Schema.Literals(['lan', 'iroh', 'relay'])
+type CarrierKind = typeof CarrierKind.Type
 
 /** One reachable carrier of an offer. `address` is a URL, an iroh endpoint id (with its addresses) or a relay URL. */
 export const PairingReach = Schema.Union([
@@ -84,7 +84,7 @@ export const PairingGrant = Schema.Struct({
 export type PairingGrant = typeof PairingGrant.Type
 
 /** A minted offer: what to show, how long it lives, and where a joiner can reach it. */
-export const PairingOffer = Schema.Struct({
+const PairingOffer = Schema.Struct({
   id: Schema.NonEmptyString,
   method: PairingMethodId,
   /** When the offer stops working (`pairing.accept` refuses it after that). */
@@ -94,7 +94,7 @@ export const PairingOffer = Schema.Struct({
   /** Carriers a joiner may race, richest first. Empty means the method's own single path (a relay link). */
   reach: Schema.Array(PairingReach),
 })
-export type PairingOffer = typeof PairingOffer.Type
+type PairingOffer = typeof PairingOffer.Type
 
 /** A method other plugins offer: its row in `pairing.methods`, and what a client needs to pick it. */
 export const PairingMethod = Schema.Struct({
@@ -152,13 +152,13 @@ export const PairingAccepted = Schema.Struct({
 export type PairingAccepted = typeof PairingAccepted.Type
 
 /** The owner's decision on one pending request. */
-export const PairingDecision = Schema.Struct({
+const PairingDecision = Schema.Struct({
   request: PairingRequest,
   decision: Schema.Literals(['allowed', 'refused']),
   /** The device a `allowed` request became; `null` when refused, or when the method registered no device from here. */
   deviceId: Schema.NullOr(Schema.String),
 })
-export type PairingDecision = typeof PairingDecision.Type
+type PairingDecision = typeof PairingDecision.Type
 
 /** What the offering side sees while it waits: no one yet, a request to decide, paired, or the offer is gone. */
 export const PairingWatchEvent = Schema.Union([
@@ -187,7 +187,7 @@ export class PairingFailure extends Schema.TaggedError<PairingFailure>()('Pairin
   hint: Schema.String,
 }) {}
 
-export const PairingError = Schema.Union([PairingUnknownMethod, PairingFailure])
+const PairingError = Schema.Union([PairingUnknownMethod, PairingFailure])
 
 export const pairingMethods = defineOperation({
   id: 'pairing.methods',

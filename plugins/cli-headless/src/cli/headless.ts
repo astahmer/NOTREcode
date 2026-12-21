@@ -5,7 +5,6 @@ import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { Caller, type CallerShape, type CliFailure, CliKernel, CliSettings, defineCliCommand, failure, Output, projectPath } from '@notrecode/cli-plugin'
 import { expandMentions } from '@notrecode/cli-repl/mentions'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type RunSummary, runsGet } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@notrecode/threads/contracts'
 import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Scope, Stdio, Stream } from 'effect'
@@ -200,12 +199,10 @@ const threadFor = Effect.fn('thread for')(function* (caller: CallerShape, option
 })
 
 /**
- * The trigger supervisor, unless `triggers.supervise` turned it off: a delegated turn's subagents report through trigger
- * fires, so this process runs them while it waits, with the REPL's own supervisor (loaded only when a turn delegated).
+ * The trigger supervisor: a delegated turn's subagents report through trigger fires, so this process runs them while it
+ * waits, with the REPL's own supervisor (loaded only when a turn delegated).
  */
 const superviseTriggers = Effect.fn('supervise triggers')(function* (kernel: KernelShape) {
-  const setting = yield* kernel.invoke(configResolve, { key: 'triggers.supervise' }).pipe(Effect.option)
-  if (Option.exists(setting, resolved => resolved.value === false)) return
   const loop = yield* Effect.promise(() => import('@notrecode/cli-repl/loop'))
   yield* loop.superviseTriggers(kernel)
 })

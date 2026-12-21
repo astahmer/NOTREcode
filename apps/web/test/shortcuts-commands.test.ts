@@ -4,6 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
+import { interruptCommand } from '@notrecode/agent-loop/ui-metadata'
 import type { PageCommand } from '@notrecode/runtime-contracts/ui'
 import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
@@ -28,6 +29,8 @@ import {
  * clashes with its neighbour fails here instead of shipping a key that does nothing.
  */
 
+// Interrupt-then-send names agent-loop's interrupt, registered on every page that runs it.
+pageRegistry.registerPageCommand(interruptCommand)
 const actions = (await Effect.runPromise(loadShellActions))()
 const registered = new Set(WebCommands.of(actions).map(command => command.id))
 
@@ -69,7 +72,14 @@ describe('the shortcut sheet’s bindings', () => {
     const named = new Set(shortcutGroups.flatMap(group => group.shortcuts).flatMap(shortcut => shortcut.commands))
     // Written out on purpose: which keys are commands is a decision a person reviews, so a row that loses its command
     // fails here instead of quietly printing nothing.
-    for (const id of ['page.palette.open', 'page.shortcuts.open', 'page.overlays.dismiss', 'page.composer.send', 'page.thread.open', 'page.run.interrupt'])
+    for (const id of [
+      'page.palette.open',
+      'page.shortcuts.open',
+      'page.overlays.dismiss',
+      'page.composer.send',
+      'page.thread.open',
+      'page.agentloop.interrupt',
+    ])
       assert.isTrue(named.has(id), `the sheet names ${id}`)
     // A key the page answers inside the focused field or row has no command to name, and says so by naming none.
     for (const keys of ['Shift+Enter', 'ArrowUp', 'ArrowDown'])
@@ -143,8 +153,8 @@ describe('the shortcut sheet’s bindings', () => {
       s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K'))
         .toHaveText('page.palette.open')
         // Interrupt then send: the one key that runs two commands draws both, under its own row; Enter and Alt+Enter send too.
-        .expect(Locator.attr('data-command', 'page.run.interrupt'))
-        .toHaveText('page.run.interrupt')
+        .expect(Locator.attr('data-command', 'page.agentloop.interrupt'))
+        .toHaveText('page.agentloop.interrupt')
         .expect(Locator.attr('data-command', 'page.composer.send'))
         .toHaveCount(3)
         // The row a person reads keeps its key and its action: the id sits beneath it, small, so the sheet stays a sheet.
@@ -164,7 +174,7 @@ describe('the shortcut sheet’s bindings', () => {
       // The sheet opens with the caret in its filter.
       s.resolve(HtmlCommand.Focus, { found: true })
       // Drawn side by side with nothing between them, the two ids read — and copy — as one id no command has.
-      s.expect(Locator.attr('data-command-row', 'Composer/Mod+Enter')).toHaveText('page.run.interrupt, page.composer.send')
+      s.expect(Locator.attr('data-command-row', 'Composer/Mod+Enter')).toHaveText('page.agentloop.interrupt, page.composer.send')
       // A row that runs one command names exactly that one, with no separator to copy along.
       s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K')).toHaveText('page.palette.open')
     }),

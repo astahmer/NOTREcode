@@ -60,6 +60,7 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, items: Ref.Ref<ReadonlyArr
             Effect.map(Ref.get(items), listed => ({
               items: listed,
               kinds: [{ kind: 'owned', state: 'ok', count: listed.filter(item => item.kind === 'owned').length, message: null } satisfies KindReport],
+              overBudget: [],
               asOf: 0,
               cached: false,
             })),

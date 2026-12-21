@@ -346,7 +346,10 @@ const exposureIds: Guard = {
   counted: true,
   scan: root =>
     Effect.gen(function* () {
-      const [files, operations] = yield* Effect.all([Tree.read({ root, paths: ['packages/runtime/src/exposure.ts'] }), pluginOperationIds(root)])
+      const [files, operations] = yield* Effect.all([
+        Tree.read({ root, paths: ['packages/runtime-contracts/src/exposure-groups.ts'] }),
+        pluginOperationIds(root),
+      ])
 
       return tally(
         files.flatMap(file =>

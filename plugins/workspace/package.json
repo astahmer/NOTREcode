@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./git": "./src/git.ts",
     "./jj": "./src/jj.ts",
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -23,6 +24,7 @@
     "./ui/turn-land": "./src/ui/turn-land.ts",
     "./ui/revision-chip": "./src/ui/revision-chip.ts",
     "./clone-contracts": "./src/clone-contracts.ts",
+    "./vcs-source-contracts": "./src/vcs-source-contracts.ts",
     "./clone-dialog": "./src/ui/clone-dialog.ts"
   },
   "dependencies": {
@@ -108,7 +110,7 @@
         "path": [
           "vcs"
         ],
-        "summary": "Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo."
+        "summary": "Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo, and the code viewer's sources (a thread's changes, a revision, a range or a pull request pinned to commits) with read-only snapshots for language servers."
       }
     ],
     "cliGuide": [

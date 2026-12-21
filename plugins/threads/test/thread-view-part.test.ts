@@ -1,0 +1,1168 @@
+import type { Command } from '@effect/ui'
+import { assert, describe, it } from '@effect/vitest'
+import type { Message as ThreadMessage, MessagesEvent } from '@notrecode/threads/contracts'
+import { Schema } from 'effect'
+import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import { timelinePage } from '@notrecode/threads/timeline'
+
+const threadViewInitial = (threadId: string, title: string) => openThread(ThreadViewPart.init().model, threadId, title, undefined)
+
+/** What a Command was issued with; an `Interrupt` carries none. */
+const argsOf = (command: Command.Command<unknown, unknown> | undefined) => (command === undefined || command._tag === 'Interrupt' ? undefined : command.args)
+
+const message = (seq: number): ThreadMessage => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts: [{ _tag: 'Text', text: `#${seq}` }],
+  author: { id: 'alice', kind: 'human', installation: null },
+  onBehalfOf: null,
+  correlationId: `c${seq}`,
+  at: seq,
+})
+
+const send = (model: ThreadViewModel, message: ThreadViewMessage) => ThreadViewPart.update(model, message)
+
+const received = (event: MessagesEvent) => Schema.decodeUnknownSync(ThreadViewMessage)({ _tag: 'ReceivedMessages', event })
+
+describe('thread view preferences', () => {
+  it('follows `web.fontSize` within 13–18 px and keeps 14 for anything else', () => {
+    const sized = (fontSize: Schema.Json | undefined) => ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize }).fontSize
+    assert.deepStrictEqual([13, 16, 18].map(sized), [13, 16, 18])
+    assert.deepStrictEqual([undefined, 12, 19, 15.5, '16', null].map(sized), [14, 14, 14, 14, 14, 14])
+    const model = ThreadViewPart.init().model
+    assert.strictEqual(model.fontSize, 14, 'the default before the setting is read')
+    assert.strictEqual(send(model, ThreadViewPart.preferencesOf({ toolCalls: 'open', busyEnter: 'steer', fontSize: 17 })).model.fontSize, 17)
+  })
+})
+
+describe('thread view recall', () => {
+  it('↑ recalls the person’s earlier messages into the empty draft; an edit ends the recall', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(2)] }
+    const once = send(model, ThreadViewMessage.Recalled({ step: 'older' })).model
+    assert.strictEqual(once.draft, '#2')
+    const twice = send(once, ThreadViewMessage.Recalled({ step: 'older' })).model
+    assert.strictEqual(twice.draft, '#1')
+    assert.strictEqual(send(twice, ThreadViewMessage.Recalled({ step: 'newer' })).model.draft, '#2')
+    assert.strictEqual(send(twice, ThreadViewMessage.Recalled({ step: 'leave' })).model.draft, '')
+    const edited = send(once, ThreadViewMessage.UpdatedDraft({ value: '#2 and more' })).model
+    assert.strictEqual(send(edited, ThreadViewMessage.Recalled({ step: 'older' })).model.draft, '#2 and more')
+  })
+})
+
+describe('thread view messages', () => {
+  it('a resumed snapshot merges by id instead of replacing the messages already shown', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(2)] }
+    // A watch that resumed at seq 2 snapshots only what came after it; the two messages already drawn must stay.
+    const next = ThreadViewPart.update(model, received({ _tag: 'Snapshot', thread: 't1', messages: [message(3)], cursor: 3 }))
+    assert.deepStrictEqual(
+      next.model.messages.map(item => item.seq),
+      [1, 2, 3],
+    )
+  })
+
+  it('a long snapshot merges in one pass: seq is read O(n log n) times, not once per message per message', () => {
+    const count = 2_000
+    let reads = 0
+    // Plain objects with a counting getter: the update must not copy and re-sort the list per arrived message.
+    const counted = Array.from({ length: count }, (_, index) => {
+      const plain = message(count - index)
+      return Object.defineProperty({ ...plain }, 'seq', {
+        enumerable: true,
+        get: () => {
+          reads++
+          return plain.seq
+        },
+      })
+    })
+    const model = { ...threadViewInitial('t1', 'Long'), messages: [] }
+    const event: MessagesEvent = { _tag: 'Snapshot', thread: 't1', messages: counted, cursor: count }
+    const next = ThreadViewPart.update(model, { _tag: 'ReceivedMessages', event })
+    assert.strictEqual(next.model.messages.length, count)
+    assert.strictEqual(next.model.messages[0]?.id, 'm1')
+    assert.isBelow(reads, 40 * count * Math.log2(count))
+  })
+
+  it('a delta upserts by id and keeps seq order', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(3)] }
+    const next = ThreadViewPart.update(model, received({ _tag: 'Delta', message: message(2), cursor: 2 }))
+    assert.deepStrictEqual(
+      next.model.messages.map(item => item.seq),
+      [1, 2, 3],
+    )
+  })
+
+  it('a message sent while a turn runs steers it instead of starting another run', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Also check the tests', busy: true, runId: 'run-1' }
+    const next = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(next.commands[0]?.name, 'SteerTurn')
+    assert.deepStrictEqual(argsOf(next.commands[0]), {
+      runId: 'run-1',
+      threadId: 't1',
+      text: 'Also check the tests',
+      files: [],
+      mode: 'next-step',
+      correlationId: '',
+    })
+    assert.strictEqual(next.model.busy, true)
+  })
+
+  it('the second action steers now, and does nothing while no turn runs', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Stop, use pnpm', busy: true, runId: 'run-1' }
+    const next = send(model, { _tag: 'SubmittedNow' })
+    assert.strictEqual(next.commands[0]?.name, 'SteerTurn')
+    assert.deepStrictEqual(argsOf(next.commands[0]), { runId: 'run-1', threadId: 't1', text: 'Stop, use pnpm', files: [], mode: 'now', correlationId: '' })
+    const idle = send({ ...model, busy: false, runId: '' }, { _tag: 'SubmittedNow' })
+    assert.deepStrictEqual(idle.commands, [])
+  })
+
+  it('puts a refused steer back in the composer, then clears the draft and error only after a successful retry', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Keep my note', busy: true, runId: 'run-1' }
+    const submitted = send(model, ThreadViewMessage.SubmittedNow()).model
+    assert.strictEqual(submitted.draft, '', 'the field empties at the press')
+    assert.lengthOf(send(submitted, ThreadViewMessage.SubmittedNow()).commands, 0)
+
+    const failed = send(submitted, ThreadViewMessage.SteerFailed({ message: 'This runtime cannot steer now' })).model
+    assert.strictEqual(failed.draft, 'Keep my note')
+    assert.strictEqual(failed.error, 'This runtime cannot steer now')
+    const retried = send(failed, ThreadViewMessage.Submitted({})).model
+    const result = send(retried, ThreadViewMessage.Steered({ runId: 'run-1', delivered: 'next-step', messageId: 'm1', mode: 'next-step' })).model
+    assert.strictEqual(result.draft, '')
+    assert.strictEqual(result.error, '')
+  })
+
+  it('keeps what was typed after Send as the next draft once the send is acknowledged (qs-2026-12-11b D)', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login. No tools.' }
+    const sent = send(model, { _tag: 'Submitted' }).model
+    assert.strictEqual(sent.draft, '', 'the field empties at the press')
+    const typed = send({ ...sent, draft: 'Then the logout' }, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(typed.draft, 'Then the logout')
+  })
+
+  it('a steer a runtime had to queue counts in the dock, clears the draft, and draws no bubble', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Run the tests after', busy: true, runId: 'run-1' }
+    const sent = send(model, { _tag: 'Submitted' }).model
+    assert.strictEqual(sent.draft, '', 'the field empties at the press')
+    const queued = send(sent, { _tag: 'Steered', runId: 'run-1', delivered: 'queued', messageId: '', mode: 'next-step' }).model
+    assert.strictEqual(queued.draft, '')
+    assert.strictEqual(queued.queued, 1)
+    assert.deepStrictEqual(queued.steers, {})
+  })
+
+  it('a steered bubble shows queued → delivered → applied, and a late event never moves it back', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1)], busy: true, runId: 'run-1' }
+    const steered = send(model, { _tag: 'Steered', runId: 'run-1', delivered: 'next-step', messageId: 'm1', mode: 'now' }).model
+    assert.deepStrictEqual(steered.steers, { m1: { state: 'queued', mode: 'now' } })
+    const event = (state: 'queued' | 'delivered' | 'applied') =>
+      Schema.decodeUnknownSync(ThreadViewMessage)({
+        _tag: 'ReceivedAgentEvent',
+        event: { _tag: 'SteerDelivery', runId: 'run-1', threadId: 't1', step: 2, messageId: 'm1', messageSeq: 1, mode: 'now', state },
+      })
+    const delivered = ThreadViewPart.update(steered, event('delivered')).model
+    const applied = ThreadViewPart.update(delivered, event('applied')).model
+    assert.deepStrictEqual(applied.steers, { m1: { state: 'applied', mode: 'now' } })
+    assert.deepStrictEqual(ThreadViewPart.update(applied, event('queued')).model.steers, applied.steers)
+  })
+
+  it('the next run uses the model and the effort the picker set for the thread', () => {
+    const model = {
+      ...threadViewInitial('t1', 'Fix login'),
+      draft: 'Say hi',
+      agent: { id: 'reviewer', model: 'scripted/alt' },
+      effort: 'high',
+    }
+    const next = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(next.commands[0]?.name, 'SendMessage')
+    assert.deepStrictEqual(argsOf(next.commands[0]), {
+      threadId: 't1',
+      text: 'Say hi',
+      agentId: 'reviewer',
+      model: 'scripted/alt',
+      effort: 'high',
+      route: null,
+      keepRoute: false,
+      files: [],
+      correlationId: '',
+      idempotencyKey: '',
+    })
+    // A picked route rides with the send: the turn runs that account, model and effort.
+    const route = { model: 'scripted/alt', account: 'team-key', effort: 'high' as const }
+    const routed = send({ ...model, route }, { _tag: 'Submitted' })
+    assert.deepInclude(argsOf(routed.commands[0]), { route, keepRoute: false })
+  })
+
+  // Owner 2026-12-11: a confirm pressed again must act once. A send that failed before anything posted may still have
+  // reached the server, so Send again carries the same key; one that posted, or a started run, frees it.
+  it('a send that failed keeps its idempotency key for the next press, and a posted one frees it', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Say hi' }
+    const sent = send(model, { _tag: 'Submitted' })
+    const failed = send(sent.model, ThreadViewMessage.SendFailed({ message: 'Disconnected', tag: '', posted: false, key: 'key-1' }))
+    assert.deepInclude(argsOf(send(failed.model, { _tag: 'Submitted' }).commands[0]), { text: 'Say hi', idempotencyKey: 'key-1' })
+    const posted = send(sent.model, ThreadViewMessage.SendFailed({ message: 'No account', tag: '', posted: true }))
+    assert.strictEqual(posted.model.sendKey, '')
+    assert.strictEqual(send(failed.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model.sendKey, '')
+  })
+
+  it('a press while the last send is unanswered queues the new words instead of dropping them', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), draft: 'Fix the login' }
+    const sent = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
+    const pressed = send({ ...sent.model, draft: 'and the logout' }, { _tag: 'Submitted' })
+    assert.strictEqual(pressed.commands[0]?.name, 'QueueTurn')
+    assert.deepStrictEqual(argsOf(pressed.commands[0]), {
+      threadId: 't1',
+      text: 'and the logout',
+      files: [],
+      correlationId: '',
+      whileSending: true,
+    })
+    assert.strictEqual(pressed.model.draft, '', 'the queued words leave the field')
+    assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
+
+    const queued = send(pressed.model, ThreadViewMessage.QueuedMore({})).model
+    assert.strictEqual(queued.queued, 1, 'the dock’s queue part reads itself again')
+    assert.isNotNull(queued.sending, 'the send in flight keeps its own ack')
+    const acked = send(queued, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model
+    assert.strictEqual(acked.draft, '', 'the first send’s ack clears what it sent')
+
+    const failed = send(
+      pressed.model,
+      ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'and the logout', files: [] }),
+    ).model
+    assert.strictEqual(failed.draft, 'and the logout', 'a queue that failed gives the words back')
+    assert.strictEqual(failed.error, 'Could not queue it: Disconnected')
+    assert.isNotNull(failed.sending)
+  })
+
+  it('an empty draft sends what the attachment row holds alone, for its own thread only, and nothing once it is gone', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    assert.lengthOf(send(model, { _tag: 'Submitted' }).commands, 0, 'nothing to send')
+    const other = send(model, ThreadViewMessage.ChangedSendable({ threadId: 't2', item: 'annotations.chip', ids: ['b1', 'b2'] })).model
+    assert.isFalse(ThreadViewPart.sendsAlone(other), "another thread's drafts do not ride here")
+    const held = send(other, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', ids: ['a1'] })).model
+    assert.isTrue(ThreadViewPart.sendsAlone(held))
+    const sent = send(held, { _tag: 'Submitted' })
+    assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't1', text: '', files: [], annotations: ['a1'] }, 'the send lists only this thread’s drafts')
+    assert.isTrue(ThreadViewPart.sendsAlone(openThread(held, 't1', 'Fix login', undefined)), 'a reopen keeps what the mounted chip said')
+    const settled = send(held, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', ids: [] })).model
+    assert.isFalse(ThreadViewPart.sendsAlone(settled))
+  })
+
+  it('a first message creates the thread, tells the shell, then runs the turn', () => {
+    const model = { ...threadViewInitial('', ''), draft: 'New topic' }
+    const next = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(next.commands[0]?.name, 'CreateThread')
+    assert.deepStrictEqual(argsOf(next.commands[0]), {
+      text: 'New topic',
+      title: 'New topic',
+      project: '',
+      start: { mode: 'folder', base: '', host: '', vcs: null },
+      settings: {},
+      correlationId: '',
+      textOnly: true,
+    })
+    // QA 2026-12-11 codex-b E: the create posts the text, so the turn's send must not post it again.
+    const created = send(
+      next.model,
+      ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'New topic', text: 'New topic', correlationId: '', posted: true }),
+    )
+    assert.deepInclude(argsOf(created.commands[0]), { threadId: 't9', posted: true })
+  })
+
+  it('a new thread takes the settings its composer drafted when its first message creates it; a thread that exists keeps none', () => {
+    const fresh = { ...threadViewInitial('', ''), draft: 'Review it' }
+    const drafted = send(fresh, ThreadViewMessage.DraftedSetting({ key: 'agent-presets.preset', value: 'careful' })).model
+    const other = send(drafted, ThreadViewMessage.DraftedSetting({ key: 'other.setting', value: 'x' })).model
+    const dropped = send(other, ThreadViewMessage.DraftedSetting({ key: 'other.setting', value: null })).model
+    const created = send(dropped, { _tag: 'Submitted' })
+    assert.deepInclude(argsOf(created.commands[0]), { settings: { 'agent-presets.preset': 'careful' } })
+    const after = send(
+      created.model,
+      ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Review it', text: 'Review it', correlationId: '', posted: false }),
+    ).model
+    assert.deepStrictEqual(after.drafted, {}, 'the thread holds them now')
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.deepStrictEqual(send(existing, ThreadViewMessage.DraftedSetting({ key: 'agent-presets.preset', value: 'careful' })).model.drafted, {})
+  })
+
+  it('the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves', () => {
+    const fresh = { ...threadViewInitial('', ''), draft: 'Fix it', project: '/srv/app' }
+    // The folder's options name its repository and the pick remembered for it.
+    const loaded = send(fresh, ThreadViewMessage.LoadedStart({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'workspace' })).model
+    assert.deepStrictEqual(loaded.start, { mode: 'workspace', base: 'main', host: '', vcs: 'git' })
+    // An answer for a folder the page left since is dropped.
+    assert.deepStrictEqual(
+      send(fresh, ThreadViewMessage.LoadedStart({ project: '/srv/other', host: '', vcs: 'git', base: 'main', mode: 'workspace' })).model.start,
+      fresh.start,
+    )
+    const picked = send(loaded, ThreadViewMessage.ChoseWhere({ mode: 'workspace', base: 'release' })).model
+    assert.deepInclude(argsOf(send(picked, { _tag: 'Submitted' }).commands[0]), {
+      project: '/srv/app',
+      start: { mode: 'workspace', base: 'release', host: '', vcs: 'git' },
+    })
+    // Another machine starts again from its own folder.
+    const elsewhere = send(picked, ThreadViewMessage.ChoseHost({ host: 'worker-b' })).model
+    assert.deepStrictEqual(
+      { project: elsewhere.project, start: elsewhere.start },
+      { project: '', start: { mode: 'folder', base: '', host: 'worker-b', vcs: null } },
+    )
+    const started = send(
+      { ...elsewhere, busy: true },
+      ThreadViewMessage.StartedElsewhere({ host: 'worker-b', threadId: 'th_9', link: 'http://b/?thread=th_9#login=x' }),
+    ).model
+    assert.deepStrictEqual(
+      { busy: started.busy, elsewhere: started.elsewhere },
+      { busy: false, elsewhere: { host: 'worker-b', threadId: 'th_9', link: 'http://b/?thread=th_9#login=x' } },
+    )
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.deepStrictEqual(send(existing, ThreadViewMessage.ChoseWhere({ mode: 'workspace', base: 'main' })).model.start, existing.start)
+    assert.deepStrictEqual(send(existing, ThreadViewMessage.ChoseHost({ host: 'worker-b' })).model.start, existing.start)
+  })
+
+  it('a new thread is created in the folder its chip chose; a thread that exists never moves', () => {
+    const chosen = send({ ...threadViewInitial('', ''), draft: 'In the app' }, ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model
+    assert.strictEqual(chosen.project, '/srv/app')
+    assert.deepInclude(argsOf(send(chosen, { _tag: 'Submitted' }).commands[0]), { project: '/srv/app' })
+    const opened = openThread(ThreadViewPart.init().model, '', '', undefined, '/srv/tab')
+    assert.strictEqual(opened.project, '/srv/tab', 'a new-thread tab opened in a folder starts there')
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.strictEqual(send(existing, ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model.project, '')
+  })
+
+  it('a send a WebMCP page action asked for carries its correlation id to every kernel call', () => {
+    const correlationId = 'webmcp:page.composer.send:1'
+    const created = send({ ...threadViewInitial('', ''), draft: 'From an agent' }, { _tag: 'Submitted', correlationId })
+    assert.deepInclude(argsOf(created.commands[0]), { correlationId })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'From an agent', text: 'From an agent', correlationId, posted: true })
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', correlationId })
+    const steered = send({ ...threadViewInitial('t1', 'Fix login'), busy: true, runId: 'run-1', draft: 'Also' }, { _tag: 'Submitted', correlationId })
+    assert.deepInclude(argsOf(steered.commands[0]), { runId: 'run-1', correlationId })
+  })
+
+  it('a first send with nothing picked names no agent, model or route, so the server starts the installation’s route', () => {
+    const context = ThreadViewMessage.ReceivedContext({ me: 'alice', agentId: 'default', model: '', agents: {}, profiles: [] })
+    const fresh = send({ ...threadViewInitial('', ''), draft: 'Hi' }, context).model
+    const created = send(fresh, { _tag: 'Submitted' })
+    const sent = send(created.model, ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Hi', text: 'Hi', correlationId: '', posted: false }))
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', agentId: '', model: '', route: null })
+    const existing = send({ ...threadViewInitial('t1', 'Fix login'), draft: 'Again' }, context).model
+    assert.deepInclude(argsOf(send(existing, { _tag: 'Submitted' }).commands[0]), { agentId: '', model: '', route: null })
+    const picked = openThread(fresh, 't2', 'Picked', { id: 'codex', model: 'codex/gpt-6-sol' })
+    assert.deepInclude(argsOf(send({ ...picked, draft: 'Go' }, { _tag: 'Submitted' }).commands[0]), { agentId: 'codex', model: 'codex/gpt-6-sol' })
+  })
+
+  it('a warm turn can finish before its start reply or opening snapshot arrives without restoring Working', () => {
+    const sent = send({ ...threadViewInitial('t1', 'Landing'), draft: 'wait for verdict' }, { _tag: 'Submitted' }).model
+    const started = send(sent, { _tag: 'ReceivedAgentEvent', event: { _tag: 'StepStarted', threadId: 't1', runId: 'r1', step: 1 } }).model
+    assert.isTrue(started.busy)
+    const settled = send(started, { _tag: 'RunSettled', runId: 'r1' }).model
+    const acknowledged = send(settled, { _tag: 'StartedRun', runId: 'r1' }).model
+    assert.isFalse(acknowledged.busy)
+    assert.isNull(acknowledged.sending)
+    const snapshot = { _tag: 'ReceivedLastRun', runId: 'r1', active: true, agent: '', model: '' } as const
+    assert.isFalse(send(settled, snapshot).model.busy)
+    assert.isFalse(send(started, { ...snapshot, active: false }).model.busy)
+    assert.isTrue(send(started, { ...snapshot, runId: 'older', active: false }).model.busy)
+  })
+
+  it('a warm turn ends even when the CLI keeps background calls open', () => {
+    const busy = { ...threadViewInitial('t1', 'Landing'), busy: true, runId: 'r1', toolStatus: { task: 'running' as const } }
+    const finished = send(busy, { _tag: 'ReceivedAgentEvent', event: { _tag: 'TurnFinished', threadId: 't1', runId: 'r1', step: 1, stopReason: 'stop' } }).model
+    assert.isFalse(finished.busy)
+    assert.deepStrictEqual(finished.toolStatus, {})
+    assert.deepStrictEqual(send(busy, { _tag: 'RunSettled', runId: 'r1' }).model.toolStatus, {})
+  })
+
+  it('a run that settles without a TurnFinished (an external CLI runtime) still gives the composer Send back', () => {
+    const busy = {
+      ...threadViewInitial('t1', 'Fix login'),
+      busy: true,
+      runId: 'run-1',
+      approvalCallId: 'call-1',
+      live: { runId: 'run-1', step: 0, text: 'Working', reasoning: '', calls: [] },
+    }
+    const keys = (model: ThreadViewModel) => ThreadViewPart.subscriptions(model, message => message).map(subscription => subscription.key.split(':')[0])
+    assert.include(keys(busy), 'run', 'a busy view follows its run')
+    assert.deepStrictEqual(send(busy, { _tag: 'RunSettled', runId: 'run-0' }).model, busy, 'another run settling changes nothing')
+    const settled = send(busy, { _tag: 'RunSettled', runId: 'run-1' }).model
+    assert.isFalse(settled.busy)
+    assert.strictEqual(settled.live.runId, '')
+    assert.strictEqual(settled.approvalCallId, '')
+    assert.notInclude(keys(settled), 'run', 'a settled view stops following the run')
+  })
+
+  it('a stopped turn gives Send back, and the call it waited on no longer reads as waiting for approval', () => {
+    const parked = {
+      ...threadViewInitial('t1', 'Fix login'),
+      busy: true,
+      runId: 'run-1',
+      approvalCallId: 'call-2',
+      toolStatus: { 'call-1': 'done' as const, 'call-2': 'approval' as const },
+    }
+    const stopped = ThreadViewPart.update(
+      parked,
+      Schema.decodeUnknownSync(ThreadViewMessage)({
+        _tag: 'ReceivedAgentEvent',
+        event: { _tag: 'Interrupted', runId: 'run-1', threadId: 't1', step: 0, state: 'cancelled', by: { id: 'web-dev', as: 'person' }, reason: null },
+      }),
+    ).model
+    assert.isFalse(stopped.busy)
+    assert.strictEqual(stopped.approvalCallId, '')
+    assert.deepStrictEqual(stopped.toolStatus, { 'call-1': 'done' })
+  })
+
+  // Dogfood 2026-12-05 web #3: a send with no model said where to fix it in words nobody could press. The failure keeps
+  // its wire tag, which a plugin's Settings section names as one it fixes, and only for as long as its words show.
+  it('a failed send keeps its error tag while its words show, and drops it when another notice replaces them', () => {
+    const failed = send(threadViewInitial('t1', 'Fix login'), { _tag: 'Failed', message: 'no model is connected yet', tag: 'AgentModelMissing' }).model
+    assert.strictEqual(failed.errorTag, 'AgentModelMissing')
+    const replaced = send(failed, { _tag: 'AddedFiles', items: [], tooLarge: ['huge.bin'], unreadable: [] }).model
+    assert.match(replaced.error, /Too large/)
+    assert.strictEqual(replaced.errorTag, '', 'another notice carries no fix')
+    const retried = send(failed, { _tag: 'Retried', runId: 'run-2' }).model
+    assert.strictEqual(retried.errorTag, '')
+  })
+
+  // The macOS lander, 2026-12-05: a new thread's messages watch can answer after `agent.run` failed, and its snapshot of
+  // the message just sent wiped the failure, so the send looked accepted with no answer and no fix to press.
+  it('a failed send keeps its notice when the thread’s messages arrive after the failure', () => {
+    const failed = send(threadViewInitial('t1', 'Fix login'), { _tag: 'Failed', message: 'no model is connected yet', tag: 'AgentModelMissing' }).model
+    const arrived = send(failed, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1)], cursor: 1 })).model
+    assert.deepStrictEqual([arrived.error, arrived.errorTag, arrived.messages.length], ['no model is connected yet', 'AgentModelMissing', 1])
+    const appended = send(arrived, received({ _tag: 'Delta', message: message(2), cursor: 2 })).model
+    assert.strictEqual(appended.errorTag, 'AgentModelMissing')
+  })
+})
+
+const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
+
+describe('thread view author names', () => {
+  it('asks `participants.resolve` once per nameless author and labels the message with the name it answered', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    const guest = (seq: number, id: string): ThreadMessage => ({ ...message(seq), author: { id, kind: 'human', installation: null } })
+    const first = ThreadViewPart.update(model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(1, 'guest:inv_abc:1')], cursor: 1 }))
+    const asked = first.commands.find(command => command.name === 'ResolveNames')
+    assert.deepStrictEqual(argsOf(asked), { ids: ['guest:inv_abc:1'] })
+    const named = send(first.model, {
+      _tag: 'ReceivedNames',
+      profiles: [{ participant: 'guest:inv_abc:1', name: 'Bea', kind: 'human', initials: 'B', color: 'cobalt' }],
+    })
+    // A second snapshot from the same author asks for nothing: the name is known.
+    const again = ThreadViewPart.update(named.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }))
+    assert.deepStrictEqual(
+      again.commands.map(command => command.name),
+      ['InvalidateMessages'],
+    )
+  })
+
+  it('an answer names the author it answers without taking another author’s name away', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    const said = (seq: number, id: string, kind: 'agent' | 'human'): ThreadMessage => ({
+      ...message(seq),
+      author: { id, kind, installation: null },
+    })
+    // Two authors on screen, so two answers are in flight; each may come back on its own.
+    const both = ThreadViewPart.update(
+      model,
+      received({ _tag: 'Snapshot', thread: 't1', messages: [said(1, 'guest:inv_abc:1', 'human'), said(2, 'agent:default', 'agent')], cursor: 2 }),
+    )
+    assert.deepStrictEqual(argsOf(both.commands.find(command => command.name === 'ResolveNames')), { ids: ['guest:inv_abc:1', 'agent:default'] })
+    const guest = send(both.model, {
+      _tag: 'ReceivedNames',
+      profiles: [{ participant: 'guest:inv_abc:1', name: 'Bea', kind: 'human', initials: 'B', color: 'cobalt' }],
+    })
+    const agent = send(guest.model, {
+      _tag: 'ReceivedNames',
+      profiles: [{ participant: 'agent:default', name: 'Notre', kind: 'agent', initials: 'M', color: 'green' }],
+    })
+    assert.deepStrictEqual(Object.keys(agent.model.names).sort(), ['agent:default', 'guest:inv_abc:1'], 'each line keeps the name its author was given')
+    assert.strictEqual(agent.model.names['guest:inv_abc:1']?.name, 'Bea')
+  })
+
+  it('an agent author keeps its identity, glyph and tone, and an older server’s profile still names it (M33)', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    const agent = { identity: 'agent:reviewer@did:key:zLocal', handle: 'reviewer', glyph: 'search', tone: 2 }
+    const named = send(model, {
+      _tag: 'ReceivedNames',
+      profiles: [
+        { participant: 'agent:reviewer', name: 'Reviewer', kind: 'agent', initials: 'R', color: 'ink', agent },
+        { participant: 'agent:old', name: 'Old', kind: 'agent', initials: 'O', color: 'ink' },
+      ],
+    })
+    assert.deepStrictEqual(named.model.names['agent:reviewer']?.agent, agent)
+    assert.strictEqual(named.model.names['agent:old']?.agent, null, 'a profile without the field draws the initial')
+  })
+})
+
+describe('thread view attachments', () => {
+  it('pending files are sent with the message, even without text, and leave the tray once the message is saved', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), pending: [dot] }
+    const next = send(model, { _tag: 'Submitted' })
+    assert.strictEqual(next.commands[0]?.name, 'SendMessage')
+    assert.deepInclude(argsOf(next.commands[0]), { text: '', files: [dot] })
+    // The message shows at once in the timeline, marked as sending, so the tray empties instead of holding them beside it.
+    assert.deepStrictEqual(next.model.pending, [])
+    assert.deepStrictEqual(next.model.sending?.files, [dot])
+    assert.deepStrictEqual(send(next.model, { _tag: 'StartedRun', runId: 'run-1' }).model.pending, [])
+    assert.deepStrictEqual(send({ ...model, pending: [] }, { _tag: 'Submitted' }).commands, [], 'nothing to send')
+  })
+
+  it('a refused send keeps the files in the tray, and a saved retry clears it', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), pending: [dot] }
+    const refused = send(send(model, { _tag: 'Submitted' }).model, { _tag: 'SendFailed', message: 'The folder is gone', tag: '', posted: false })
+    assert.deepStrictEqual(refused.model.pending, [dot])
+    assert.strictEqual(refused.model.error, 'The folder is gone')
+    const saved = send(send(refused.model, { _tag: 'Submitted' }).model, { _tag: 'StartedRun', runId: 'run-2' })
+    assert.deepStrictEqual(saved.model.pending, [])
+    assert.strictEqual(saved.model.error, '')
+  })
+
+  it('a first message of only files names the thread after the first file and sends them once it exists', () => {
+    const model = { ...threadViewInitial('', ''), pending: [dot] }
+    const created = send(model, { _tag: 'Submitted' })
+    assert.deepStrictEqual(argsOf(created.commands[0]), {
+      text: '',
+      title: 'dot.png',
+      project: '',
+      start: { mode: 'folder', base: '', host: '', vcs: null },
+      settings: {},
+      correlationId: '',
+      textOnly: false,
+    })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '', posted: false })
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', text: '', files: [dot] })
+    assert.deepStrictEqual(sent.model.pending, [], 'the tray emptied on send: the pending message carries them')
+    assert.deepStrictEqual(send(sent.model, { _tag: 'StartedRun', runId: 'run-1' }).model.pending, [])
+  })
+
+  it('an arriving image attachment requests its thumbnail once', () => {
+    const withImage: ThreadMessage = {
+      ...message(1),
+      parts: [{ _tag: 'AttachmentRef', uri: `artifact:sha256:${'a'.repeat(64)}`, mediaType: 'image/png', name: 'dot.png', size: 70 }],
+    }
+    const model = threadViewInitial('t1', 'Fix login')
+    const first = ThreadViewPart.update(model, received({ _tag: 'Delta', message: withImage, cursor: 1 }))
+    assert.deepStrictEqual(
+      first.commands.map(command => command.name),
+      ['LoadThumb', 'ResolveNames', 'InvalidateMessages'],
+      'the attachment thumbnail and the author name are asked for together',
+    )
+    const again = ThreadViewPart.update(first.model, received({ _tag: 'Snapshot', thread: 't1', messages: [withImage], cursor: 1 }))
+    assert.deepStrictEqual(
+      again.commands.map(command => command.name),
+      ['InvalidateMessages'],
+      'a thumbnail in flight is not requested twice',
+    )
+    const loaded = send(again.model, {
+      _tag: 'LoadedThumb',
+      uri: withImage.parts[0]?._tag === 'AttachmentRef' ? withImage.parts[0].uri : '',
+      dataUrl: dot.dataUrl,
+    })
+    assert.strictEqual(Object.values(loaded.model.thumbs)[0], dot.dataUrl)
+  })
+
+  it('a thumbnail is the small copy: the gallery and Copy read the stored image whole, once', () => {
+    const uri = `artifact:sha256:${'b'.repeat(64)}`
+    const withImage: ThreadMessage = { ...message(1), parts: [{ _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: 'shot.png', size: 900_000 }] }
+    const thumb = 'data:image/webp;base64,c21hbGw='
+    const whole = 'data:image/png;base64,d2hvbGU='
+    const arrived = ThreadViewPart.update(threadViewInitial('t1', 'x'), received({ _tag: 'Delta', message: withImage, cursor: 1 }))
+    const shown = send(arrived.model, { _tag: 'LoadedThumb', uri, dataUrl: thumb })
+
+    const opened = send(shown.model, { _tag: 'OpenedImage', uri })
+    assert.include(
+      opened.commands.map(command => command.name),
+      'LoadFull',
+      'opening a stored image reads it whole',
+    )
+    assert.deepInclude(argsOf(opened.commands.find(command => command.name === 'LoadFull')), { uri, after: '' })
+    const stepped = send(opened.model, { _tag: 'SteppedImage', delta: 0 })
+    assert.notInclude(
+      stepped.commands.map(command => command.name),
+      'LoadFull',
+      'an image in flight is not read twice',
+    )
+    const full = send(stepped.model, { _tag: 'LoadedFull', uri, dataUrl: whole, after: '' })
+    assert.strictEqual(full.model.thumbs[uri], thumb, 'the timeline keeps its thumbnail')
+    assert.strictEqual(full.model.full[uri], whole)
+
+    const copy = send({ ...shown.model, gallery: '' }, { _tag: 'ActedOnImage', uri, action: 'copy' })
+    assert.deepStrictEqual(
+      copy.commands.map(command => command.name),
+      ['LoadFull'],
+      'Copy from a thumbnail waits for the whole image',
+    )
+    const copied = send(copy.model, { _tag: 'LoadedFull', uri, dataUrl: whole, after: 'copy' })
+    assert.deepStrictEqual(
+      copied.commands.map(command => [command.name, argsOf(command)]),
+      [['CopyImage', { src: whole }]],
+    )
+  })
+
+  it('removing a pending file drops only that one', () => {
+    const other = { ...dot, name: 'b.txt', mediaType: 'text/plain' }
+    const next = send({ ...threadViewInitial('t1', 'x'), pending: [dot, other] }, { _tag: 'RemovedFile', index: 0 })
+    assert.deepStrictEqual(next.model.pending, [other])
+  })
+})
+
+const withMessages = (threadId: string, seqs: ReadonlyArray<number>) => ({ ...threadViewInitial(threadId, threadId), messages: seqs.map(message) })
+
+describe('thread switch', () => {
+  it('reopening a thread draws the messages it showed before the watch answers', () => {
+    const away = openThread(withMessages('t1', [1, 2]), 't2', 't2', undefined)
+    const back = openThread(away, 't1', 't1', undefined)
+    assert.deepStrictEqual(
+      back.messages.map(item => item.seq),
+      [1, 2],
+    )
+  })
+
+  it('keeps the eight most recent threads', () => {
+    const ids = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10']
+    const last = ids.reduce((model, id) => openThread({ ...model, messages: [message(1)] }, id, id, undefined), threadViewInitial('t0', 't0'))
+    assert.deepStrictEqual(openThread(last, 't1', 't1', undefined).messages, [])
+    assert.strictEqual(openThread(last, 't3', 't3', undefined).messages.length, 1)
+  })
+
+  it('every open asks for a fresh messages watch, even of a thread shown before', () => {
+    const first = threadViewInitial('t1', 't1')
+    assert.notStrictEqual(openThread(openThread(first, 't2', 't2', undefined), 't1', 't1', undefined).opened, first.opened)
+  })
+
+  it('"Show earlier messages" draws another page of rows, and reopening the thread starts over', () => {
+    const model = threadViewInitial('t1', 't1')
+    assert.strictEqual(model.shown, timelinePage)
+    const wider = send(model, { _tag: 'ShowedEarlier' }).model
+    assert.strictEqual(wider.shown, timelinePage * 2)
+    assert.strictEqual(openThread(wider, 't2', 't2', undefined).shown, timelinePage)
+    assert.deepStrictEqual(send(wider, { _tag: 'ShowedEarlier' }).commands, [], 'no command: the model alone changes')
+  })
+})
+
+describe('the thread view under playback', () => {
+  it('a recording opens the thread marked as one, so its streams are read directly', () => {
+    const model = Recording.open(ThreadViewPart.init().model, 't1', 't1', undefined)
+    assert.strictEqual(model.replay, true, 'the kept book exists to survive a live tab collection, not a recording')
+    assert.strictEqual(model.threadId, 't1')
+    assert.strictEqual(openThread(model, 't2', 't2', undefined).replay, false, 'a live thread keeps the kept book')
+  })
+})
+
+describe('the bounded first page', () => {
+  /** A thread opened on its newest page: 80 messages drawn, and `earlier` naming the page before them. */
+  const openedOnPage = (earlier: number | null) => ({
+    ...threadViewInitial('t1', 't1'),
+    messages: Array.from({ length: timelinePage }, (_, index) => message(121 + index)),
+    earlier,
+  })
+
+  it('a bounded snapshot keeps the page cursor, and a delta leaves it alone', () => {
+    const model = threadViewInitial('t1', 't1')
+    const bounded = ThreadViewPart.update(
+      model,
+      received({ _tag: 'Snapshot', thread: 't1', messages: [message(181), message(182)], cursor: 182, earlier: 181 }),
+    )
+    assert.strictEqual(bounded.model.earlier, 181, 'the page before it starts below 181')
+    // A delta appends above the page; it never unbinds the pages below it.
+    const appended = ThreadViewPart.update(bounded.model, received({ _tag: 'Delta', message: message(183), cursor: 183 }))
+    assert.strictEqual(appended.model.earlier, 181)
+    assert.deepStrictEqual(
+      appended.model.messages.map(item => item.seq),
+      [181, 182, 183],
+    )
+  })
+
+  it('a bounded snapshot after a reopen drops cached rows a gap separates from its page', () => {
+    const away = openThread(
+      withMessages(
+        't1',
+        Array.from({ length: 100 }, (_, index) => index + 1),
+      ),
+      't2',
+      't2',
+      undefined,
+    )
+    const back = openThread(away, 't1', 't1', undefined)
+    const page = Array.from({ length: 10 }, (_, index) => message(250 + index))
+    const opened = ThreadViewPart.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: page, cursor: 259, earlier: 250 }))
+    assert.deepStrictEqual(
+      opened.model.messages.map(item => item.seq),
+      page.map(item => item.seq),
+      'seq 101–249 are missing, so the cached rows below them would read as one continuous transcript',
+    )
+    const adjacent = ThreadViewPart.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: [message(101)], cursor: 101, earlier: 101 }))
+    assert.strictEqual(adjacent.model.messages.length, 101, 'a page that continues the cached rows keeps them')
+  })
+
+  it('an unbounded snapshot clears the cursor: the whole history is loaded, nothing is left to ask for', () => {
+    const model = openedOnPage(41)
+    const whole = ThreadViewPart.update(model, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1)], cursor: 1 }))
+    assert.isNull(whole.model.earlier)
+  })
+
+  it('"Show earlier messages" reads one page at a time once the page it holds has no hidden rows', () => {
+    const model = openedOnPage(41)
+    const asked = send(model, { _tag: 'ShowedEarlier' })
+    assert.deepStrictEqual(
+      asked.commands.map(command => command.name),
+      ['LoadEarlier'],
+    )
+    assert.deepStrictEqual(argsOf(asked.commands[0]), { threadId: 't1', cursor: 41, opened: model.opened })
+    assert.strictEqual(asked.model.shown, timelinePage, 'nothing is drawn until the page arrives')
+    // With no page cursor left, the button only widens the window over the rows already loaded.
+    const exhausted = send(openedOnPage(null), { _tag: 'ShowedEarlier' })
+    assert.deepStrictEqual(exhausted.commands, [])
+    assert.strictEqual(exhausted.model.shown, timelinePage * 2)
+  })
+
+  it('a page of older messages merges below the loaded ones, raises the window and carries the next cursor', () => {
+    const model = openedOnPage(41)
+    const older = Array.from({ length: timelinePage }, (_, index) => message(41 + index))
+    const next = send(model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: older, next: null })
+    assert.deepStrictEqual(
+      next.model.messages.map(item => item.seq),
+      Array.from({ length: timelinePage * 2 }, (_, index) => 41 + index),
+      'the older page is prepended in seq order',
+    )
+    assert.strictEqual(next.model.shown, timelinePage * 2, 'the page it joined is drawn')
+    assert.isNull(next.model.earlier, 'the oldest page says nothing is before it')
+  })
+
+  /** One page of rows, `count` of them from `from`: what `messages.list` answers with. */
+  const page = (from: number, count = timelinePage) => Array.from({ length: count }, (_, index) => message(from + index))
+
+  // Owner round 52: no "Show earlier messages" button, so a jump to an old message (Jump to message,
+  // page.timeline.message.reveal) reads the pages before by itself until the message is loaded, then reveals it.
+  it('a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it', () => {
+    const model = openedOnPage(41)
+    const asked = send(model, { _tag: 'RevealedMessage', messageId: 'm5', root: 'thread-scroll' })
+    assert.deepStrictEqual(
+      asked.commands.map(command => command.name),
+      ['LoadEarlier'],
+      'm5 is not loaded: the page before is read, not a reveal that finds nothing',
+    )
+    const first = send(asked.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(21, 20), next: 21 })
+    assert.deepStrictEqual(
+      first.commands.map(command => command.name),
+      ['LoadEarlier'],
+      'still above it: one more page',
+    )
+    assert.deepStrictEqual(argsOf(first.commands[0]), { threadId: 't1', cursor: 21, opened: model.opened })
+    const found = send(first.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 21, messages: page(1, 20), next: null })
+    assert.deepStrictEqual(
+      found.commands.map(command => command.name),
+      ['RevealMessage'],
+    )
+    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm5', wash: true })
+    assert.isAtLeast(found.model.shown, timelinePage + 40 - 4, 'the window reaches down to m5, so its row is drawn')
+    // A loaded message is revealed at once.
+    assert.deepStrictEqual(
+      send(found.model, { _tag: 'RevealedMessage', messageId: 'm150', root: 'thread-scroll' }).commands.map(command => command.name),
+      ['RevealMessage'],
+    )
+  })
+
+  // Owner 2026-12-12: the breadcrumb's way up opens the parent where the sub-thread started (its fork seq).
+  it('a jump to a place reads the pages before it, then reveals the newest message at or before it', () => {
+    const model = openedOnPage(41)
+    const asked = send(model, { _tag: 'RevealedMessage', messageId: '', root: 'thread-scroll', seq: 7 })
+    assert.deepStrictEqual(
+      asked.commands.map(command => command.name),
+      ['LoadEarlier'],
+    )
+    const found = send(asked.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(1, 40), next: null })
+    assert.deepStrictEqual(
+      found.commands.map(command => command.name),
+      ['RevealMessage'],
+    )
+    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm7', wash: true })
+  })
+
+  it('an earlier page asked in another thread never touches the tab it was left for', () => {
+    const a = openedOnPage(41)
+    // The person asks A for its history, then retargets the tab to B before the answer lands.
+    assert.deepStrictEqual(
+      send(a, { _tag: 'ShowedEarlier' }).commands.map(command => command.name),
+      ['LoadEarlier'],
+    )
+    const b = openThread(a, 't2', 't2', undefined)
+    const shown = ThreadViewPart.update(b, received({ _tag: 'Snapshot', thread: 't2', messages: page(181), cursor: 260, earlier: 181 })).model
+    const late = send(shown, { _tag: 'ReceivedEarlier', threadId: 't1', opened: a.opened, cursor: 181, messages: page(41), next: null })
+    assert.strictEqual(late.model.shown, timelinePage, 'B draws the rows it already had')
+    assert.strictEqual(late.model.earlier, 181, "B's own page cursor is the one left to ask for")
+    assert.deepStrictEqual(
+      late.model.messages.map(item => item.seq),
+      shown.messages.map(item => item.seq),
+      "A's history never joins B's transcript",
+    )
+  })
+
+  it('reopening a thread ignores the page an older open asked for, and reads its own', () => {
+    const first = openedOnPage(41)
+    const away = openThread(first, 't2', 't2', undefined)
+    const back = openThread(away, 't1', 't1', undefined)
+    const stale = send(back, { _tag: 'ReceivedEarlier', threadId: 't1', opened: first.opened, cursor: 41, messages: page(41), next: null })
+    assert.strictEqual(stale.model.shown, timelinePage, 'the open that asked is gone: its answer draws nothing')
+    assert.deepStrictEqual(stale.model.messages, back.messages, 'and nothing joins the reopened transcript')
+    // The rows it remembered keep their page cursor: a long thread left and reopened still pages back to its first message.
+    assert.strictEqual(stale.model.earlier, 41, 'the reopened tab keeps the cursor of the rows it remembered')
+    // The reopened view asks for itself, and its own answer lands: the older page prepends once, by id.
+    const opened = ThreadViewPart.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: page(121), cursor: 200, earlier: 121 })).model
+    const fresh = send(opened, { _tag: 'ShowedEarlier' })
+    assert.deepStrictEqual(argsOf(fresh.commands[0]), { threadId: 't1', cursor: 121, opened: opened.opened })
+    const joined = send(opened, { _tag: 'ReceivedEarlier', threadId: 't1', opened: opened.opened, cursor: 121, messages: page(41), next: 41 })
+    const seqs = joined.model.messages.map(item => item.seq)
+    assert.deepStrictEqual(
+      seqs,
+      Array.from({ length: timelinePage * 2 }, (_, index) => 41 + index),
+      'one continuous transcript, in seq order',
+    )
+    assert.strictEqual(new Set(joined.model.messages.map(item => item.id)).size, seqs.length, 'no message is drawn twice')
+    assert.strictEqual(joined.model.shown, timelinePage * 2, 'the page it joined is drawn')
+    assert.strictEqual(joined.model.earlier, 41, 'the next cursor is the one its own page answered with')
+  })
+
+  it('a second answer for the page already answered widens nothing twice', () => {
+    const model = openedOnPage(41)
+    const answer = { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(1), next: 21 } as const
+    const once = send(model, answer).model
+    const twice = send(once, answer).model
+    assert.strictEqual(once.shown, timelinePage * 2)
+    assert.strictEqual(twice.shown, once.shown, 'the window grew once for the page it joined')
+    assert.strictEqual(twice.earlier, 21)
+    assert.deepStrictEqual(
+      twice.messages.map(item => item.seq),
+      once.messages.map(item => item.seq),
+    )
+  })
+})
+
+describe('thread view "Since you left" line', () => {
+  const fromAgent = (seq: number): ThreadMessage => ({ ...message(seq), author: { id: 'claude', kind: 'agent', installation: null } })
+  const opened = (seenSeq: number, messages: ReadonlyArray<ThreadMessage>) => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: seenSeq, at: null })).model
+    return send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: [...messages], cursor: messages.length })).model
+  }
+  const arrive = (model: ThreadViewModel, next: ThreadMessage, saw: number) =>
+    send(send(model, received({ _tag: 'Delta', message: next, cursor: next.seq })).model, ThreadViewMessage.Saw({ seq: saw })).model
+
+  it('a reply that arrives while the thread is in view draws no line: the place follows what the reader saw', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const drawn = send(read, received({ _tag: 'Delta', message: fromAgent(3), cursor: 3 })).model
+    assert.strictEqual(drawn.seen.seq, 3, 'no line drawn while the report is on its way')
+    assert.strictEqual(arrive(read, fromAgent(3), 3).seen.seq, 3)
+  })
+
+  it('the line a thread opened on stays where it was while more replies arrive', () => {
+    const read = send(opened(1, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    assert.strictEqual(arrive(read, fromAgent(3), 3).seen.seq, 1)
+  })
+
+  it('a place older than the loaded tail reads earlier pages until the line is loaded, and draws every row after it', () => {
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => fromAgent(from + at))
+    const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 10, at: null })).model
+    const tail = send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: range(101, 180), cursor: 180, earlier: 101 }))
+    const first = tail.commands.find(command => command.name === 'LoadEarlier')
+    assert.deepInclude(argsOf(first), { threadId: 't1', cursor: 101 })
+    const page = (cursor: number, messages: ReadonlyArray<ThreadMessage>, next: number | null) =>
+      ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened: tail.model.opened, cursor, messages: [...messages], next })
+    const middle = send(tail.model, page(101, range(21, 100), 21))
+    assert.deepInclude(argsOf(middle.commands.find(command => command.name === 'LoadEarlier')), { cursor: 21 })
+    const reached = send(middle.model, page(21, range(1, 20), null))
+    assert.isUndefined(
+      reached.commands.find(command => command.name === 'LoadEarlier'),
+      'the line is loaded: no more pages',
+    )
+    assert.isAtLeast(reached.model.shown, 170, 'every row after the line is drawn')
+  })
+
+  const minutes = (count: number) => count * 60_000
+  const delta = (model: ThreadViewModel, next: ThreadMessage) => send(model, received({ _tag: 'Delta', message: next, cursor: next.seq }))
+  const seeing = (step: { readonly commands: ReadonlyArray<Command.Command<unknown, unknown>> }) =>
+    step.commands.filter(command => command.name === 'SeeThread').map(argsOf)
+
+  it('replies that arrive while the tab is hidden a while draw the line the reader comes back to', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const left = send(read, ThreadViewMessage.Left({ at: 0 })).model
+    const missed = delta(left, fromAgent(3))
+    assert.deepStrictEqual(seeing(missed), [], 'a hidden page reports nothing')
+    assert.strictEqual(missed.model.seen.seq, 2)
+    const back = send(missed.model, ThreadViewMessage.Returned({ at: minutes(10) }))
+    assert.deepInclude(argsOf(back.commands.find(command => command.name === 'ReadPlace')), { threadId: 't1' })
+    // Nobody read it elsewhere meanwhile: the server still holds the place this page left at.
+    const placed = send(back.model, ThreadViewMessage.ReceivedPlace({ thread: 't1', seq: 2 }))
+    assert.strictEqual(placed.model.seen.seq, 2)
+    assert.strictEqual(placed.model.seen.line, 'hold')
+    assert.isFalse(ThreadViewPart.rows(missed.model).some(item => item._tag === 'Since'))
+    assert.isTrue(
+      ThreadViewPart.rows(placed.model).some(item => item._tag === 'Since'),
+      'the same rows redraw with the line',
+    )
+    assert.deepStrictEqual(seeing(placed), [{ threadId: 't1', seq: 3 }], 'back in view: the server place moves on')
+    assert.strictEqual(
+      send(delta(placed.model, fromAgent(4)).model, ThreadViewMessage.Saw({ seq: 4 })).model.seen.seq,
+      2,
+      'the line stays above the first reply missed',
+    )
+  })
+
+  it('a long absence that another tab or device read through draws no line', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const missed = delta(send(read, ThreadViewMessage.Left({ at: 0 })).model, fromAgent(3)).model
+    const back = send(missed, ThreadViewMessage.Returned({ at: minutes(10) })).model
+    const placed = send(back, ThreadViewMessage.ReceivedPlace({ thread: 't1', seq: 3 })).model
+    assert.strictEqual(placed.seen.seq, 3)
+    assert.strictEqual(placed.seen.line, 'follow')
+  })
+
+  it('a glance at another tab is not leaving: replies that landed during it draw no line', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const missed = delta(send(read, ThreadViewMessage.Left({ at: 0 })).model, fromAgent(3)).model
+    const drawsLine = (model: ThreadViewModel) => ThreadViewPart.rows(model).some(item => item._tag === 'Since')
+    assert.isFalse(drawsLine(missed), 'no line drawn while away: the place stands still, it does not hold')
+    const back = send(missed, ThreadViewMessage.Returned({ at: 20_000 }))
+    assert.isFalse(drawsLine(back.model))
+    assert.strictEqual(back.model.seen.seq, 3)
+    assert.strictEqual(back.model.seen.line, 'follow')
+    assert.deepStrictEqual(seeing(back), [{ threadId: 't1', seq: 3 }])
+  })
+
+  it('a reply that lands before the open’s first report answered is read live, not missed', () => {
+    // Opened read to its end while a run works: the next tool row arrives before `threads.see` answers.
+    const live = delta(opened(2, [message(1), fromAgent(2)]), fromAgent(3)).model
+    const answered = send(live, ThreadViewMessage.Saw({ seq: 3 })).model
+    assert.strictEqual(answered.seen.line, 'follow')
+    assert.strictEqual(answered.seen.seq, 3)
+  })
+
+  it('an open whose first report was cut follows what it shows: the replies after draw no line', () => {
+    const cut = send(delta(opened(2, [message(1), fromAgent(2)]), message(3)).model, ThreadViewMessage.SeeFailed()).model
+    const next = send(delta(cut, fromAgent(4)).model, ThreadViewMessage.Saw({ seq: 4 })).model
+    assert.strictEqual(next.seen.line, 'follow')
+    assert.strictEqual(next.seen.seq, 4)
+  })
+
+  it('a report a restart or a handoff cut keeps the place following: the next reply draws no line', () => {
+    const read = send(opened(2, [message(1), fromAgent(2)]), ThreadViewMessage.Saw({ seq: 2 })).model
+    const cut = send(delta(read, fromAgent(3)).model, ThreadViewMessage.SeeFailed()).model
+    assert.strictEqual(cut.seen.line, 'follow')
+    const next = delta(cut, fromAgent(4))
+    assert.strictEqual(next.model.seen.seq, 4)
+    assert.deepStrictEqual(seeing(next), [{ threadId: 't1', seq: 4 }], 'the next report carries what the cut one missed')
+  })
+})
+
+// Owner round 37 #7, the add-flow council: Connect is a background job shown on the Runs on chip, Back returns to the
+// picker with the draft, and a new computer keeps the folder only when it can open it.
+describe('the new-thread page connects a computer in the background', () => {
+  const draft = { address: 'http://box:7340', code: 'one-time', name: 'box' }
+
+  it('Connect closes the form, keeps the draft, shows the chip connecting and pairs; a refusal waits on the chip', () => {
+    const page = send(threadViewInitial('', ''), ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
+    const connecting = send(page, ThreadViewMessage.ConnectMachine({ name: 'box', url: 'http://box:7340', code: 'one-time', draft }))
+    assert.isNull(connecting.model.adding, 'the person keeps typing: the form is gone')
+    assert.deepStrictEqual(connecting.model.connecting, { name: 'box', failed: false, error: '' })
+    assert.deepStrictEqual(connecting.model.machineDraft, draft)
+    assert.deepStrictEqual(argsOf(connecting.commands[0]), { name: 'box', url: 'http://box:7340', code: 'one-time' })
+    const refused = send(connecting.model, ThreadViewMessage.ConnectedMachine({ name: 'box', error: 'the code was already used' })).model
+    assert.deepStrictEqual(refused.connecting, { name: 'box', failed: true, error: 'the code was already used' })
+    assert.strictEqual(refused.start.host, '', 'nothing is picked until it pairs')
+    // Reopening shows the refusal under the fields, with the draft; the chip is plain again.
+    const reopened = send(refused, ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
+    assert.strictEqual(reopened.adding?.flow, 'machine')
+    assert.strictEqual(reopened.connecting?.error, 'the code was already used')
+    assert.isTrue(reopened.connecting?.failed)
+  })
+
+  it('a paired computer is picked and keeps the folder it can open; one it cannot open offers Choose folder', () => {
+    const inFolder = send(threadViewInitial('', ''), ThreadViewMessage.ChoseFolder({ project: '/srv/app' })).model
+    const connecting = send(inFolder, ThreadViewMessage.ConnectMachine({ name: 'box', url: 'http://box:7340', code: '', draft })).model
+    const paired = send(connecting, ThreadViewMessage.ConnectedMachine({ name: 'box', error: '' }))
+    assert.isNull(paired.model.connecting)
+    assert.deepStrictEqual(paired.model.machineDraft, { address: '', code: '', name: '' })
+    assert.deepStrictEqual({ host: paired.model.start.host, project: paired.model.project }, { host: 'box', project: '/srv/app' })
+    assert.deepStrictEqual(argsOf(paired.commands[0]), { host: 'box', project: '/srv/app' }, 'the folder is checked on that computer')
+    const kept = send(paired.model, ThreadViewMessage.CheckedFolder({ host: 'box', project: '/srv/app', reachable: true })).model
+    assert.deepStrictEqual({ project: kept.project, folderMissing: kept.folderMissing }, { project: '/srv/app', folderMissing: '' })
+    const missing = send(paired.model, ThreadViewMessage.CheckedFolder({ host: 'box', project: '/srv/app', reachable: false })).model
+    assert.deepStrictEqual({ project: missing.project, folderMissing: missing.folderMissing }, { project: '', folderMissing: '/srv/app' })
+    assert.strictEqual(send(missing, ThreadViewMessage.ChoseFolder({ project: '/home/me/app' })).model.folderMissing, '')
+  })
+
+  it('Back returns to the Runs on menu with the draft kept', () => {
+    const page = send(threadViewInitial('', ''), ThreadViewMessage.OpenedAdd({ flow: 'machine', source: '', parent: '' })).model
+    const back = send(page, ThreadViewMessage.ClosedAdd({ result: '', machineDraft: draft, back: true })).model
+    assert.isNull(back.adding)
+    assert.deepStrictEqual(back.machineDraft, draft)
+    assert.isTrue(back.reopenHost)
+    assert.strictEqual(back.hostMenuOpened, page.hostMenuOpened + 1)
+  })
+})
+
+describe('timeline scroll range', () => {
+  it('counts the messages above the drawn window, and reserves nothing for a thread that fits its first page', () => {
+    const short = { ...threadViewInitial('t1', 'Short'), messages: [message(1), message(2)], shown: timelinePage, earlier: null }
+    const opened = Recording.timeline(short)
+    assert.strictEqual(opened.above, 0, 'nothing sits above a thread its first page holds')
+    assert.strictEqual(opened.drawn, 2)
+
+    // A thread opened on its last page: 400 messages of which the newest 80 are loaded and drawn, so 320 wait above.
+    const drawn = Array.from({ length: timelinePage }, (_, index) => message(321 + index))
+    const long = { ...short, messages: drawn, earlier: 321 }
+    const reserved = Recording.timeline(long)
+    assert.strictEqual(reserved.drawn, timelinePage, 'the drawn rows stand for the loaded page')
+    assert.strictEqual(reserved.above, 320, 'the older 320 messages are reserved above the rows')
+
+    // A page that landed but is not drawn yet counts as above, so its landing leaves the estimate where it was: the
+    // rows take the reservation's place, and the range does not move. One more page loaded, the same one page drawn.
+    const loading = { ...long, messages: [...Array.from({ length: timelinePage }, (_, index) => message(241 + index)), ...drawn], earlier: 241 }
+    const landing = Recording.timeline(loading)
+    assert.deepStrictEqual({ above: landing.above, drawn: landing.drawn }, { above: 320, drawn: timelinePage })
+  })
+})
+
+describe('find in thread', () => {
+  /** One page of rows, `count` of them from `from`: what `messages.list` answers with. */
+  const page = (from: number, count: number) => Array.from({ length: count }, (_, index) => message(from + index))
+
+  /** One message with the parts a person or an agent sent. */
+  const wrote = (seq: number, parts: ThreadMessage['parts']): ThreadMessage => ({ ...message(seq), parts })
+
+  const three = {
+    ...threadViewInitial('t1', 'Fix the watcher'),
+    messages: [
+      wrote(1, [{ _tag: 'Text', text: 'The watcher misses a read.' }]),
+      wrote(2, [
+        { _tag: 'Text', text: 'Checking the loop.' },
+        { _tag: 'ToolCall', callId: 'c1', tool: 'fs.read', input: { path: 'watcher.ts' } },
+      ]),
+      wrote(3, [{ _tag: 'Text', text: 'The watcher now retries.' }]),
+    ],
+  }
+
+  it('opens the bar and reads the whole thread: one page before the loaded window at a time, until nothing is left', () => {
+    const long = {
+      ...three,
+      messages: Array.from({ length: timelinePage }, (_, index) => message(41 + index)),
+      earlier: 41,
+    }
+    const opened = send(long, { _tag: 'FindOpened' })
+    assert.isTrue(opened.model.find.open)
+    assert.isTrue(opened.model.find.loading, 'the count is not final while pages are left')
+    assert.deepStrictEqual(
+      opened.commands.map(command => command.name),
+      ['LoadEarlier'],
+    )
+    assert.deepStrictEqual(argsOf(opened.commands[0]), { threadId: 't1', cursor: 41, opened: long.opened })
+
+    const middle = send(opened.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: long.opened, cursor: 41, messages: page(21, 20), next: 21 })
+    assert.deepStrictEqual(
+      middle.commands.map(command => command.name),
+      ['LoadEarlier'],
+      'a page landed and more remain: read on',
+    )
+    const done = send(middle.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: long.opened, cursor: 21, messages: page(1, 20), next: null })
+    assert.deepStrictEqual(
+      done.commands.map(command => command.name),
+      [],
+      'the whole thread is read: no further page',
+    )
+    assert.isFalse(done.model.find.loading)
+  })
+
+  it('searches the whole thread, lands on the newest match, and Enter walks older, Shift+Enter newer, wrapping', () => {
+    const opened = send(three, { _tag: 'FindOpened' })
+    assert.deepStrictEqual(opened.commands, [])
+    const typed = send(opened.model, { _tag: 'FindTyped', value: 'watcher' })
+    assert.deepStrictEqual(
+      typed.model.find.matches.map(match => match.messageId),
+      ['m1', 'm3'],
+    )
+    assert.strictEqual(typed.model.find.index, 1, 'the newest match, where the reader is')
+    // Owner 2026-12-11: the jump only scrolls; a 1.6 s wash over the whole message hid the find marks behind it.
+    assert.deepStrictEqual(argsOf(typed.commands[0]), { root: 'thread-scroll', messageId: 'm3', wash: false })
+    assert.deepStrictEqual(
+      typed.commands.map(command => command.name),
+      ['RevealMessage'],
+    )
+    const older = send(typed.model, { _tag: 'FindStepped', direction: 'older' })
+    assert.strictEqual(older.model.find.index, 0)
+    assert.deepStrictEqual(argsOf(older.commands[0]), { root: 'thread-scroll', messageId: 'm1', wash: false }, 'Enter walks older')
+    const wrapped = send(older.model, { _tag: 'FindStepped', direction: 'older' })
+    assert.strictEqual(wrapped.model.find.index, 1, 'and wraps at the oldest')
+    const newer = send(wrapped.model, { _tag: 'FindStepped', direction: 'newer' })
+    assert.strictEqual(newer.model.find.index, 0, 'Shift+Enter walks newer, wrapping at the newest')
+  })
+
+  it('leaves tool calls and their output out until the bar’s toggle, then opens the call’s row on its match', () => {
+    const typed = send(send(three, { _tag: 'FindOpened' }).model, { _tag: 'FindTyped', value: 'watcher.ts' })
+    assert.deepStrictEqual(typed.model.find.matches, [], 'the call’s input is not searched by default')
+    const toggled = send(typed.model, { _tag: 'FindScoped', kind: 'tools' })
+    assert.deepStrictEqual(toggled.model.find.kinds, ['user', 'agent', 'tools'])
+    assert.deepStrictEqual(
+      toggled.model.find.matches.map(match => `${match.messageId}:${match.callId}`),
+      ['m2:c1'],
+    )
+    assert.deepStrictEqual(
+      toggled.commands.map(command => command.name),
+      ['RevealCall'],
+      'the match’s row opens and is washed',
+    )
+    assert.isTrue(toggled.model.expanded.includes('c1'))
+  })
+
+  it('closes on Escape, keeps the query for the next open, and a new open searches it again', () => {
+    const typed = send(send(three, { _tag: 'FindOpened' }).model, { _tag: 'FindTyped', value: 'watcher' })
+    const closed = send(typed.model, { _tag: 'FindClosed' })
+    assert.isFalse(closed.model.find.open)
+    assert.strictEqual(closed.model.find.query, 'watcher', 'the bar keeps its text, as a browser’s find does')
+    const reopened = send(closed.model, { _tag: 'FindOpened' })
+    assert.isTrue(reopened.model.find.open)
+    assert.strictEqual(reopened.model.find.opens, typed.model.find.opens + 1, 'the field focuses again')
+    assert.strictEqual(reopened.model.find.index, 1, 'and lands on the newest match again')
+  })
+
+  it('keeps its match while an older page lands, and finds a message that page brought in', () => {
+    const long = {
+      ...three,
+      messages: [wrote(41, [{ _tag: 'Text', text: 'The watcher was added here.' }])],
+      earlier: 41,
+    }
+    const opened = send(long, { _tag: 'FindOpened' })
+    const typed = send(opened.model, { _tag: 'FindTyped', value: 'watcher' })
+    assert.strictEqual(typed.model.find.matches.length, 1, 'only the loaded message holds it yet')
+    const page = [wrote(1, [{ _tag: 'Text', text: 'A watcher, from the start.' }])]
+    const landed = send(typed.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: long.opened, cursor: 41, messages: page, next: null })
+    assert.deepStrictEqual(
+      landed.model.find.matches.map(match => match.messageId),
+      ['m1', 'm41'],
+    )
+    assert.strictEqual(landed.model.find.matches[landed.model.find.index]?.messageId, 'm41', 'the bar stays on its match')
+  })
+})
+
+// Owner 2026-12-11: the gallery's strip showed broken pictures: a sent picture's address carries a read handle that
+// expires after five minutes, and the page kept the address for as long as the thread was open.
+describe('a picture whose address broke', () => {
+  const uri = 'artifact:sha256:ab'
+  const expired = 'http://127.0.0.1:7340/artifacts/sha256%3Aab?token=1000.sig'
+  const withPicture = { ...threadViewInitial('t1', 'Fix login'), thumbs: { [uri]: expired }, full: { [uri]: expired } }
+
+  it('forgets the address it is drawn from and asks for a fresh read, once', () => {
+    const broke = send(withPicture, ThreadViewMessage.BrokeImage({ uri, src: expired }))
+    assert.strictEqual(broke.model.thumbs[uri], '')
+    assert.isUndefined(broke.model.full[uri])
+    assert.deepStrictEqual(argsOf(broke.commands[0]), { uri, src: expired, threadId: 't1' })
+    // The same broken address reported again (the strip and the bubble both drew it) issues nothing more.
+    assert.lengthOf(send(broke.model, ThreadViewMessage.BrokeImage({ uri, src: expired })).commands, 0)
+  })
+
+  it('ignores the error of an address it no longer draws', () => {
+    const fresh = { ...withPicture, thumbs: { [uri]: 'http://127.0.0.1:7340/artifacts/sha256%3Aab?token=9999999999999.sig' } }
+    assert.lengthOf(send({ ...fresh, full: {} }, ThreadViewMessage.BrokeImage({ uri, src: expired })).commands, 0)
+  })
+})

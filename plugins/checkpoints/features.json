@@ -47,8 +47,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/checkpoints-02-rows-desktop.png",
-          "phone": "apps/web/artifacts/checkpoints-02-rows-phone.png"
+          "desktop": "plugins/checkpoints/artifacts/checkpoints-02-rows-desktop.png",
+          "phone": "plugins/checkpoints/artifacts/checkpoints-02-rows-phone.png"
         }
       ]
     },
@@ -81,11 +81,11 @@
           "file": "plugins/checkpoints/test/checkpoints-ui.effect.test.ts",
           "test": "scene: Diff lists the files it would restore and the messages after it"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/checkpoints-diff.txt" },
+        { "kind": "cli", "recording": "plugins/checkpoints/artifacts/checkpoints-diff.txt" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/checkpoints-03-diff-desktop.png",
-          "phone": "apps/web/artifacts/checkpoints-03-diff-phone.png"
+          "desktop": "plugins/checkpoints/artifacts/checkpoints-03-diff-desktop.png",
+          "phone": "plugins/checkpoints/artifacts/checkpoints-03-diff-phone.png"
         }
       ]
     },
@@ -125,8 +125,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/checkpoints-04-confirm-desktop.png",
-          "phone": "apps/web/artifacts/checkpoints-04-confirm-phone.png"
+          "desktop": "plugins/checkpoints/artifacts/checkpoints-04-confirm-desktop.png",
+          "phone": "plugins/checkpoints/artifacts/checkpoints-04-confirm-phone.png"
         }
       ]
     },

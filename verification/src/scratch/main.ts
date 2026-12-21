@@ -49,6 +49,7 @@ const upOptions = Effect.fn('scratch up options')(function* (parsed: Parsed) {
     owner: yield* positiveOf(parsed, '--owner'),
     leaseMs: leaseMinutes === undefined ? undefined : leaseMinutes * 60_000,
     project: parsed.flags.get('--project'),
+    host: parsed.flags.get('--host'),
   }
 })
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { exposureOf } from '@notrecode/runtime/exposure'
+import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { operations } from '@notrecode/team/contracts'
 
 /**

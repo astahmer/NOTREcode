@@ -145,7 +145,7 @@ export type Outcome = typeof Outcome.Type
 export const KindState = Schema.Literals(['ok', 'unavailable', 'failed'])
 export type KindState = typeof KindState.Type
 
-export const leftoverKinds = ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run'] as const
+export const leftoverKinds = ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run', 'pull-request-ref'] as const
 
 /** The declared kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
 export const releasedByOwnerKinds = ['bookmark', 'remote-branch', 'trigger', 'notification'] as const
@@ -402,6 +402,15 @@ export const KindReport = Schema.Struct({
 })
 export type KindReport = typeof KindReport.Type
 
+/** A remote whose branches, as this machine last fetched them, are past the budget: the lines nobody cleaned. */
+export const OverBudget = Schema.Struct({
+  gitDir: Schema.String,
+  remote: Schema.String,
+  branches: Schema.Int,
+  budget: Schema.Int,
+})
+export type OverBudget = typeof OverBudget.Type
+
 export const leftoversList = defineOperation({
   id: 'leftovers.list',
   kind: 'query',
@@ -424,7 +433,14 @@ export const leftoversList = defineOperation({
       description: 'Scan now instead of answering the last scan while it is fresh (`leftovers.autoScan`). The panel’s Rescan sends it.',
     }),
   }),
-  output: Schema.Struct({ items: Schema.Array(Leftover), kinds: Schema.Array(KindReport), asOf: Schema.Int, cached: Schema.Boolean }),
+  output: Schema.Struct({
+    items: Schema.Array(Leftover),
+    kinds: Schema.Array(KindReport),
+    /** The remotes the ledger names a branch on whose last-fetched branch count is past `branchBudget`. */
+    overBudget: Schema.Array(OverBudget),
+    asOf: Schema.Int,
+    cached: Schema.Boolean,
+  }),
 })
 
 export const leftoversRemove = defineOperation({

@@ -115,13 +115,8 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/members/test/spaces.test.ts",
-          "test": "(a) and (b): a project viewer reads a page, but appending to it or updating its draft is refused"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/spaces.test.ts",
-          "test": "(e) a scope that cannot be resolved is refused, and nothing is written"
+          "file": "plugins/spaces/test/spaces.test.ts",
+          "test": "creates a space and a nested page, then reads the page by path"
         }
       ]
     },

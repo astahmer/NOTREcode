@@ -20,6 +20,7 @@ export const pluginWebApi = {
   '@notrecode/web-plugin/dialog-chrome': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/web-plugin/dialog-chrome']),
   '@notrecode/web-plugin/errors': () => import('@notrecode/web-plugin/errors'),
   '@notrecode/web-plugin/highlight': () => import('@notrecode/web-plugin/highlight'),
+  '@notrecode/web-plugin/highlight-tones': () => import('@notrecode/web-plugin/highlight-tones'),
   '@notrecode/web-plugin/icons': () => import('@notrecode/web-plugin/icons'),
   '@notrecode/web-plugin/page-sources': () => import('./lent-members.gen.ts').then(module => module.lentMembers['@notrecode/web-plugin/page-sources']),
   '@notrecode/web-plugin/panel': () => import('@notrecode/web-plugin/panel'),
