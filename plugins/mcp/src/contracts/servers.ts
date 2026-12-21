@@ -1,11 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
-import { toolsExposed, toolsList } from '@notrecode/runtime-contracts/exposure'
-import { eventsPublish, eventsRecent, eventsWatch } from './events.ts'
-import { toolsSearch } from './search.ts'
-import { toolsCall, toolsDescribe, toolsIds, toolsSurface } from './tools.ts'
 
-/** MCP server management and standing approvals: admin contracts, plus the plugin's full operation list. */
+/** MCP server management and standing approvals: the admin contracts. */
 
 /** A header value or environment variable: literal text, or `secret:ALIAS` resolved on the server when connecting. */
 const ConfigValue = Schema.String
@@ -318,29 +314,3 @@ export const mcpApprovalsRevoke = defineOperation({
   output: Schema.Struct({ id: Schema.String, revoked: Schema.Boolean }),
   error: McpStorageFailure,
 })
-
-export const operations = [
-  toolsExposed,
-  toolsList,
-  toolsIds,
-  toolsSearch,
-  toolsDescribe,
-  toolsCall,
-  toolsSurface,
-  mcpServersAdd,
-  mcpServersList,
-  mcpServersRemove,
-  mcpServersDisable,
-  mcpServersEnable,
-  mcpServersRefresh,
-  mcpServersConfig,
-  mcpServersLogin,
-  mcpServersLoginComplete,
-  mcpServersLogout,
-  mcpApprovalsGrant,
-  mcpApprovalsList,
-  mcpApprovalsRevoke,
-  eventsWatch,
-  eventsRecent,
-  eventsPublish,
-] as const
