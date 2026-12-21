@@ -313,6 +313,12 @@ export const RelayAsk = Schema.Struct({
   status: Schema.Literals(['pending', 'allowed', 'refused', 'expired', 'gone']),
   createdAt: Schema.Number,
   expiresAt: Schema.Number,
+  /**
+   * M71 (D168): the phone asking is already a live relay device of this installation, let in to other threads as this
+   * invitation guest until `expiresAt`. Approving it adds the thread to that device (`devices.askDecide { addTo }`)
+   * rather than making a new one. Absent for a phone asking for the first time.
+   */
+  device: Schema.optionalKey(Schema.Struct({ id: Schema.String, guest: Schema.String, expiresAt: Schema.NullOr(Schema.Number) })),
 })
 export type RelayAsk = typeof RelayAsk.Type
 
@@ -352,14 +358,23 @@ export const devicesAsks = defineOperation({
 /**
  * M58: the decision on one waiting phone request, for the invites plugin once it checked the caller may manage the
  * thread. Approve binds the phone to the invitation guest the invites plugin just admitted, under the guest ceiling and
- * ending with that invitation (D122); deny turns it down. `ask` is null when the request no longer waits.
+ * ending with that invitation (D122); deny turns it down. `ask` is null when the request no longer waits. M71 (D168):
+ * with `addTo` (the request's `device.id`), the phone is that device already, speaking for `guest`, and the invitation's
+ * thread is added to it; `ask` is null too when it is no longer that live device.
  */
 export const devicesAskDecide = defineOperation({
   id: 'devices.askDecide',
   kind: 'mutation',
   description: 'Internal: approves a waiting relay phone request as an invitation guest, or denies it. Returns the request as it ends.',
   input: Schema.Union([
-    Schema.TaggedStruct('Approve', { id: Schema.String, guest: Schema.String, invite: Schema.String, label: Schema.String, expiresBy: Schema.Number }),
+    Schema.TaggedStruct('Approve', {
+      id: Schema.String,
+      guest: Schema.String,
+      invite: Schema.String,
+      label: Schema.String,
+      expiresBy: Schema.Number,
+      addTo: Schema.optionalKey(Schema.String),
+    }),
     Schema.TaggedStruct('Deny', { id: Schema.String }),
   ]),
   output: Schema.Struct({ ask: Schema.NullOr(RelayAsk), device: Schema.NullOr(Device) }),

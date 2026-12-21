@@ -111,7 +111,8 @@ export class AskForThread extends Command.Service<AskForThread>()('relay/AskForT
         role: args.role,
         name: args.name,
         // M63 (D153): a phone already let in to this installation asks with the key it holds, so the installation counts
-        // it as the device it is and answers "already let in" instead of raising a second request for a fresh key.
+        // it as the device it is: "already let in" for a thread it reaches, and (M71, D168) a request to add one it does
+        // not, approved onto the same device. The credentials it then keeps replace these, with the same device id.
         device: Pairing.keptKey(args.link.installation),
         onCode: code => Effect.sync(() => Queue.offerUnsafe(queue, AskMessage.Shown({ code }))),
       }).pipe(
@@ -283,7 +284,11 @@ export const AskNoDeps = AskDef.make({
       .class(classes(phoneTargets, styles.page))
       .children(
         h.h1.class(styles.title).children('Ask to join this thread'),
-        h.p.class(styles.lead).children('The person who shares this thread decides. Once they approve, this phone opens only this thread, for seven days.'),
+        h.p
+          .class(styles.lead)
+          .children(
+            'The person who shares this thread decides. Once they approve, this phone opens this thread for seven days at most, beside any thread it already opens here.',
+          ),
         model.phase === 'waiting'
           ? h.section
               .class(styles.section)

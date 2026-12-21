@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AccessEndedMessage, AccessEndedNoDeps, ReloadPage } from '../src/web/access-ended.ts'
+import { AccessEndedMessage, AccessEndedNoDeps, OpenOtherThreads, ReloadPage } from '../src/web/access-ended.ts'
 
 /**
  * A phone the installation no longer lets in (revoked, its invitation revoked or expired, or its own lifetime over) used
@@ -40,6 +40,28 @@ describe('the page a refused relay device shows', () => {
       s.click(Locator.attr('data-access-action', 'reload'))
       s.expectExact(ReloadPage.make({}))
       s.resolve(ReloadPage, AccessEndedMessage.Reloading())
+    }),
+  )
+
+  it.effect('a phone that lost one thread reads that this thread ended, and opens the threads it still reaches', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccessEndedNoDeps, { thread: 'th-1', lost: true, reaches: 'th-2' })
+      s.expect(HtmlLocator.role('heading', { name: 'Your access to this thread ended' })).toExist()
+      s.expect(Locator.text('The other threads this phone opens here stay open.')).toExist()
+      s.expect(Locator.text('pair this phone again')).toBeAbsent()
+      s.expect(Locator.attr('id', 'access-ended')).toHaveAttribute('data-access', 'lost')
+      s.click(Locator.attr('data-access-action', 'threads'))
+      s.expectExact(OpenOtherThreads.make({ thread: 'th-2' }))
+      s.resolve(OpenOtherThreads, AccessEndedMessage.Leaving())
+    }),
+  )
+
+  it.effect('a phone that lost the only thread it reached is told to ask for a new invitation, with no way on', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccessEndedNoDeps, { thread: 'th-1', lost: true })
+      s.expect(HtmlLocator.role('heading', { name: 'Your access to this thread ended' })).toExist()
+      s.expect(Locator.text('This phone opens no other thread here; ask the person who shared it for a new invitation.')).toExist()
+      s.expect(Locator.attr('data-access-action', 'threads')).toBeAbsent()
     }),
   )
 })

@@ -12,10 +12,11 @@ import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
+import { participantsResolve, participantsSetFor } from '@notrecode/participants/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { webAuthPlugin } from '@notrecode/web-auth'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Schedule, Scope, Stream } from 'effect'
@@ -24,7 +25,7 @@ import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { askForThread, type DeviceCredentials, RelaySocket } from '../src/client.ts'
-import { devicesAsks, devicesList, relayServe, relayStatus } from '../src/contracts.ts'
+import { devicesAsks, devicesList, devicesRevoke, relayServe, relayStatus } from '../src/contracts.ts'
 import { ThreadLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
@@ -726,5 +727,211 @@ describe('asking for a thread through the relay, the budget and who hears (M68)'
         }),
       ),
     30_000,
+  )
+})
+
+/**
+ * M71 (D153 as amended 2026-12-21, D168, D169): a phone already let in to one thread asks for another from that thread's
+ * link. It is the same relay device asking, so the request goes to that thread's managers like any phone's, and Approve
+ * adds the thread to that device rather than replacing it; each thread stays its own invitation, removed on its own.
+ */
+describe('one phone reaching several threads (M71)', () => {
+  /** Opens `thread` to requests and lets the phone with `device` in for `role`, the way a manager does from the inbox. */
+  const letIn = (
+    kernel: Installation['kernel'],
+    options: { readonly thread: string; readonly role: 'viewer' | 'commenter'; readonly name: string; readonly device: KeyIdentity },
+  ) =>
+    Effect.gen(function* () {
+      const opened = yield* kernel.invoke(invitesAskLink, { thread: options.thread }).pipe(asRoot)
+      const phone = yield* ask({
+        link: Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')),
+        role: options.role,
+        name: options.name,
+        device: options.device,
+      })
+      const [waiting] = yield* waitingIn(kernel, options.thread, 1)
+      const [row] = yield* needsAction(kernel, waiting?.id ?? '')
+      assert.isDefined(row, 'the request reaches the thread’s manager like any phone’s')
+      yield* kernel.invoke(inboxAct, { id: row?.id ?? '', eventId: row?.notification?.eventId ?? '', action: 'approve', confirm: true }).pipe(asRoot)
+      return yield* Fiber.join(phone.fiber)
+    })
+
+  const linkOf = (kernel: Installation['kernel'], thread: string) =>
+    Effect.map(kernel.invoke(invitesAskLink, { thread }).pipe(asRoot), opened => Option.getOrThrow(ThreadLinks.parse(opened.link ?? '')))
+
+  const reaches = (credentials: DeviceCredentials, thread: string) =>
+    Effect.gen(function* () {
+      const client = yield* clientOf(credentials)
+      return yield* client.invoke(threadsGet, { thread }).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      )
+    })
+
+  const inviteOn = (kernel: Installation['kernel'], thread: string) =>
+    Effect.map(kernel.invoke(invitesList, { thread }).pipe(asRoot), listed => listed.invites.filter(each => each.revokedAt === null))
+
+  it.live(
+    'Approve adds the second thread to the same device; the phone lists exactly its two threads, and asking again for either says already',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, other } = yield* installation()
+          const third = yield* kernel.invoke(threadsCreate, { title: 'Hiring' }).pipe(asRoot)
+          const device = yield* (yield* KeyIdentities).generate
+          const first = yield* letIn(kernel, { thread: thread.id, role: 'viewer', name: 'Lou', device })
+          const participant = (yield* clientOf(first)).participant.id
+
+          const second = yield* letIn(kernel, { thread: other.id, role: 'commenter', name: 'Lou', device })
+          assert.strictEqual(second.deviceId, first.deviceId, 'the same relay device, not a new one replacing it')
+          assert.strictEqual(second.thread, other.id, 'the app opens on the thread just let in')
+          const client = yield* clientOf(second)
+          assert.strictEqual(client.participant.id, participant, 'the same guest speaks on both threads')
+          assert.isTrue(yield* reaches(second, thread.id), 'the first thread stays as it was')
+          assert.isTrue(yield* reaches(second, other.id))
+          assert.isFalse(yield* reaches(second, third.id), 'a thread nobody let it in to stays out of reach')
+          const listed = yield* client.invoke(threadsList, {})
+          assert.sameMembers(
+            listed.threads.map(each => each.id),
+            [thread.id, other.id],
+            'its thread list is the two it reaches',
+          )
+          const live = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.filter(each => each.did === device.did)
+          assert.lengthOf(live, 1)
+
+          // Each thread is its own invitation, capped at seven days and never outliving the phone.
+          const [onSecond] = yield* inviteOn(kernel, other.id)
+          assert.strictEqual(onSecond?.role, 'commenter')
+          assert.isAtMost((onSecond?.expiresAt ?? Number.POSITIVE_INFINITY) - Date.now(), 7 * 86_400_000)
+          assert.isAtMost(onSecond?.expiresAt ?? Number.POSITIVE_INFINITY, live[0]?.expiresAt ?? 0)
+          assert.deepStrictEqual(
+            onSecond?.joined.map(each => each.participant),
+            [participant],
+            'Share for the second thread lists the phone as joined',
+          )
+
+          // Asking again for a thread it reaches raises nothing.
+          const raised = (yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length
+          for (const reached of [thread.id, other.id]) {
+            const again = yield* ask({ link: yield* linkOf(kernel, reached), role: 'viewer', name: 'Lou', device })
+            assert.strictEqual(yield* refusalOf(again.fiber), askRefusals.already)
+          }
+          assert.strictEqual((yield* kernel.invoke(inboxList, { view: 'all' }).pipe(asRoot)).items.length, raised, 'nothing more is raised')
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'the phone reads the names of people on its threads and no one else’s',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, other } = yield* installation()
+          const third = yield* kernel.invoke(threadsCreate, { title: 'Hiring' }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: other.id, with: 'dan', rights: ['read'] }).pipe(asRoot)
+          yield* kernel.invoke(threadsShare, { thread: third.id, with: 'eve', rights: ['read'] }).pipe(asRoot)
+          yield* kernel.invoke(participantsSetFor, { participant: 'dan', name: 'Dan Visible' }).pipe(asRoot)
+          yield* kernel.invoke(participantsSetFor, { participant: 'eve', name: 'Eve Hidden' }).pipe(asRoot)
+          const device = yield* (yield* KeyIdentities).generate
+          yield* letIn(kernel, { thread: thread.id, role: 'viewer', name: 'Lou', device })
+          const second = yield* letIn(kernel, { thread: other.id, role: 'viewer', name: 'Lou', device })
+          const client = yield* clientOf(second)
+          const names = (yield* client.invoke(participantsResolve, { ids: ['dan', 'eve'] })).profiles.map(profile => profile.name)
+          assert.include(names, 'Dan Visible', 'someone on a thread it reaches')
+          assert.notInclude(names, 'Eve Hidden', 'someone only on a thread it does not reach')
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'Deny leaves the phone as it was, and its requests spend only the asked thread’s budget',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, other } = yield* installation()
+          const device = yield* (yield* KeyIdentities).generate
+          const first = yield* letIn(kernel, { thread: thread.id, role: 'viewer', name: 'Lou', device })
+          const firstLink = (yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink
+          const link = yield* linkOf(kernel, other.id)
+          // Ten requests from the phone turned down on the second thread: that opening's whole budget (D163).
+          yield* Effect.forEach(
+            Array.from({ length: 10 }, (_, index) => index),
+            () =>
+              Effect.gen(function* () {
+                const phone = yield* ask({ link, role: 'viewer', name: 'Lou', device })
+                yield* waitingIn(kernel, other.id, 1)
+                yield* kernel.invoke(invitesDeny, { code: phone.code }).pipe(asRoot)
+                assert.strictEqual(yield* refusalOf(phone.fiber), askRefusals.denied)
+              }),
+            { discard: true },
+          )
+          assert.isTrue(yield* reaches(first, thread.id), 'its first thread stays')
+          assert.isFalse(yield* reaches(first, other.id), 'nothing was added')
+          assert.lengthOf(yield* inviteOn(kernel, other.id), 0, 'no invitation was left behind')
+          const eleventh = yield* ask({ link, role: 'viewer', name: 'Lou', device })
+          assert.strictEqual(yield* refusalOf(eleventh.fiber), askRefusals.busy, 'the second thread’s opening is spent')
+          assert.isUndefined((yield* kernel.invoke(invitesList, { thread: other.id }).pipe(asRoot)).askLink)
+          assert.strictEqual(
+            (yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).askLink,
+            firstLink,
+            'the first thread’s link spent nothing and stays open',
+          )
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
+    'revoking one thread’s invitation cuts that thread only, in either order, and the last one ends the phone',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, other } = yield* installation()
+          const device = yield* (yield* KeyIdentities).generate
+          yield* letIn(kernel, { thread: thread.id, role: 'viewer', name: 'Lou', device })
+          const both = yield* letIn(kernel, { thread: other.id, role: 'viewer', name: 'Lou', device })
+          const [onSecond] = yield* inviteOn(kernel, other.id)
+          yield* kernel.invoke(invitesRevoke, { id: onSecond?.id ?? '', confirm: true }).pipe(asRoot)
+          assert.isTrue(yield* reaches(both, thread.id), 'the first thread stays')
+          assert.isFalse(yield* reaches(both, other.id), 'the revoked one is cut')
+
+          // It may ask for that thread again, and is the same device once let back in.
+          const back = yield* letIn(kernel, { thread: other.id, role: 'viewer', name: 'Lou', device })
+          assert.strictEqual(back.deviceId, both.deviceId)
+          assert.isTrue(yield* reaches(back, other.id))
+
+          // Revoking the first thread's invitation leaves the phone on the second.
+          const [onFirst] = yield* inviteOn(kernel, thread.id)
+          yield* kernel.invoke(invitesRevoke, { id: onFirst?.id ?? '', confirm: true }).pipe(asRoot)
+          assert.isFalse(yield* reaches(back, thread.id), 'the first thread is cut')
+          assert.isTrue(yield* reaches(back, other.id), 'the second stays')
+          const firstRow = (yield* kernel.invoke(invitesList, { thread: thread.id }).pipe(asRoot)).invites.find(each => each.id === onFirst?.id)
+          assert.lengthOf(firstRow?.joined ?? [], 0, 'Share no longer lists the phone on the thread it lost')
+
+          // The last thread going ends the phone: nothing is left for it to reach.
+          const [last] = yield* inviteOn(kernel, other.id)
+          yield* kernel.invoke(invitesRevoke, { id: last?.id ?? '', confirm: true }).pipe(asRoot)
+          assert.strictEqual((yield* Effect.flip(clientOf(back)))._tag, 'Unauthenticated')
+        }),
+      ),
+    90_000,
+  )
+
+  it.live(
+    'revoking the device cuts every thread it reached',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, thread, other } = yield* installation()
+          const device = yield* (yield* KeyIdentities).generate
+          yield* letIn(kernel, { thread: thread.id, role: 'viewer', name: 'Lou', device })
+          const both = yield* letIn(kernel, { thread: other.id, role: 'viewer', name: 'Lou', device })
+          yield* kernel.invoke(devicesRevoke, { id: both.deviceId, confirm: true }).pipe(asRoot)
+          assert.strictEqual((yield* Effect.flip(clientOf(both)))._tag, 'Unauthenticated')
+        }),
+      ),
+    60_000,
   )
 })

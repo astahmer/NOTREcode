@@ -236,6 +236,8 @@ const RelayAsks = Schema.Struct({
       status: Schema.String,
       createdAt: Schema.Number,
       expiresAt: Schema.Number,
+      /** M71 (D168): the phone is already this live relay device, speaking for `guest`; its approval adds the thread to it. */
+      device: Schema.optionalKey(Schema.Struct({ id: Schema.String, guest: Schema.String, expiresAt: Schema.NullOr(Schema.Number) })),
     }),
   ),
 })
@@ -263,6 +265,8 @@ const askDeviceOf = (ask: RelayAsk) => `Phone · relay · asks to ${ask.role ===
  * joins as ends with it, so Share lists it exactly as long as it can reach the thread.
  */
 const askGuestDays = 7
+/** Who an invitation's grant names (M71, D168): the existing guest it let in, else its own guests' pattern. */
+const grantedOf = (row: { readonly id: string; readonly guest: string | null }) => row.guest ?? patternOf(row.id)
 const isUnknownOperation = (error: unknown) =>
   Option.match(decodeResolution(error), { onNone: () => false, onSome: value => value.kind === 'UnknownOperation' })
 
@@ -643,12 +647,25 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         return storage(messageOf(error))
       }
 
-      /** Grants the invitation's guest pattern; nothing else has been minted yet. */
-      const grant = (input: { readonly thread: string; readonly pattern: string; readonly rights: ReadonlyArray<InviteRight> }) =>
+      /**
+       * Grants the invitation's guest pattern; nothing else has been minted yet. With `until` (M71: an existing guest let
+       * into one more thread), the grant itself ends then, so that thread's seven days hold without a sweep.
+       */
+      const grant = (input: {
+        readonly thread: string
+        readonly pattern: string
+        readonly rights: ReadonlyArray<InviteRight>
+        readonly until?: number | undefined
+      }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* kernel
-            .invokeEncoded('threads.share', { thread: input.thread, with: input.pattern, rights: input.rights })
+            .invokeEncoded('threads.share', {
+              thread: input.thread,
+              with: input.pattern,
+              rights: input.rights,
+              ...(input.until === undefined ? {} : { until: input.until }),
+            })
             .pipe(Effect.catch(error => Effect.fail(shareFailure(error, input.thread))))
         })
 
@@ -696,7 +713,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /** Removes what a half-made invitation minted, and says what could not be removed; the caller still fails. */
-      const cleanup = (input: { readonly prefix: string; readonly thread: string }) =>
+      const cleanup = (input: { readonly prefix: string; readonly thread: string; readonly with?: string | undefined }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const problems = yield* Effect.all(
@@ -705,7 +722,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
                 Effect.as(undefined),
                 Effect.catch(error => Effect.succeed(`web.guestRevoke: ${messageOf(error)}`)),
               ),
-              kernel.invokeEncoded('threads.unshare', { thread: input.thread, with: `${input.prefix}:*` }).pipe(
+              kernel.invokeEncoded('threads.unshare', { thread: input.thread, with: input.with ?? `${input.prefix}:*` }).pipe(
                 Effect.as(undefined),
                 Effect.catch(error => Effect.succeed(`threads.unshare: ${messageOf(error)}`)),
               ),
@@ -717,9 +734,14 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /** A failure after the grant exists: remove it and the link, then fail with the original reason (or the cleanup). */
-      const cleanupThenFail = (input: { readonly prefix: string; readonly thread: string; readonly cause: InviteFailure }) =>
+      const cleanupThenFail = (input: {
+        readonly prefix: string
+        readonly thread: string
+        readonly cause: InviteFailure
+        readonly with?: string | undefined
+      }) =>
         Effect.gen(function* () {
-          const problems = yield* cleanup({ prefix: input.prefix, thread: input.thread })
+          const problems = yield* cleanup({ prefix: input.prefix, thread: input.thread, with: input.with })
           if (problems.length === 0) return yield* input.cause
           return yield* storage(`${input.cause.message}; the cleanup did not finish: ${problems.join('; ')}`)
         })
@@ -971,7 +993,14 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
        * already waits, so nothing is minted: the grant and the named Share row of a one-person invitation, whose one guest
        * (`guest:<id>:1`) the approved request signs in as. Remove or Revoke in Share then ends that session as for any guest.
        */
-      const admit = (input: typeof invitesAdmit.input.Type) =>
+      const admit = (input: typeof invitesAdmit.input.Type) => admitAs(input)
+
+      /**
+       * `admit`, or with `existing` (M71, D168) for a phone already let in to another thread as that invitation guest: the
+       * new invitation grants this thread to that guest itself, ending at its `expiresAt` (never past the phone's own end,
+       * D169), and keeps the name the guest already has. Revoking it unshares that guest from this thread alone.
+       */
+      const admitAs = (input: typeof invitesAdmit.input.Type, existing?: { readonly guest: string }) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           const at = yield* now
@@ -982,9 +1011,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const thread = input.thread
           const rights = rightsOf(input.role)
           const name = input.name?.trim() === '' ? undefined : input.name?.trim()
+          const granted = existing?.guest ?? patternOf(id)
           minting.set(id, 'person')
-          yield* grant({ thread, pattern: patternOf(id), rights }).pipe(Effect.ensuring(Effect.sync(() => minting.delete(id))))
-          if (name !== undefined)
+          yield* grant({ thread, pattern: granted, rights, until: existing === undefined ? undefined : input.expiresAt }).pipe(
+            Effect.ensuring(Effect.sync(() => minting.delete(id))),
+          )
+          if (name !== undefined && existing === undefined)
             yield* Effect.gen(function* () {
               const kernel = yield* Kernel
               // Best effort like create: without participants the person shows as a guest, which is no reason to refuse.
@@ -1006,13 +1038,14 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
                 expiresAt: input.expiresAt,
                 maxUses: 1,
                 link: null,
+                guest: existing?.guest,
               },
               { invite: id, thread, kind: 'created', participant: invocation.participant.id, reason: null, at },
               settings.auditEvents,
             )
-            .pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })))
+            .pipe(Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error, with: granted })))
 
-          return { invite: id, participant: guestOf(id), thread }
+          return { invite: id, participant: existing?.guest ?? guestOf(id), thread }
         })
 
       /**
@@ -1128,7 +1161,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         return failure(
           'storage',
           `invitation ${row.id} was not revoked: its guest grant could not be removed (${messageOf(error)})`,
-          `Retry; nothing else changed. If it keeps failing, remove the grant with \`notre threads unshare ${row.thread} --with ${patternOf(row.id)}\`.`,
+          `Retry; nothing else changed. If it keeps failing, remove the grant with \`notre threads unshare ${row.thread} --with ${grantedOf(row)}\`.`,
         )
       }
 
@@ -1157,7 +1190,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const kernel = yield* Kernel
           // 1. Access first: once the grant is gone, a guest loses the thread even if ending its sessions fails.
           yield* kernel
-            .invokeEncoded('threads.unshare', { thread: row.thread, with: patternOf(row.id) })
+            .invokeEncoded('threads.unshare', { thread: row.thread, with: grantedOf(row) })
             .pipe(Effect.catch(error => Effect.fail(unshareFailure(error, row))))
           // 2. Then the browser sessions and the unused links.
           yield* kernel.invokeEncoded('web.guestRevoke', { prefix }).pipe(Effect.catch(error => Effect.fail(guestRevokeFailure(error, row))))
@@ -1477,8 +1510,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             yield* answered(ask, 'denied', at)
             return { invite: '', thread: ask.thread, matchCode: ask.code, decision: input.decision }
           }
-          const expiresAt = at + askGuestDays * 86_400_000
-          const admitted = yield* admit({ thread: ask.thread, role: ask.role, name: ask.name, expiresAt })
+          // M71 (D168, D169): a phone already let in elsewhere gets this thread added for seven days at most, and never
+          // past the end of the phone itself, which a later approval does not extend.
+          const device = ask.device
+          const cap = at + askGuestDays * 86_400_000
+          const expiresAt = device === undefined || device.expiresAt === null ? cap : Math.min(cap, device.expiresAt)
+          const admitted = yield* admitAs(
+            { thread: ask.thread, role: ask.role, name: ask.name, expiresAt },
+            device === undefined ? undefined : { guest: device.guest },
+          )
           const bound = yield* kernel
             .invokeEncoded('devices.askDecide', {
               _tag: 'Approve',
@@ -1487,6 +1527,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               invite: admitted.invite,
               label: ask.name,
               expiresBy: expiresAt,
+              ...(device === undefined ? {} : { addTo: device.id }),
             })
             .pipe(
               Effect.map(output => Option.exists(decodeAskDecided(output), each => each.ask !== null)),

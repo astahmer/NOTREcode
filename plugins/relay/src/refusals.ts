@@ -25,7 +25,8 @@ export const askRefusals = {
   stopped: 'the connection to the installation ended before anyone answered; ask again once it is back',
   /**
    * M63 (D153): this phone's key is already one of the installation's relay devices, so it is that device asking, not a
-   * new phone: it has its access already, and a second request would replace the device it is.
+   * new phone. M71 (D168): said only when that device reaches the asked thread already (or is not a guest's); a guest
+   * phone asking for a thread it does not reach raises a request to add it instead, so nothing needs removing first.
    */
-  already: 'this phone is already let in to this installation; open the app, or ask the person who shares the thread to remove it first',
+  already: 'this phone is already let in here and reaches this thread; open the app',
 } as const
