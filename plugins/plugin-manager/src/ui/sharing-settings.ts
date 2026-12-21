@@ -100,7 +100,8 @@ const styles = {
   setPlugin: css.class({ fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
 }
 
-const setTitles = { solo: 'Solo leaves off', team: 'Team turns on' } as const
+/** The solo set is the `minimal` profile's (M61): naming it here matches `notre sharing status` and the terminal. */
+const setTitles = { solo: 'Solo (minimal) leaves off', team: 'Team turns on' } as const
 
 /** What a person's own switch keeps, said where the mode would otherwise have decided. */
 const yoursNote = { on: ', stays on: you switched it on', off: ', stays off: you switched it off' } as const
@@ -170,7 +171,9 @@ const backToSolo = (h: Html.H<typeof SharingSettingsMessage.Type>, status: Shari
       : h.p
           .class(settingsNote)
           .attr('data-sharing-settings', 'solo-note')
-          .children('Back to solo turns off what sharing turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.'),
+          .children(
+            'Back to solo turns off what sharing, the team profile and a team join turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.',
+          ),
     h.div.class(classes(styles.actions, phoneTargets)).children(
       Button(h, { props: { type: 'button', disabled: held || busy !== '' }, onPress: SharingSettingsMessage.ClickedStop() })
         .attr('data-sharing-settings', 'stop')
@@ -206,6 +209,10 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
               .attr('data-sharing', status.on ? 'shared' : 'solo')
               .attr('data-sharing-mode', status.mode)
               .children(status.summary),
+        // The profile by name (M61): `minimal` on a solo home that selected none, so the way back says where it lands.
+        status === null || status.profile === null
+          ? []
+          : h.p.class(settingsNote).attr('data-sharing-settings', 'profile').children(`Profile: ${status.profile}`),
         status === null || status.on
           ? []
           : [

@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
  * Joining a team with the invite link a teammate sent (multiplayer M39, D105; M55): the reading of the link and the
  * order of the calls, shared by the palette's "Join with a code" form and `notre join <link>`. Both start from a home
  * that may be solo with the team plugin off, and both turn on what the join needs, the way Share does: sharing first (a
- * team is a second person), then federation and the team plugin, then `team.join`, then `team.pick`.
+ * team is a second person) with federation and the team plugin, then `team.join`, then `team.pick`.
  *
  * Every call goes by operation id through `call`, so the page's client and the CLI's caller run the same steps and this
  * module imports no client: the team plugin's operations are not this plugin's to import, and the CLI loads this file
@@ -61,19 +61,30 @@ const Joined = Schema.Struct({ roster: Schema.Struct({ team: Schema.String, name
 export type JoinCall<E> = (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>
 
 /**
+ * The part of `sharing.start`'s answer the join reads: `joined` is there when the server switched federation and the
+ * team plugin on for the join (M61); a server older than that ignores `join` and leaves it out.
+ */
+const Started = Schema.Struct({ joined: Schema.optionalKey(Schema.Array(Schema.String)) })
+
+/**
  * The whole join, in the order a solo home needs it. `served` says whether this installation already serves
- * `team.join`, so a home that has the team plugin writes no config. The team plugin requires federation and
- * `plugins.enable` refuses it while federation is off, so federation is switched on first: a no-op where it already
- * runs. The pick is a convenience: a refused one leaves the person in the team, which is what they asked for.
+ * `team.join`, so a home that has the team plugin writes no config. Otherwise one `sharing.start` with `join` turns on
+ * sharing, federation and the team plugin together, recorded as the join's switches so "back to solo" turns them off
+ * again (M61, D148), where `plugins.enable` would have written them as the person's own. A server older than that
+ * answers without `joined`; then federation is switched on first, since the team plugin requires it and
+ * `plugins.enable` refuses it while federation is off. The pick is a convenience: a refused one leaves the person in
+ * the team, which is what they asked for.
  */
 export const joinTeamBy = <E>(call: JoinCall<E>, target: JoinTarget, served: boolean) =>
   Effect.gen(function* () {
     const status = yield* Effect.flatMap(call('sharing.status', {}), Schema.decodeUnknownEffect(Sharing))
-    if (!status.on) yield* call('sharing.start', {})
     if (!served) {
-      yield* call('plugins.enable', { id: 'federation' })
-      yield* call('plugins.enable', { id: 'team' })
-    }
+      const started = yield* Effect.flatMap(call('sharing.start', { join: true }), Schema.decodeUnknownEffect(Started))
+      if (started.joined === undefined) {
+        yield* call('plugins.enable', { id: 'federation' })
+        yield* call('plugins.enable', { id: 'team' })
+      }
+    } else if (!status.on) yield* call('sharing.start', {})
     const joined = yield* Effect.flatMap(call('team.join', target), Schema.decodeUnknownEffect(Joined))
     yield* call('team.pick', { team: joined.roster.team }).pipe(Effect.ignore)
     return { team: joined.roster.team, name: joined.roster.name, started: !status.on, enabled: !served }

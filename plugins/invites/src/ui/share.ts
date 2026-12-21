@@ -724,9 +724,9 @@ const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
-  // A phone wraps a row's controls under the name when they do not fit beside it: a pending person carries a copy
-  // button, Show code, Invite a phone and the role, wider than a 390 px sheet (M53).
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', paddingBlock: 0.5, phone: { flexWrap: 'wrap' } }),
+  // A row wraps its controls under the name when they do not fit beside it: a pending person carries a copy button,
+  // Show code, Invite a phone and the role, wider than the 420 px sheet at 1280x800 and a 390 px phone (M53, M61).
+  row: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
   // A person is a circle with their initials (council round 40: Figma, Docs, Notion, Linear); a link keeps a 6 px square.
   tile: css.class({
     flex: 'none',
@@ -743,7 +743,12 @@ const styles = {
   person: css.class({ borderRadius: 'full' }),
   agentFace: css.class({ flex: 'none', display: 'inline-flex' }),
   linkTile: css.class({ width: '14px', height: '14px' }),
-  who: css.class({ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // The name keeps room for a few words before the controls move under it; past that it ends in an ellipsis (M61).
+  who: css.class({ flex: '1 1 8rem', minWidth: '8rem', display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // Someone with access keeps less: their Needs approval and role (241 px) beside 8rem overflow the 420 px sheet's
+  // 388 px, which put every such role under a three-letter name at 1280x800. 4rem keeps the line as before M61, a
+  // pending person's typed full name keeps 8rem (M61 review).
+  memberWho: css.class({ flex: '1 1 4rem', minWidth: '4rem', display: 'flex', flexDirection: 'column', gap: 0.25 }),
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
@@ -766,13 +771,27 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     touch: { minHeight: '44px' },
   }),
-  // A pending person's Copy beside their role, both at the row's end.
+  // A row's end: Needs approval with the role, so a wrap moves the two together and keeps them at the right (M61 review).
+  trail: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 1.25,
+    flex: '0 1 auto',
+    minWidth: 0,
+    marginInlineStart: 'auto',
+  }),
+  // A pending person's Copy beside their role, both at the row's end; on their own line they stay at its end and wrap.
   controls: css.class({
     display: 'flex',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
     gap: 0.5,
-    flex: 'none',
-    phone: { flex: '1 1 auto', flexWrap: 'wrap', justifyContent: 'flex-end' },
+    flex: '0 1 auto',
+    minWidth: 0,
+    marginInlineStart: 'auto',
   }),
   // The sheet's foot: the approval summary on the left, Copy link on the right; a phone stacks them, Copy link full width.
   foot: css.class({
@@ -941,10 +960,24 @@ const personRow = (
             .attr('data-agent-identity', row.agent.identity)
             .attr('aria-hidden', 'true')
             .children(agentTile(h, { glyph: row.agent.glyph, name: row.label, tone: agentToneSlot(row.agent), large: true })),
-      h.span.class(styles.who).children(h.span.class(styles.name).children(row.label), row.facts !== '' && h.span.class(styles.facts).children(row.facts)),
-      row.needsApproval &&
-        h.span.class(styles.badge).attr('data-share', 'needs-approval').attr('data-tip', 'Their agent’s changes wait for the owner').children('Needs approval'),
-      row.control,
+      h.span
+        .class(row.attr === 'data-share-invite' ? styles.who : styles.memberWho)
+        .children(
+          h.span.class(styles.name).attr('data-share', 'name').attr('data-tip', row.label).children(row.label),
+          row.facts !== '' && h.span.class(styles.facts).children(row.facts),
+        ),
+      h.span
+        .class(styles.trail)
+        .attr('data-share', 'trail')
+        .children(
+          row.needsApproval &&
+            h.span
+              .class(styles.badge)
+              .attr('data-share', 'needs-approval')
+              .attr('data-tip', 'Their agent’s changes wait for the owner')
+              .children('Needs approval'),
+          row.control,
+        ),
     )
 
 const mintedRow = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name') =>
@@ -1338,7 +1371,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                 h.span
                   .class(styles.who)
                   .children(
-                    h.span.class(styles.name).children(`${name} is waiting`),
+                    h.span.class(styles.name).attr('data-tip', `${name} is waiting`).children(`${name} is waiting`),
                     h.span.class(styles.facts).children([join.matchCode, ...(join.device === null ? [] : [join.device])].join(' · ')),
                   ),
                 h.span.class(styles.controls).children(

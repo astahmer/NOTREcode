@@ -141,6 +141,28 @@ export const shareLinksRevoke = defineOperation({
   error: ShareLinksFailure,
 })
 
+/**
+ * Reset (multiplayer M61, D149): the same link with a new token, so whoever holds the old one gets the 404 an unknown link
+ * gets, and a new expiry. The id, the snapshot, the passphrase and the view count stay; only a revoked link cannot be
+ * reset, since its snapshot is gone.
+ */
+export const shareLinksReset = defineOperation({
+  id: 'shareLinks.reset',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Mint a new link for a share and turn the old one off at once: same page, snapshot, passphrase and views, a new token shown once. The expiry restarts from now: `expiresInHours`, else `defaultExpiryDays`; `neverExpires` is the owner’s, or anyone’s when that default is 0. Refused for a revoked link. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMinLength(1)),
+    confirm: Schema.Literal(true),
+    expiresInHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))),
+    /** No expiry at all: only when `shareLinks.preview`'s `policy.never` is true. */
+    neverExpires: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  output: Schema.Struct({ share: ShareLink, token: Schema.String, path: Schema.String }),
+  error: ShareLinksFailure,
+})
+
 /** The HTTP status a viewer sees; 303 is the passphrase grant redirect, 429 a rate limit. */
 const ShareOpenStatus = Schema.Literals([200, 303, 401, 404, 429])
 type ShareOpenStatus = typeof ShareOpenStatus.Type
@@ -265,6 +287,7 @@ export const operations = [
   shareLinksCreate,
   shareLinksList,
   shareLinksRevoke,
+  shareLinksReset,
   shareLinksOpen,
   shareLinksPreview,
   shareLinksSummarize,

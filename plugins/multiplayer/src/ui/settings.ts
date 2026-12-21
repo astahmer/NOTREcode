@@ -9,7 +9,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
@@ -32,7 +34,8 @@ import {
  * options as one row each (Linear's and VS Code's settings row: the name and its line on the left, the control on the
  * right), each written to the plugin that owns it through `config.set` (`Default` unsets it), and the public pages switch
  * through `plugins.enable`. Below, Active exposure: one row per thing reachable right now (GitHub's deploy keys and
- * Google Drive's "Manage access" list), with a Revoke each and a Revoke all, both asked first. A phone stacks each row
+ * Google Drive's "Manage access" list), with a Revoke each and a Revoke all, both asked first, and a public page's Reset
+ * (a new link with the Public page expiry, the old one dead). A phone stacks each row
  * into a card. Everything it shows is read from `multiplayer.status` and `multiplayer.exposure`, nothing is kept here.
  */
 
@@ -159,6 +162,10 @@ export const MultiplayerMessage = UiSchema.TaggedEnum({
   RevokeConfirmed: { target: Target },
   RevokeAllPressed: {},
   RevokeAllConfirmed: { scope: RevokeScope },
+  ResetPressed: { target: Target },
+  ResetConfirmed: { target: Target },
+  /** Reset's new link, shown once on the page (its token is never readable again), and whether the clipboard took it. */
+  Reissued: { label: Schema.String, url: Schema.String, copied: Schema.Boolean },
   Cancelled: {},
   /** The pictures of the people the rows name, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
   Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
@@ -302,6 +309,58 @@ export class RunRevoke extends Command.Service<RunRevoke>()('multiplayer-setting
   )
 }
 
+/** Reset asks first, saying the expiry the new link gets: the page's Public page expiry, as `shareLinks.reset` applies it. */
+export class AskReset extends Command.Service<AskReset>()('multiplayer-settings/AskReset', {
+  args: { target: Target, expiry: Schema.String },
+  success: MultiplayerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+
+      return ({ target, expiry }: { readonly target: Target; readonly expiry: string }) =>
+        askPerson<MultiplayerMessage>(dialogs, {
+          plugin: 'multiplayer',
+          title: `Reset the link of the ${target.label}?`,
+          body: `The current link stops working for everyone now. The page keeps its views and gets a new link that ${expiry === 'never' ? 'never expires' : `expires after ${expiry}`} (Public page expiry).`,
+          confirmLabel: 'Reset link',
+          tone: 'danger',
+          yes: MultiplayerMessage.ResetConfirmed({ target }),
+          no: MultiplayerMessage.Cancelled(),
+          busy: message => MultiplayerMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** What `shareLinks.reset` answers that this page uses: the new link's path, readable only now. */
+const ResetAnswer = Schema.Struct({ path: Schema.String })
+
+/**
+ * Reset through share-links itself, whose rights decide (the sharer or the owner). Called by id: this page reads share-links
+ * through `multiplayer.*` and does not import it. The link names the public origin when there is one, as the rows say.
+ */
+export class RunReset extends Command.Service<RunReset>()('multiplayer-settings/RunReset', {
+  args: { target: Target, origin: Schema.NullOr(Schema.String) },
+  success: MultiplayerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ target, origin }: { readonly target: Target; readonly origin: string | null }) =>
+        client.invokeById('shareLinks.reset', { id: target.id, confirm: true }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ResetAnswer)),
+          Effect.flatMap(({ path }) => {
+            const url = origin === null ? PageAddress.of(path) : `${origin.replace(/\/+$/u, '')}${path}`
+            return Effect.map(copyText(url), copied => MultiplayerMessage.Reissued({ label: target.label, url, copied }))
+          }),
+          Effect.catch(error => Effect.succeed(MultiplayerMessage.Failed({ message: `Could not reset ${target.label} (${describeError(error)}).` }))),
+        )
+    }),
+  )
+}
+
 export class RunRevokeAll extends Command.Service<RunRevokeAll>()('multiplayer-settings/RunRevokeAll', {
   args: { scope: RevokeScope },
   success: MultiplayerMessage,
@@ -383,7 +442,31 @@ const styles = {
   cellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', marginRight: 1, paneTable: { display: 'inline' } }),
   muted: css.class({ color: 'fg-muted' }),
   kind: css.class({ fontWeight: 'medium' }),
-  action: css.class({ display: 'flex', justifyContent: 'flex-end', paneTable: { justifyContent: 'flex-start', marginTop: 0.5 } }),
+  // A public page's Reset sits over its Revoke in the column, and beside it on a card.
+  action: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    gap: 0.5,
+    paneTable: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', alignItems: 'center', marginTop: 0.5 },
+  }),
+  reissued: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  link: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    boxSizing: 'border-box',
+    height: '32px',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    phone: { height: '44px' },
+  }),
 }
 
 const Model = Schema.Struct({
@@ -393,6 +476,8 @@ const Model = Schema.Struct({
   error: Schema.String,
   notice: Schema.String,
   busy: Schema.Boolean,
+  /** The link Reset just made, shown until the page is left: it cannot be read again. */
+  reissued: Schema.NullOr(Schema.String),
   /** The rows' people's pictures from the last read, by `ProfilePictures.keyOf`; a name without one stands alone. */
   faces: Schema.Record(Schema.String, Schema.String),
 })
@@ -432,6 +517,14 @@ const facePeopleOf = (rows: ReadonlyArray<ExposureRow>): ReadonlyArray<Person> =
 
 const targetOf = (row: ExposureRow): Target => ({ kind: row.kind, id: row.id, thread: row.thread, org: row.org, label: labelOf(row) })
 
+/** The Public page expiry in words, as Reset's question says it: unset is share-links' own 7 days, 0 is never. */
+export const defaultExpiryOf = (options: ReadonlyArray<SharingOption>): string => {
+  const value = options.find(option => option.key === 'share-links.defaultExpiryDays')?.value
+  const days = typeof value === 'number' ? value : 7
+  if (days === 0) return 'never'
+  return days === 1 ? '1 day' : `${String(days)} days`
+}
+
 /** What Revoke all revokes: everything listed but the project rules, which are team policy. */
 const revocable = (rows: ReadonlyArray<ExposureRow>) => rows.filter(row => row.kind !== 'rule')
 
@@ -443,7 +536,7 @@ const until = (at: number | null, now: number) => {
 }
 
 const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, message: MultiplayerMessage, events: IslandEvents }).make({
-  init: $ => $.set({ status: null, inventory: null, now: 0, error: '', notice: '', busy: false, faces: {} }).run(LoadMultiplayer.make()),
+  init: $ => $.set({ status: null, inventory: null, now: 0, error: '', notice: '', busy: false, reissued: null, faces: {} }).run(LoadMultiplayer.make()),
   update: {
     Loaded: ($, { status, inventory, now }) => $.evolve({ status, inventory, now, busy: false }),
     Failed: ($, { message }) => $.evolve({ error: message, notice: '', busy: false }),
@@ -460,6 +553,15 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
         }),
       ),
     RevokeAllConfirmed: ($, { scope }) => $.evolve({ busy: true, error: '', notice: '' }).run(RunRevokeAll.make({ scope })),
+    ResetPressed: ($, { target }) => $.run(AskReset.make({ target, expiry: defaultExpiryOf($.model.status?.options ?? []) })),
+    ResetConfirmed: ($, { target }) =>
+      $.evolve({ busy: true, error: '', notice: '', reissued: null }).run(RunReset.make({ target, origin: $.model.inventory?.publicOrigin ?? null })),
+    Reissued: ($, { label, url, copied }) =>
+      $.evolve({
+        reissued: url,
+        error: '',
+        notice: `Reset ${label}: the old link no longer opens. ${copied ? 'The new one is copied.' : 'This browser refused the clipboard: copy the new one below.'}`,
+      }).run(LoadMultiplayer.make()),
     Cancelled: $ => $.evolve({}),
     // Each read is the whole answer for the people listed: a picture removed since the last one goes.
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
@@ -554,6 +656,16 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
           cell('Expires', until(row.expiresAt, model.now), styles.muted),
           cell('Opened', age(row.lastOpenedAt, model.now), styles.muted),
           h.span.class(styles.action).children(
+            row.kind === 'public-page' &&
+              h.button
+                .attr('type', 'button')
+                .attr('data-exposure-reset', `${row.kind}/${row.id}`)
+                .attr('aria-label', `Reset the link of the ${labelOf(row)}`)
+                .attr('data-tip', 'A new link with the Public page expiry; the current one stops working')
+                .attr('disabled', model.busy ? '' : undefined)
+                .class(buttonClasses.ghost)
+                .on('click', MultiplayerMessage.ResetPressed({ target: targetOf(row) }))
+                .children('Reset'),
             h.button
               .attr('type', 'button')
               .attr('data-exposure-revoke', `${row.kind}/${row.id}`)
@@ -582,6 +694,19 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
       .children(
         model.error === '' ? [] : h.p.attr('role', 'alert').attr('data-multiplayer-error', '').class(classes(settingsNote, inlineError)).children(model.error),
         model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-multiplayer-notice', '').class(settingsNote).children(model.notice),
+        model.reissued === null
+          ? []
+          : h.div
+              .class(styles.reissued)
+              .children(
+                h.input
+                  .class(styles.link)
+                  .attr('type', 'text')
+                  .attr('readonly', '')
+                  .attr('aria-label', 'New public page link')
+                  .attr('data-multiplayer-reissued', '')
+                  .value(model.reissued),
+              ),
         status === null && model.error === '' ? h.p.class(settingsNote).attr('data-multiplayer-reading', '').children('Reading what is shared…') : [],
         status === null
           ? []
@@ -640,7 +765,8 @@ export const MultiplayerSettings = MultiplayerSettingsNoDeps.pipe(
       SetPublicPages.layer,
       RunRevoke.layer,
       RunRevokeAll.layer,
-      Layer.mergeAll(AskRevoke.layer, AskRevokeAll.layer).pipe(Layer.provide(PageDialog.layer)),
+      RunReset.layer,
+      Layer.mergeAll(AskRevoke.layer, AskRevokeAll.layer, AskReset.layer).pipe(Layer.provide(PageDialog.layer)),
     ],
     { local: true },
   ),

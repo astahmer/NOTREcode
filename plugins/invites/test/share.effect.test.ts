@@ -587,6 +587,33 @@ describe('Share', () => {
     }),
   )
 
+  // At 1280x800 a pending person's Copy, Show code, Invite a phone and role filled the 420 px sheet and hid the name: the
+  // name now ends in an ellipsis that says itself in full on hover, and the controls wrap under it instead.
+  it.effect('a long pending name is cut with its whole self in a tip, beside every control of its row', () =>
+    Effect.gen(function* () {
+      const long = 'Maximiliana Wojciechowska-Hargreaves'
+      const pending = invite('inv_mia', { name: long, status: 'pending', uses: 0, joined: [] })
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [pending, ...shared.invites], phones: true }))
+      const row = Locator.attr('data-share-invite', 'inv_mia')
+      s.expect(Locator.inside(row, Locator.attr('data-share', 'name'))).toHaveAttribute('data-tip', long)
+      s.expect(Locator.inside(row, Locator.attr('data-share', 'name'))).toHaveText(long)
+      for (const control of ['show-code', 'invite-phone']) s.expect(Locator.inside(row, Locator.attr('data-share', control))).toExist()
+    }),
+  )
+
+  it.effect('a member row keeps Needs approval and its role together at the row’s end, so a wrap moves both (M61)', () =>
+    Effect.gen(function* () {
+      const pending = invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [pending, ...shared.invites], phones: true }))
+      const trail = Locator.inside(Locator.attr('data-share-person', 'bea'), Locator.attr('data-share', 'trail'))
+      s.expect(Locator.inside(trail, Locator.attr('data-share', 'needs-approval'))).toHaveText('Needs approval')
+      s.expect(Locator.inside(trail, Locator.attr('data-share', 'name'))).toBeAbsent()
+      // A row's control is the trail's too: a pending person's Show code and Invite a phone move with their role.
+      const pendingTrail = Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'trail'))
+      for (const control of ['show-code', 'invite-phone']) s.expect(Locator.inside(pendingTrail, Locator.attr('data-share', control))).toExist()
+    }),
+  )
+
   it.effect('Invite a phone on a pending person shows the pairing QR and link its phone opens; without the relay there is no such button (M53)', () =>
     Effect.gen(function* () {
       const pendingMia = invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })

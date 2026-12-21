@@ -441,7 +441,10 @@ export const SharingStatus = Schema.Struct({
   mode: Schema.Literals(['solo', 'shared', 'team']).annotate({
     description: '`team`: shared with the `team` profile on (`sharing.start --team`). `shared`: shared any other way. `solo`: not shared.',
   }),
-  profile: Schema.NullOr(Schema.String).annotate({ description: 'The user profile laid over the installation here, `null` for none.' }),
+  profile: Schema.NullOr(Schema.String).annotate({
+    description:
+      'The user profile laid over the installation here. A solo home with none says `minimal`, the solo set’s name (M61); a shared home with none says `null`.',
+  }),
   holds: Schema.Array(SharingHold).annotate({
     description: 'What switching back to solo would strand, so `sharing.stop` refuses while any is listed. Empty on a solo home.',
   }),
@@ -501,8 +504,21 @@ export const sharingStart = defineOperation({
     team: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Share with a team: the `team` profile (sign-in, members, invitations, comments, presence, multiplayer) becomes the installation default.',
     }),
+    join: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Share to join a teammate’s team (M61): also switch on federation and the team plugin, recorded as the join’s so `sharing.stop` turns them off again. A switch the person set stays theirs.',
+    }),
   }),
-  output: Schema.Struct({ files: Schema.Array(FileChange), generation: Schema.NullOr(GenerationChange), status: SharingStatus }),
+  output: Schema.Struct({
+    files: Schema.Array(FileChange),
+    generation: Schema.NullOr(GenerationChange),
+    status: SharingStatus,
+    joined: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description: 'With `join`: the built-ins this call switched on for the join. Absent from a server older than M61, whose join enables them one by one.',
+      }),
+    ),
+  }),
   error: PluginManagerError,
 })
 
@@ -511,7 +527,7 @@ export const sharingStop = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Switch back to solo: write `sharing: false` and drop the `team` profile default, which unloads live what sharing and the team profile turned on; a people plugin the person switched on themselves stays on and is listed in `kept`, and threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the user asked.',
+    'Switch back to solo (the `minimal` profile): write `sharing: false`, drop the `team` profile default and the switches a team join turned on, which unloads live what sharing, the team profile and the join turned on; a people plugin the person switched on themselves stays on and is listed in `kept`, and threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     files: Schema.Array(FileChange),

@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Sharing · this installation · 15 ───────────────────────────────────────┐ │
-│ │ › ○ Solo            Solo: only you use this installation                 │ │
+│ │ › ○ Solo            Solo: only you use this installation · profile mini… │ │
 │ │   Share             Sign-in links, presence and comments for the people… │ │
 │ │   Share with a team The team profile: members, invitations, comments, p… │ │
 │ │   Share links       solo leaves it off                                   │ │

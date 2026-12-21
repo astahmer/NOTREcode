@@ -841,7 +841,7 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
-          "test": "a solo home turns sharing on, loads federation and the team plugin, joins, then shows the team it joined"
+          "test": "a solo home shares for the join in one call, which turns on federation and the team plugin, then joins and shows the team"
         },
         {
           "kind": "unit",

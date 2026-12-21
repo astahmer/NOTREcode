@@ -12,7 +12,7 @@ const solo = {
   summary: 'Solo: only you use this installation',
   adds: [{ id: 'web-auth', name: 'Web auth', description: 'Sign-in links' }],
   mode: 'solo',
-  profile: null,
+  profile: 'minimal',
   holds: [],
 }
 const team = {
@@ -52,7 +52,11 @@ describe('the sharing TUI screen', () => {
   it('reads solo first, then offers Share and Share with a team', () => {
     const rows = screen.rows(solo)
     assert.strictEqual(rows[0]?.label, '○ Solo')
-    assert.strictEqual(rows[0]?.detail, 'Solo: only you use this installation')
+    // M61: the solo set has a name, said beside the sentence; a team home's profile is its mode, so it adds nothing.
+    assert.strictEqual(rows[0]?.detail, 'Solo: only you use this installation · profile minimal')
+    assert.strictEqual(screen.rows(team)[0]?.detail, 'Shared: the team profile is on for this installation')
+    const { profile: _profile, ...older } = solo
+    assert.strictEqual(screen.rows(older)[0]?.detail, 'Solo: only you use this installation', 'a server older than M61')
     assert.deepStrictEqual(keysFor(solo), [
       ['state', ''],
       ['share', 's'],
@@ -118,11 +122,11 @@ describe('the sharing TUI screen', () => {
     assert.deepStrictEqual(
       rows.map(row => [row.key, row.label, row.detail, row.section]),
       [
-        ['state', '○ Solo', 'Solo: only you use this installation', 'this installation'],
+        ['state', '○ Solo', 'Solo: only you use this installation · profile minimal', 'this installation'],
         ['share', 'Share', 'Sign-in links, presence and comments for the people you invite', 'this installation'],
         ['team', 'Share with a team', 'The team profile: members, invitations, comments, presence and multiplayer', 'this installation'],
-        ['set:solo:members', 'Members', 'solo leaves it off', 'solo leaves off'],
-        ['set:solo:comments', 'Comments', 'stays on: you switched it on', 'solo leaves off'],
+        ['set:solo:members', 'Members', 'solo leaves it off', 'solo (minimal) leaves off'],
+        ['set:solo:comments', 'Comments', 'stays on: you switched it on', 'solo (minimal) leaves off'],
         ['set:team:members', 'Members', 'team turns it on', 'team turns on'],
         ['set:team:presence', 'Presence', 'stays off: you switched it off', 'team turns on'],
       ],

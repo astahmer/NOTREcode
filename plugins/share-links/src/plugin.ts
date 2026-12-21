@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { participantsGet } from '@notrecode/participants/contracts'
-import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { type Exposure, exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
@@ -28,6 +28,7 @@ import {
   shareLinksList,
   shareLinksOpen,
   shareLinksPreview,
+  shareLinksReset,
   shareLinksRevoke,
   shareLinksSummarize,
 } from './contracts.ts'
@@ -99,46 +100,57 @@ const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
   if (!oldest.done) map.delete(oldest.value)
 }
 
-const exposures = exposeTools({
-  name: 'share-links',
-  entries: [
-    {
-      _tag: 'Tool',
-      operation: shareLinksCreate.id,
-      cli: { positional: ['thread'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{path}', 'this link is shown once: copy it now.'] },
+/** How each share-links operation reaches the CLI and tools; exported so its renders are tested as data. */
+export const shareLinksExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: shareLinksCreate.id,
+    cli: { positional: ['thread'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['{path}', 'this link is shown once: copy it now.'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: shareLinksList.id,
+    cli: { flags: { includeInactive: 'all' }, capabilities: [] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'id', value: '{id}' },
+        { label: 'mode', value: '{mode}' },
+        { label: 'views', value: '{views}' },
+        { label: 'expires', value: '{expiresAt|time}' },
+      ],
+      empty: 'no share link.',
     },
-    {
-      _tag: 'Tool',
-      operation: shareLinksList.id,
-      cli: { flags: { includeInactive: 'all' }, capabilities: [] },
-      render: {
-        _tag: 'Table',
-        columns: [
-          { label: 'id', value: '{id}' },
-          { label: 'mode', value: '{mode}' },
-          { label: 'views', value: '{views}' },
-          { label: 'expires', value: '{expiresAt|time}' },
-        ],
-        empty: 'no share link.',
-      },
+  },
+  { _tag: 'Tool', operation: shareLinksRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
+  // `notre share-links reset <id> --yes` (M61): the old link stops at once, so it asks like revoke does.
+  {
+    _tag: 'Tool',
+    operation: shareLinksReset.id,
+    destructive: true,
+    cli: { positional: ['id'], capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: ['{path}', 'expires: {share.expiresAt|time|default:never}', 'the old link no longer opens; this one is shown once: copy it now.'],
     },
-    { _tag: 'Tool', operation: shareLinksRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
-    {
-      _tag: 'Tool',
-      operation: shareLinksPreview.id,
-      cli: { positional: ['thread'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{secrets} secrets, {paths} paths hidden', 'publish: {policy.publish}'] },
-    },
-    { _tag: 'Tool', operation: shareLinksSummarize.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{text}'] } },
-    { _tag: 'Tool', operation: shareLinksDownload.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{filename}'] } },
-    {
-      _tag: 'Internal',
-      operation: shareLinksOpen.id,
-      reason: "the /share/ route's seam; the token is the credential, so it is not offered as a tool",
-    },
-  ],
-})
+  },
+  {
+    _tag: 'Tool',
+    operation: shareLinksPreview.id,
+    cli: { positional: ['thread'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['{secrets} secrets, {paths} paths hidden', 'publish: {policy.publish}'] },
+  },
+  { _tag: 'Tool', operation: shareLinksSummarize.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{text}'] } },
+  { _tag: 'Tool', operation: shareLinksDownload.id, cli: { positional: ['thread'], capabilities: [] }, render: { _tag: 'Text', lines: ['{filename}'] } },
+  {
+    _tag: 'Internal',
+    operation: shareLinksOpen.id,
+    reason: "the /share/ route's seam; the token is the credential, so it is not offered as a tool",
+  },
+]
+
+const exposures = exposeTools({ name: 'share-links', entries: shareLinksExposures })
 
 /**
  * Read-only public links to a thread (VISION §5.13). Off by default: publishing a thread is opt-in. A link stores only a
@@ -486,7 +498,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
       })
 
       /** Never, the hours asked for, else `defaultExpiryDays` (0: never). The caller's right to never was checked first. */
-      const expiryOf = (input: typeof shareLinksCreate.input.Type, at: number): number | null => {
+      const expiryOf = (input: { readonly neverExpires?: true; readonly expiresInHours?: number }, at: number): number | null => {
         if (input.neverExpires === true) return null
         if (input.expiresInHours !== undefined) return at + input.expiresInHours * 60 * 60 * 1000
         if (settings.defaultExpiryDays === 0) return null
@@ -570,6 +582,51 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           return yield* store.revoke({ id: input.id, at })
         })
 
+      /**
+       * Reset (M61, D149): a new token for the same row, the expiry restarting from now by create's rule. The old token's
+       * hash is overwritten, so it answers the unknown link's 404, and any passphrase grant for the link ends with it.
+       * Its creator or the installation owner only, and never while public pages are off: a reset publishes a new link.
+       */
+      const reset = (input: typeof shareLinksReset.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const caller = invocation.participant.id
+          const share = yield* store.byId(input.id)
+          if (share === null) return yield* failure('not-found', `no share link ${input.id}`, 'List the links with shareLinks.list and reset one of those ids.')
+          if (!isOwner(caller) && share.createdBy.id !== caller)
+            return yield* failure(
+              'forbidden',
+              `the link ${input.id} was created by ${share.createdBy.id}, not by this caller`,
+              'Only the participant who created a link may reset it (shareLinks.list shows who did), or the installation owner.',
+            )
+          if (share.revokedAt !== null)
+            return yield* failure(
+              'invalid',
+              `the link ${input.id} was revoked, and its page is gone`,
+              'Create a new link from the thread’s Publish tab instead.',
+            )
+          yield* mayPublish(caller)
+          if (input.neverExpires === true && input.expiresInHours !== undefined)
+            return yield* failure('invalid', 'a link cannot both expire and never expire', 'Pass either expiresInHours or neverExpires, not both.')
+          if (input.neverExpires === true && !policyOf(caller).never)
+            return yield* failure(
+              'forbidden',
+              'only the installation owner may publish a page that never expires',
+              `Pick an expiry (the default is ${settings.defaultExpiryDays} days), or ask the installation owner to reset it.`,
+            )
+          const at = yield* now
+          const token = `${tokenPrefix}${yield* randomToken}`
+          const rotated = yield* store.rotate({ id: share.id, tokenHash: yield* hashToken(token), expiresAt: expiryOf(input, at) })
+          if (rotated === null)
+            return yield* failure(
+              'invalid',
+              `the link ${input.id} was revoked, and its page is gone`,
+              'Create a new link from the thread’s Publish tab instead.',
+            )
+          for (const [grant, held] of grants) if (held.shareId === share.id) grants.delete(grant)
+          return { share: rotated, token, path: `/share/${token}` }
+        }).pipe(Effect.withSpan('share-link reset'))
+
       /** The span records which link and which status a page got; the token never enters it. */
       const answer = (shareId: string, result: ShareOpenResult): Effect.Effect<ShareOpenResult> =>
         Effect.map(Effect.annotateCurrentSpan({ shareId, status: result.status }), () => result)
@@ -629,6 +686,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
         contribute(shareLinksCreate).impl({ name: 'sqlite', strength: 'default', run: create }),
         contribute(shareLinksList).impl({ name: 'sqlite', strength: 'default', run: list }),
         contribute(shareLinksRevoke).impl({ name: 'sqlite', strength: 'default', run: revoke }),
+        contribute(shareLinksReset).impl({ name: 'sqlite', strength: 'default', run: reset }),
         contribute(shareLinksOpen).impl({ name: 'share-page', strength: 'default', run: open }),
         contribute(shareLinksPreview).impl({ name: 'sqlite', strength: 'default', run: preview }),
         contribute(shareLinksSummarize).impl({ name: 'sqlite', strength: 'default', run: summarize }),

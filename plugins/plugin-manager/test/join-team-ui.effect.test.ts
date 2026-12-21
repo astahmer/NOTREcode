@@ -59,7 +59,29 @@ describe('the invite link a teammate sends', () => {
 })
 
 describe('Join on a solo home and on a shared one', () => {
-  it.effect('a solo home turns sharing on, loads federation and the team plugin, joins, then shows the team it joined', () =>
+  // M61 (D148): one `sharing.start` with `join` turns on sharing, federation and the team plugin, recorded as the join's,
+  // so back to solo turns them off again; an older server that does not know `join` gets the switches one by one.
+  it.effect('a solo home shares for the join in one call, which turns on federation and the team plugin, then joins and shows the team', () =>
+    Effect.gen(function* () {
+      const { client, calls } = recording({
+        'sharing.status': solo,
+        'sharing.start': { ...started, joined: ['federation', 'team'] },
+        'team.join': joined,
+        'team.pick': {},
+      })
+      const result = yield* joinTeam(client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, false)
+      assert.deepStrictEqual(result, { team: joined.roster.team, name: 'Alpha', started: true, enabled: true })
+      assert.deepStrictEqual(
+        calls.map(call => call.operation),
+        ['sharing.status', 'sharing.start', 'team.join', 'team.pick'],
+      )
+      assert.deepStrictEqual(calls[1]?.input, { join: true })
+      assert.deepStrictEqual(calls[2]?.input, { url: 'https://owner.example:7777', code: 'mt_abc123' })
+      assert.deepStrictEqual(calls[3]?.input, { team: joined.roster.team })
+    }),
+  )
+
+  it.effect('against a server older than M61, the join still turns federation and then the team plugin on one by one', () =>
     Effect.gen(function* () {
       const { client, calls } = recording({
         'sharing.status': solo,
@@ -68,8 +90,7 @@ describe('Join on a solo home and on a shared one', () => {
         'team.join': joined,
         'team.pick': {},
       })
-      const result = yield* joinTeam(client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, false)
-      assert.deepStrictEqual(result, { team: joined.roster.team, name: 'Alpha', started: true, enabled: true })
+      yield* joinTeam(client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, false)
       assert.deepStrictEqual(
         calls.map(call => call.operation),
         ['sharing.status', 'sharing.start', 'plugins.enable', 'plugins.enable', 'team.join', 'team.pick'],
@@ -77,8 +98,24 @@ describe('Join on a solo home and on a shared one', () => {
       // The team plugin requires federation, and plugins.enable refuses it while federation is off.
       assert.deepStrictEqual(calls[2]?.input, { id: 'federation' })
       assert.deepStrictEqual(calls[3]?.input, { id: 'team' })
-      assert.deepStrictEqual(calls[4]?.input, { url: 'https://owner.example:7777', code: 'mt_abc123' })
-      assert.deepStrictEqual(calls[5]?.input, { team: joined.roster.team })
+    }),
+  )
+
+  it.effect('a home that shares without the team plugin shares for the join too, so its switches are recorded as the join’s', () =>
+    Effect.gen(function* () {
+      const { client, calls } = recording({
+        'sharing.status': shared,
+        'sharing.start': { ...started, joined: ['federation', 'team'] },
+        'team.join': joined,
+        'team.pick': {},
+      })
+      const result = yield* joinTeam(client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, false)
+      assert.deepStrictEqual(result, { team: joined.roster.team, name: 'Alpha', started: false, enabled: true })
+      assert.deepStrictEqual(
+        calls.map(call => call.operation),
+        ['sharing.status', 'sharing.start', 'team.join', 'team.pick'],
+      )
+      assert.deepStrictEqual(calls[1]?.input, { join: true })
     }),
   )
 

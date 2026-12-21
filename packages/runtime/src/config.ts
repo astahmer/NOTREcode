@@ -278,7 +278,15 @@ export const InstallationConfigFile = Schema.Struct({
   ...ProjectConfigFile.fields,
   /** The profile this installation uses by default, and per project (absolute path → name). `--profile` wins over both. */
   profile: Schema.optionalKey(
-    Schema.Struct({ default: Schema.optionalKey(ProfileName), projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)) }),
+    Schema.Struct({
+      default: Schema.optionalKey(ProfileName),
+      projects: Schema.optionalKey(Schema.Record(Schema.String, ProfileName)),
+      /**
+       * The built-ins a team join switched on in this file (`joinBuiltins`, multiplayer M61): kept beside the team default
+       * so `sharing.stop` turns them off with the team profile's set. A switch the person sets afterwards leaves the list.
+       */
+      joined: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
   ),
   /** The `notre` CLI: what bare `notre` opens on a terminal, and whether it attaches to the shared server. */
   cli: Schema.optionalKey(CliFileSettings),

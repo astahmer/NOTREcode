@@ -9,6 +9,8 @@ const Status = Schema.Struct({
   on: Schema.Boolean,
   summary: Schema.String,
   mode: Schema.Literals(['solo', 'shared', 'team']),
+  /** The profile by name (M61): `minimal` on a solo home that selected none; absent from an older server. */
+  profile: Schema.optionalKey(Schema.NullOr(Schema.String)),
   holds: Schema.Array(Schema.Struct({ kind: Schema.String, id: Schema.String, label: Schema.String })),
   /** Each mode's set (M55); absent from a server older than M55, which then shows no set rows. */
   sets: Schema.optionalKey(
@@ -23,7 +25,7 @@ const Status = Schema.Struct({
 
 /** Each set's section title and what a plugin in it does, in the words Settings › Sharing uses for the same two lists. */
 const setWords = {
-  solo: { section: 'solo leaves off', plain: 'solo leaves it off' },
+  solo: { section: 'solo (minimal) leaves off', plain: 'solo leaves it off' },
   team: { section: 'team turns on', plain: 'team turns it on' },
 } as const
 
@@ -59,7 +61,15 @@ const labels = { solo: '○ Solo', shared: '● Shared', team: '● Team' } as c
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const status = ScreenSpecs.decode(Status, output)
   const sets = setRows(status.sets ?? [])
-  const state: ScreenRow = { key: 'state', label: labels[status.mode], detail: status.summary, section: 'this installation', data: { mode: status.mode } }
+  // The profile by name beside the sentence (M61), unless it is the mode's own word (a team home on the team profile).
+  const profile = status.profile === undefined || status.profile === null || status.profile === status.mode ? '' : ` · profile ${status.profile}`
+  const state: ScreenRow = {
+    key: 'state',
+    label: labels[status.mode],
+    detail: `${status.summary}${profile}`,
+    section: 'this installation',
+    data: { mode: status.mode },
+  }
   if (!status.on)
     return [
       state,

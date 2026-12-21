@@ -35,7 +35,7 @@ it was created, expires and was last opened:
 
 | Kind          | Read from                                                     | Revoked through                                                                                                      |
 | ------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `public-page` | `shareLinks.list`                                             | `shareLinks.revoke`                                                                                                  |
+| `public-page` | `shareLinks.list`                                             | `shareLinks.revoke`; Settings › Multiplayer's Reset calls `shareLinks.reset` (a new link, Public page expiry, M61)   |
 | `invitation`  | `invites.list` (every live invitation, no thread needed, D77) | `invites.revoke`                                                                                                     |
 | `guest`       | the invitation's joined browsers                              | `invites.removeGuest` on a link for anyone (that guest alone, D86); `invites.revoke` on a named one (the invitation) |
 | `grant`       | `threads.access` of each thread                               | `threads.unshare`                                                                                                    |
