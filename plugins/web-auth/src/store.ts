@@ -423,16 +423,17 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
 
   /**
    * Redeem an in-person code: one conditional UPDATE takes the link's next use and clears the code, so the code works
-   * once and a second typist (or the link itself, when that was its last use) finds nothing. The code stands for its
-   * link, so it is bound to the link's `Host` like the link: typed on another origin it matches nothing and stays unspent.
+   * once and a second typist (or the link itself, when that was its last use) finds nothing. The code is not bound to the
+   * link's `Host`: it is read out in person, rate-limited, and shown with the server's current public `/join`, which may
+   * be an origin opened after the link was minted. The session it starts is bound to the origin it was typed on.
    */
-  const consumeShort = (input: { readonly shortHash: string; readonly at: number; readonly host: string | undefined }) =>
+  const consumeShort = (input: { readonly shortHash: string; readonly at: number }) =>
     Effect.gen(function* () {
       const rows = yield* getLogins(
         yield* sql`UPDATE web_logins
         SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END, short_hash = NULL, short_expires_at = NULL
         WHERE short_hash = ${input.shortHash} AND short_expires_at > ${input.at}
-          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at} AND ${onHost(input.host)}
+          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
         RETURNING ${loginColumns}`,
       )
       return yield* consumedOf(rows[0])
@@ -618,13 +619,15 @@ export const makeWebStore = (sql: SqlClient.SqlClient, lifetimes: { readonly idl
 
   /**
    * Whether this browser was removed from the invitation a link signs in to: some for the link's sharer, so the refusal
-   * names who can invite it again. Reads only, so a refused browser spends no use of the link.
+   * names who can invite it again. Reads only, so a refused browser spends no use of the link. Bound to the link's
+   * `Host` like `consumeLogin`, so a page on another origin learns nothing of the sharer.
    */
-  const removedOnLink = (input: { readonly codeHash: string; readonly browserHash: string }) =>
+  const removedOnLink = (input: { readonly codeHash: string; readonly browserHash: string; readonly host: string | undefined }) =>
     sql<{ readonly sharer: string | null }>`SELECT l.sharer AS sharer FROM web_logins l JOIN web_sessions s
       ON s.browser_hash = ${input.browserHash} AND s.removed_at IS NOT NULL
         AND substr(json_extract(s.participant, '$.id'), 1, length(l.participant_prefix) + 1) = l.participant_prefix || ':'
-      WHERE l.code_hash = ${input.codeHash} AND l.participant_prefix IS NOT NULL LIMIT 1`.pipe(
+      WHERE l.code_hash = ${input.codeHash} AND l.participant_prefix IS NOT NULL
+        AND ${input.host === undefined ? sql`1 = 1` : sql`(l.host IS NULL OR l.host = ${input.host})`} LIMIT 1`.pipe(
       Effect.map(rows => (rows[0] === undefined ? Option.none<string | null>() : Option.some(rows[0].sharer))),
       Effect.mapError(storageFailure),
     )

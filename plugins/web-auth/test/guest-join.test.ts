@@ -235,8 +235,9 @@ describe('the in-person code', () => {
 })
 
 /**
- * Upstream binds a link to the `Host` it was minted for (0de6e812a5); a named link's join and its in-person code are the
- * same link, so both are refused on another origin without spending it, and the session they lead to is bound there.
+ * Upstream binds a link to the `Host` it was minted for (0de6e812a5): a named link is refused on another origin without
+ * spending it. Its in-person code is not bound (it is shown with the current public `/join`), but the session it starts
+ * is bound to the origin it was typed on.
  */
 describe('the origin a guest link was minted for', () => {
   const linkHost = 'localhost:3000'
@@ -264,15 +265,13 @@ describe('the origin a guest link was minted for', () => {
     }),
   )
 
-  scenario('an in-person code typed on another host matches nothing and stays usable on its own', (kernel, sql) =>
+  scenario('an in-person code works on the origin it is typed on, which binds its session', (kernel, sql) =>
     Effect.gen(function* () {
       yield* namedLink(kernel)
       const minted = yield* kernel.invoke(webGuestCode, { prefix }).pipe(withInvocation(root))
-      assert.strictEqual((yield* Effect.flip(redeemOn(kernel, minted.code, 'rebound.example')))._tag, 'WebFailure')
-
-      const signedIn = yield* redeemOn(kernel, minted.code, linkHost, '198.51.100.7')
-      assert.strictEqual(signedIn.participant.id, `${prefix}:1`, 'the refused try spent nothing')
-      assert.deepStrictEqual(yield* hostsOf(sql), [linkHost])
+      const signedIn = yield* redeemOn(kernel, minted.code, 'Tunnel.example')
+      assert.strictEqual(signedIn.participant.id, `${prefix}:1`)
+      assert.deepStrictEqual(yield* hostsOf(sql), ['tunnel.example'], 'the guest is signed in on the public origin it used')
     }),
   )
 })

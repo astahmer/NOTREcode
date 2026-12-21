@@ -681,7 +681,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const codeHash = yield* hash(input.code)
           // Read before the use is taken: a removed guest's browser is refused without spending the link (D87).
           if (input.browser !== undefined) {
-            const removed = yield* store.removedOnLink({ codeHash, browserHash: yield* hash(input.browser) })
+            const removed = yield* store.removedOnLink({ codeHash, browserHash: yield* hash(input.browser), host })
             if (Option.isSome(removed)) return yield* removedFromLink(removed.value)
           }
           const consumed = yield* store.consumeLogin({ codeHash, at, host })
@@ -756,7 +756,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           codeBurst = withinWindow(codeBurst, at, rateWindowMillis)
           if (recent.length >= codeFailuresPerAddress) return yield* tooManyCodes(`from ${address}`)
           if (codeBurst.length >= codeFailuresPerMinute) return yield* tooManyCodes('on this server right now')
-          const consumed = yield* store.consumeShort({ shortHash: yield* hash(input.code), at, host: input.host })
+          const consumed = yield* store.consumeShort({ shortHash: yield* hash(input.code), at })
           if (Option.isNone(consumed)) {
             remember(codeMisses, address, [...recent, at])
             codeBurst = [...codeBurst, at]
