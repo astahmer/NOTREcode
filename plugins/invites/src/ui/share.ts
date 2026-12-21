@@ -724,7 +724,9 @@ const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   list: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
+  // A phone wraps a row's controls under the name when they do not fit beside it: a pending person carries a copy
+  // button, Show code, Invite a phone and the role, wider than a 390 px sheet (M53).
+  row: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', paddingBlock: 0.5, phone: { flexWrap: 'wrap' } }),
   // A person is a circle with their initials (council round 40: Figma, Docs, Notion, Linear); a link keeps a 6 px square.
   tile: css.class({
     flex: 'none',
@@ -765,7 +767,13 @@ const styles = {
     touch: { minHeight: '44px' },
   }),
   // A pending person's Copy beside their role, both at the row's end.
-  controls: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
+  controls: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: 'none',
+    phone: { flex: '1 1 auto', flexWrap: 'wrap', justifyContent: 'flex-end' },
+  }),
   // The sheet's foot: the approval summary on the left, Copy link on the right; a phone stacks them, Copy link full width.
   foot: css.class({
     display: 'flex',
