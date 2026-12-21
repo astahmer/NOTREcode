@@ -678,6 +678,32 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             )
 
       /**
+       * M71 (D168): the threads added to a guest phone end with its Revoke. Their grants name the phone's own guest, whom
+       * the invitation it was bound to can let in again once the phone is gone (Show code, Invite a phone), so a grant left
+       * standing would hand those threads to whoever joins next, unasked by their managers. Each ends as its invitation
+       * (`invites.revoke`: the grant, then the row, so Share stops listing the phone); one that cannot is said, with the
+       * command that ends it, after the others were tried. The device itself is revoked already.
+       */
+      const endAddedThreads = (device: Device) =>
+        deviceGuest(device) === undefined
+          ? Effect.void
+          : Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const invites = yield* store.addedInvites(device.id)
+              const failed = (yield* Effect.forEach(invites, invite =>
+                kernel.invokeEncoded('invites.revoke', { id: invite, confirm: true }).pipe(
+                  Effect.as([]),
+                  Effect.catch(error => Effect.as(Effect.logWarning('relay: a thread added to a revoked phone was not ended', String(error)), [invite])),
+                ),
+              )).flat()
+              if (failed.length > 0)
+                return yield* new RelayFailure({
+                  message: `device ${device.id} is revoked, but the invitations that added threads to it were not: ${failed.join(', ')}`,
+                  hint: `Revoke each with \`notre invites revoke <id> --yes\` (${failed.join(', ')}), or ask a manager of its thread to.`,
+                })
+            })
+
+      /**
        * A guest phone that is gone takes its push subscriptions with it (M53, D132): revoked here, through its invitation
        * (`devices.revokeInvited`), or run out with its invitation. Without this, the rows it filed under its guest stayed in
        * the owner's database for a device nobody may reach. Best effort, and nothing when web push is not loaded: the
@@ -952,6 +978,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* PubSub.publish(revoked, input.id)
               yield* sharerDecided(before)
               yield* forgetPush(before)
+              yield* endAddedThreads(before)
               const after = yield* store.byId(input.id)
 
               return after ?? before

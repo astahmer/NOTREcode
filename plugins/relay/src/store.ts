@@ -331,6 +331,7 @@ const RequestRow = Schema.Struct({
 const decodeRequests = Schema.decodeUnknownEffect(Schema.Array(RequestRow))
 const decodeStatusCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ status: Schema.String, count: Schema.Number })))
 const decodeDeviceIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device_id: Schema.String })))
+const decodeAddedInvites = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ invite: Schema.String })))
 const decodePendingApprovals = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
@@ -1121,6 +1122,16 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     byId: (id: string) => select('id', id),
     byInvites,
     endInvite,
+    /**
+     * The invitations added to this device that have not ended (M71, D168): the threads it reaches beside its own
+     * invitation's, which its Revoke must end too.
+     */
+    addedInvites: (device: string) =>
+      run(
+        sql`SELECT invite FROM relay_device_threads WHERE device_id = ${device} AND ended_at IS NULL ORDER BY created_at`.pipe(
+          Effect.flatMap(decodeAddedInvites),
+        ),
+      ).pipe(Effect.map(rows => rows.map(row => row.invite))),
     /**
      * Drops the pairing links minted for this invitation (or for one of its guests) that no phone opened yet (D122): a
      * revoked invitation or a removed guest must not be paired again from a link handed out earlier. How many it dropped.

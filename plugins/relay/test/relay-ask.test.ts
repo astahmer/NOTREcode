@@ -10,7 +10,7 @@ import { invitesNotificationKinds } from '@notrecode/invites/notification'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
 import { makeMembersPlugin } from '@notrecode/members'
-import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { membersAdd, orgsCreate, threadsAccess, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
 import { participantsResolve, participantsSetFor } from '@notrecode/participants/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -929,8 +929,18 @@ describe('one phone reaching several threads (M71)', () => {
           const device = yield* (yield* KeyIdentities).generate
           yield* letIn(kernel, { thread: thread.id, role: 'viewer', name: 'Lou', device })
           const both = yield* letIn(kernel, { thread: other.id, role: 'viewer', name: 'Lou', device })
+          const participant = (yield* clientOf(both)).participant.id
           yield* kernel.invoke(devicesRevoke, { id: both.deviceId, confirm: true }).pipe(asRoot)
           assert.strictEqual((yield* Effect.flip(clientOf(both)))._tag, 'Unauthenticated')
+          // The thread added to it ends with it: its grant named the phone's guest, which the first thread's invitation can
+          // let in again (Show code, Invite a phone), so a grant left behind would hand that thread to whoever joins next.
+          const access = yield* kernel.invoke(threadsAccess, { thread: other.id }).pipe(asRoot)
+          assert.notInclude(
+            access.grants.map(grant => grant.participant),
+            participant,
+            'no grant on the added thread outlives the phone',
+          )
+          assert.lengthOf(yield* inviteOn(kernel, other.id), 0, 'its invitation ends with the phone')
         }),
       ),
     60_000,
