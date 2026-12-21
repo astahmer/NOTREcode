@@ -408,7 +408,7 @@ export class ExternalThreadHistory {
         if (part._tag !== 'AttachmentRef' || !isTextual(part.mediaType) || !part.uri.startsWith('artifact:')) return Effect.succeed(part)
         const id = part.uri.slice('artifact:'.length)
         return read(id, inlineTextLimit).pipe(
-          Effect.map(answer => {
+          Effect.map((answer): Message['parts'][number] => {
             const stored = decodeArtifactText(answer)
             if (Option.isNone(stored) || stored.value.text === null) return part
             const label = `${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
@@ -417,7 +417,7 @@ export class ExternalThreadHistory {
                 ? `\n[clipped at ${inlineTextLimit} characters; read on with notrecode's artifacts.get {"id":"${id}","include":"text","offset":${inlineTextLimit}}]`
                 : ''
             const text = `[attachment ${label}, ${part.uri}: its text follows]\n<attachment name="${part.name ?? id}">\n${stored.value.text}\n</attachment>${clipped}`
-            return { _tag: 'Text', text } as const satisfies Message['parts'][number]
+            return { _tag: 'Text', text }
           }),
           Effect.orElseSucceed(() => part),
         )

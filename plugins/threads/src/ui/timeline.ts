@@ -486,7 +486,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const begun = lastHumanAt === 0 || message.parts.some(part => part._tag === 'Extension' && part.kind === turnTriggerPartKind) ? message.at : lastHumanAt
       runSpan.set(runId, span === undefined ? { start: begun, end: message.at } : { ...span, end: message.at })
     }
-    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+    // Text meant only for the agent (`audience: 'agent'`) is left out of what the timeline draws.
+    const text = message.parts.flatMap(part => (part._tag === 'Text' && part.audience === undefined ? [part.text] : [])).join('\n')
     // Another agent's mail is posted by `mail:<sender>`, an automation, yet reads as a message to this thread: its card
     // (sender, the mail it answers, the body) is drawn on the person's side, not as this thread's own answer.
     if (isHuman || MailTexts.parse(text) !== null) {
@@ -522,7 +523,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Extension' && drawsPart(part))
         items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at, text })
-      if (part._tag === 'Text' && part.text.trim() !== '' && !viewed) {
+      if (part._tag === 'Text' && part.audience === undefined && part.text.trim() !== '' && !viewed) {
         items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at, ...mediaNamed })
         if (runId !== '') runOfItem.set(key, runId)
         author = undefined

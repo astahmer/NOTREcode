@@ -144,7 +144,11 @@ const droppedBytes = Schema.optionalKey(
  * contract does not know yet (`kind` names it, `data` is any JSON), so a plugin adds a part kind without a fork.
  */
 export const MessagePart = Schema.Union([
-  Schema.TaggedStruct('Text', { text: Schema.String }),
+  /**
+   * `audience: 'agent'` is text the agent reads but the timeline does not draw: context a plugin adds to a person's
+   * message (a card's unsent values), which would only clutter their own bubble.
+   */
+  Schema.TaggedStruct('Text', { text: Schema.String, audience: Schema.optionalKey(Schema.Literal('agent')) }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json, dropped: droppedBytes }),
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean, dropped: droppedBytes }),
   Schema.TaggedStruct('AttachmentRef', {
