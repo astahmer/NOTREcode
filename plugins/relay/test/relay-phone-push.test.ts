@@ -18,6 +18,7 @@ import { webAuthPlugin } from '@notrecode/web-auth'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { Socket } from 'effect/socket'
+import { SqlClient } from 'effect/sql'
 import { WebPush, webPushCryptoLayer } from '../../inbox/src/web-push/crypto.ts'
 import { makePushStub, subscriptionInput } from '../../inbox/test/push-stub.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
@@ -106,6 +107,7 @@ const installationWith = (relayApp: { readonly appUrl: string | null }) =>
         ...(relayApp.appUrl === null ? {} : { appUrl: relayApp.appUrl }),
         expandExposure,
         revocationCheckSeconds: 1,
+        guestPushSweep: '100 millis',
       }),
     ])
     const connected = yield* Deferred.make<void>()
@@ -223,13 +225,12 @@ describe('push to a phone paired through the relay (D123, D132)', () => {
             .pipe(asRoot)
           assert.strictEqual((yield* stub.next).payload?.title, 'Agent asks in Fix login')
 
-          // Revoked: the subscription row is still there, but the thread's rows stop at the server.
+          // Revoked: the thread's rows stop at the server, and the phone's subscription row is gone with it (D132).
           yield* kernel.invokeEncoded('invites.revoke', { id: invite.id, confirm: true }).pipe(asRoot)
           yield* kernel
             .invoke(notificationsSend, { participant: guest, title: 'Agent asks again in Fix login', body: 'hello?', thread: invited.id })
             .pipe(asRoot)
           yield* kernel.invoke(notificationsSend, { participant: guest, title: 'Sent by the owner', body: 'direct' }).pipe(asRoot)
-          assert.strictEqual((yield* stub.next).payload?.title, 'Sent by the owner')
           const late = yield* stub.next.pipe(Effect.timeoutOption('1 second'))
           assert.isTrue(Option.isNone(late), `nothing of the thread reaches a revoked guest, got ${Option.getOrUndefined(late)?.payload?.title ?? ''}`)
         }),
@@ -303,6 +304,67 @@ describe('push to a phone paired through the relay (D123, D132)', () => {
           yield* kernel.invoke(devicesRevoke, { id: credentials.deviceId, confirm: true }).pipe(asRoot)
           yield* kernel.invoke(notificationsSend, { participant: owner, title: 'Not for a revoked phone', body: 'x' }).pipe(asRoot)
           assert.isTrue(Option.isNone(yield* stub.next.pipe(Effect.timeoutOption('1 second'))), 'a revoked owner phone is pushed nothing')
+        }),
+      ),
+    30_000,
+  )
+})
+
+/** A guest's own push rows, as `push.list` answers that guest: what is left of its phone at the server. */
+const guestRows = (kernel: Effect.Success<typeof installation>['kernel'], guest: string) =>
+  kernel.invoke(pushList, {}).pipe(
+    withInvocation({ participant: { id: guest, kind: 'human' }, scope: {}, correlationId: 'guest-rows' }),
+    Effect.map(listed => listed.subscriptions),
+  )
+
+describe('a guest phone’s push rows end with it (D132)', () => {
+  it.live(
+    'revoking the phone, revoking its invitation, or the invitation running out deletes its push subscriptions',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, invite, pairPhone, browserKeys } = yield* installation
+          /** Pairs and lets in a phone for this invitation, subscribed to push: its guest id. */
+          const subscribedPhone = (id: string, path: string) =>
+            Effect.gen(function* () {
+              const credentials = yield* pairPhone({ invite: id, confirm: true }, `${path} phone`)
+              yield* kernel.invoke(devicesConfirm, { id: credentials.deviceId, code: credentials.sas }).pipe(asRoot)
+              const phone = yield* clientOf(credentials)
+              yield* phone.invoke(pushSubscribe, yield* browserKeys(`/push/${path}`, `${path} · Safari`))
+              assert.lengthOf(yield* guestRows(kernel, phone.participant.id), 1)
+              return { guest: phone.participant.id, device: credentials.deviceId }
+            })
+          const person = (name: string) =>
+            kernel.invoke(invitesCreate, { thread: invited.id, role: 'member', target: 'person', name, origin: 'https://mates.tail1234.ts.net:7340' }).pipe(
+              asRoot,
+              Effect.map(created => created.invite.id),
+            )
+
+          // Settings › Devices' Revoke (or `notre devices revoke`).
+          const bea = yield* subscribedPhone(invite.id, 'bea')
+          yield* kernel.invoke(devicesRevoke, { id: bea.device, confirm: true }).pipe(asRoot)
+          assert.lengthOf(yield* guestRows(kernel, bea.guest), 0, 'a revoked phone keeps no push row')
+
+          // Share's Revoke on the invitation, which revokes its phone.
+          const cyInvite = yield* person('Cy')
+          const cy = yield* subscribedPhone(cyInvite, 'cy')
+          yield* kernel.invokeEncoded('invites.revoke', { id: cyInvite, confirm: true }).pipe(asRoot)
+          assert.lengthOf(yield* guestRows(kernel, cy.guest), 0, 'a revoked invitation keeps no push row of its phone')
+
+          // The invitation ran out, and its phone with it (D122): the serving relay's sweep forgets the row.
+          const diInvite = yield* person('Di')
+          const di = yield* subscribedPhone(diInvite, 'di')
+          const sql = yield* SqlClient.SqlClient
+          // It runs out a moment from now, as it would in time: the sweep forgets what ran out since its last look.
+          const soon = Date.now() + 300
+          yield* sql`UPDATE invites SET expires_at = ${soon} WHERE id = ${diInvite}`
+          yield* sql`UPDATE relay_devices SET expires_at = ${soon} WHERE id = ${di.device}`
+          let left = yield* guestRows(kernel, di.guest)
+          for (let attempt = 0; attempt < 150 && left.length > 0; attempt++) {
+            yield* Effect.sleep('20 millis')
+            left = yield* guestRows(kernel, di.guest)
+          }
+          assert.lengthOf(left, 0, 'an expired phone keeps no push row')
         }),
       ),
     30_000,

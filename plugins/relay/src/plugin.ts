@@ -10,7 +10,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { PairingFailure, pairingOffer } from '@notrecode/pairing/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
 import { type CarrierPath, type DirectReach, RelayCarriers } from './carrier.ts'
@@ -61,6 +61,12 @@ export interface RelayPluginOptions extends RelayOptions {
   readonly pairingCheck?: Duration.Input | undefined
   /** How long LAN direct, iroh and the relay wait behind a join's race start. Default 0, 250 ms and 1.5 s. */
   readonly headStarts?: HeadStarts | undefined
+  /**
+   * How often a serving relay looks for invitation phones that ran out since its last look, to forget their push
+   * subscriptions (D132). Default one hour: a phone that ran out is refused at every call anyway, and its thread's rows
+   * stop at the server, so the sweep only tidies what the owner's database keeps.
+   */
+  readonly guestPushSweep?: Duration.Input | undefined
 }
 
 /** How many device paths `relay.status` keeps: the recent ones a person checks, not a history. */
@@ -574,6 +580,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                   ),
                 )
             }
+            // From the first look at serve start (every expired phone once), then only phones that ran out since.
+            yield* sweepExpiredGuests.pipe(Effect.repeat(Schedule.spaced(options.guestPushSweep ?? Duration.hours(1))), Effect.forkScoped)
             const hostOptions = {
               relay,
               identity,
@@ -632,6 +640,35 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               ),
             )
 
+      /**
+       * A guest phone that is gone takes its push subscriptions with it (M53, D132): revoked here, through its invitation
+       * (`devices.revokeInvited`), or run out with its invitation. Without this, the rows it filed under its guest stayed in
+       * the owner's database for a device nobody may reach. Best effort, and nothing when web push is not loaded: the
+       * subscription of a guest that may no longer read its thread is not pushed that thread's rows anyway.
+       */
+      const forgetPush = (device: Device) => {
+        const guest = deviceGuest(device)
+        return guest === undefined
+          ? Effect.void
+          : Effect.flatMap(Effect.service(Kernel), kernel =>
+              kernel.invokeEncoded('push.forget', { participant: guest }).pipe(
+                Effect.asVoid,
+                Effect.catchCause(cause => Effect.logDebug('relay: a gone guest phone’s push rows stay until the next sweep', { cause: String(cause) })),
+              ),
+            )
+      }
+
+      /** The instant up to which expired guest phones were already forgotten; 0 at process start, so each serve looks once. */
+      const sweptUntil = yield* Ref.make(0)
+      const sweepExpiredGuests = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        const since = yield* Ref.getAndSet(sweptUntil, now)
+        const ranOut = (yield* store.list(false)).filter(
+          device => deviceGuest(device) !== undefined && device.expiresAt !== null && device.expiresAt <= now && device.expiresAt > since,
+        )
+        yield* Effect.forEach(ranOut, forgetPush, { discard: true })
+      }).pipe(Effect.catchCause(cause => Effect.logDebug('relay: the expired guest phone sweep did not run; it tries again', { cause: String(cause) })))
+
       return [
         whenLoaded(exposeTools({ name: 'relay-catalog', defaults: true, entries: catalogRows })),
         contribute(devicesPair).impl({ name: 'sqlite', strength: 'default', run: pair }),
@@ -651,6 +688,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // The links first: a phone opening one while the devices are revoked must not land after them.
               const pairings = yield* store.dropInvitePairings({ invite: input.invite, guest: input.guest })
               yield* Effect.forEach(bound, device => Effect.andThen(store.revoke(device.id), PubSub.publish(revoked, device.id)), { discard: true })
+              yield* Effect.forEach(bound, forgetPush, { discard: true })
               const devices = yield* store.byInvites([input.invite])
 
               return { devices: devices.filter(device => bound.some(each => each.id === device.id)), pairings }
@@ -710,6 +748,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               yield* store.revoke(input.id)
               yield* PubSub.publish(revoked, input.id)
               yield* sharerDecided(before)
+              yield* forgetPush(before)
               const after = yield* store.byId(input.id)
 
               return after ?? before

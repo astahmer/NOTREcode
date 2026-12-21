@@ -14,6 +14,7 @@ import { WebPush, webPushCryptoLayer } from './crypto.ts'
 import {
   PushEndpointNotAllowed,
   PushNotConfigured,
+  pushForget,
   pushList,
   pushOperations,
   pushPublicKey,
@@ -518,6 +519,18 @@ export const webPushPlugin = (options: WebPushOptions) =>
               }
 
               return viewOf(stored, input.endpoint)
+            }),
+        }),
+        contribute(pushForget).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if (!isGuestSubject(input.participant)) return { removed: 0 }
+              const rows = yield* store.list(input.participant)
+              yield* Effect.forEach(rows, subscription => store.removeById(subscription.id), { discard: true })
+
+              return { removed: rows.length }
             }),
         }),
         contribute(pushList).impl({

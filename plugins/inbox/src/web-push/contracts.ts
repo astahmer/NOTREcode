@@ -115,4 +115,18 @@ export const pushTest = defineOperation({
   error: Schema.Union([PushNotConfigured, PushStorageFailure]),
 })
 
-export const pushOperations = [pushPublicKey, pushSubscribe, pushList, pushUnsubscribe, pushTest] as const
+/**
+ * Internal (M53, D132): an invitation guest's phone is gone (revoked, its invitation revoked, or run out), so the push
+ * subscriptions it filed under that guest go too, rather than staying in the owner's database for a device nobody may
+ * reach. Only a guest's rows: a person's devices are theirs to remove. In-process only, never a tool.
+ */
+export const pushForget = defineOperation({
+  id: 'push.forget',
+  kind: 'mutation',
+  description: 'In-process: delete every push subscription of one invitation guest whose phone is gone. Never a person’s.',
+  input: Schema.Struct({ participant: Schema.String.check(Schema.isMaxLength(200)) }),
+  output: Schema.Struct({ removed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  error: PushStorageFailure,
+})
+
+export const pushOperations = [pushPublicKey, pushSubscribe, pushList, pushUnsubscribe, pushTest, pushForget] as const
