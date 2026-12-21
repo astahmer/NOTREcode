@@ -19,6 +19,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Secrets } from '@notrecode/models'
 import { modelsLimits, modelsList, modelsListRender } from '@notrecode/models/contracts'
 import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { migrate } from '@notrecode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Scope, Stream } from 'effect'
@@ -306,6 +307,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         secrets: yield* Effect.serviceOption(Secrets),
         http: yield* Effect.serviceOption(HttpClient.HttpClient),
         scope: yield* Scope.Scope,
+        oneShot: (yield* HostLifetime).submitOnly === true,
       })
       // One enabled account's model catalogue, read by its own CLI inside its profile: the same environment selection and
       // configured binary the status and quota reads use, bounded like them.

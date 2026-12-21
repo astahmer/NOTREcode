@@ -1,3 +1,4 @@
+import { NotificationKindData } from '@notrecode/runtime-contracts/notifications'
 import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
 import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
 import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
@@ -315,8 +316,13 @@ export const PluginManifest = Schema.Struct({
   cliGroups: Schema.optionalKey(Schema.Array(PluginCliGroup)),
   cliGuide: Schema.optionalKey(Schema.Array(PluginCliGuide)),
   tui: Schema.optionalKey(Schema.Array(PluginTuiScreen)),
-  /** The module whose `notificationKinds` export lists the inbox kinds this plugin produces. */
-  notifications: Schema.optionalKey(PackageExport),
+  /**
+   * The notification kinds this plugin produces. As data (`[{ id, title, severity, version? }]`, M69), which is the only
+   * form a plugin that runs isolated or in another language can declare: the plugin manager records it and writes it into
+   * the plugin's shim, and the runtime registers each as the plugin's own (`service:<id>`, ids under `<id>.`). As a
+   * `./`-relative module, that module's `notificationKinds` export lists them.
+   */
+  notifications: Schema.optionalKey(Schema.Union([PackageExport, Schema.Array(NotificationKindData)])),
   serves: Schema.optionalKey(Schema.Array(PluginServe)),
   /** `root`: the folder, relative to the package, the UI host serves for this plugin. */
   ui: Schema.optionalKey(Schema.Struct({ root: PackageExport })),

@@ -10,6 +10,7 @@
 //   FAKE_DEVICE_LOGIN_EXPECT_HOME  the profile home the adapter pins; "" accepts any
 //   FAKE_DEVICE_LOGIN_CODE         the one-time code `split` and the failure modes print (default ABCD-EFGH)
 //   FAKE_DEVICE_LOGIN_SENTINEL     a token-like run a CLI might print; no typed event, message or hint may carry it
+//   FAKE_DEVICE_LOGIN_EMAIL        the identity `login status` reports, as Codex prints it; none when unset
 //
 // Before answering it refuses what a real CLI would not be handed: an argv other than the documented device-flow one
 // (exit 9), a profile home other than the pinned one (exit 8) and any credential override the adapter has to scrub
@@ -19,6 +20,7 @@ const mode = process.env.FAKE_DEVICE_LOGIN_MODE ?? 'split'
 const expectedHome = process.env.FAKE_DEVICE_LOGIN_EXPECT_HOME ?? ''
 const code = process.env.FAKE_DEVICE_LOGIN_CODE ?? 'ABCD-EFGH'
 const sentinel = process.env.FAKE_DEVICE_LOGIN_SENTINEL ?? ''
+const email = process.env.FAKE_DEVICE_LOGIN_EMAIL ?? ''
 
 const argv = process.argv.slice(2)
 const write = text => process.stdout.write(text)
@@ -63,7 +65,7 @@ if (isStatus) {
   if (mode === 'no-confirm') {
     writeErr('Not logged in\n')
     process.exitCode = 1
-  } else writeErr('Logged in using ChatGPT\n')
+  } else writeErr(email === '' ? 'Logged in using ChatGPT\n' : `Logged in using ChatGPT (${email})\n`)
 } else {
   const challenge = deviceArgs === 'copilot' ? copilotChallenge(copilotUrl) : codexChallenge(codexUrl)
   if (mode === 'split') {

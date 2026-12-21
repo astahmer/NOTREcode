@@ -1,4 +1,4 @@
-import { CallerGrant } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
@@ -48,6 +48,7 @@ import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-sta
 import { CopilotSignIn } from './copilot-account-status.ts'
 import { AccountNames } from './account-names.ts'
 import { describeIdentity, identityMatches } from './identity.ts'
+import { makeDeviceSignIns } from './device-sign-in.ts'
 
 interface CliOverride {
   readonly binary?: string | undefined
@@ -169,6 +170,12 @@ export interface AccountsDeps {
   readonly http: Option.Option<HttpClient.HttpClient>
   /** The plugin's scope: refreshes that outlive a select's deadline finish in it and stop with the plugin. */
   readonly scope: Scope.Scope
+  /**
+   * The host lives for one call (`HostLifetime.submitOnly`, a one-shot `notre` command): work forked into `scope` stops
+   * when the call answers, so a device sign-in, whose CLI must outlive the answer, is refused here instead of printing a
+   * code for a login that is already gone.
+   */
+  readonly oneShot?: boolean
 }
 
 /** CLI reads running at once across accounts: each is a process start. */
@@ -1097,7 +1104,34 @@ export const makeAccounts = (deps: AccountsDeps) => {
           Effect.asVoid,
         )
 
-  const login = Effect.fn('accounts login')(function* (input: { readonly account: string; readonly mode?: 'instructions' | 'interactive' }) {
+  /**
+   * Device sign-ins asked for through `accounts.login` (D164): a finished one is recorded the way an interactive login is,
+   * so the card, routing and parked turns see it without a manual status read, and held to the account's expected
+   * identity the same way: whoever approves the code signs in with the provider account their browser holds.
+   */
+  const deviceSignIns = makeDeviceSignIns({
+    spawner: deps.spawner,
+    scope: deps.scope,
+    completed: (account, result) =>
+      Effect.gen(function* () {
+        const driver = driverOf(account)
+        if (driver !== null && driver.status === null && driver.statusFromRecorded === true) {
+          yield* deps.store.saveAuth({
+            account: account.id,
+            state: 'authenticated',
+            method: result.method,
+            detail: `signed in through the ${result.provider} device flow`,
+            checkedAt: yield* Clock.currentTimeMillis,
+          })
+          yield* signalSignedIn()
+        }
+        const checked = yield* status(account.id)
+        yield* assertIdentity(account, checked)
+        return checked.state === 'authenticated'
+      }).pipe(Effect.orElseSucceed(() => false)),
+  })
+
+  const login = Effect.fn('accounts login')(function* (input: { readonly account: string; readonly mode?: 'instructions' | 'interactive' | 'device' }) {
     const stored = yield* require(input.account)
     const account = stored.account
     const driver = driverOf(account)
@@ -1122,6 +1156,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
           hint: "This call came over the transport: use mode: 'instructions' and run its shell line where the CLI lives.",
         })
     }
+    if (input.mode === 'device' && account.kind !== 'codex' && account.kind !== 'copilot')
+      return yield* new InvalidAccount({
+        message: `${account.kind} has no device-code sign-in in its official CLI, so mode: 'device' cannot run it`,
+        hint: "Use mode: 'instructions' and run its shell line where a browser opens: the device flow exists for codex and copilot only.",
+      })
     yield* ensureProfileDirectory(stored)
     const { binary, prefix } = binaryOf(driver)
     // A driver's sign-in environment rides along here, never in `environmentOf`: a turn selects the profile only, and
@@ -1139,6 +1178,30 @@ export const makeAccounts = (deps: AccountsDeps) => {
       instructions: `Run this ${where}, finish the sign-in, then check with accounts.status. ${driver.loginNote}`,
       status: null,
     }
+    if (input.mode === 'device') {
+      if (account.host !== localHost || account.profileDir === null || (account.kind !== 'codex' && account.kind !== 'copilot'))
+        return yield* new InvalidAccount({
+          message: 'a device sign-in runs only on this machine, in the account’s own profile',
+          hint: `Use mode: 'instructions' and run the command on worker ${account.host}.`,
+        })
+      if (deps.oneShot === true)
+        return yield* new InvalidAccount({
+          message: 'this notre process ends when it answers, and the device sign-in would stop with it before anyone enters the code',
+          hint: `Ask the running server instead: notre accounts login ${account.id} --mode device --remote (start one with notre serve).`,
+        })
+      if (pendingLogins.has(account.id))
+        return yield* new InvalidAccount({
+          message: `an interactive sign-in is already in progress for ${account.id}`,
+          hint: 'Finish or cancel that sign-in, then run accounts.login again.',
+        })
+      const caller = (yield* CurrentInvocation).participant
+      const device = yield* deviceSignIns.start({ account, provider: account.kind, binary, prefix, profileDir: account.profileDir, caller })
+      const reading =
+        device.userCode === undefined || device.verificationUri === undefined
+          ? `The device sign-in is ${device.state}: run accounts.login with mode: 'device' again to read its code.`
+          : `Open ${device.verificationUri} on any device and enter the one-time code ${device.userCode}${device.expiresInMinutes === undefined ? '' : ` within ${device.expiresInMinutes} minutes`}; the sign-in finishes here on its own. Receipt ${device.receipt}.`
+      return { ...base, instructions: reading, device }
+    }
     if (input.mode !== 'interactive') {
       yield* awaitSignIn(account, driver)
       return base
@@ -1148,7 +1211,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         message: 'interactive login runs only on this machine',
         hint: `Use mode: 'instructions' and run the command on worker ${account.host}.`,
       })
-    if (pendingLogins.has(account.id))
+    if (pendingLogins.has(account.id) || deviceSignIns.waiting(account.id))
       return yield* new InvalidAccount({
         message: `a sign-in is already in progress for ${account.id}`,
         hint: 'Finish or cancel that sign-in, then run accounts.login again.',

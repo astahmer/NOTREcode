@@ -50,13 +50,29 @@ export interface DeviceLoginWaitingNotice {
   readonly receipt: string
   readonly account: string
   readonly provider: string
+  /**
+   * Where the login runs, in the reader's words: `on another machine` for a relayed one (the default), `on the machine
+   * that serves this installation` for a device sign-in asked for through `accounts.login`.
+   */
+  readonly where?: string
+  /** The command that reads the page and the code again; by default the login command run on the waiting machine. */
+  readonly command?: string
 }
 
 /**
  * The copyable step, in the owner's words: the command runs on the machine that is waiting and is the only place the page
  * and the code can be read. The receipt names which login it is, so two of them are never confused.
  */
-const ownerCommand = (notice: Pick<DeviceLoginWaitingNotice, 'account'>): string => `notre accounts login ${notice.account}`
+const ownerCommand = (notice: Pick<DeviceLoginWaitingNotice, 'account' | 'command'>): string => notice.command ?? `notre accounts login ${notice.account}`
+
+/** The producer identity a notice or its close is published under, whatever call raised it. */
+const asProducer =
+  (correlation: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      withInvocation({ participant: deviceLoginProducer, scope: {}, correlationId: correlation.slice(0, 200) }),
+      Effect.provideService(CallerGrant, undefined),
+    )
 
 /**
  * One neutral event, published as the ai-accounts producer: a center stores it if one is loaded, and nothing happens when
@@ -73,14 +89,26 @@ export const notifyDeviceLoginWaiting = Effect.fn('accounts device login notify'
     dedupeKey,
     subject: { kind: 'account', id: notice.account },
     title: `A ${notice.provider} sign-in is waiting for you`,
-    body: `Account ${notice.account} is signing in on another machine with the ${notice.provider} CLI, and its one-time code waits for your approval. Receipt ${notice.receipt}. Run \`${command}\` on that machine to read the page and the code: they are shown there and nowhere else.`,
+    body:
+      notice.where === undefined
+        ? `Account ${notice.account} is signing in on another machine with the ${notice.provider} CLI, and its one-time code waits for your approval. Receipt ${notice.receipt}. Run \`${command}\` on that machine to read the page and the code: they are shown there and nowhere else.`
+        : `Account ${notice.account} is signing in ${notice.where} with the ${notice.provider} CLI, and its one-time code waits for your approval. Receipt ${notice.receipt}. Run \`${command}\` to read the page and the code again: this notice never carries them.`,
     occurredAt: yield* Clock.currentTimeMillis,
-  }).pipe(
-    withInvocation({
-      participant: deviceLoginProducer,
-      scope: {},
-      correlationId: `device-login-waiting:${notice.receipt}`.slice(0, 200),
-    }),
-    Effect.provideService(CallerGrant, undefined),
-  )
+  }).pipe(asProducer(`device-login-waiting:${notice.receipt}`))
+})
+
+/**
+ * Closes one login's notice once it stopped waiting, as the producer that raised it: `resolved` when the account signed
+ * in, `expired` when it did not (declined, timed out, cancelled), so the row stops asking for a code nobody can enter.
+ */
+export const resolveDeviceLoginWaiting = Effect.fn('accounts device login resolve')(function* (input: {
+  readonly receipt: string
+  readonly signedIn: boolean
+}) {
+  return yield* NotificationKinds.resolve({
+    kind: deviceLoginWaitingKind,
+    dedupeKey: waitingDedupeKey(input.receipt),
+    resolution: input.signedIn ? 'resolved' : 'expired',
+    resolvedAt: yield* Clock.currentTimeMillis,
+  }).pipe(asProducer(`device-login-waiting:${input.receipt}`))
 })
