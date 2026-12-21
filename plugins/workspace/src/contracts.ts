@@ -6,6 +6,7 @@ import { threadPullRequestList, threadPullRequestOpen } from './pull-request-con
 import { Trailer } from './trailers.ts'
 import { cloneOperations } from './clone-contracts.ts'
 import { VcsFileChange, vcsOperations } from './vcs-contracts.ts'
+import { vcsSourceOperations } from './vcs-source-contracts.ts'
 
 export { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 // The VCS graph's one read, for a plugin that validates a packet against the live tip (the swarm's base).
@@ -1085,4 +1086,5 @@ export const workspaceOperations = [
   workspacesStartThread,
   ...cloneOperations,
   ...vcsOperations,
+  ...vcsSourceOperations,
 ] as const

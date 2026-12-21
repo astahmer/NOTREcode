@@ -1,0 +1,19 @@
+{
+  "name": "@notrecode/code-viewer-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/code-viewer": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

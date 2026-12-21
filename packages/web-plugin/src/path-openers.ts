@@ -40,8 +40,12 @@ const factOf = (facts: PathFacts, name: string): string | number | undefined => 
   }
 }
 
-/** A value with its templates filled: a whole `{line}` stays a number; one naming a fact the link lacks is left out. */
+/**
+ * A value with its templates filled: a whole `{line}` stays a number; one naming a fact the link lacks is left out, and
+ * so is an object's field (an object input such as a viewer's `source` keeps the fields the link has).
+ */
 const filled = (value: Schema.Json, facts: PathFacts): Option.Option<Schema.Json> => {
+  if (value !== null && typeof value === 'object' && !isList(value)) return Option.some(filledObject(value, facts))
   if (typeof value !== 'string') return Option.some(value)
   const whole = /^\{([A-Za-z]+)\}$/u.exec(value)?.[1]
   if (whole !== undefined) {
@@ -57,21 +61,26 @@ const filled = (value: Schema.Json, facts: PathFacts): Option.Option<Schema.Json
   return missing ? Option.none() : Option.some(text)
 }
 
+const isList = (value: Schema.JsonArray | Schema.JsonObject): value is Schema.JsonArray => Array.isArray(value)
+
+const filledObject = (value: Record.ReadonlyRecord<string, Schema.Json>, facts: PathFacts): Record.ReadonlyRecord<string, Schema.Json> =>
+  Record.getSomes(Record.map(value, item => filled(item, facts)))
+
 const extensionOf = (path: string): string => {
   const name = path.split('/').at(-1) ?? ''
   const dot = name.lastIndexOf('.')
   return dot <= 0 ? '' : name.slice(dot + 1).toLowerCase()
 }
 
-/** The opener `openers` run for a link, or undefined when none claims its path. */
+/** The opener `openers` run for a link, or undefined when none claims its path and has the facts it needs. */
 export const pathOpening = (options: { readonly openers: ReadonlyArray<PathOpener>; readonly facts: PathFacts }): PathOpening | undefined => {
   const extension = extensionOf(options.facts.path)
   const winner = options.openers
     .filter(opener => opener.extensions === undefined || opener.extensions.some(each => each.toLowerCase() === extension))
+    .filter(opener => (opener.needs ?? []).every(name => factOf(options.facts, name) !== undefined))
     .toSorted((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || `${left.plugin}:${left.id}`.localeCompare(`${right.plugin}:${right.id}`))[0]
   if (winner === undefined) return undefined
-  const input = Record.getSomes(Record.map(winner.input, value => filled(value, options.facts)))
-  return { title: winner.title, command: winner.command, input }
+  return { title: winner.title, command: winner.command, input: filledObject(winner.input, options.facts) }
 }
 
 let source = (): ReadonlyArray<PathOpener> => []

@@ -614,14 +614,18 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
  * of it): the VCS graph's rail tab already shows the focused thread, so the thread header's icon, the Changes card and an
  * agent naming that thread show it instead of adding a second VCS graph beside it. One pinned to that thread counts too.
  * A place the person picked (`chosen`, the places chevron) only reuses a panel already there: the rail tab stays in the
- * rail and the pick opens one where it asked. An open on another thread opens its own.
+ * rail and the pick opens one where it asked. An open on another thread opens its own. An open naming no thread (the
+ * code viewer's way back to VCS) means "that view", so it returns to the one already open rather than piling up copies.
  */
 const panelShowingFocusedThread = (model: ShellModel, kind: PanelOpening, params: JsonObject, chosen: PanelPlacement | undefined): Panel | undefined => {
   if (!FollowsFocus.kind(kind)) return undefined
   const threadId = params['threadId']
-  if (typeof threadId !== 'string' || threadId === '' || threadId !== focusedThreadId(model)) return undefined
+  const anyThread = threadId === undefined
+  if (!anyThread && (typeof threadId !== 'string' || threadId === '' || threadId !== focusedThreadId(model))) return undefined
   const layout = model.panels.layout
-  const showing = Object.values(layout.panels).filter(panel => panel.kind === kind.id && (panel.params['threadId'] === threadId || FollowsFocus.panel(panel)))
+  const showing = Object.values(layout.panels).filter(
+    panel => panel.kind === kind.id && (anyThread || panel.params['threadId'] === threadId || FollowsFocus.panel(panel)),
+  )
   const there = chosen === undefined ? showing : showing.filter(panel => PanelPlacesStore.placeOf(layout, panel.id) === chosen)
   return there.find(panel => panel.id === model.currentPanel) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
 }

@@ -910,6 +910,9 @@ importers:
       '@notrecode/code-intel':
         specifier: workspace:*
         version: link:../../plugins/code-intel
+      '@notrecode/code-viewer':
+        specifier: workspace:*
+        version: link:../../plugins/code-viewer
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../plugins/comments
@@ -1915,6 +1918,21 @@ importers:
 
   packages/web-plugin:
     dependencies:
+      '@codemirror/language':
+        specifier: 6.13.1
+        version: 6.13.1
+      '@codemirror/merge':
+        specifier: 6.13.0
+        version: 6.13.0
+      '@codemirror/search':
+        specifier: 6.7.3
+        version: 6.7.3
+      '@codemirror/state':
+        specifier: 6.7.6
+        version: 6.7.6
+      '@codemirror/view':
+        specifier: 6.44.3
+        version: 6.44.3
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
@@ -2960,6 +2978,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.1.7)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
@@ -2984,6 +3005,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -4192,9 +4216,73 @@ importers:
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+
+  plugins/code-viewer:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../workspace
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
+
+  plugins/code-viewer/test:
+    devDependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/code-viewer':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../../workspace
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/codemode:
     dependencies:
@@ -7894,6 +7982,9 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/annotations':
+        specifier: workspace:*
+        version: link:../annotations
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -7937,6 +8028,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1(@opentelemetry/api@1.9.1))
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(patch_hash=600d6b9fabe24df29906a15b5696e4a83edeae5cbc51e23ff302ef0d8c5b98a7)(effect@4.1.7)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
@@ -7946,6 +8040,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@notrecode/annotations':
+        specifier: workspace:*
+        version: link:../../annotations
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../../packages/cli-plugin
@@ -7973,6 +8070,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -10675,6 +10775,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/leftovers':
+        specifier: workspace:*
+        version: link:../leftovers
       '@notrecode/outside-sync':
         specifier: workspace:*
         version: link:../../packages/outside-sync
@@ -10687,6 +10790,9 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../workstream
@@ -11400,6 +11506,24 @@ packages:
       vitest:
         optional: true
 
+  '@codemirror/language@6.13.1':
+    resolution: {integrity: sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw==}
+
+  '@codemirror/merge@6.13.0':
+    resolution: {integrity: sha512-JiGYUH7C3o+dDNdc3k8Rcn3aCkczWn3RgonF7n8Psy2S5YRlPFx60NRgcCoO69SVP9lxqDiedqHWt9dNP1dUWw==}
+
+  '@codemirror/search@6.7.3':
+    resolution: {integrity: sha512-pD3bONMUhzkg4+cTpk3mkh3UAveJbZ5fhqPlRhYsP7mgBPEGhyy+8aUvy7Nggsc8MlZMkS1SKGzC7iFGh4YkUw==}
+
+  '@codemirror/state@6.7.6':
+    resolution: {integrity: sha512-kAz+AncRtKuIknedxT1bq4XwXv4UowhbkHU1myPrtVb/jZtImWuV5BXzv5vK6i3kYACsdiZiQKFQQ5Mq7elW8w==}
+
+  '@codemirror/streamparser@6.0.0':
+    resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
+
+  '@codemirror/view@6.44.3':
+    resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
+
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
@@ -12107,6 +12231,15 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
+  '@lezer/common@1.5.7':
+    resolution: {integrity: sha512-3+3PN+M/3xSjrlQz8/wBPOl+JYGJ+G37ZszHfnhphFwj41qPUPxsz4WEic3ZyVpL23rX1qefaGqz0lA7jGUqwg==}
+
+  '@lezer/highlight@1.2.5':
+    resolution: {integrity: sha512-O1GMVKgtf5YspFaRzpmqkVgMtIk2HG9uMAbH6wdAIdNh3TVzCsch/+cRi+6l2//UGDKe6NB9BW3cvuR5ezMQ0w==}
+
+  '@lezer/lr@1.4.14':
+    resolution: {integrity: sha512-f1RBJ41YrcpBXZZyQ29T47mF0QiMlkyPzmAfjejqBIl4pbtsF2lXMVcxI6KR4JjDvT4Jn3Jl2KlQECP74L8r3Q==}
+
   '@libsql/client@0.18.0':
     resolution: {integrity: sha512-zMCCo58vv7w27j7+cnt/GW+X6/Rih6cHZ86PKi0AxCMOqMfrVgG9OZ5lW2bDMJhSeOjsv2szH2nJF3A9l36UmA==}
 
@@ -12196,6 +12329,9 @@ packages:
 
   '@lydell/node-pty@1.2.0-beta.19':
     resolution: {integrity: sha512-/L5do6rkKDreqfWshbcVrb4U49hiGcl2NKe4wMn/XfukEqC209qLIcSdNdD76dZp3d++aHemO49TDIfBgUXsTQ==}
+
+  '@marijn/find-cluster-break@1.0.4':
+    resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
   '@mcp-b/global@7.1.2':
     resolution: {integrity: sha512-UoZfpSdue8GRDJtgqpBoW+JKahmPfoW7yUrGZUPyMKqNADY+dCmKA4+u5FqL/LvavP59/9vnIHfRz+PiTvr2Sg==}
@@ -14317,6 +14453,9 @@ packages:
     resolution: {integrity: sha512-kucVIjOmMc1f0tv53BJ/5WIX+MGLcKuoBhnGqQrgKJNqLByb/sVMWfW/Aw6hw0jgcqjJ2pi9E5y32zOIpaUlsA==}
     engines: {node: '>=0.8'}
 
+  crelt@1.0.7:
+    resolution: {integrity: sha512-aK6BbWfhf4U/wCcLHKPJl/xa6VkVstRaPywWtMKGwuOLc/wZTyQYuoxgvZnNsBvv7Kg3YTBQYYBCggcviQczuA==}
+
   cross-env@7.0.3:
     resolution: {integrity: sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==}
     engines: {node: '>=10.14', npm: '>=6', yarn: '>=1'}
@@ -15804,6 +15943,9 @@ packages:
     resolution: {integrity: sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw==}
     engines: {node: '>=14.16'}
 
+  style-mod@4.1.5:
+    resolution: {integrity: sha512-WQ2llCZa9sZSkJA+aOwpg5DkfbAXFKGh//t3MRTBeruFiSBC+GXUmbBzrw3bXyboCWAbtCW9InDfBsXrRD/rAg==}
+
   stylis@4.4.0:
     resolution: {integrity: sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA==}
 
@@ -16151,6 +16293,9 @@ packages:
 
   vscode-uri@3.0.8:
     resolution: {integrity: sha512-AyFQ0EVmsOZOlAnxoFOGOq1SQDWAB7C6aqMGS23svWAllfOaxbuFvcT8D1i8z3Gyn8fraVeZNNmN6e9bxxXkKw==}
+
+  w3c-keyname@2.2.8:
+    resolution: {integrity: sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==}
 
   wabt@1.0.39:
     resolution: {integrity: sha512-ba+dRL/75VQQY7RkU/CgriGbkoWAfS8TDyUlJfJhJ8KhtXgMl5dhNvoPNUcQ9IWRhW8u41glMSuZeTvsYq2rRg==}
@@ -16800,6 +16945,43 @@ snapshots:
     optionalDependencies:
       vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
+  '@codemirror/language@6.13.1':
+    dependencies:
+      '@codemirror/state': 6.7.6
+      '@codemirror/streamparser': 6.0.0
+      '@codemirror/view': 6.44.3
+      '@lezer/common': 1.5.7
+      '@lezer/highlight': 1.2.5
+      '@lezer/lr': 1.4.14
+      style-mod: 4.1.5
+
+  '@codemirror/merge@6.13.0':
+    dependencies:
+      '@codemirror/language': 6.13.1
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.44.3
+      '@lezer/highlight': 1.2.5
+      style-mod: 4.1.5
+
+  '@codemirror/search@6.7.3':
+    dependencies:
+      '@codemirror/state': 6.7.6
+      '@codemirror/view': 6.44.3
+      crelt: 1.0.7
+
+  '@codemirror/state@6.7.6':
+    dependencies:
+      '@marijn/find-cluster-break': 1.0.4
+
+  '@codemirror/streamparser@6.0.0': {}
+
+  '@codemirror/view@6.44.3':
+    dependencies:
+      '@codemirror/state': 6.7.6
+      crelt: 1.0.7
+      style-mod: 4.1.5
+      w3c-keyname: 2.2.8
+
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
@@ -17377,6 +17559,16 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
+  '@lezer/common@1.5.7': {}
+
+  '@lezer/highlight@1.2.5':
+    dependencies:
+      '@lezer/common': 1.5.7
+
+  '@lezer/lr@1.4.14':
+    dependencies:
+      '@lezer/common': 1.5.7
+
   '@libsql/client@0.18.0':
     dependencies:
       '@libsql/core': 0.18.0
@@ -17461,6 +17653,8 @@ snapshots:
       '@lydell/node-pty-linux-x64': 1.2.0-beta.19
       '@lydell/node-pty-win32-arm64': 1.2.0-beta.19
       '@lydell/node-pty-win32-x64': 1.2.0-beta.19
+
+  '@marijn/find-cluster-break@1.0.4': {}
 
   '@mcp-b/global@7.1.2':
     dependencies:
@@ -19072,6 +19266,8 @@ snapshots:
       layout-base: 2.0.1
 
   crc-32@0.3.0: {}
+
+  crelt@1.0.7: {}
 
   cross-env@7.0.3:
     dependencies:
@@ -20955,6 +21151,8 @@ snapshots:
 
   strip-json-comments@5.0.3: {}
 
+  style-mod@4.1.5: {}
+
   stylis@4.4.0: {}
 
   supports-color@10.2.2: {}
@@ -21221,6 +21419,8 @@ snapshots:
       vscode-languageserver-protocol: 3.17.5
 
   vscode-uri@3.0.8: {}
+
+  w3c-keyname@2.2.8: {}
 
   wabt@1.0.39: {}
 

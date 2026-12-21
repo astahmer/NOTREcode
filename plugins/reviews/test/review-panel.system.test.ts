@@ -204,7 +204,9 @@ const fileHeadFaults = (page: Page) =>
           const box = part.getBoundingClientRect()
           for (const other of parts.slice(index + 1)) {
             const next = other.getBoundingClientRect()
-            if (box.right > next.left + 0.5 && next.right > box.left + 0.5) faults.push(`${file}: ${part.tagName} overlaps ${other.tagName}`)
+            // A narrow head reads on two rows (the name, then the size and actions): only parts on one row can collide.
+            const sameRow = box.bottom > next.top + 0.5 && next.bottom > box.top + 0.5
+            if (sameRow && box.right > next.left + 0.5 && next.right > box.left + 0.5) faults.push(`${file}: ${part.tagName} overlaps ${other.tagName}`)
           }
           for (const piece of part.querySelectorAll('span')) {
             const inner = piece.getBoundingClientRect()
@@ -384,14 +386,24 @@ describe('web: review island', () => {
             if (!phone(viewport)) {
               yield* clickSelector(page, '[data-review-layout="split"]')
               yield* seeAttached(page, '[data-review-layout="split"][aria-pressed="true"]')
-              assert.isAbove(yield* Effect.promise(() => page.locator('[data-aside]').count()), 0, 'a split row names the other revision')
+              // A code area under 700 px reads unified whatever the toggle says (`narrowWidth`): widen the window to see the columns.
+              yield* Effect.promise(() => page.setViewportSize({ width: 1920, height: viewport.height }))
+              yield* seeAttached(page, `[data-review-file="${hunkFile.path}"] .cm-mergeView`)
+              assert.strictEqual(
+                yield* Effect.promise(() => page.locator(`[data-review-file="${hunkFile.path}"] .cm-mergeViewEditor`).count()),
+                2,
+                'split draws the base and the head side by side',
+              )
+              yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
               yield* clickSelector(page, '[data-review-layout="unified"]')
               yield* seeAttached(page, '[data-review-layout="unified"][aria-pressed="true"]')
             }
 
-            // A clicked line opens its one-line input; posting it adds an annotation draft on that line (`annotations.add`).
-            yield* clickSelector(page, `[data-review-file="${hunkFile.path}"] [data-kind="add"]`)
-            yield* seeAttached(page, '[data-review-editor]')
+            // A clicked line is the place the file head's Comment opens its one-line input on; posting it adds an annotation
+            // draft on that line (`annotations.add`).
+            yield* clickSelector(page, `[data-review-file="${hunkFile.path}"] .cm-changedLine`)
+            yield* clickSelector(page, `[data-review-comment="${hunkFile.path}"]`)
+            yield* seeAttached(page, '[data-review-editor^="new:"]')
             yield* fill(page, '#review-line-comment', 'Name the version.')
             yield* clickSelector(page, '#review-line-comment-add')
             yield* seeText(page, '[data-comment]', 'Name the version.')
@@ -409,7 +421,6 @@ describe('web: review island', () => {
               // The tree a file pick folded away: reopened, it stacks above the file list and keeps its 44 px rows.
               yield* openTree(page)
               yield* seeTouchTarget(page, '[data-file]')
-              yield* seeTouchTarget(page, `[data-review-file="${hunkFile.path}"] [data-line]`)
               // One column: the tree stacks above the files, and nothing scrolls the page sideways at 390 px.
               const tree = yield* Effect.promise(() => page.locator('[data-review-tree]').boundingBox())
               const shownFiles = yield* Effect.promise(() => page.locator('[data-review-file]').first().boundingBox())
@@ -501,26 +512,14 @@ describe('web: review island', () => {
             assert.notInclude(yield* text(page, `[data-review-file-head="${chunkPath}"]`), '−0')
             yield* shoot('01-rename')
 
-            // A 200-character token wraps inside its own row (`pre-wrap` + `overflow-wrap: anywhere`): it never widens
-            // the row past the pane, and nothing scrolls the page or the pane sideways.
+            // A 200-character line scrolls inside the code view (an editor's reading, as GitHub's and VS Code's diffs do): the
+            // view never widens past the pane, and nothing scrolls the page or the pane sideways.
             yield* chooseFile(page, chunkPath)
             yield* seeAttached(page, `[data-review-file="${chunkPath}"]`)
-            const longRow = yield* boxOf(page, `[data-review-file="${chunkPath}"] [data-kind="add"]`)
-            assert.isAtMost(longRow.x + longRow.width, pane.x + pane.width + 1, 'the 200-character row stays inside the pane')
-            const longText = `[data-review-file="${chunkPath}"] [data-kind="add"] [data-line-text]`
+            const code = yield* boxOf(page, `[data-review-file="${chunkPath}"] .cm-editor`)
+            assert.isAtMost(code.x + code.width, pane.x + pane.width + 1, 'the code view of the 200-character line stays inside the pane')
+            const longText = `[data-review-file="${chunkPath}"] .cm-changedLine`
             assert.strictEqual(yield* text(page, longText), chunkLong.trimEnd(), 'the 200-character line is drawn whole, not cut')
-            const lineRows = yield* Effect.promise(() =>
-              page
-                .locator(longText)
-                .first()
-                .evaluate(element => {
-                  const style = getComputedStyle(element)
-                  const lineHeight = parseFloat(style.lineHeight)
-                  if (Number.isNaN(lineHeight)) throw new Error('the line has no line height to count its rows with')
-                  return Math.round(element.getBoundingClientRect().height / lineHeight)
-                }),
-            )
-            assert.isAtLeast(lineRows, 2, 'the 200-character line wraps instead of running past the pane on one row')
             const longLine = yield* metricsOf(page, longText)
             assert.isAtMost(longLine.root, 0, 'the diff never scrolls the page sideways')
             const paneMetrics = yield* metricsOf(page, '[data-review-panel]')
@@ -531,8 +530,8 @@ describe('web: review island', () => {
               1,
               'the tree carries one selected-file cue',
             )
-            assert.include(yield* text(page, `[data-review-file="${chunkPath}"] [data-kind="add"]`), '+', 'an added line keeps its sign')
-            assert.include(yield* text(page, `[data-review-file="${chunkPath}"] [data-kind="delete"]`), '−', 'a deleted line keeps its sign')
+            assert.isTrue(yield* visible(page, `[data-review-file="${chunkPath}"] .cm-changedLine`), 'an added line is drawn')
+            assert.isTrue(yield* visible(page, `[data-review-file="${chunkPath}"] .cm-deletedChunk`), 'the line it replaced is drawn above it')
             // A narrow pane stacks the tree above the files rather than squeezing both into one row.
             yield* openTree(page)
             const tree = yield* boxOf(page, '[data-review-tree]')
@@ -540,7 +539,8 @@ describe('web: review island', () => {
             assert.isBelow(tree.y + tree.height, shown.y + 1, 'the tree sits above the files in a narrow pane')
 
             // The comment editor and its two controls stay inside the pane, whichever row opened them.
-            yield* clickSelector(page, `[data-review-file="${chunkPath}"] [data-kind="add"]`)
+            yield* clickSelector(page, longText)
+            yield* clickSelector(page, `[data-review-comment="${chunkPath}"]`)
             yield* seeAttached(page, '[data-review-editor]')
             const editor = yield* boxOf(page, '[data-review-editor]')
             const add = yield* boxOf(page, '#review-line-comment-add')
@@ -562,20 +562,21 @@ describe('web: review island', () => {
 
             // A deleted line's comment anchors on the old line it was written on, whichever file was looked at between.
             yield* clickSelector(page, '#review-line-comment-cancel')
-            const deleted = '[data-review-file="gone.txt"] [data-kind="delete"]'
+            const deleted = '[data-review-file="gone.txt"] .cm-side-base .cm-line'
             yield* chooseFile(page, 'gone.txt')
             yield* seeAttached(page, '[data-review-file="gone.txt"]')
             yield* clickSelector(page, deleted)
-            yield* seeAttached(page, '[data-review-editor]')
-            assert.strictEqual(yield* attribute(page, deleted, 'data-side'), 'old', 'a deleted line anchors on the old side')
-            const deletedLine = yield* attribute(page, deleted, 'data-line')
-            assert.isNotNull(deletedLine)
+            yield* clickSelector(page, '[data-review-comment="gone.txt"]')
+            yield* seeAttached(page, '[data-review-editor^="old:"]')
+            const deletedLine = (yield* attribute(page, '[data-review-editor]', 'data-review-editor'))?.slice('old:'.length) ?? null
+            assert.isNotNull(deletedLine, 'a deleted line anchors on the old side')
             yield* chooseFile(page, chunkPath)
             yield* seeAttached(page, `[data-review-file="${chunkPath}"]`)
             yield* chooseFile(page, 'gone.txt')
             yield* seeAttached(page, '[data-review-file="gone.txt"]')
             yield* clickSelector(page, deleted)
-            yield* seeAttached(page, '[data-review-editor]')
+            yield* clickSelector(page, '[data-review-comment="gone.txt"]')
+            yield* seeAttached(page, `[data-review-editor="old:${deletedLine}"]`)
             yield* fill(page, '#review-line-comment', 'Why delete this file?')
             yield* clickSelector(page, '#review-line-comment-add')
             yield* seeText(page, '[data-review-file="gone.txt"] [data-comment]', 'Why delete this file?')

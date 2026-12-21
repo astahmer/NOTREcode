@@ -161,19 +161,75 @@ export interface ServerGuard {
 }
 
 export interface ServerPool {
-  /** Starts (once) or returns the server for a language under this workspace root. */
-  readonly clientFor: (input: { readonly root: string; readonly server: ResolvedServer }) => Effect.Effect<LspClient, CodeIntelFailure>
+  /**
+   * Starts (once) or returns the server for a language under this workspace root. `warm` marks it as one to keep over
+   * the cold ones when room is needed (a snapshot's head is warm, its base is not); a live pool treats all alike.
+   */
+  readonly clientFor: (input: { readonly root: string; readonly server: ResolvedServer; readonly warm?: boolean }) => Effect.Effect<LspClient, CodeIntelFailure>
   /** The server and client for a file, or why no server covers it. */
-  readonly clientForFile: (input: { readonly root: string; readonly file: string }) => Effect.Effect<ClientOutcome>
+  readonly clientForFile: (input: { readonly root: string; readonly file: string; readonly warm?: boolean }) => Effect.Effect<ClientOutcome>
   /** The server and client for `language`, used by workspace symbol search. */
   readonly clientForLanguage: (input: { readonly root: string; readonly language: string }) => Effect.Effect<ClientOutcome>
   readonly serversFor: (root: string) => Effect.Effect<ServerSet>
+  /** Stops every server under `root` and drops its resolved server set: the folder is gone or about to go. */
+  readonly forget: (root: string) => Effect.Effect<void>
+  /** The roots that have a server starting or running, for a test or a status read. */
+  readonly roots: () => ReadonlyArray<string>
+}
+
+/** How many servers one pool keeps, for how long, and how much memory they may hold together. */
+export interface PoolLimits {
+  readonly maxServers: number
+  readonly idleTimeoutMs: number
+  /** Resident memory all servers may hold together; undefined means only the count is capped. */
+  readonly maxMemoryBytes?: number | undefined
+  /** Stop the servers of a root whose folder vanished (a swept snapshot) on each idle sweep. */
+  readonly forgetVanished?: boolean | undefined
 }
 
 interface PooledServer {
+  readonly root: string
   readonly deferred: Deferred.Deferred<LspClient, CodeIntelFailure>
   readonly scope: Scope.Closeable
   lastUsed: number
+  warm: boolean
+  /** The server's process id once it started; the memory cap reads it. */
+  pid: number | undefined
+}
+
+/** One running server as the eviction choice sees it. */
+export interface EvictionCandidate {
+  readonly key: string
+  readonly lastUsed: number
+  /** Kept over cold ones: a snapshot's head side. */
+  readonly warm: boolean
+  /** Resident memory of the server and its children; undefined when it could not be read. */
+  readonly memoryBytes: number | undefined
+}
+
+/**
+ * Which servers to stop before one more starts: while the pool is at its count cap, or the memory it holds is at or past
+ * its memory cap, the cold servers go first (least recently used first), then the warm ones. A memory nobody could read
+ * counts as zero, so an unreadable reading never stops a server on its own.
+ */
+export const evictionsFor = (input: {
+  readonly servers: ReadonlyArray<EvictionCandidate>
+  readonly maxServers: number
+  readonly maxMemoryBytes: number | undefined
+}): ReadonlyArray<string> => {
+  const order = [...input.servers].sort((left, right) => Number(left.warm) - Number(right.warm) || left.lastUsed - right.lastUsed)
+  let count = order.length
+  let memory = order.reduce((total, server) => total + (server.memoryBytes ?? 0), 0)
+  const stopped: Array<string> = []
+  for (const server of order) {
+    const overCount = count >= input.maxServers
+    const overMemory = input.maxMemoryBytes !== undefined && memory >= input.maxMemoryBytes
+    if (!overCount && !overMemory) break
+    stopped.push(server.key)
+    count -= 1
+    memory -= server.memoryBytes ?? 0
+  }
+  return stopped
 }
 
 /**
@@ -190,6 +246,12 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
   readonly settings: CodeIntelSettings
   readonly scope: Scope.Scope
   readonly guard?: ServerGuard | undefined
+  /** Overrides the live-workspace limits from `diagnostics` (the snapshot pool passes `navigation`'s). */
+  readonly limits?: PoolLimits | undefined
+  /** Resident bytes per pid, children included; only read when `limits.maxMemoryBytes` is set. */
+  readonly memoryOf?: ((pids: ReadonlyArray<number>) => Effect.Effect<ReadonlyMap<number, number>>) | undefined
+  /** Runs, forked, after the last server of a root stopped for any reason (evicted, idle, forgotten). */
+  readonly onRootStopped?: ((root: string) => Effect.Effect<void>) | undefined
 }) {
   const sets = new Map<string, Effect.Effect<ServerSet>>()
   const servers = new Map<string, PooledServer>()
@@ -198,27 +260,58 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
   // with maxServers 1 kept an old tsrs alive beside a fresh one).
   const poolLock = yield* Semaphore.make(1)
   const startTimeoutMs = input.settings.diagnostics?.startTimeoutMs ?? defaults.startTimeoutMs
-  const maxServers = input.settings.diagnostics?.maxServers ?? defaults.maxServers
-  const idleTimeoutMs = input.settings.diagnostics?.idleTimeoutMs ?? defaults.idleTimeoutMs
+  const maxServers = input.limits?.maxServers ?? input.settings.diagnostics?.maxServers ?? defaults.maxServers
+  const idleTimeoutMs = input.limits?.idleTimeoutMs ?? input.settings.diagnostics?.idleTimeoutMs ?? defaults.idleTimeoutMs
+  const maxMemoryBytes = input.limits?.maxMemoryBytes
 
   const stop = (key: string) =>
     Effect.suspend(() => {
       const pooled = servers.get(key)
       if (pooled === undefined) return Effect.void
       servers.delete(key)
-      return Scope.close(pooled.scope, Exit.void)
+      const last = ![...servers.values()].some(other => other.root === pooled.root)
+      const notify = last && input.onRootStopped !== undefined ? Effect.forkIn(input.onRootStopped(pooled.root), input.scope) : Effect.void
+      return Effect.andThen(Scope.close(pooled.scope, Exit.void), notify)
     })
 
-  const leastRecentlyUsed = () =>
-    [...servers.entries()].reduce<[string, PooledServer] | undefined>(
-      (oldest, entry) => (oldest === undefined || entry[1].lastUsed < oldest[1].lastUsed ? entry : oldest),
-      undefined,
-    )?.[0]
+  const forget: ServerPool['forget'] = root =>
+    Effect.suspend(() => {
+      sets.delete(root)
+      const keys = [...servers.entries()].filter(([, pooled]) => pooled.root === root).map(([key]) => key)
+      return Effect.forEach(keys, stop, { discard: true })
+    })
+
+  /** What each running server holds; nothing is read when no memory cap is set or nothing runs. */
+  const memoryByKey = Effect.gen(function* () {
+    if (maxMemoryBytes === undefined || input.memoryOf === undefined) return new Map<string, number>()
+    const running = [...servers.entries()].flatMap(([key, pooled]) => (pooled.pid === undefined ? [] : [[key, pooled.pid] as const]))
+    if (running.length === 0) return new Map<string, number>()
+    const read = yield* input.memoryOf(running.map(([, pid]) => pid))
+
+    return new Map(running.flatMap(([key, pid]) => (read.has(pid) ? [[key, read.get(pid) ?? 0] as const] : [])))
+  })
+
+  const makeRoom = Effect.gen(function* () {
+    const memory = yield* memoryByKey
+    const victims = evictionsFor({
+      servers: [...servers.entries()].map(([key, pooled]) => ({ key, lastUsed: pooled.lastUsed, warm: pooled.warm, memoryBytes: memory.get(key) })),
+      maxServers,
+      maxMemoryBytes,
+    })
+    yield* Effect.forEach(victims, stop, { discard: true })
+  })
 
   const stopIdle = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const idle = [...servers.entries()].filter(([, pooled]) => now - pooled.lastUsed >= idleTimeoutMs).map(([key]) => key)
     yield* Effect.forEach(idle, stop, { discard: true })
+    if (input.limits?.forgetVanished !== true) return
+    const roots = new Set([...servers.values()].map(pooled => pooled.root))
+    yield* Effect.forEach(
+      roots,
+      root => Effect.flatMap(input.fs.exists(root).pipe(Effect.orElseSucceed(() => true)), exists => (exists ? Effect.void : forget(root))),
+      { discard: true },
+    )
   })
   yield* stopIdle.pipe(Effect.repeat(Schedule.spaced(Math.min(idleTimeoutMs, 60_000))), Effect.forkIn(input.scope))
 
@@ -230,13 +323,14 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
     return resolved
   }
 
-  const clientFor: ServerPool['clientFor'] = ({ root, server }) =>
+  const clientFor: ServerPool['clientFor'] = ({ root, server, warm }) =>
     Effect.gen(function* () {
       const key = `${root}\u0000${server.language}`
       const now = yield* Clock.currentTimeMillis
       const existing = servers.get(key)
       if (existing !== undefined) {
         existing.lastUsed = now
+        if (warm !== false) existing.warm = true
         return yield* Deferred.await(existing.deferred)
       }
       return yield* poolLock.withPermit(
@@ -244,18 +338,18 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
           const raced = servers.get(key)
           if (raced !== undefined) {
             raced.lastUsed = yield* Clock.currentTimeMillis
+            if (warm !== false) raced.warm = true
             return yield* Deferred.await(raced.deferred)
           }
-          while (servers.size >= maxServers) {
-            const oldest = leastRecentlyUsed()
-            if (oldest === undefined) break
-            yield* stop(oldest)
-          }
+          yield* makeRoom
           const rootUri = yield* WorkspacePaths.uriOf({ path: input.path, absolute: root })
           const pooled: PooledServer = {
+            root,
             deferred: Deferred.makeUnsafe<LspClient, CodeIntelFailure>(),
             scope: Scope.forkUnsafe(input.scope),
             lastUsed: yield* Clock.currentTimeMillis,
+            warm: warm !== false,
+            pid: undefined,
           }
           servers.set(key, pooled)
           const start = Effect.gen(function* () {
@@ -275,7 +369,10 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
             }).pipe(Effect.provideService(Scope.Scope, pooled.scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner))
           })
           yield* start.pipe(
-            Effect.flatMap(client => Deferred.succeed(pooled.deferred, client)),
+            Effect.flatMap(client => {
+              pooled.pid = client.pid
+              return Deferred.succeed(pooled.deferred, client)
+            }),
             Effect.catchCause(cause =>
               Effect.gen(function* () {
                 if (servers.get(key) === pooled) yield* stop(key)
@@ -289,25 +386,25 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
       )
     })
 
-  const outcome = (servers: ServerSet, server: ResolvedServer | undefined, root: string) =>
+  const outcome = (servers: ServerSet, server: ResolvedServer | undefined, root: string, warm?: boolean) =>
     Effect.gen(function* () {
       if (server === undefined)
         return {
           _tag: 'Unavailable' as const,
           reason: `no language server covers this file; add one with code-intel \`servers\` (${servers.servers.map(entry => entry.extensions.join('/')).join(', ') || 'none configured'})`,
         }
-      return yield* clientFor({ root, server }).pipe(
+      return yield* clientFor({ root, server, ...(warm === undefined ? {} : { warm }) }).pipe(
         Effect.map((client): ClientOutcome => ({ _tag: 'Client', client, server })),
         Effect.catch(error => Effect.succeed<ClientOutcome>({ _tag: 'Unavailable', reason: `${error.message}. ${error.hint}` })),
       )
     })
 
-  const clientForFile: ServerPool['clientForFile'] = ({ root, file }) =>
+  const clientForFile: ServerPool['clientForFile'] = ({ root, file, warm }) =>
     Effect.gen(function* () {
       const servers = yield* serversFor(root)
       const extension = input.path.extname(file).toLowerCase()
       const server = servers.servers.find(entry => entry.extensions.includes(extension))
-      return yield* outcome(servers, server, root)
+      return yield* outcome(servers, server, root, warm)
     })
 
   const clientForLanguage: ServerPool['clientForLanguage'] = ({ root, language }) =>
@@ -323,5 +420,7 @@ export const makeServerPool = Effect.fn('language server pool')(function* (input
       }
     })
 
-  return { clientFor, clientForFile, clientForLanguage, serversFor } satisfies ServerPool
+  const roots = () => [...new Set([...servers.values()].map(pooled => pooled.root))]
+
+  return { clientFor, clientForFile, clientForLanguage, serversFor, forget, roots } satisfies ServerPool
 })

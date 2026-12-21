@@ -12,6 +12,7 @@ import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { makeLandedCopies } from './landed-copies.ts'
 import { layoutGraph } from './vcs-graph.ts'
+import { vcsSourceContributions } from './vcs-source.ts'
 import {
   type VcsCheckout,
   type VcsFileChange,
@@ -325,6 +326,8 @@ export interface VcsHistoryDependencies {
   readonly path: Path.Path
   /** Read a jj repository through jj; false reads a colocated checkout through git and finds no jj-only one. */
   readonly jjBackend: boolean
+  /** The `vcs.snapshot` cache folder; undefined reads `NOTRECODE_HOME`, else `~/.notrecode`. */
+  readonly snapshotDirectory?: string | undefined
 }
 
 /**
@@ -333,7 +336,7 @@ export interface VcsHistoryDependencies {
  * workspace, else the thread's project folder, else this installation's workspace root (`workspace.root`), and runs the
  * system's CLI there through the plugin's own runners (bounded output, a timeout, one span per command).
  */
-export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
+export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshotDirectory }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
   const notFound = (target: string, message: string, hint: string) => new VcsRepositoryNotFound({ path: target, message, hint })
 
   /** An absolute project folder the thread was started in, or undefined (no thread, no folder, a label). */
@@ -887,6 +890,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   const written = (located: { readonly root: string; readonly vcs: VcsKind }, output: string) => ({ root: located.root, vcs: located.vcs, output })
 
   return [
+    ...vcsSourceContributions({ jj, git, fs, path, locate, snapshotDirectory }),
     contribute(vcsLog).impl({
       name: 'vcs-log',
       run: input =>

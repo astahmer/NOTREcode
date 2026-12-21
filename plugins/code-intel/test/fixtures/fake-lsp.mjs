@@ -4,7 +4,10 @@
  * never publishes, `FAKE_LSP_PULL` advertises pull diagnostics instead of publishing, `FAKE_LSP_NO_INIT` never answers
  * initialize, `FAKE_LSP_COUNT_FILE` records starts, `FAKE_LSP_PID_FILE` records the pid, `FAKE_LSP_OPEN_LOG` appends
  * every didOpen uri, `FAKE_LSP_EXTRA` adds comma-separated root-relative files to a rename, `FAKE_LSP_RENAME_MODE`
- * picks the rename answer (`documentChanges`, `stale-version`, `null`).
+ * picks the rename answer (`documentChanges`, `stale-version`, `null`). Navigation: definition answers a `LocationLink` to
+ * the word's first occurrence in the document, references every occurrence plus one outside the root, hover a Markdown
+ * block naming the word, documentSymbol a tree of `class` and `function` lines; `FAKE_LSP_NO_HOVER` drops the hover
+ * capability, and `FAKE_LSP_COUNT_FILE` also records `stop` when the client shuts the server down.
  */
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as Effect from 'effect/Effect'
@@ -14,6 +17,7 @@ const silent = process.env.FAKE_LSP_SILENT === '1'
 const pull = process.env.FAKE_LSP_PULL === '1'
 const noInit = process.env.FAKE_LSP_NO_INIT === '1'
 const renameMode = process.env.FAKE_LSP_RENAME_MODE
+const noHover = process.env.FAKE_LSP_NO_HOVER === '1'
 const openLog = process.env.FAKE_LSP_OPEN_LOG
 const extraFiles = (process.env.FAKE_LSP_EXTRA ?? '')
   .split(',')
@@ -177,6 +181,62 @@ const codeActions = message => {
   actions.push({ title: 'Edit and command', kind: 'refactor', edit: { changes: {} }, command: { title: 'after', command: 'fake.after' } })
   return actions.filter(action => (action.kind === undefined ? only === undefined || only.length === 0 : kindMatches(action.kind, only)))
 }
+/** The word under a request's caret and every place it occurs in that document, for the navigation answers. */
+const occurrences = message => {
+  const uri = message.params.textDocument.uri
+  const text = docs.get(uri)?.text ?? ''
+  const word = wordAt(text, message.params.position.line, message.params.position.character)
+  if (word === undefined) return { uri, word, ranges: [] }
+  const ranges = [...text.matchAll(new RegExp(`(?<![\\w$])${escapePattern(word)}(?![\\w$])`, 'gu'))].map(match => rangeOf(text, match.index ?? 0, word.length))
+  return { uri, word, ranges }
+}
+const definition = message => {
+  const { uri, ranges } = occurrences(message)
+  const first = ranges[0]
+  if (first === undefined) return respond(message.id, null)
+  return respond(message.id, [{ targetUri: uri, targetRange: first, targetSelectionRange: first }])
+}
+const references = message => {
+  const { uri, ranges } = occurrences(message)
+  if (ranges.length === 0) return respond(message.id, [])
+  return respond(message.id, [
+    ...ranges.map(range => ({ uri, range })),
+    { uri: 'file:///somewhere/else.d.ts', range: { start: { line: 2, character: 4 }, end: { line: 2, character: 8 } } },
+  ])
+}
+const hover = message => {
+  const { word, ranges } = occurrences(message)
+  if (word === undefined) return respond(message.id, null)
+  const line = message.params.position.line
+  const range = ranges.find(each => each.start.line === line && each.start.character <= message.params.position.character)
+  return respond(message.id, { contents: { kind: 'markdown', value: '```ts\nconst ' + word + '\n```' }, range })
+}
+/** `class X {` opens a symbol whose indented `name(` lines are its methods; `function x` is a top-level function. */
+const documentSymbols = message => {
+  const lines = (docs.get(message.params.textDocument.uri)?.text ?? '').split('\n')
+  const symbols = []
+  let open
+  lines.forEach((text, line) => {
+    const whole = { start: { line, character: 0 }, end: { line, character: text.length } }
+    const named = (name, kind) => {
+      const at = text.indexOf(name)
+      return { name, kind, range: whole, selectionRange: { start: { line, character: at }, end: { line, character: at + name.length } }, children: [] }
+    }
+    const declared = /^(?:export )?(class|function) ([A-Za-z_$][\w$]*)/u.exec(text)
+    if (declared !== null) {
+      const symbol = named(declared[2], declared[1] === 'class' ? 5 : 12)
+      symbols.push(symbol)
+      open = declared[1] === 'class' ? symbol : undefined
+      return
+    }
+    const method = /^\s+([A-Za-z_$][\w$]*)\(/u.exec(text)
+    if (method !== null && open !== undefined) {
+      open.children.push(named(method[1], 6))
+      open.range = { start: open.range.start, end: whole.end }
+    }
+  })
+  return respond(message.id, symbols)
+}
 const resolveCodeAction = message => {
   const action = message.params
   const uri = action.data?.uri ?? rootUri
@@ -192,13 +252,18 @@ const handle = async message => {
         workspaceSymbolProvider: true,
         renameProvider: true,
         codeActionProvider: { codeActionKinds: ['quickfix', 'source.organizeImports', 'refactor'], resolveProvider: true },
+        definitionProvider: true,
+        referencesProvider: true,
+        documentSymbolProvider: true,
       }
+      if (!noHover) capabilities.hoverProvider = true
       if (pull) capabilities.diagnosticProvider = { identifier: 'fake', interFileDependencies: false, workspaceDiagnostics: false }
       return respond(message.id, { capabilities })
     }
     case 'initialized':
       return
     case 'shutdown':
+      if (process.env.FAKE_LSP_COUNT_FILE) await runFs(fs => fs.writeFileString(process.env.FAKE_LSP_COUNT_FILE, 'stop\n', { flag: 'a' }))
       return respond(message.id, null)
     case 'exit':
       process.exit(0)
@@ -224,6 +289,14 @@ const handle = async message => {
       return respond(message.id, codeActions(message))
     case 'codeAction/resolve':
       return resolveCodeAction(message)
+    case 'textDocument/definition':
+      return definition(message)
+    case 'textDocument/references':
+      return references(message)
+    case 'textDocument/hover':
+      return hover(message)
+    case 'textDocument/documentSymbol':
+      return documentSymbols(message)
     case 'workspace/symbol':
       return respond(message.id, [
         {

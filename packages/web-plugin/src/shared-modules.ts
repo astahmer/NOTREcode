@@ -47,6 +47,7 @@ const lent = {
   '@notrecode/web-plugin/dialog-chrome': { closeButton: 'all', dialogClasses: 'all' },
   '@notrecode/web-plugin/errors': 'module',
   '@notrecode/web-plugin/highlight': 'module',
+  '@notrecode/web-plugin/highlight-tones': 'module',
   '@notrecode/web-plugin/icons': 'module',
   '@notrecode/web-plugin/page-sources': { pageTurns: 'all' },
   '@notrecode/web-plugin/panel': 'module',

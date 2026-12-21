@@ -189,6 +189,70 @@
           "test": "frees the slot when the pool stops the least recently used server, so the next workspace starts"
         }
       ]
+    },
+    {
+      "id": "navigation",
+      "title": "Go to definition, references, hover and outline at any commit",
+      "summary": "code.definition, code.references, code.hover and code.outline answer for one side of a source (a thread's change set, a revision, a range, a pull request or one file at a revision) in a snapshot folder vcs.snapshot exports, and every answer names the commit it is true at and whether its dependencies differ (`partial`). Paths come back relative to the repository, a library's file as an absolute path marked `external`. A snapshot's servers live in their own pool capped by `code-intel.navigation.maxServers` and `maxMemoryMb`, cold base sides stop before warm heads, and they never stop a live workspace server. Code from an untrusted fork, an untrusted project, a missing server or a server without the feature answers with a note and the one next step instead of failing.",
+      "surfaces": ["agent", "cli", "mcp", "web"],
+      "operations": ["code.definition", "code.references", "code.hover", "code.outline"],
+      "settings": ["code-intel.navigation", "code-intel.servers"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/navigation.test.ts",
+          "test": "reads a definition as one Location, a Location array or LocationLinks (the link lands on its selection range)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/navigation.test.ts",
+          "test": "reads every hover shape as Markdown: MarkupContent, a string, a language block and an array of them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/navigation.test.ts",
+          "test": "nests a flat SymbolInformation list by range containment"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/navigation.test.ts",
+          "test": "names a file of the snapshot by its relative path and anything else by its absolute path, marked external"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/navigation.test.ts",
+          "test": "over the memory cap stops servers, cold and least recently used first, until the rest fit"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/navigation.system.test.ts",
+          "test": "answers definition, references, hover and outline in the head snapshot, each naming its commit"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/navigation.system.test.ts",
+          "test": "starts no server for an untrusted snapshot and names the trust command"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/navigation.system.test.ts",
+          "test": "answers with a note, not a timeout, when the server has no hover"
+        },
+        {
+          "kind": "debt",
+          "id": "L4"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/navigation.system.test.ts",
+          "test": "never stops the live workspace server to make room for a snapshot server"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/navigation.system.test.ts",
+          "test": "stops the servers of a snapshot whose export was released"
+        }
+      ]
     }
   ]
 }

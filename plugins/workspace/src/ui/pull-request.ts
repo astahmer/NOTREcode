@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, Option, Schema } from 'effect'
 import { PullRequestSummary, threadPullRequestList, threadPullRequestOpen } from '../pull-request-contracts.ts'
 
@@ -59,6 +60,8 @@ export const PullRequestMessage = UiSchema.TaggedEnum({
   ClickedBack: {},
   ClickedConfirm: {},
   Opened: { pullRequest: PullRequestSummary },
+  /** A plugin's entry on a pull request row (`MenuItem` on `pull-request`, "Open in viewer"). */
+  PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
 })
 
 /** The thread's pull requests; the panel's `threadId` param is the thread it reads. */
@@ -209,8 +212,15 @@ type PullRequestModel = typeof PullRequestModel.Type
 
 const PullRequestDef = Html.component({ name: 'PullRequest', model: PullRequestModel, message: PullRequestMessage, events: IslandEvents })
 
-/** One pull request as a row: its number and title, its state and the branch, and the way to it on GitHub. */
-const rowView = PullRequestDef.fragment((h, pullRequest: PullRequestSummary) =>
+/** The plugins' entries on one pull request row, filled with its number and thread. */
+const rowEntries = (threadId: string, pullRequest: PullRequestSummary) =>
+  pageMenuItems.entries({ menu: 'pull-request', facts: { number: String(pullRequest.number), threadId } })
+
+/**
+ * One pull request as a row: its number and title, its state and the branch, the way to it on GitHub, and what plugins
+ * add to a pull request (GitHub Desktop's row actions), as buttons a phone reaches too.
+ */
+const rowView = PullRequestDef.fragment((h, threadId: string, pullRequest: PullRequestSummary) =>
   h.li
     .key(String(pullRequest.number))
     .attr('data-pull-request', String(pullRequest.number))
@@ -232,8 +242,24 @@ const rowView = PullRequestDef.fragment((h, pullRequest: PullRequestSummary) =>
         .attr('rel', 'noreferrer')
         .class(styles.link)
         .children('See it on GitHub'),
+      rowActions(h, threadId, pullRequest),
     ),
 )
+
+const rowActions = PullRequestDef.fragment((h, threadId: string, pullRequest: PullRequestSummary) => {
+  const entries = rowEntries(threadId, pullRequest)
+  return entries.length === 0
+    ? []
+    : h.div.class(styles.actions).children(
+        ...entries.map(entry =>
+          Button(h, { props: { type: 'button' }, onPress: PullRequestMessage.PickedEntry(pageMenuItems.runArgs(entry)) })
+            .key(entry.value)
+            .attr('data-pull-request-entry', entry.value)
+            .class(buttonClasses.secondarySm)
+            .children(entry.label),
+        ),
+      )
+})
 
 /** The title and body form: what opening one needs, and the confirmation is one step after it. */
 const formView = PullRequestDef.fragment((h, model: PullRequestModel) =>
@@ -326,6 +352,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
     }).run(LoadPullRequest.make()),
   update: {
     Loaded: ($, { threadId, pullRequests }) => $.evolve({ threadId, pullRequests, busy: false, error: '', refusal: null }),
+    PickedEntry: ($, { command, input }) => $.evolve({}).emit(IslandEvents.RunCommand({ command, input })),
     // A refusal after a confirm hands the draft back, fields and all: the retry costs no typing.
     Refused: ($, { threadId, message, hint }) =>
       $.evolve({
@@ -416,7 +443,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
           : h.ul
               .attr('data-pull-request-list', '')
               .class(panelClasses.list)
-              .children(...pullRequests.map(pullRequest => rowView(h, pullRequest))),
+              .children(...pullRequests.map(pullRequest => rowView(h, model.threadId, pullRequest))),
         // Open is offered only where it can work: a token is configured (no refusal), no open pull request exists, and
         // the panel knows its thread.
         refusal === null && model.threadId !== '' && !open && !model.composing

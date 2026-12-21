@@ -172,13 +172,17 @@ const toBase64 = (text: string) => {
 const pageSearch = () => (typeof globalThis.location === 'undefined' ? '' : globalThis.location.search)
 
 /**
- * An island as a body. The URL parameters it declares (`IslandModule.urlParams`) are read once, as it loads, and
- * reach it through `IslandParams` under its panel params, which win.
+ * An island as a body. The URL parameters it declares (`IslandModule.urlParams`) are read once, as it loads, under its
+ * plugin's names (`p.<plugin>.<name>`, never the panel kind's id), and reach it through `IslandParams` under its panel params, which win.
  */
-const islandBody = <R>(options: { readonly id: string; readonly island: IslandModule<unknown, R>; readonly search: () => string }): Body<R | IslandParams> => {
+const islandBody = <R>(options: {
+  readonly plugin: string
+  readonly island: IslandModule<unknown, R>
+  readonly search: () => string
+}): Body<R | IslandParams> => {
   const declared = options.island.urlParams
   if (declared === undefined) return { component: options.island.component, events: options.island.events }
-  const carried = PluginUrl.read({ plugin: options.id, params: declared, search: options.search() })
+  const carried = PluginUrl.read({ plugin: options.plugin, params: declared, search: options.search() })
   const withUrl = Layer.effect(
     IslandParams,
     Effect.gen(function* () {
@@ -566,13 +570,13 @@ const registerContributions = <R>(options: {
         if (host === undefined) return Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
         const request = { id: entry.id, module: source.module, panel: entry._tag === 'PanelKind', slot: entry._tag === 'SlotItem' ? entry.slot : undefined }
         const { path, style } = source
-        if (path === undefined) return host(request).then(module => islandBody({ id: entry.id, island: module, search }))
+        if (path === undefined) return host(request).then(module => islandBody({ plugin: entry.plugin, island: module, search }))
         const lend = options.lend
         if (lend === undefined) return Promise.reject(new Error(`this page cannot host the prebuilt island ${entry.plugin}/${path}; update the web app`))
         return Promise.all([read(entry.plugin, path), style === undefined ? Promise.resolve(undefined) : read(entry.plugin, style), lend()])
           .then(([code, sheet]) => importPrebuiltIsland<R>({ plugin: entry.plugin, name: `${entry.plugin}/${path}`, source: code, style: sheet }))
           .then(prebuilt => host({ ...request, prebuilt }))
-          .then(module => islandBody({ id: entry.id, island: module, search }))
+          .then(module => islandBody({ plugin: entry.plugin, island: module, search }))
       },
       Module: source => {
         const name = `${entry.plugin}/${source.path}`
@@ -582,7 +586,7 @@ const registerContributions = <R>(options: {
         if (effectUi === undefined) return Promise.reject(new Error(`this page cannot host the module ${name}: update the web app`))
         return Promise.all([read(entry.plugin, source.path), effectUi.load()]).then(([text, namespaces]) =>
           importModuleBody({ source: text, plugin: entry.plugin, name, api: { ...sharedApi({ ...options, plugin: entry.plugin }), ...namespaces } }).then(
-            island => islandBody({ id: entry.id, island, search }),
+            island => islandBody({ plugin: entry.plugin, island, search }),
           ),
         )
       },
@@ -645,7 +649,8 @@ const registerContributions = <R>(options: {
           ...carried,
           slot: 'statusbar.items',
           id: `${entry.plugin}.${id}`,
-          body: () => import('@notrecode/web-plugin/status-item').then(module => islandBody({ id, island: module.statusItemIsland(entry), search })),
+          body: () =>
+            import('@notrecode/web-plugin/status-item').then(module => islandBody({ plugin: entry.plugin, island: module.statusItemIsland(entry), search })),
         }),
       ]
     }

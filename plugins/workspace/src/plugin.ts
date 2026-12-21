@@ -11,6 +11,7 @@ import { cloneOperations } from './clone-contracts.ts'
 import { cloneContributions } from './clone.ts'
 import { workspaceOperations } from './contracts.ts'
 import { vcsOperations } from './vcs-contracts.ts'
+import { vcsSourceOperations } from './vcs-source-contracts.ts'
 import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
 import { localMainGuardContributions } from './local-main-guard.ts'
@@ -105,6 +106,11 @@ export interface WorkspaceOptions {
    * git repository is read. Default true; a machine without `jj` reads every repository through git either way.
    */
   readonly vcsJj?: boolean | undefined
+  /**
+   * Where `vcs.snapshot` exports commits for language servers. Default `$NOTRECODE_HOME/cache/vcs-snapshots`, else
+   * `~/.notrecode/cache/vcs-snapshots`; a test passes a scratch folder.
+   */
+  readonly snapshotDirectory?: string | undefined
   /** The `jj` executable; `jj` on `PATH` by default. */
   readonly command?: string
   /** Ordinary JJ commands time out after 60 s by default. Workspace checkout waits for JJ to exit. */
@@ -244,7 +250,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...WorkspaceLeftovers.land({ jj }),
         ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
-        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
+        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true, snapshotDirectory: options.snapshotDirectory }),
         // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and workspace never depends on the layout package.
         contributeEach({
@@ -269,11 +275,13 @@ const vcsSlotEntries = (input: { readonly entries: ReadonlyArray<unknown>; reado
  * The VCS graph alone (`vcs.*` and its panel), for a kernel that needs no thread workspace records (no `SqlClient`):
  * each thread's graph reads the repository of the folder the thread was started in. Same plugin id as the full plugin.
  */
-export const vcsGraphPlugin = (options: Pick<WorkspaceOptions, 'command' | 'environment' | 'git' | 'timeoutMs' | 'vcsJj' | 'cloneTimeoutMs'> = {}) =>
+export const vcsGraphPlugin = (
+  options: Pick<WorkspaceOptions, 'command' | 'environment' | 'git' | 'timeoutMs' | 'vcsJj' | 'cloneTimeoutMs' | 'snapshotDirectory'> = {},
+) =>
   definePlugin({
     id: 'workspace',
     version: '0.1.0',
-    operations: [...vcsOperations, ...cloneOperations],
+    operations: [...vcsOperations, ...vcsSourceOperations, ...cloneOperations],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -289,7 +297,7 @@ export const vcsGraphPlugin = (options: Pick<WorkspaceOptions, 'command' | 'envi
         // The harness catalog's workspace, vcs and project rows, next to the plugin that owns them (composition wave 6c):
         // `defaults: true` keeps their `harnessDefault` mark, so `mcp.defaultExposures: false` still drops them.
         whenLoaded(exposeTools({ name: 'workspace-catalog', defaults: true, entries: catalogRows })),
-        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
+        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true, snapshotDirectory: options.snapshotDirectory }),
         ...cloneContributions(cloneDependencies({ spawner, fs, path, options })),
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

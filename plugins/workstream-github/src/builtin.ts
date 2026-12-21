@@ -6,19 +6,20 @@ import { WorkstreamGithubOptions } from './contracts.ts'
  */
 export const workstreamGithubBuiltin = {
   id: 'workstream-github',
-  description: 'Projects the work files onto GitHub Issues: a phase owns a milestone, a plan an issue whose body is its task list.',
+  description:
+    'Projects the work files onto GitHub Issues (a phase owns a milestone, a plan an issue whose body is its task list) and fetches GitHub pull requests for the code viewer.',
   enabledByDefault: false,
   config: WorkstreamGithubOptions,
   manifest: {
     tags: ['collaboration'] as const,
     area: 'general' as const,
-    name: 'GitHub Issues tracker',
+    name: 'GitHub',
     requires: { plugins: ['workstream'] },
-    capabilities: { operations: ['workstream.*'] },
+    capabilities: { operations: ['workstream.*', 'vcs.pullRequest.refs', 'leftovers.scan', 'leftovers.reap'], permissions: ['process', 'net'] },
   },
   load: async (config: WorkstreamGithubOptions) => {
     // Through the package name, not './plugin.ts': a core build leaves the package external, and its plugin code
-    // imports @notrecode/workstream and @notrecode/backlog, which such a build does not carry.
+    // imports @notrecode/workstream, @notrecode/backlog and @notrecode/workspace, which such a build does not carry.
     const { workstreamGithubPlugin } = await import('@notrecode/workstream-github')
     return [workstreamGithubPlugin(config)]
   },

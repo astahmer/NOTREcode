@@ -363,6 +363,59 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'vcs.resolveSource',
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{vcs}\t{base.label|default:(no base)}..{head.label}\t{head.commitId}\t{origin}{trusted|no:\t(untrusted)}',
+        { each: 'files', lines: ['{status}\t{path}{binary|yes:\t(binary)}'], empty: 'no file changed' },
+        { when: '{truncated|yes:1}', lines: [{ status: 'more files changed; pass --limit to list more.' }] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'vcs.snapshot',
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: ['{commitId}\t{path}{live|yes:\t(live checkout)}', { when: '{partial|yes:1}', lines: [{ status: 'partial: {partialReason}' }] }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'vcs.snapshot.release',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['commitId'] },
+    render: { _tag: 'Text', lines: ['{removed|yes:removed}{removed|no:kept}\t{path|default:-}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'vcs.source.trust',
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: { _tag: 'Text', lines: ['{commitId}\t{trusted|yes:trusted}{trusted|no:not trusted}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'vcs.pullRequest.refs',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['number'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '#{pullRequest.number} {pullRequest.title} ({pullRequest.state}, by {pullRequest.author})',
+        '{pullRequest.headRef}\t{pullRequest.headCommitId}',
+        '{pullRequest.baseRef}\t{pullRequest.baseCommitId}',
+        'merge base\t{pullRequest.mergeBaseCommitId}',
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'vcs.file',
     render: {
       _tag: 'Text',

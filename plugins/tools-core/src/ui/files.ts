@@ -10,6 +10,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Highlight, type Tone } from '@notrecode/web-plugin/highlight'
+import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
@@ -1769,7 +1770,7 @@ const lineText = (
   const coloured = tokens !== undefined && tokens.map(token => token.text).join('') === text ? tokens : [{ text, tone: null }]
   return Highlight.splitPieces({ tokens: coloured, ranges: find.ranges }).map(piece => {
     const tone = piece.tone ?? undefined
-    const toned = tone === undefined ? false : Highlight.toneClasses[tone]
+    const toned = tone === undefined ? false : toneClasses[tone]
     if (piece.match === null) return toned === false ? piece.text : h.span.attr('data-tone', tone).class(toned).children(piece.text)
     const current = piece.match === find.current
     const mark = h.span

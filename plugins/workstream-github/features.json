@@ -1,0 +1,53 @@
+{
+  "plugin": "workstream-github",
+  "features": [
+    {
+      "id": "pull-request-refs",
+      "title": "A GitHub pull request is fetched into refs/pr/<n> for the code viewer",
+      "summary": "`vcs.pullRequest.refs` reads the pull request with `gh pr view`, fetches `refs/pull/<n>/head` and the base branch into `refs/pr/<n>/head` and `refs/pr/<n>/base` (no branch, bookmark or working copy touched), checks the fetched head against GitHub's, and answers the merge base. A missing pull request, an unfetchable head (fork deleted, wrong remote) and a gh failure each come back typed with the next command in the hint.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["vcs.pullRequest.refs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workstream-github/test/pull-request-refs.test.ts",
+          "test": "maps gh refusals to not found or forge failed, each hint naming the next command"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream-github/test/pull-request-refs.system.test.ts",
+          "test": "fetches the head and the base into refs/pr/<n>/ and answers the merge base"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream-github/test/pull-request-refs.system.test.ts",
+          "test": "keeps the merge base at the fork point after the base branch moves on"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream-github/test/pull-request-refs.system.test.ts",
+          "test": "reads a pull request into a colocated jj repository"
+        }
+      ]
+    },
+    {
+      "id": "pull-request-ref-sweep",
+      "title": "A closed pull request's refs are a leftover",
+      "summary": "Every fetch is recorded under the installation's home; `leftovers.list` lists the refs of a closed or merged pull request, or one nobody read for the grace period, under the `pull-request-ref` kind, and removing it deletes the two refs with `git update-ref -d`.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["leftovers.scan", "leftovers.reap"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workstream-github/test/pull-request-refs.test.ts",
+          "test": "lists refs as leftovers once their pull request closed or nobody fetched them for the grace period"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream-github/test/pull-request-refs.system.test.ts",
+          "test": "lists a closed pull request's refs as a leftover and deletes them on reap"
+        }
+      ]
+    }
+  ]
+}

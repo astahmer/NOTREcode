@@ -15,20 +15,20 @@ const mutates = 'Writes the repository: runs only when the user asked for it.'
 export const VcsKind = Schema.Literals(['jj', 'git'])
 export type VcsKind = typeof VcsKind.Type
 
-const Root = Schema.optionalKey(
+export const Root = Schema.optionalKey(
   Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
     description:
       'Absolute path of a repository or any folder inside it. Omit it for the thread’s workspace or project folder (`thread`), else this installation’s workspace root.',
   }),
 )
-const Thread = Schema.optionalKey(
+export const Thread = Schema.optionalKey(
   Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
     description: 'A thread whose workspace, else whose project folder, is in the repository, when `root` is omitted.',
   }),
 )
 
 /** A revision as a caller names it: a jj revset or a git revision, never an option. */
-const RevisionRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(1_000), Schema.isPattern(/^[^-]/)).annotate({
+export const RevisionRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(1_000), Schema.isPattern(/^[^-]/)).annotate({
   description: 'A change id, commit id, bookmark or (jj) revset; `@` is the working copy (git: the uncommitted changes). It cannot start with `-`.',
 })
 
@@ -289,7 +289,7 @@ export class VcsPathNotFound extends Schema.TaggedError<VcsPathNotFound>()('VcsP
 
 const AtRevisionError = Schema.Union([VcsRepositoryNotFound, VcsRevisionNotFound, JjCommandFailed, GitCommandFailed])
 
-const RepoPath = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096), Schema.isPattern(/^[^-]/)).annotate({
+export const RepoPath = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096), Schema.isPattern(/^[^-]/)).annotate({
   description: 'A file, relative to the repository root.',
 })
 

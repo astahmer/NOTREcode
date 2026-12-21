@@ -3,7 +3,8 @@ import { CodeIntelSettings } from './contracts.ts'
 /** The `code-intel` built-in entry, as data: it reads the project's files, so a boot without a project leaves it off. */
 export const codeIntelBuiltin = {
   id: 'code-intel',
-  description: 'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols.',
+  description:
+    'Format-on-write and language-server diagnostics on file edits; code.diagnostics and code.symbols; go to definition, references, hover and outline at any commit (code.definition, code.references, code.hover, code.outline).',
   enabledByDefault: true,
   config: CodeIntelSettings,
   manifest: { area: 'advanced' as const, tags: ['agents'] as const, requires: { plugins: ['tools'] }, capabilities: { operations: ['code.*'] } },

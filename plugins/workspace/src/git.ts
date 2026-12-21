@@ -7,7 +7,7 @@ import { withTrailers, type Trailer } from './trailers.ts'
 /** Keeps a command's output bounded: a diff can be large. */
 const output = boundedOutput({ maxBytes: 64 * 1024 })
 
-interface GitResult {
+export interface GitResult {
   readonly stdout: string
   readonly stderr: string
   readonly exitCode: number
@@ -49,6 +49,13 @@ export interface Git {
   readonly text: (args: ReadonlyArray<string>, options: GitRunOptions) => Effect.Effect<string, GitCommandFailed>
   /** Runs git and keeps the exit code, for commands that answer with 1 (`diff --no-index`, `merge-base --is-ancestor`). */
   readonly raw: (args: ReadonlyArray<string>, options: GitRunOptions) => Effect.Effect<GitResult, GitCommandFailed>
+  /**
+   * Runs git and keeps every exit code, for a caller that turns git's own refusals into its typed errors (a fetch the
+   * remote refuses); only a git that cannot start or does not finish is a `GitCommandFailed`.
+   */
+  readonly answer: (args: ReadonlyArray<string>, options: GitRunOptions) => Effect.Effect<GitResult, GitCommandFailed>
+  /** The command line a failure names, as `GitCommandFailed.command` prints it. */
+  readonly commandLine: (args: ReadonlyArray<string>) => string
   readonly worktreeAdd: (options: {
     readonly project: string
     readonly path: string
@@ -149,7 +156,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   const text = (args: ReadonlyArray<string>, runOptions: GitRunOptions) =>
     Effect.flatMap(raw(args, runOptions), result =>
       result.exitCode === 0
-        ? Effect.succeed(result.stdout.trim())
+        ? Effect.succeed(runOptions.untrimmed === true ? result.stdout : result.stdout.trim())
         : Effect.fail(
             failure(
               args,
@@ -159,6 +166,9 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
             ),
           ),
     )
+
+  const answer = (args: ReadonlyArray<string>, runOptions: GitRunOptions) =>
+    Effect.map(raw(args, runOptions), result => (runOptions.untrimmed === true ? result : { ...result, stdout: result.stdout.trim() }))
 
   /** `git` exits 1 for `diff --no-index` differences and `merge-base --is-ancestor` answers: treat 0 and 1 as answers. */
   const tolerant = (args: ReadonlyArray<string>, runOptions: GitRunOptions) =>
@@ -360,6 +370,8 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   return {
     text,
     raw: tolerant,
+    answer,
+    commandLine,
     worktreeAdd: ({ project, path, branch, base }) => Effect.asVoid(text(['worktree', 'add', '-b', branch, path, base], { cwd: project })),
     worktreeRemove: ({ project, path }) => Effect.asVoid(text(['worktree', 'remove', '--force', path], { cwd: project })),
     branchDelete: ({ project, branch }) => Effect.asVoid(text(['branch', '-D', branch], { cwd: project })),

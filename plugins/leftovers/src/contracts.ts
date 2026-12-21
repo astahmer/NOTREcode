@@ -145,7 +145,7 @@ export type Outcome = typeof Outcome.Type
 export const KindState = Schema.Literals(['ok', 'unavailable', 'failed'])
 export type KindState = typeof KindState.Type
 
-export const leftoverKinds = ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run'] as const
+export const leftoverKinds = ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run', 'pull-request-ref'] as const
 
 /** The declared kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
 export const releasedByOwnerKinds = ['bookmark', 'remote-branch', 'trigger', 'notification'] as const

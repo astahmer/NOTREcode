@@ -402,6 +402,60 @@
       ]
     },
     {
+      "id": "sources",
+      "title": "Code sources: a change set, a revision, a range, a pull request or a file pinned to commits, with read-only snapshots",
+      "summary": "The code viewer and language servers read a source pinned to commits: a thread's change set from the fork point with its base, one revision against its parent, a range from the fork point of its two ends, a pull request through the forge plugin, or one file at a revision. `vcs.snapshot` hands a language server a read-only folder of one side: the live checkout when it is that commit with nothing uncommitted, else an export under notrecode's cache with `node_modules` and `target` linked from the checkout (partial when a lockfile differs), owned until its owners are gone. Try `notre vcs resolveSource` or `notre vcs snapshot`.",
+      "surfaces": ["agent"],
+      "operations": ["vcs.resolveSource", "vcs.snapshot", "vcs.snapshot.release", "vcs.source.trust", "vcs.pullRequest.refs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-source.test.ts",
+          "test": "reads git diff -z --name-status: a modification, an addition, a rename and a copy with their old paths"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-source.test.ts",
+          "test": "keeps trusted heads and owners under the cache folder, and nowhere else"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/vcs-source.test.ts",
+          "test": "without a forge plugin, a pull request names the plugin to enable"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-source.system.test.ts",
+          "test": "jj: a revision against its parent, a range and a change set from their fork point, a file without a base"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-source.system.test.ts",
+          "test": "git: a revision, a range and a change set from the merge base, a file without a base; uncommitted changes are no source"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-source.system.test.ts",
+          "test": "a multi-repo change set is read one repository at a time: without a root it names the repositories"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-source.system.test.ts",
+          "test": "git: a clean HEAD is the live checkout; another commit, or a dirty tree, is a read-only export equal to git show, reused, then released"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-source.system.test.ts",
+          "test": "git: dependency folders are linked from the live checkout, and a lockfile that differs makes the snapshot partial"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/vcs-source.system.test.ts",
+          "test": "jj: the working copy's commit is the live checkout; its parent is an export equal to jj file show; a file source has no base side"
+        }
+      ]
+    },
+    {
       "id": "start-where",
       "title": "Where a new thread works: in the folder or a new workspace",
       "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, or a new jj workspace or git worktree from a bookmark or branch. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `notre workspaces start-options --project <path>`, `notre workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",

@@ -168,7 +168,7 @@ describe("a thread's whole change set and its line comments", () => {
             )
             const marks = yield* kernel.invoke(reviewsMarkViewed, {
               threadId,
-              files: before.files.map(file => ({ path: file.path, fingerprint: file.fingerprint })),
+              files: before.files.map(file => ({ path: file.path, hunkHash: file.hunkHash })),
               viewed: true,
             })
             assert.deepStrictEqual(
@@ -197,19 +197,19 @@ describe("a thread's whole change set and its line comments", () => {
                 ['feature.txt', true],
               ],
             )
-            assert.notStrictEqual(moved.files[0]?.fingerprint, before.files[0]?.fingerprint)
+            assert.notStrictEqual(moved.files[0]?.hunkHash, before.files[0]?.hunkHash)
 
-            // A mark for a version the reviewer never saw (a stale fingerprint) does not mark the current one.
+            // A mark for a version the reviewer never saw (a stale hunkHash) does not mark the current one.
             yield* kernel.invoke(reviewsMarkViewed, {
               threadId,
-              files: [{ path: 'README.md', fingerprint: before.files[0]?.fingerprint ?? '' }],
+              files: [{ path: 'README.md', hunkHash: before.files[0]?.hunkHash ?? '' }],
               viewed: true,
             })
             assert.strictEqual((yield* kernel.invoke(reviewsThreadDiff, { threadId })).files[0]?.viewed, false)
 
             yield* kernel.invoke(reviewsMarkViewed, {
               threadId,
-              files: [{ path: 'feature.txt', fingerprint: moved.files[1]?.fingerprint ?? '' }],
+              files: [{ path: 'feature.txt', hunkHash: moved.files[1]?.hunkHash ?? '' }],
               viewed: false,
             })
             assert.deepStrictEqual(

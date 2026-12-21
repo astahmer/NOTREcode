@@ -92,7 +92,11 @@ checkpoints.list
 checkpoints.rewind
 code.actions
 code.applyAction
+code.definition
 code.diagnostics
+code.hover
+code.outline
+code.references
 code.rename
 code.renamePreview
 code.symbols
@@ -547,10 +551,15 @@ vcs.file
 vcs.log
 vcs.new
 vcs.paths
+vcs.pullRequest.refs
 vcs.push
 vcs.rebase
+vcs.resolveSource
 vcs.revert
 vcs.show
+vcs.snapshot
+vcs.snapshot.release
+vcs.source.trust
 vcs.tag.set
 vcs.undo
 wake.me

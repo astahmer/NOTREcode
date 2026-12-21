@@ -45,7 +45,18 @@ export interface LspClient {
   readonly versionOf: (uri: string) => number | undefined
   /** The server's diagnostics for a document as raw JSON: quickfixes need `data` and `code`, which the decorated form drops. */
   readonly rawDiagnostics: (uri: string) => ReadonlyArray<JsonType>
-  readonly features: { readonly rename: boolean; readonly prepareRename: boolean; readonly codeActions: boolean; readonly resolveCodeActions: boolean }
+  readonly features: {
+    readonly rename: boolean
+    readonly prepareRename: boolean
+    readonly codeActions: boolean
+    readonly resolveCodeActions: boolean
+    readonly definition: boolean
+    readonly references: boolean
+    readonly hover: boolean
+    readonly documentSymbol: boolean
+  }
+  /** The server process, so a pool can read how much memory it holds. */
+  readonly pid: number
   readonly filesChanged: (changes: ReadonlyArray<{ readonly uri: string; readonly type: 1 | 2 | 3 }>) => Effect.Effect<void, CodeIntelFailure>
 }
 
@@ -89,6 +100,10 @@ const decodeInitialized = Schema.decodeUnknownOption(
       diagnosticProvider: Schema.optionalKey(Schema.Json),
       renameProvider: Schema.optionalKey(Schema.Json),
       codeActionProvider: Schema.optionalKey(Schema.Json),
+      definitionProvider: Schema.optionalKey(Schema.Json),
+      referencesProvider: Schema.optionalKey(Schema.Json),
+      hoverProvider: Schema.optionalKey(Schema.Json),
+      documentSymbolProvider: Schema.optionalKey(Schema.Json),
     }),
   }),
 )
@@ -154,7 +169,16 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     let nextId = 1
     let dead = false
     let pullDiagnostics = false
-    const features = { rename: false, prepareRename: false, codeActions: false, resolveCodeActions: false }
+    const features = {
+      rename: false,
+      prepareRename: false,
+      codeActions: false,
+      resolveCodeActions: false,
+      definition: false,
+      references: false,
+      hover: false,
+      documentSymbol: false,
+    }
     const decoder = new TextDecoder()
 
     const failAll = (message: string) =>
@@ -474,6 +498,12 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
           features.codeActions = capabilities.codeActionProvider !== undefined && capabilities.codeActionProvider !== false
           const provider = decodeResolveProvider(capabilities.codeActionProvider ?? null)
           features.resolveCodeActions = Option.isSome(provider) && provider.value.resolveProvider === true
+          // A provider is `true` or an options object; absent or `false` means the server does not answer the request.
+          const provides = (value: Json | undefined) => value !== undefined && value !== false && value !== null
+          features.definition = provides(capabilities.definitionProvider)
+          features.references = provides(capabilities.referencesProvider)
+          features.hover = provides(capabilities.hoverProvider)
+          features.documentSymbol = provides(capabilities.documentSymbolProvider)
         }),
       ),
     )
@@ -482,5 +512,17 @@ export const makeLspClient = (options: LspClientOptions): Effect.Effect<LspClien
     // a finalizer registered before them would run after those fibers were interrupted, with nobody to write the frames.
     yield* Effect.addFinalizer(() => release)
 
-    return { language: options.language, request, notify, diagnostics, symbols, sync, versionOf, rawDiagnostics, features, filesChanged }
+    return {
+      language: options.language,
+      request,
+      notify,
+      diagnostics,
+      symbols,
+      sync,
+      versionOf,
+      rawDiagnostics,
+      features,
+      filesChanged,
+      pid: Number(handle.pid),
+    }
   }).pipe(Effect.withSpan('language-server start', { attributes: { language: options.language } }))

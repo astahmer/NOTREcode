@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Diagnostic, fsApplyPatch } from '@notrecode/tools-core/contracts'
+import { CodeSource, SourceError, SourceSide, VcsSideMissing, VcsSnapshotFailed } from '@notrecode/workspace/vcs-source-contracts'
 import { Schema } from 'effect'
 
 const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
@@ -67,6 +68,20 @@ const DiagnosticsSettings = Schema.Struct({
   idleTimeoutMs: Schema.optionalKey(Positive),
 })
 
+/** Language servers that navigate a snapshot of a revision (`code.definition` and the rest), apart from the live ones. */
+const NavigationSettings = Schema.Struct({
+  /** Defaults to true. Servers start lazily, on the first navigation request in a snapshot. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Snapshot servers alive at once, on top of `diagnostics.maxServers`; one more stops the least recently used. Defaults to 2. */
+  maxServers: Schema.optionalKey(Positive),
+  /** Resident memory all snapshot servers may hold together, in MiB; past it the least recently used stops. Defaults to 4096. */
+  maxMemoryMb: Schema.optionalKey(Positive),
+  /** A snapshot server nobody asked for this long is stopped. Defaults to 600000 ms. */
+  idleTimeoutMs: Schema.optionalKey(Positive),
+  /** How long one navigation request may take, server start excluded. Defaults to 5000 ms. */
+  timeoutMs: Schema.optionalKey(Positive),
+})
+
 export const CodeIntelSettings = Schema.Struct({
   /** Decorates tools-core's file mutations (format, then diagnostics). Defaults to true. */
   fileMutations: Schema.optionalKey(Schema.Boolean).annotate({
@@ -78,6 +93,7 @@ export const CodeIntelSettings = Schema.Struct({
   servers: Schema.optionalKey(Schema.Array(LanguageServerSpec)).annotate({
     description: 'Language servers; an entry with the same `language` replaces that default.',
   }),
+  navigation: Schema.optionalKey(NavigationSettings),
   /** Language whose server answers `code.symbols`. Defaults to `typescript`. */
   symbolsLanguage: Schema.optionalKey(Schema.String).annotate({ description: 'Language whose server answers `code.symbols`. Defaults to `typescript`.' }),
 })
@@ -315,7 +331,162 @@ export const codeApplyAction = defineOperation({
   error: CodeEditFailed,
 })
 
-export const codeIntelOperations = [codeDiagnostics, codeSymbols, codeRenamePreview, codeRename, codeActions, codeApplyAction] as const
+/**
+ * A place in one side of a source, the position contract every navigation operation takes: 1-based `line`, and `col`
+ * in UTF-16 units (the JavaScript string index + 1), as LSP counts them.
+ */
+const PositionFields = {
+  source: CodeSource,
+  side: SourceSide,
+  path: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096)).annotate({
+    description: 'A file, relative to the repository root, `/`-separated.',
+  }),
+  line: Positive,
+  col: Positive.annotate({ description: '1-based column in UTF-16 units: the JavaScript string index + 1.' }),
+  timeoutMs: Schema.optionalKey(Positive),
+} as const
+
+/**
+ * What every navigation answer says besides its result: the commit it is true at, whether dependency folders differed
+ * (`partial`), the servers asked, and why it is empty (`note`) with the one next step (`hint`).
+ */
+const NavigationFields = {
+  commitId: Schema.String,
+  side: SourceSide,
+  /** Answers may point at other dependency versions than the commit's (the snapshot's lockfile differs), or a workspace package's lines came from the live checkout. */
+  partial: Schema.Boolean,
+  servers: Schema.Array(Schema.String),
+  /** Why the answer is empty or incomplete: no server for the language, a server without the feature, untrusted code. */
+  note: Schema.NullOr(Schema.String),
+  /** The next step for `note`, a command or a setting (`notre vcs source trust …`); null when there is none. */
+  hint: Schema.NullOr(Schema.String),
+} as const
+
+/** A range in a file of the snapshot, or outside it (a library's declaration file). */
+export const CodeLocation = Schema.Struct({
+  /** Relative to the repository root when `external` is false; otherwise absolute, as the server named it. */
+  path: Schema.String,
+  /** The location is outside the repository (`lib.d.ts`, a dependency): the viewer shows it read-only or not at all. */
+  external: Schema.Boolean,
+  line: Positive,
+  col: Positive,
+  endLine: Positive,
+  endCol: Positive,
+})
+export type CodeLocation = typeof CodeLocation.Type
+
+const NavigationError = Schema.Union([...SourceError.members, VcsSideMissing, VcsSnapshotFailed])
+
+export const codeDefinition = defineOperation({
+  id: 'code.definition',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "Where the symbol at a position of one side of a source is defined (LSP `textDocument/definition`), read at that side's commit: a thread's changes, a revision, a range, a pull request or a file at a revision, never the moving working copy. Positions are 1-based, columns in UTF-16 units. `partial` says dependency versions may differ; `note` and `hint` explain an empty answer (no server, untrusted code). Starts the matching server lazily in a snapshot of the commit. Read-only.",
+  input: Schema.Struct(PositionFields),
+  output: Schema.Struct({ ...NavigationFields, locations: Schema.Array(CodeLocation) }),
+  error: NavigationError,
+})
+
+/** The references in one file, in file order. */
+export const CodeReferenceFile = Schema.Struct({
+  path: Schema.String,
+  external: Schema.Boolean,
+  references: Schema.Array(
+    Schema.Struct({
+      line: Positive,
+      col: Positive,
+      endLine: Positive,
+      endCol: Positive,
+      /** The line's text, trimmed and cut at 200 characters, so a list reads without opening the file. */
+      preview: Schema.String,
+    }),
+  ),
+})
+export type CodeReferenceFile = typeof CodeReferenceFile.Type
+
+export const codeReferences = defineOperation({
+  id: 'code.references',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "Every reference to the symbol at a position of one side of a source (LSP `textDocument/references`), grouped by file, read at that side's commit. Positions are 1-based, columns in UTF-16 units. Capped: `truncated` says more were found than `limit`. `partial`, `note` and `hint` as for `code.definition`. Starts the matching server lazily in a snapshot of the commit. Read-only.",
+  input: Schema.Struct({
+    ...PositionFields,
+    /** Count the declaration as a reference. Defaults to true. */
+    includeDeclaration: Schema.optionalKey(Schema.Boolean),
+    /** Most references returned. Defaults to 500. */
+    limit: Schema.optionalKey(Positive),
+  }),
+  output: Schema.Struct({ ...NavigationFields, files: Schema.Array(CodeReferenceFile), total: Schema.Int, truncated: Schema.Boolean }),
+  error: NavigationError,
+})
+
+export const codeHover = defineOperation({
+  id: 'code.hover',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The language server's hover card for a position of one side of a source (LSP `textDocument/hover`): the symbol's type or signature and its documentation, as Markdown, read at that side's commit. Positions are 1-based, columns in UTF-16 units. `markdown` is null when the server has nothing there. Starts the matching server lazily in a snapshot of the commit. Read-only.",
+  input: Schema.Struct(PositionFields),
+  output: Schema.Struct({
+    ...NavigationFields,
+    markdown: Schema.NullOr(Schema.String),
+    /** The span the card is about; null when the server named none. */
+    range: Schema.NullOr(Schema.Struct({ line: Positive, col: Positive, endLine: Positive, endCol: Positive })),
+  }),
+  error: NavigationError,
+})
+
+export interface CodeOutlineSymbol {
+  readonly name: string
+  readonly kind: (typeof symbolKinds)[number]
+  readonly detail: string | null
+  readonly line: number
+  readonly col: number
+  readonly endLine: number
+  readonly children: ReadonlyArray<CodeOutlineSymbol>
+}
+
+/** One symbol of a file's outline and the symbols it contains. */
+export const CodeOutlineSymbol: Schema.Codec<CodeOutlineSymbol> = Schema.Struct({
+  name: Schema.String,
+  kind: SymbolKind,
+  detail: Schema.NullOr(Schema.String),
+  line: Positive,
+  col: Positive,
+  endLine: Positive,
+  children: Schema.Array(Schema.suspend((): Schema.Codec<CodeOutlineSymbol> => CodeOutlineSymbol)),
+})
+
+export const codeOutline = defineOperation({
+  id: 'code.outline',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The outline of one file of one side of a source (LSP `textDocument/documentSymbol`): its classes, functions, methods and the rest, nested, each with its 1-based line and column (UTF-16 units), read at that side's commit. `note` and `hint` explain an empty outline. Starts the matching server lazily in a snapshot of the commit. Read-only.",
+  input: Schema.Struct({
+    source: PositionFields.source,
+    side: PositionFields.side,
+    path: PositionFields.path,
+    timeoutMs: PositionFields.timeoutMs,
+  }),
+  output: Schema.Struct({ ...NavigationFields, symbols: Schema.Array(CodeOutlineSymbol) }),
+  error: NavigationError,
+})
+
+/** The navigation operations on the position contract (slice 2), served by `navigation.ts`. */
+export const codeNavigationOperations = [codeDefinition, codeReferences, codeHover, codeOutline] as const
+
+export const codeIntelOperations = [
+  codeDiagnostics,
+  codeSymbols,
+  codeRenamePreview,
+  codeRename,
+  codeActions,
+  codeApplyAction,
+  ...codeNavigationOperations,
+] as const
 
 /** Defaults shared by the plugin and its operations. */
 export const defaults = {
@@ -330,4 +501,9 @@ export const defaults = {
   symbolsLanguage: 'typescript',
   refactorTimeoutMs: 10_000,
   diffLines: 200,
+  navigationMaxServers: 2,
+  navigationMaxMemoryMb: 4_096,
+  navigationIdleTimeoutMs: 600_000,
+  navigationTimeoutMs: 5_000,
+  referencesLimit: 500,
 } as const

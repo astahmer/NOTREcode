@@ -1,6 +1,7 @@
-# workstream-github — the work files on GitHub Issues
+# workstream-github — GitHub Issues for the work files, GitHub pull requests for the code viewer
 
-Off by default. It registers one tracker backend on the workstream seam
+Off by default. It does two things over the official `gh` CLI: it fetches a pull request's refs for the code viewer
+(below), and it registers one tracker backend on the workstream seam
 ([plans/work/workstream-backends.md](../../plans/work/workstream-backends.md) B9, owner decision 1), so a sync projects
 the work hierarchy onto GitHub Issues:
 
@@ -47,13 +48,56 @@ entirely offline.
 }
 ```
 
+## Pull request refs (`vcs.pullRequest.refs`)
+
+Slice 5 of [plans/work/code-viewer.md](../../plans/work/code-viewer.md). The workspace plugin defines the operation and a
+`default` implementation that refuses; this plugin's `github` implementation (strength `normal`) answers it whenever
+the plugin is on. Its CLI command (`notre vcs pullRequest refs <number>`), agent tool and MCP tool come from the
+workspace plugin's exposure row, the operation's owner.
+
+1. Locate the repository through `vcs.log` (`root` or the thread's workspace), and its git directory: the common dir
+   of a git checkout, `.jj/repo/store/git_target` of a jj one (colocated or not).
+2. Pick the remote: the one named, else `origin`, else the only one. Its configured URL (not the `insteadOf`
+   rewrite) must name a GitHub repository; `gh` gets it as `--repo owner/name` (or `host/owner/name` on Enterprise).
+3. `gh pr view <n> --repo … --json number,title,url,state,author,isCrossRepository,headRefName,baseRefName,headRefOid,baseRefOid,headRepository,headRepositoryOwner`,
+   through the backlog tracker's runner (`makeGithubGh`), so every GitHub call shares one runner.
+4. One `git fetch --no-tags --no-write-fetch-head <remote> +refs/pull/<n>/head:refs/pr/<n>/head +refs/heads/<base>:refs/pr/<n>/base`.
+   No branch, bookmark, tag or working copy moves. A deleted base branch falls back to `baseRefOid` when that commit
+   is already present.
+5. The fetched head must equal GitHub's `headRefOid`; on a mismatch (a push in between) it asks and fetches once more,
+   then refuses with `PullRequestUnfetchable`.
+6. `git merge-base refs/pr/<n>/base refs/pr/<n>/head` is the answer's `mergeBaseCommitId`.
+
+Errors, each with the next command in its hint: `PullRequestNotFound` (`gh pr list --repo …`),
+`PullRequestUnfetchable` (the remote serves no `refs/pull/<n>/head`: a wrong remote, or a deleted or private fork;
+the hint names `--remote upstream` or the `git remote add` to run), `PullRequestForgeFailed` (gh missing, signed out,
+rate limited, the remote is not GitHub), `GitCommandFailed` and `JjCommandFailed`. The run leaves one span,
+`github pull-request fetch`, with the number, attempts and ref count only.
+
+### Owner and sweep
+
+Every fetch is recorded in `<home>/github/pull-request-refs.json` (repository, number, remote, GitHub's state, the time,
+and the owner: the calling thread and participant). The plugin answers the `leftovers.scan` / `leftovers.reap` seams
+for the kind `pull-request-ref`: a pull request GitHub last called closed or merged, or one nobody fetched for the
+`olderThanDays` grace period, is listed, and removing it runs `git update-ref -d` on its two refs and drops the
+record. Fetching the pull request again refreshes its state, so a reopened one leaves the list. `leftovers.list`
+reaches the kind once it is in `leftovers.kinds` (or the built-in kind list).
+
 ## Operations
 
-The plugin registers no operation of its own: it implements the workstream seam (`workstream.backend.pull`,
-`workstream.backend.write`) and is driven by `workstream.sync`, `workstream.proposals` and `workstream.intake`.
+The Issues backend registers no operation of its own: it implements the workstream seam (`workstream.backend.pull`,
+`workstream.backend.write`) and is driven by `workstream.sync`, `workstream.proposals` and `workstream.intake`. The
+pull request half implements `vcs.pullRequest.refs`, `leftovers.scan` and `leftovers.reap` (kind `pull-request-ref`).
 
 ## Tests
 
 `test/github-backend.test.ts` drives the whole adapter against `test/fixtures/fake-gh.mjs` (issue and milestone verbs,
 a state file the test owns): a preview plans without writing, a real pass creates the objects, the second pass plans
 nothing, a lost create is found by its marker, and a milestone is reused by title. No network, no real account.
+
+`test/pull-request-refs.test.ts` covers the pure half: gh's JSON into `PullRequestRefs`, the refspecs, the remote URL
+shapes, and every gh or git refusal mapped to its typed error with the hint asserted.
+`test/pull-request-refs.system.test.ts` (system project, fleet only) runs real git and jj against a bare repository
+serving `refs/pull/7/head` and `test/fixtures/fake-gh-pr.mjs`: the refs land, the merge base stays at the fork point
+after the base advances, a pull request with no ref is unfetchable, a closed pull request's refs are swept, and a
+colocated jj repository works.

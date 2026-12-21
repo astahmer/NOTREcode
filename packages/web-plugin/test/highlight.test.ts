@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { Highlight, highlightLimits } from '../src/highlight.ts'
+import { toneClasses } from '../src/highlight-tones.ts'
 
 /**
  * The one syntax highlighter every web view draws code with (the timeline's fenced blocks, the Files viewer): shiki with
@@ -47,7 +48,7 @@ describe('Highlight', () => {
   )
 
   it('colours every tone from the page tokens, one class each', () => {
-    const classes = Object.values(Highlight.toneClasses)
+    const classes = Object.values(toneClasses)
     assert.strictEqual(new Set(classes).size, classes.length)
     for (const name of classes) assert.isAbove(name.length, 0)
   })

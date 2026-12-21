@@ -20,6 +20,8 @@ const answer = (annotations: ReadonlyArray<{ readonly id: string; readonly text:
         startLine: 0,
         endLine: 0,
         side: 'new',
+        revision: '',
+        lineHash: '',
         createdAt: 100,
       })),
     }),

@@ -180,6 +180,7 @@ const sourceDirectories: ReadonlyArray<string> = [
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1).
   '../../plugins/activity/src/ui',
   '../../plugins/checkpoints/src/ui',
+  '../../plugins/code-viewer/src/ui',
   '../../plugins/instructions/src/ui',
   '../../plugins/invites/src/ui',
   '../../plugins/mcp/src/ui',
@@ -420,51 +421,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(12px, env(safe-area-inset-bottom))',
     count: 1,
   },
-  // The Review panel's diff tints (r54, GitHub's quiet ones): a tenth of the tone over a changed line and a third over
-  // its changed words. The subtle tokens are a fixed step, too loud over long runs (owner: "big pink rows"), so the tint
-  // mixes the tone token itself with transparent.
-  {
-    file: '../../plugins/reviews/src/ui/review.ts',
-    recipe: 'styles.lineAdd',
-    property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)',
-    count: 1,
-  },
-  {
-    file: '../../plugins/reviews/src/ui/review.ts',
-    recipe: 'styles.lineDel',
-    property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)',
-    count: 1,
-  },
-  {
-    file: '../../plugins/reviews/src/ui/review.ts',
-    recipe: 'styles.cellAdd',
-    property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)',
-    count: 1,
-  },
-  {
-    file: '../../plugins/reviews/src/ui/review.ts',
-    recipe: 'styles.cellDel',
-    property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)',
-    count: 1,
-  },
-  {
-    file: '../../plugins/reviews/src/ui/review.ts',
-    recipe: 'styles.wordAdd',
-    property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--notre-color-success) 32%, transparent)',
-    count: 1,
-  },
-  {
-    file: '../../plugins/reviews/src/ui/review.ts',
-    recipe: 'styles.wordDel',
-    property: 'backgroundColor',
-    value: 'color-mix(in srgb, var(--notre-color-danger) 32%, transparent)',
-    count: 1,
-  },
   // The context column's phone sheet sits on the home bar too: its last card keeps clear of it.
   {
     file: 'src/web/views/context-column-component.ts',
@@ -702,6 +658,73 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'inset 0 0 0 1px var(--notre-color-accent)',
     count: 1,
   },
+  // The code viewer (plugins/code-viewer): the selected phone bar button's top edge, the tree row and definition row's
+  // accent edge (inset shadows draw an edge without shifting content, like `cardTones`), the tree's indent guides (one
+  // 1 px line per depth from a custom property no spacing token spells), and the phone reference snippet's two-line clamp,
+  // which only the prefixed `-webkit-box` spelling does.
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.barButton.&[aria-pressed="true"]',
+    property: 'boxShadow',
+    value: 'inset 0 2px 0 var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.definitionRow',
+    property: 'boxShadow',
+    value: 'inset 2px 0 0 var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.row',
+    property: 'backgroundImage',
+    value: 'repeating-linear-gradient(to right, transparent 0 5px, var(--notre-color-border) 5px 6px, transparent 6px 12px)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.row',
+    property: 'backgroundPositionX',
+    value: '8px',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.row',
+    property: 'backgroundRepeat',
+    value: 'no-repeat',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.row',
+    property: 'backgroundSize',
+    value: 'calc(var(--tree-depth, 0) * 12px) 100%',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.row.&[aria-current="true"], &[aria-current="true"]:hover',
+    property: 'boxShadow',
+    value: 'inset 3px 0 0 var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.snippet.phone',
+    property: 'WebkitBoxOrient',
+    value: 'vertical',
+    count: 1,
+  },
+  {
+    file: '../../plugins/code-viewer/src/ui/viewer.ts',
+    recipe: 'styles.snippet.phone',
+    property: 'WebkitLineClamp',
+    value: '2',
+    count: 1,
+  },
 ]
 
 describe('raw css escapes', () => {
@@ -720,6 +743,23 @@ describe('raw css escapes', () => {
           'a raw escape is pinned once: its count carries the repeats',
         )
         assert.deepStrictEqual(rawTokenDiff(rawTokenDebt, tally(escapes)), [], hint)
+      }),
+    )
+
+    // A CodeMirror theme (`EditorView.theme`) is a style object the `css()` scan does not read: its colours must still be
+    // the preset's tokens, mixed at most with transparent (the diff tints), never a literal colour of its own.
+    it.effect('the shared code view’s CodeMirror theme spells every colour with a token', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const theme = yield* fs.readFileString(path.resolve(import.meta.dirname, '../../../packages/web-plugin/src/code-view-cm.ts'))
+        const literal = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(|\b(?:black|white|red|green|blue|gray|grey)\b/iu
+        const lines = theme.split('\n').filter(line => !/^\s*(?:\/\/|\*|\/\*)/u.test(line))
+        assert.deepStrictEqual(
+          lines.filter(line => literal.test(line)),
+          [],
+        )
+        assert.include(theme, 'var(--notre-color-', 'the guard reads the theme module, not an empty file')
       }),
     )
 

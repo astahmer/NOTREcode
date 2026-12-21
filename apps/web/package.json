@@ -40,6 +40,7 @@
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/code-intel": "workspace:*",
+    "@notrecode/code-viewer": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/compositions": "workspace:*",
     "@notrecode/config": "workspace:*",

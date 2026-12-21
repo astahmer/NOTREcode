@@ -59,7 +59,7 @@ const threadDiff = {
           additions: 2,
           deletions: 1,
           binary: false,
-          fingerprint: 'f1',
+          hunkHash: 'f1',
           viewed: false,
           hunks: [
             {
@@ -86,7 +86,7 @@ const threadDiff = {
           additions: 12,
           deletions: 0,
           binary: false,
-          fingerprint: 'f2',
+          hunkHash: 'f2',
           viewed: false,
           hunks: [],
         },
@@ -95,7 +95,7 @@ const threadDiff = {
           { path: 'src/queue/limits.ts', status: 'modified', additions: 2, deletions: 2 },
           { path: 'test/upload.test.ts', status: 'added', additions: 41, deletions: 0 },
           { path: 'docs/old-notes.md', status: 'deleted', additions: 0, deletions: 18 },
-        ].map((file, index) => ({ ...file, oldPath: null, binary: false, fingerprint: `f${index + 3}`, viewed: false, hunks: [] })),
+        ].map((file, index) => ({ ...file, oldPath: null, binary: false, hunkHash: `f${index + 3}`, viewed: false, hunks: [] })),
       ],
       stats: { files: 6, additions: 63, deletions: 24, binary: 0 },
       repos: [],

@@ -44,3 +44,9 @@ GitHub's review: a line-number press selects, Shift-press extends a range, the b
 comments stay as cards under their lines, and one foot bar (Graphite's submit bar) counts them and sends them all to a
 chosen thread. The agent reads `path:start-end` and the fenced code before the remark, as Cursor's and VS Code's "Add to
 chat" send it. "Comment on lines 4–5" stays visible under a selection, since a phone has no hover.
+
+A code comment is anchored by its `revision` (the change or commit id it was made on), `path`, line, `side` and
+`lineHash`, a hash of the line's content with its whitespace collapsed (`@notrecode/annotations/anchor`). `reanchor`
+places it on today's text: the same line when it still matches, the nearest line with the same content when it moved,
+Outdated when no line matches. Migration `004-annotation-anchor` adds the columns and fills `line_hash` from each
+stored quote in place.

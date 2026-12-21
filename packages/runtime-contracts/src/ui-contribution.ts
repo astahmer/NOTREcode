@@ -426,13 +426,17 @@ export type PanelAction = typeof PanelAction.Type
 /**
  * The context menus a plugin adds entries to, each with the facts its input templates may name: a tab's (also the
  * thread's ⋯ in its header; `{threadId}` is empty on a tab that is not a thread), a thread list row's, a message's ⋯
- * (`{text}` its first 500 characters, `{title}` its first line cut to 120), and a changed or produced file's row.
+ * (`{text}` its first 500 characters, `{title}` its first line cut to 120), a changed or produced file's row, a
+ * revision of a repository's history (`{revision}` its commit, `{root}` the repository, `{trunk}` the trunk's commit when
+ * the history names one) and a pull request row (`{number}`, `{threadId}` the thread it belongs to).
  */
 export const menuFacts = {
   tab: ['panel', 'threadId'],
   'thread.row': ['threadId'],
   message: ['threadId', 'messageId', 'text', 'title'],
   file: ['path', 'threadId'],
+  revision: ['revision', 'root', 'trunk'],
+  'pull-request': ['number', 'threadId'],
 } as const satisfies Record<string, ReadonlyArray<string>>
 export type MenuName = keyof typeof menuFacts
 
@@ -452,7 +456,7 @@ const templateNames = (value: Schema.Json, pattern: RegExp = /\{([A-Za-z]+)\}/gu
 const MenuItem = Schema.TaggedStruct('MenuItem', {
   plugin: Schema.NonEmptyString,
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
-  menu: Schema.Literals(['tab', 'thread.row', 'message', 'file']),
+  menu: Schema.Literals(['tab', 'thread.row', 'message', 'file', 'revision', 'pull-request']),
   title: Schema.NonEmptyString,
   icon: Schema.optionalKey(Schema.String),
   group: Schema.optionalKey(Schema.Literals(['open', 'copy', 'move', 'plugin'])),
@@ -476,7 +480,8 @@ const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId', 'rev
  * instead of a function): the page command it runs with `input`, whose `{path}`, `{line}` (a number, left out when the
  * link names none), `{threadId}` and `{revision}` (the commit an answer was written against, left out for a live link)
  * the page fills. Of the openers whose `extensions` (without the dot; none: any file)
- * claim the path, the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
+ * claim the path and whose `needs` (facts the link must carry, such as `revision` for a viewer of pinned code) it has,
+ * the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
  */
 const PathOpener = Schema.TaggedStruct('PathOpener', {
   plugin: Schema.NonEmptyString,
@@ -486,6 +491,7 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
   input: JsonObject,
   extensions: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{1,16}$/u)))),
   priority: Schema.optionalKey(Schema.Number),
+  needs: Schema.optionalKey(Schema.Array(Schema.Literals(['path', 'line', 'threadId', 'revision']))),
 }).check(
   Schema.makeFilter(opener => {
     const unknown = templateNames(opener.input).filter(name => !pathOpenerFacts.includes(name))

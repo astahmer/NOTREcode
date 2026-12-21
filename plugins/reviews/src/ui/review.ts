@@ -5,10 +5,10 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
-import { type DiffFile, type DiffLine } from '../contracts.ts'
+import { type DiffFile } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
 import { diffColors } from './diff-colors.ts'
-import { Effect, Queue, Record, Schema, Stream } from 'effect'
+import { Effect, Match, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -18,8 +18,10 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { fsReadImage, fsReadText } from '@notrecode/tools-core/contracts'
-import { Highlight } from '@notrecode/web-plugin/highlight'
+import { fsReadImage } from '@notrecode/tools-core/contracts'
+import { CodeView, type CodeEvent, defaultHighlightMax, readHighlightMax } from '@notrecode/web-plugin/code-view'
+import { reanchor, type Placement } from '@notrecode/annotations/anchor'
+import { SourceRevision, vcsResolveSource } from '@notrecode/workspace/vcs-source-contracts'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 
 /**
@@ -27,25 +29,23 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
  * reviews and VS Code's SCM view): one thread's whole change set — `reviews.threadDiff` against the base its workspace
  * branched from — as a filterable file tree (names only, folders compacted, a status letter and GitHub's five-square
  * diffstat per file) beside every file stacked in one scroll lane. Each file has a sticky head (fold, path, counts,
- * open, its plugins' menu, Viewed), quiet line tints with word-level highlights, and expanders over the unchanged lines
- * between hunks, read from the workspace on demand (`fs.readText`). Viewed folds a file and moves on to the next one.
+ * open, its plugins' menu, Comment, Viewed) over its base and head drawn by the one code renderer the code viewer draws
+ * with (`@notrecode/web-plugin/code-view`, golden rule 15): unified or split, unchanged runs folded into bars that open,
+ * coloured off the page's thread. The texts are the workspace's `vcs.file` at the pinned base and head
+ * (`vcs.resolveSource`); without them the file is drawn from its hunks alone, its unchanged lines blank. Viewed folds a
+ * file and moves on to the next one.
  *
  * Keys, scoped to the panel (the section handles the keydown of anything focused inside it): `j`/`k` the next and
- * previous file, `n`/`p` the next and previous hunk (on into the next file), `v` Viewed, `/` the filter. A key moves the
- * pane's own scroll lane (`RevealHunk`), never the window and never the focus. The panel's presentation (filter, folds,
- * layout, expanded lines, current file) is its own model, so two Review panels never share it (Writing plugins rule 7).
+ * previous file, `n`/`p` (or `N`) the next and previous change in the current file, `c` a comment on the line last
+ * clicked, `v` Viewed, `/` the filter. A file key moves the pane's own scroll lane (`RevealFile`), never the window and
+ * never the focus. The panel's presentation (filter, folds, layout, current file) is its own model, so two Review panels
+ * never share it (Writing plugins rule 7).
  *
- * A changed line is a button that opens the line comment input (`data-comment-hook`). A comment is an annotation draft on
- * the file's line (`annotations.add`, called by id so the annotations plugin stays optional): the same draft list the
- * Files panel's comments and the timeline's annotations join, sent with the person's next message.
+ * A comment is an annotation draft on the file's line (`annotations.add`, called by id so the annotations plugin stays
+ * optional), anchored by the revision it was read at and a hash of the line: after a rewrite it follows its line, and
+ * shows as Outdated when the line is gone. It joins the same draft list the Files panel's comments and the timeline's
+ * annotations do, sent with the person's next message.
  */
-
-/** One line's tokens as the Files viewer's highlighter coloured them (`@notrecode/web-plugin/highlight`, golden rule 15). */
-const Tokens = Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) }))
-type Tokens = typeof Tokens.Type
-
-/** One file's coloured lines by side and number: `o12` is the old side's line 12, `n12` the new side's. */
-const FileTones = Schema.Record(Schema.String, Tokens)
 
 /** The side a comment anchors on: `old` for a deleted line, `new` for anything else. */
 const Side = Schema.Literals(['new', 'old'])
@@ -56,10 +56,22 @@ const Editor = Schema.Struct({ file: Schema.String, line: Schema.Int, side: Side
 type Editor = typeof Editor.Type
 
 /** A comment waiting on a line of the change set: an annotation draft that names a file (`annotations.list`). */
-const LineComment = Schema.Struct({ id: Schema.String, path: Schema.String, startLine: Schema.Int, side: Side, comment: Schema.String })
+const LineComment = Schema.Struct({
+  id: Schema.String,
+  path: Schema.String,
+  startLine: Schema.Int,
+  side: Side,
+  comment: Schema.String,
+  /** The hash of the line's text when it was written (`@notrecode/annotations/anchor`); `''` for one kept before anchors. */
+  lineHash: Schema.String,
+})
 type LineComment = typeof LineComment.Type
 
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
+/** The change set's pinned base and head (`vcs.resolveSource`): what each file's two texts are read at. */
+const Pinned = Schema.Struct({ root: Schema.String, base: Schema.NullOr(SourceRevision), head: SourceRevision })
+type Pinned = typeof Pinned.Type
+
 const ReviewsConfig = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
 
 /** This panel's shareable state: the file tree's filter (`p.reviews.<panel>.q`), so a link opens the same files. */
@@ -72,13 +84,17 @@ export const ReviewMessage = UiSchema.TaggedEnum({
     comments: Schema.NullOr(Schema.Array(LineComment)),
     /** `reviews.markViewedOnScroll`, read with the change set; absent reads as off. */
     markViewedOnScroll: Schema.optionalKey(Schema.Boolean),
+    /** The pinned base and head; null when the workspace cannot name them (the files are drawn from their hunks). */
+    pinned: Schema.optionalKey(Schema.NullOr(Pinned)),
+    /** The code viewer's `highlightMaxBytes` setting. */
+    highlightMax: Schema.optionalKey(Schema.Int),
   },
   /** The panel was opened without its `threadId` param: its one note is the hint that names it. */
   Refused: { hint: Schema.String },
   /** A tree row pressed: that file opens (a viewed one too) and the lane scrolls to its head. */
   SelectedFile: { path: Schema.String },
   ToggledLayout: { layout: Schema.Literals(['unified', 'split']) },
-  /** `n` moves forward, `p` (or `N`) backward; past a file's last hunk, on into the next open file. */
+  /** `n` moves forward, `p` (or `N`) backward, through the changes of the current file. */
   MovedHunk: { delta: Schema.Int },
   /** `j` the next file the filter keeps, `k` the previous one. */
   MovedFile: { delta: Schema.Int },
@@ -94,12 +110,14 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ToggledTree: {},
   /** A folder row of the tree: its files fold away, or show again. */
   ToggledDir: { path: Schema.String },
-  /** An expander over unchanged lines: they show, read from the workspace once per file. `gap` is the hunk it precedes. */
-  ExpandedGap: { path: Schema.String, gap: Schema.Int },
-  ContextLoaded: { path: Schema.String, lines: Schema.Array(Schema.String) },
-  ContextFailed: { path: Schema.String, message: Schema.String },
-  /** Files' lines coloured, by path then side and number: merged over what each file had, so a read of its unchanged lines adds to it. */
-  Toned: { tones: Schema.Record(Schema.String, FileTones) },
+  /** A file's base and head as `vcs.file` read them at the pinned revisions (null: the file is not on that side). */
+  TextsLoaded: { path: Schema.String, hunkHash: Schema.String, base: Schema.NullOr(Schema.String), head: Schema.NullOr(Schema.String) },
+  /** They could not be read: the file stays drawn from its hunks. */
+  TextsFailed: { path: Schema.String, hunkHash: Schema.String },
+  /** A click in a file's code: the line `c` comments on. */
+  Placed: { file: Schema.String, side: Side, line: Schema.Int },
+  /** `c`, or a file head's Comment: the input opens on the line last clicked in that file, else its first change. */
+  AskedComment: { file: Schema.String },
   OpenedEditor: { file: Schema.String, line: Schema.Int, side: Side },
   ClosedEditor: {},
   DraftedComment: { body: Schema.String },
@@ -159,11 +177,23 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                   Effect.map(read => read.settings.some(setting => setting.key === 'reviews.markViewedOnScroll' && setting.value === true)),
                   Effect.orElseSucceed(() => false),
                 ),
+                // The revisions the texts are read at; without the workspace's `vcs.*` the files are drawn from their hunks.
+                client
+                  .invoke(vcsResolveSource, {
+                    source:
+                      revision === undefined || revision === '' ? { _tag: 'ChangeSet', thread: threadId } : { _tag: 'Revision', thread: threadId, revision },
+                  })
+                  .pipe(
+                    Effect.map(resolved => ({ root: resolved.root, base: resolved.base, head: resolved.head })),
+                    Effect.orElseSucceed(() => null),
+                  ),
+                readHighlightMax.pipe(Effect.provideService(KernelClient, client)),
               ],
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, comments, markViewedOnScroll]) => ReviewMessage.Loaded({ diff, comments, markViewedOnScroll }),
+                onSuccess: ([diff, comments, markViewedOnScroll, pinned, highlightMax]) =>
+                  ReviewMessage.Loaded({ diff, comments, markViewedOnScroll, pinned, highlightMax }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -183,6 +213,8 @@ export class Comment extends Command.Service<Comment>()('review-island/Comment',
     side: Side,
     text: Schema.String,
     body: Schema.String,
+    /** The revision the line was read at: a jj change id, or a git commit id; `''` when the base and head are unknown. */
+    revision: Schema.String,
   },
   success: ReviewMessage,
 }) {
@@ -197,6 +229,7 @@ export class Comment extends Command.Service<Comment>()('review-island/Comment',
         readonly side: Side
         readonly text: string
         readonly body: string
+        readonly revision: string
       }) =>
         client
           .invokeById('annotations.add', {
@@ -206,6 +239,7 @@ export class Comment extends Command.Service<Comment>()('review-island/Comment',
             path: input.file,
             startLine: input.line,
             side: input.side,
+            ...(input.revision === '' ? {} : { revision: input.revision }),
           })
           .pipe(Effect.match({ onSuccess: () => ReviewMessage.Commented(), onFailure: error => ReviewMessage.Failed({ message: describeError(error) }) }))
     }),
@@ -238,7 +272,7 @@ export class LoadImage extends Command.Service<LoadImage>()('review-island/LoadI
 }
 
 /** A file to mark: its path and the version of its change the reviewer saw. */
-const ViewedTarget = Schema.Struct({ path: Schema.String, fingerprint: Schema.String })
+const ViewedTarget = Schema.Struct({ path: Schema.String, hunkHash: Schema.String })
 
 /** `reviews.markViewed`: the Viewed mark of files at the version shown; the panel drew the flip already. */
 export class MarkViewed extends Command.Service<MarkViewed>()('review-island/MarkViewed', {
@@ -260,20 +294,38 @@ export class MarkViewed extends Command.Service<MarkViewed>()('review-island/Mar
   )
 }
 
-/** `fs.readText` in the thread's workspace: the file as it is now, whose unchanged lines an expander shows. */
-export class LoadContext extends Command.Service<LoadContext>()('review-island/LoadContext', {
-  args: { threadId: Schema.String, path: Schema.String },
-  success: ReviewMessage,
-}) {
+const FileAnswer = Schema.Struct({ text: Schema.String, binary: Schema.Boolean, truncated: Schema.Boolean })
+
+const TextArgs = {
+  root: Schema.String,
+  path: Schema.String,
+  hunkHash: Schema.String,
+  basePath: Schema.NullOr(Schema.String),
+  baseRevision: Schema.NullOr(Schema.String),
+  headRevision: Schema.NullOr(Schema.String),
+}
+
+/**
+ * `vcs.file` at the pinned base and head, called by id: a file's two whole texts, which the code renderer folds to its
+ * changes. A side the file is not on (an added file's base) reads as null; a binary or cut text is not drawn as code.
+ */
+export class LoadTexts extends Command.Service<LoadTexts>()('review-island/LoadTexts', { args: TextArgs, success: ReviewMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const read = (root: string, revision: string | null, path: string | null) =>
+        revision === null || path === null
+          ? Effect.succeed(null)
+          : client.invokeById('vcs.file', { root, revision, path }, { readOnly: true }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(FileAnswer)),
+              Effect.flatMap(answer => (answer.binary || answer.truncated ? Effect.fail('not text') : Effect.succeed(answer.text))),
+            )
 
-      return (input: { readonly threadId: string; readonly path: string }) =>
-        client.invoke(fsReadText, { path: input.path, thread: input.threadId }).pipe(
+      return (input: Schema.Struct<typeof TextArgs>['Type']) =>
+        Effect.all([read(input.root, input.baseRevision, input.basePath), read(input.root, input.headRevision, input.path)], { concurrency: 2 }).pipe(
           Effect.match({
-            onSuccess: read => ReviewMessage.ContextLoaded({ path: input.path, lines: read.text.split('\n') }),
-            onFailure: error => ReviewMessage.ContextFailed({ path: input.path, message: describeError(error) }),
+            onSuccess: ([base, head]) => ReviewMessage.TextsLoaded({ path: input.path, hunkHash: input.hunkHash, base, head }),
+            onFailure: () => ReviewMessage.TextsFailed({ path: input.path, hunkHash: input.hunkHash }),
           }),
         )
     }),
@@ -302,91 +354,18 @@ const treeRowBase = {
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
 } as const
 
-/** One text of one file to colour and the key of each of its lines (`o12`, `n12`): a side of its hunks, or its whole new text. */
-const ToneSource = Schema.Struct({ path: Schema.String, keys: Schema.Array(Schema.String), text: Schema.String })
-type ToneSource = typeof ToneSource.Type
-
-/** One source's lines as `[key, tokens]`, nothing for a line the highlighter left plain. */
-const tonedLines = (source: ToneSource) =>
-  Highlight.lines({ code: source.text, language: source.path }).pipe(
-    Effect.map(lines =>
-      source.keys.flatMap((key, at) => {
-        const tokens = lines?.[at]
-        return tokens === undefined ? [] : [[key, tokens] as const]
-      }),
-    ),
-  )
-
 /**
- * The change set coloured by the highlighter the Files viewer draws with, a side at a time, so a deleted line reads in
- * its old file's grammar and an added one in its new file's. A language it has no grammar for stays plain, like Files.
+ * Viewed is a plain checkbox with its label, GitHub's file header: no frame of its own inside the head. A narrow pane
+ * keeps the box alone in a 44 px target; the word stays its accessible name.
  */
-export class HighlightDiff extends Command.Service<HighlightDiff>()('review-island/HighlightDiff', {
-  args: { sources: Schema.Array(ToneSource) },
-  success: ReviewMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.succeed((input: { readonly sources: ReadonlyArray<ToneSource> }) =>
-      Effect.forEach(input.sources, source => tonedLines(source).pipe(Effect.map(lines => ({ path: source.path, lines })))).pipe(
-        Effect.map(read => {
-          const tones = new Map<string, Record.ReadonlyRecord<string, Tokens>>()
-          for (const each of read) tones.set(each.path, { ...tones.get(each.path), ...Object.fromEntries(each.lines) })
-          return ReviewMessage.Toned({ tones: Object.fromEntries(tones) })
-        }),
-      ),
-    ),
-  )
-}
-
-/** One unified diff line: old number, new number, sign, text (GitHub's unified table). A button, so a line takes a comment. */
-const lineBase = {
-  display: 'grid',
-  gridTemplateColumns: '44px 44px 16px minmax(0, 1fr)',
-  alignItems: 'start',
-  width: '100%',
-  minWidth: 0,
-  minHeight: '20px',
-  padding: 0,
-  border: 0,
-  backgroundColor: 'transparent',
-  color: 'fg',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
-  '@container review-pane (max-width: 520px)': { gridTemplateColumns: '34px 34px 12px minmax(0, 1fr)' },
-  // A diff line is the tap target that opens its comment input: on a phone it keeps the 44 px every control there
-  // owes (AGENTS.md writing-plugins rule 5), where a compact 20 px row would make a line a missed thumb.
-  phone: { minHeight: '44px' },
-} as const
-
-/** One side of a split row: its number, sign and text. */
-const cellBase = {
-  display: 'grid',
-  gridTemplateColumns: '44px 16px minmax(0, 1fr)',
-  alignItems: 'start',
-  width: '100%',
-  minWidth: 0,
-  minHeight: '20px',
-  padding: 0,
-  border: 0,
-  backgroundColor: 'transparent',
-  color: 'fg',
-  font: 'inherit',
-  textAlign: 'left',
-} as const
-
-const numBase = { paddingInline: 0.75, color: 'fg-muted', textAlign: 'right', userSelect: 'none', fontVariantNumeric: 'tabular-nums' } as const
-
 const viewedBase = {
   display: 'inline-flex',
   flex: 'none',
   alignItems: 'center',
+  justifyContent: 'center',
   gap: 0.75,
   minHeight: '28px',
-  paddingInline: 0.75,
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
+  paddingInline: 0.5,
   borderRadius: 'sm',
   color: 'fg-muted',
   fontFamily: 'sans',
@@ -394,6 +373,11 @@ const viewedBase = {
   cursor: 'pointer',
   phone: { minHeight: '44px' },
   _hover: { backgroundColor: 'bg-hover' },
+  '@container review-pane (max-width: 720px)': {
+    minWidth: '44px',
+    minHeight: '44px',
+    '& > [data-viewed-word]': { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
+  },
 } as const
 
 /**
@@ -415,23 +399,19 @@ const fileHeadBase = {
   backgroundColor: 'bg-sidebar',
   borderRadius: 'md',
   phone: { minHeight: '48px', gap: 0.5, paddingInline: 0.5 },
-} as const
-
-const hunkHeadBase = {
-  margin: 0,
-  minHeight: '24px',
-  paddingBlock: 0.5,
-  paddingInline: 1.25,
-  color: 'fg-muted',
-  fontFamily: 'mono',
-  fontSize: 'xs',
-  overflowWrap: 'anywhere',
+  // A narrow pane reads the head on two rows (GitHub's phone file header): the name first, then the size and actions.
+  '@container review-pane (max-width: 720px)': {
+    flexWrap: 'wrap',
+    rowGap: 0,
+    '& > [data-head-path]': { flex: '1 1 calc(100% - 96px)' },
+    '& > [data-head-row2]': { order: 1 },
+    '& > [data-head-counts]': { order: 1, flex: '1 1 auto' },
+  },
 } as const
 
 /**
  * The panel reads its own width, never the window's: a dock pane is 360 px wide inside a 1280 px window. The section is a
- * query container, and every `@container review-pane` rule answers the pane the review is docked in. The tints are
- * GitHub's quiet ones: a tenth of the tone over the line, a third over the words that changed.
+ * query container, and every `@container review-pane` rule answers the pane the review is docked in.
  */
 const styles = {
   panel: css.class({ containerType: 'inline-size', containerName: 'review-pane', minWidth: 0 }),
@@ -457,17 +437,17 @@ const styles = {
   }),
   summaryEnd: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginLeft: 'auto' }),
   count: css.class({ color: 'fg', fontWeight: 'medium', '@container review-pane (max-width: 720px)': { display: 'none' } }),
+  // Flat like the bar it sits in: a ghost button, no frame of its own.
   treeToggle: css.class({
     display: 'none',
     alignItems: 'center',
     gap: 0.75,
     minHeight: '32px',
     paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
+    borderWidth: 0,
     borderRadius: 'sm',
-    backgroundColor: 'bg',
+    backgroundColor: 'transparent',
+    _hover: { backgroundColor: 'bg-hover' },
     color: 'fg',
     fontSize: 'sm',
     cursor: 'pointer',
@@ -629,7 +609,7 @@ const styles = {
     phone: { '& > [data-blocks]': { display: 'none' } },
   }),
   viewed: css.class(viewedBase),
-  viewedOn: css.class(viewedBase, { backgroundColor: 'bg-muted', color: 'fg' }),
+  viewedOn: css.class(viewedBase, { color: 'fg' }),
   more: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -695,48 +675,8 @@ const styles = {
     lineHeight: 'code',
     phone: { fontSize: 'sm' },
   }),
-  hunk: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
-  hunkHead: css.class(hunkHeadBase, { backgroundColor: 'accent-subtle' }),
-  hunkHeadOn: css.class(hunkHeadBase, { color: 'accent-ink', fontWeight: 'medium', backgroundColor: 'accent-subtle' }),
-  expand: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 0.75,
-    width: '100%',
-    minHeight: '26px',
-    paddingInline: 1.25,
-    border: 0,
-    color: 'accent-ink',
-    fontFamily: 'mono',
-    fontSize: 'xs',
-    textAlign: 'left',
-    cursor: 'pointer',
-    phone: { minHeight: '44px' },
-    backgroundColor: 'bg-muted',
-    _hover: { backgroundColor: 'accent-subtle' },
-  }),
-  row: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
-  line: css.class(lineBase, { _hover: { backgroundColor: 'bg-hover' } }),
-  lineStatic: css.class(lineBase, { cursor: 'default' }),
-  lineAdd: css.class(lineBase, { $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)' } }),
-  lineDel: css.class(lineBase, { $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)' } }),
-  lineOn: css.class(lineBase, {
-    backgroundColor: 'accent-subtle',
-  }),
-  splitRow: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', minWidth: 0 }),
-  cell: css.class(cellBase),
-  cellAdd: css.class(cellBase, { cursor: 'pointer', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)' } }),
-  cellDel: css.class(cellBase, { cursor: 'pointer', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)' } }),
-  cellContext: css.class(cellBase, { cursor: 'pointer', _hover: { backgroundColor: 'bg-hover' } }),
-  cellEmpty: css.class(cellBase, { backgroundColor: 'bg-muted' }),
-  num: css.class(numBase),
-  numAdd: css.class(numBase, { backgroundColor: 'success-subtle' }),
-  numDel: css.class(numBase, { backgroundColor: 'danger-subtle' }),
-  sign: css.class({ color: 'fg-subtle', textAlign: 'center', userSelect: 'none' }),
-  // A wrapped line hangs two columns in, so its continuation never reads as a new line.
-  text: css.class({ minWidth: 0, paddingRight: 1, paddingLeft: 2, textIndent: '-16px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
-  wordAdd: css.class({ borderRadius: 'xs', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-success) 32%, transparent)' } }),
-  wordDel: css.class({ borderRadius: 'xs', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 32%, transparent)' } }),
+  /** The code renderer's box: it sizes to its lines, the lane scrolls. */
+  code: css.class({ minWidth: 0, backgroundColor: 'bg-code' }),
   note: css.class({ margin: 0, paddingBlock: 1, paddingInline: 1.25, color: 'fg-muted', fontFamily: 'sans', fontSize: 'sm' }),
   editor: css.class({
     display: 'flex',
@@ -787,6 +727,7 @@ const styles = {
     fontSize: 'xs',
   }),
   commentHead: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  outdated: css.class({ color: 'warning-ink', fontWeight: 'medium' }),
   commentBody: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   imageFrame: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0, margin: 0, padding: 1.25 }),
   image: css.class({
@@ -813,14 +754,18 @@ const statusStyle = {
   deleted: styles.statusDeleted,
   renamed: styles.statusRenamed,
 } satisfies Record.ReadonlyRecord<DiffFile['status'], string>
-const lineStyle = { context: styles.line, add: styles.lineAdd, delete: styles.lineDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
-const cellStyle = { context: styles.cellContext, add: styles.cellAdd, delete: styles.cellDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
-const numStyle = { context: styles.num, add: styles.numAdd, delete: styles.numDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
-const wordStyle = { context: styles.wordAdd, add: styles.wordAdd, delete: styles.wordDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
-const sign = { context: ' ', add: '+', delete: '−' } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
 
 const Image = Schema.Struct({ src: Schema.String, bytes: Schema.Int, error: Schema.String })
-const Context = Schema.Struct({ lines: Schema.Array(Schema.String), error: Schema.String })
+/** A file's two texts as read for the hunks of `hunkHash`: a newer change set reads them again. */
+const Texts = Schema.Struct({
+  hunkHash: Schema.String,
+  state: Schema.Literals(['reading', 'read', 'failed']),
+  base: Schema.NullOr(Schema.String),
+  head: Schema.NullOr(Schema.String),
+})
+type Texts = typeof Texts.Type
+
+const Chunk = Schema.Struct({ count: Schema.Int, delta: Schema.Int })
 
 const ReviewModel = Schema.Struct({
   threadId: Schema.String,
@@ -828,12 +773,12 @@ const ReviewModel = Schema.Struct({
   /** The file the keys act on; `''` until the first read lands. */
   file: Schema.String,
   layout: Schema.Literals(['unified', 'split']),
-  /** The hunk `n`/`p` are on, inside the current file. */
-  hunk: Schema.Int,
-  /** How many times a key or a tree row moved the place: the reveal follows it, so a reload never scrolls a lane. */
+  /** How many times a key or a tree row moved to a file: the reveal follows it, so a reload never scrolls a lane. */
   reveal: Schema.Int,
-  /** What the last move reveals: a file's head (`j`/`k`, a tree row) or a hunk's (`n`/`p`). */
-  revealTo: Schema.Literals(['file', 'hunk']),
+  /** Each file's `n`/`p` presses, which its code renderer follows; a counter, so a redraw never moves the place. */
+  chunks: Schema.Record(Schema.String, Chunk),
+  /** The line last clicked in a file's code: `c` comments on it. */
+  place: Schema.NullOr(Editor),
   editing: Schema.NullOr(Editor),
   draft: Schema.String,
   note: Schema.String,
@@ -853,20 +798,18 @@ const ReviewModel = Schema.Struct({
   treeOpen: Schema.Boolean,
   /** The tree's folded folders, by path. */
   dirs: Schema.Array(Schema.String),
-  /** The expanded runs of unchanged lines, `<path>\u0000<hunk>`. */
-  gaps: Schema.Array(Schema.String),
-  /** The files read for their unchanged lines, by path. */
-  context: Schema.Record(Schema.String, Context),
-  /** Each file's coloured lines, by path; a line whose text no longer matches its tokens draws plain. */
-  tones: Schema.Record(Schema.String, FileTones),
+  /** The change set's pinned base and head; null when unknown (each file is drawn from its hunks). */
+  pinned: Schema.NullOr(Pinned),
+  /** Each open file's two texts, by path. */
+  texts: Schema.Record(Schema.String, Texts),
+  /** Files over this many bytes stay plain text (`code-viewer.highlightMaxBytes`). */
+  highlightMax: Schema.Int,
   /** `reviews.markViewedOnScroll`: a file whose end scrolls past the top is marked viewed (GitHub's "viewed" by reading). */
   markViewedOnScroll: Schema.Boolean,
 })
 
 type ReviewModel = typeof ReviewModel.Type
 type FileRow = ThreadDiff['files'][number]
-type HunkRow = FileRow['hunks'][number]
-type LineRow = typeof DiffLine.Type
 type CommentRow = LineComment
 
 const ReviewDef = Html.component({ name: 'Review', model: ReviewModel, message: ReviewMessage, events: IslandEvents })
@@ -956,146 +899,77 @@ const blocksOf = (added: number, deleted: number): ReadonlyArray<'add' | 'del' |
   return Array.from({ length: 5 }, (_, index) => (index < green ? 'add' : 'del'))
 }
 
-/** The part of a line that changed against its pair, as character offsets. */
-interface Range {
-  readonly start: number
-  readonly end: number
+/** A file's base and head drawn from its hunks alone: each line at its number, the unchanged ones between blank. */
+export const fromHunks = (file: FileRow) => {
+  const base: Array<string> = []
+  const head: Array<string> = []
+  for (const hunk of file.hunks)
+    for (const line of hunk.lines) {
+      if (line.kind !== 'add' && line.oldLine !== null) base[line.oldLine - 1] = line.text
+      if (line.kind !== 'delete' && line.newLine !== null) head[line.newLine - 1] = line.text
+    }
+  const join = (lines: Array<string>) => Array.from(lines, line => line ?? '').join('\n')
+  return { base: file.status === 'added' ? null : join(base), head: file.status === 'deleted' ? null : join(head) }
 }
 
-const wordChar = /[\p{L}\p{N}_$]/u
+/** The texts the renderer draws: the ones read for this version of the file, else the ones its hunks give. */
+const textsOf = (model: ReviewModel, file: FileRow) => {
+  const read = model.texts[file.path]
+  return read !== undefined && read.state === 'read' && read.hunkHash === file.hunkHash ? { ...read, real: true } : { ...fromHunks(file), real: false }
+}
+
+/** The reads the open files with lines still need, each held as `reading` until it answers. */
+const textReads = (model: ReviewModel, diff: ThreadDiff, pinned: Pinned | null) => {
+  if (pinned === null) return { texts: model.texts, reads: [] }
+  const missing = diff.files.filter(file => {
+    const held = model.texts[file.path]
+    return file.hunks.length > 0 && !file.binary && isOpen(model, file) && (held === undefined || held.hunkHash !== file.hunkHash)
+  })
+  return {
+    texts: {
+      ...model.texts,
+      ...Object.fromEntries(missing.map(file => [file.path, { hunkHash: file.hunkHash, state: 'reading' as const, base: null, head: null }])),
+    },
+    reads: missing.map(file =>
+      LoadTexts.make({
+        root: pinned.root,
+        path: file.path,
+        hunkHash: file.hunkHash,
+        basePath: file.status === 'added' ? null : (file.oldPath ?? file.path),
+        baseRevision: file.status === 'added' ? null : (pinned.base?.commitId ?? null),
+        headRevision: file.status === 'deleted' ? null : pinned.head.commitId,
+      }),
+    ),
+  }
+}
+
+/** The model after a change to what is open: the texts it now needs read. */
+const withTexts = (model: ReviewModel) => (model.diff === null ? { texts: model.texts, reads: [] } : textReads(model, model.diff, model.pinned))
 
 /**
- * The words that changed between a deleted line and the added line paired with it: the common prefix and suffix
- * stripped, widened to whole words (GitHub's and VS Code's inline highlight). Null when the whole line changed: its tint
- * already says so.
+ * Where a comment sits in its file now: re-anchored against the side's text as read (`@notrecode/annotations/anchor`).
+ * Drawn from its hunks alone the file's unchanged lines are unknown, so the comment stays at its line.
  */
-const changedRanges = (from: string, to: string): readonly [Range, Range] | null => {
-  const max = Math.min(from.length, to.length)
-  let start = 0
-  while (start < max && from[start] === to[start]) start++
-  let tail = 0
-  while (tail < max - start && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail++
-  if (start === 0 && tail === 0) return null
-  while (start > 0 && wordChar.test(from[start - 1] ?? '')) start--
-  const widen = (text: string, end: number) => {
-    let at = end
-    while (at < text.length && wordChar.test(text[at] ?? '')) at++
-    return at
-  }
-  const fromEnd = widen(from, from.length - tail)
-  const toEnd = widen(to, to.length - tail)
-  if (fromEnd <= start && toEnd <= start) return null
-  return [
-    { start, end: Math.max(start, fromEnd) },
-    { start, end: Math.max(start, toEnd) },
-  ]
+const placementOf = (model: ReviewModel, file: FileRow, comment: CommentRow): Placement => {
+  const texts = textsOf(model, file)
+  if (!texts.real) return { _tag: 'Anchored', line: comment.startLine }
+  const text = comment.side === 'old' ? texts.base : texts.head
+  return text === null ? { _tag: 'Outdated', line: comment.startLine } : reanchor({ line: comment.startLine, lineHash: comment.lineHash }, text)
 }
 
-/** Each run of deleted lines followed by added lines, paired line by line: the changed words of each paired line by index. */
-const wordRanges = (hunk: HunkRow): ReadonlyMap<number, Range> => {
-  const ranges = new Map<number, Range>()
-  const lines = hunk.lines
-  let index = 0
-  while (index < lines.length) {
-    if (lines[index]?.kind !== 'delete') {
-      index++
-      continue
-    }
-    const deleted: Array<number> = []
-    while (lines[index]?.kind === 'delete') deleted.push(index++)
-    const added: Array<number> = []
-    while (lines[index]?.kind === 'add') added.push(index++)
-    for (let pair = 0; pair < Math.min(deleted.length, added.length); pair++) {
-      const from = deleted[pair] ?? 0
-      const to = added[pair] ?? 0
-      const changed = changedRanges(lines[from]?.text ?? '', lines[to]?.text ?? '')
-      if (changed === null) continue
-      ranges.set(from, changed[0])
-      ranges.set(to, changed[1])
-    }
-  }
-  return ranges
+const fileComments = (model: ReviewModel, file: FileRow) =>
+  (model.comments ?? []).filter(comment => comment.path === file.path).map(comment => ({ comment, placement: placementOf(model, file, comment) }))
+
+/** The words of a line, which a comment's quote carries to the agent and its anchor hashes. */
+const lineTextOf = (model: ReviewModel, editing: Editor): string => {
+  const file = model.diff?.files.find(candidate => candidate.path === editing.file)
+  if (file === undefined) return ''
+  const texts = textsOf(model, file)
+  return ((editing.side === 'old' ? texts.base : texts.head) ?? '').split('\n')[editing.line - 1] ?? ''
 }
 
-/** One split row: the old side and the new side, each with its index in the hunk (GitHub's split view pairs runs). */
-interface SplitRow {
-  readonly old: { readonly line: LineRow; readonly index: number } | null
-  readonly new: { readonly line: LineRow; readonly index: number } | null
-}
-
-const splitRows = (hunk: HunkRow): ReadonlyArray<SplitRow> => {
-  const rows: Array<SplitRow> = []
-  const lines = hunk.lines
-  let index = 0
-  while (index < lines.length) {
-    const line = lines[index]
-    if (line === undefined) break
-    if (line.kind === 'context') {
-      rows.push({ old: { line, index }, new: { line, index } })
-      index++
-      continue
-    }
-    const deleted: Array<{ line: LineRow; index: number }> = []
-    while (lines[index]?.kind === 'delete') deleted.push({ line: lines[index] ?? line, index: index++ })
-    const added: Array<{ line: LineRow; index: number }> = []
-    while (lines[index]?.kind === 'add') added.push({ line: lines[index] ?? line, index: index++ })
-    for (let pair = 0; pair < Math.max(deleted.length, added.length); pair++) rows.push({ old: deleted[pair] ?? null, new: added[pair] ?? null })
-  }
-  return rows
-}
-
-/** The lines a file holds now, once read: a trailing newline adds no line. */
-const totalOf = (context: ReviewModel['context'][string] | undefined): number | null =>
-  context === undefined || context.error !== '' ? null : context.lines.length - (context.lines.at(-1) === '' ? 1 : 0)
-
-/**
- * The unchanged lines before hunk `index` (after the last one for `index === hunks.length`, known once the file is
- * read), as new-file line numbers, with the offset that gives each its old number. Null when there are none.
- */
-const gapOf = (file: FileRow, index: number, total: number | null) => {
-  if (file.status === 'deleted' || file.status === 'added' || file.binary) return null
-  const hunk = file.hunks[index]
-  const previous = file.hunks[index - 1]
-  const from = previous === undefined ? 1 : previous.newStart + previous.newLines
-  const to = hunk === undefined ? (total ?? 0) : hunk.newStart - 1
-  const offset =
-    hunk !== undefined
-      ? hunk.oldStart - hunk.newStart
-      : previous === undefined
-        ? 0
-        : previous.oldStart + previous.oldLines - (previous.newStart + previous.newLines)
-  return to >= from ? { from, to, offset } : null
-}
-
-const gapKey = (path: string, gap: number) => `${path}\u0000${String(gap)}`
-
-/** The side a comment on this line anchors on: a deleted line is `old`, anything else `new`. */
-const sideOf = (line: LineRow): Side => (line.kind === 'delete' ? 'old' : 'new')
-
-/** The line number a comment on this row carries: the old number for a deleted line, the new one otherwise. */
-const numberOf = (line: LineRow): number => (sideOf(line) === 'old' ? (line.oldLine ?? 0) : (line.newLine ?? 0))
-
-/** The comments of one file that anchor nowhere in its current hunks: they stay readable, under the file they name. */
-const strandedComments = (comments: ReadonlyArray<CommentRow>, file: FileRow): ReadonlyArray<CommentRow> =>
-  comments.filter(
-    comment =>
-      comment.path === file.path &&
-      !file.hunks.some(hunk => hunk.lines.some(line => (comment.side === 'new' ? line.newLine === comment.startLine : line.oldLine === comment.startLine))),
-  )
-
-const commentsOn = (comments: ReadonlyArray<CommentRow>, file: FileRow, line: LineRow): ReadonlyArray<CommentRow> =>
-  comments.filter(comment => comment.path === file.path && comment.side === sideOf(line) && comment.startLine === numberOf(line))
-
-/** The words of the line a comment is on, which its quote carries to the agent. */
-const lineTextOf = (diff: ThreadDiff | null, editing: Editor): string => {
-  const file = diff?.files.find(candidate => candidate.path === editing.file)
-  const line = file?.hunks.flatMap(hunk => hunk.lines).find(candidate => sideOf(candidate) === editing.side && numberOf(candidate) === editing.line)
-  const text = line?.text ?? ''
-  return text.trim() === '' ? `${editing.file}:${String(editing.line)}` : text
-}
-
-const isEditing = (model: ReviewModel, file: FileRow, line: LineRow): boolean =>
-  model.editing !== null && model.editing.file === file.path && model.editing.line === numberOf(line) && model.editing.side === sideOf(line)
+/** The renderer's side for a comment's side. */
+const codeSide = (side: Side) => (side === 'old' ? ('base' as const) : ('head' as const))
 
 /** The file types `fs.readImage` draws, by extension. */
 const imagePath = /\.(png|jpe?g|webp|gif)$/i
@@ -1112,18 +986,33 @@ const imageReads = (input: { readonly threadId: string; readonly diff: ThreadDif
   }
 }
 
-/** One comment under its line: who wrote it, and whether it reached the agent yet. */
-const commentView = ReviewDef.fragment((h, comment: CommentRow) =>
+/** The words a comment's head says about where it is: its line, the line it moved to, or Outdated (GitHub's label). */
+const placementText = (side: Side, placement: Placement) => {
+  const on = side === 'old' ? 'base line' : 'line'
+  return Match.valueTags(placement, {
+    Anchored: ({ line }) => `Pending · ${on} ${line}`,
+    Moved: ({ line, from }) => `Pending · ${on} ${line} (was ${from})`,
+    Outdated: ({ line }) => `Outdated · was ${on} ${line}`,
+  })
+}
+
+/** One comment under its file's code: where it sits now, and its words. */
+const commentView = ReviewDef.fragment((h, comment: CommentRow, placement: Placement) =>
   h.div
     .attr('data-comment', comment.id)
+    .attr('data-comment-state', placement._tag.toLowerCase())
+    .attr('data-comment-line', `${comment.side}:${placement.line}`)
     .class(styles.comment)
-    .children(h.span.class(styles.commentHead).children('Pending'), h.p.class(styles.commentBody).children(comment.comment)),
+    .children(
+      h.span.class(placement._tag === 'Outdated' ? styles.outdated : styles.commentHead).children(placementText(comment.side, placement)),
+      h.p.class(styles.commentBody).children(comment.comment),
+    ),
 )
 
 /** The one-line input a clicked line opens: Comment (or Enter) posts it, Escape closes it without a write. */
-const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
+const editorView = ReviewDef.fragment((h, model: ReviewModel, editing: Editor) =>
   h.form
-    .attr('data-review-editor', '')
+    .attr('data-review-editor', `${editing.side}:${editing.line}`)
     .class(styles.editor)
     .on('submit', () => ReviewMessage.SubmittedComment())
     .on('keydown', ({ key }) => (key === 'Escape' ? ReviewMessage.ClosedEditor() : undefined), { preventDefault: true })
@@ -1131,7 +1020,7 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
       h.input
         .attr('id', 'review-line-comment')
         .attr('type', 'text')
-        .attr('aria-label', 'Comment on this line')
+        .attr('aria-label', `Comment on ${editing.side === 'old' ? 'base line' : 'line'} ${editing.line}`)
         .attr('autocomplete', 'off')
         .class(styles.input)
         .value(model.draft)
@@ -1149,179 +1038,6 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
     ),
 )
 
-/** The comment input and the comments of one line, drawn under it; nothing at all for a line with neither. */
-const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow) => {
-  const comments = commentsOn(model.comments ?? [], file, line)
-  const editing = isEditing(model, file, line)
-  if (!editing && comments.length === 0) return []
-  return [editing ? editorView(h, model) : null, ...comments.map(comment => commentView(h, comment))]
-})
-
-/** A line's key in its file's tones: a deleted line by its old number, any other by its new one. */
-const toneKey = (line: LineRow) => (line.kind === 'delete' ? `o${line.oldLine}` : `n${line.newLine}`)
-
-/** Each side of a file's hunks as one text to colour: the old side for deleted lines, the new side for the rest. */
-const toneSources = (file: FileRow): ReadonlyArray<ToneSource> => {
-  const lines = file.hunks.flatMap(hunk => hunk.lines)
-  const old = lines.filter(line => line.kind !== 'add')
-  const next = lines.filter(line => line.kind !== 'delete')
-  return [
-    { path: file.path, keys: old.map(line => `o${line.oldLine}`), text: old.map(line => line.text).join('\n') },
-    { path: file.path, keys: next.map(line => `n${line.newLine}`), text: next.map(line => line.text).join('\n') },
-  ]
-}
-
-/** The change set's text the highlighter knows the language of, in one command: a file it has no grammar for stays plain. */
-const highlightRead = (diff: ThreadDiff) =>
-  HighlightDiff.make({
-    sources: diff.files.filter(file => file.hunks.length > 0 && Highlight.languageOf(file.path) !== undefined).flatMap(toneSources),
-  })
-
-/**
- * A line's text in the highlighter's colours, the words that changed against its pair marked over them (GitHub's diff:
- * syntax colours under a quiet tint). Tokens that no longer spell the line are dropped for its plain text.
- */
-const textParts = (h: Html.H<typeof ReviewMessage.Type>, line: Pick<LineRow, 'kind' | 'text'>, range: Range | undefined, tokens: Tokens | undefined) => {
-  if (line.text === '') return [' ']
-  const coloured = tokens !== undefined && tokens.map(token => token.text).join('') === line.text ? tokens : [{ text: line.text, tone: null }]
-  const marked = range !== undefined && range.end > range.start
-  const pieces = Highlight.splitPieces({ tokens: coloured, ranges: marked ? [{ start: range.start, end: range.end, index: 0 }] : [] })
-  const draw = (piece: (typeof pieces)[number]) =>
-    piece.tone === null ? piece.text : h.span.attr('data-tone', piece.tone).class(Highlight.toneClasses[piece.tone]).children(piece.text)
-  if (!marked) return pieces.map(draw)
-  const first = pieces.findIndex(piece => piece.match !== null)
-  const after = pieces.findLastIndex(piece => piece.match !== null) + 1
-  return [
-    ...pieces.slice(0, first).map(draw),
-    h.span
-      .attr('data-word', line.kind)
-      .class(wordStyle[line.kind])
-      .children(...pieces.slice(first, after).map(draw)),
-    ...pieces.slice(after).map(draw),
-  ]
-}
-
-/** The attributes every commentable line carries: what it anchors on, and the hook the annotations' comments plug into. */
-const commentable = (input: { readonly file: FileRow; readonly line: LineRow; readonly editing: boolean }) => ({
-  type: 'button',
-  'data-line': String(numberOf(input.line)),
-  'data-side': sideOf(input.line),
-  'data-kind': input.line.kind,
-  'data-editing': String(input.editing),
-  'data-comment-hook': '',
-  'aria-label': `Comment on ${sideOf(input.line)} line ${numberOf(input.line)} of ${input.file.path}`,
-})
-
-/** One unified line: both numbers, its sign and its text; a press opens its comment input. */
-const lineButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, range: Range | undefined) => {
-  const editing = isEditing(model, file, line)
-  return h.button
-    .attrs(commentable({ file, line, editing }))
-    .class(editing ? styles.lineOn : lineStyle[line.kind])
-    .on('click', () => ReviewMessage.OpenedEditor({ file: file.path, line: numberOf(line), side: sideOf(line) }))
-    .children(
-      h.span.class(numStyle[line.kind]).children(line.oldLine === null ? '' : String(line.oldLine)),
-      h.span.class(numStyle[line.kind]).children(line.newLine === null ? '' : String(line.newLine)),
-      h.span.class(styles.sign).children(sign[line.kind]),
-      h.span
-        .attr('data-line-text', '')
-        .class(styles.text)
-        .children(...textParts(h, line, range, model.tones[file.path]?.[toneKey(line)])),
-    )
-})
-
-/** One side of a split row: the line's number on that side; the side a comment anchors on is a button. */
-const splitCell = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, entry: SplitRow['old'], side: Side, ranges: ReadonlyMap<number, Range>) => {
-  if (entry === null) return h.div.attr('data-aside-empty', side).class(styles.cellEmpty)
-  const line = entry.line
-  const number = side === 'old' ? line.oldLine : line.newLine
-  const children = [
-    h.span.class(numStyle[line.kind]).children(number === null ? '' : String(number)),
-    h.span.class(styles.sign).children(sign[line.kind]),
-    h.span.class(styles.text).children(...textParts(h, line, ranges.get(entry.index), model.tones[file.path]?.[toneKey(line)])),
-  ]
-  if (sideOf(line) !== side)
-    return h.div
-      .attr('data-aside', side)
-      .class(styles.cell)
-      .children(...children)
-  const editing = isEditing(model, file, line)
-  return h.button
-    .attrs(commentable({ file, line, editing }))
-    .class(editing ? styles.lineOn : cellStyle[line.kind])
-    .on('click', () => ReviewMessage.OpenedEditor({ file: file.path, line: numberOf(line), side }))
-    .children(...children)
-})
-
-/** A hunk's rows: one line each when unified; when split, its runs paired old beside new. */
-const hunkRows = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: HunkRow) => {
-  const ranges = wordRanges(hunk)
-  if (model.layout === 'unified')
-    return hunk.lines.map((line, index) =>
-      h.div.class(styles.row).children(lineButton(h, model, file, line, ranges.get(index)), ...lineFoot(h, model, file, line)),
-    )
-  return splitRows(hunk).map(row =>
-    h.div
-      .class(styles.row)
-      .children(
-        h.div.class(styles.splitRow).children(splitCell(h, model, file, row.old, 'old', ranges), splitCell(h, model, file, row.new, 'new', ranges)),
-        ...(row.old !== null && row.old.line.kind === 'delete' ? lineFoot(h, model, file, row.old.line) : []),
-        ...(row.new === null ? [] : lineFoot(h, model, file, row.new.line)),
-      ),
-  )
-})
-
-/** One hunk: its header (marked while `n`/`p` are on it) and its rows. */
-const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: HunkRow, index: number) => {
-  const active = model.file === file.path && index === model.hunk
-  return h.div
-    .attr('data-hunk', String(index))
-    .attr('data-active', String(active))
-    .class(styles.hunk)
-    .children(
-      h.p
-        .attr('data-hunk-head', '')
-        .class(active ? styles.hunkHeadOn : styles.hunkHead)
-        .children(hunk.header),
-      ...hunkRows(h, model, file, hunk),
-    )
-})
-
-/** The unchanged lines before hunk `index`: GitHub's expander row, then, once pressed and read, the lines themselves. */
-const gapView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, index: number) => {
-  const read = model.context[file.path]
-  const gap = gapOf(file, index, totalOf(read))
-  if (gap === null) return []
-  const open = model.gaps.includes(gapKey(file.path, index))
-  if (open && read !== undefined && read.error !== '')
-    return [h.p.attr('data-review-gap-note', String(index)).class(styles.note).children('Unchanged lines not read: ', read.error)]
-  if (open && read !== undefined)
-    return read.lines.slice(gap.from - 1, gap.to).map((text, at) =>
-      h.div
-        .attr('data-review-gap-line', String(gap.from + at))
-        .class(styles.lineStatic)
-        .children(
-          h.span.class(styles.num).children(String(gap.from + at + gap.offset)),
-          h.span.class(styles.num).children(String(gap.from + at)),
-          h.span.class(styles.sign).children(' '),
-          h.span.class(styles.text).children(...textParts(h, { kind: 'context', text }, undefined, model.tones[file.path]?.[`n${gap.from + at}`])),
-        ),
-    )
-  const count = gap.to - gap.from + 1
-  return [
-    h.button
-      .attr('type', 'button')
-      .attr('data-review-expand', String(index))
-      .attr('aria-label', `Show ${TextKit.plural({ count, one: 'unchanged line' })} of ${file.path}`)
-      .class(styles.expand)
-      .on('click', () => ReviewMessage.ExpandedGap({ path: file.path, gap: index }))
-      .children(
-        h.span.class(classes(styles.icon, iconMasks.dots)).attr('aria-hidden', 'true'),
-        open ? 'Reading…' : `Show ${TextKit.plural({ count, one: 'unchanged line' })}`,
-      ),
-  ]
-})
-
 /** A changed image as the workspace holds it, with its size; a failed read keeps the file's place and says why. */
 const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   const image = model.images[file.path]
@@ -1335,8 +1051,19 @@ const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
     )
 })
 
-/** An open file's lines: every hunk with the expanders between them, or its image, or why there is no line. */
-const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, file: FileRow) => {
+/** The renderer's events for one file: a click places `c`, its own `c` opens the input there. */
+const codeMessage = (file: string, event: CodeEvent) =>
+  Match.valueTags(event, {
+    Placed: ({ side, line }) => ReviewMessage.Placed({ file, side: side === 'base' ? 'old' : 'new', line }),
+    Comment: ({ side, line }) => ReviewMessage.OpenedEditor({ file, side: side === 'base' ? 'old' : 'new', line }),
+    Narrow: () => Component.noop,
+  })
+
+/** An open file: its code (or its image, or why there is none), the comment input and its comments. */
+const bodyView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
+  const comments = fileComments(model, file)
+  const editing = model.editing !== null && model.editing.file === file.path ? model.editing : null
+  const foot = [...(editing === null ? [] : [editorView(h, model, editing)]), ...comments.map(each => commentView(h, each.comment, each.placement))]
   if (file.hunks.length === 0)
     return h.div.class(styles.fileBody).children(
       isDrawnImage(file)
@@ -1345,19 +1072,44 @@ const bodyView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             .attr('data-review-no-hunks', '')
             .class(styles.note)
             .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.'),
-      ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
+      ...foot,
     )
-  return h.div
-    .attr('data-review-hunks', file.path)
-    .attr('role', 'group')
-    .attr('aria-label', `Changes in ${file.path}`)
-    .attr('tabindex', '0')
-    .class(styles.fileBody)
-    .children(
-      ...file.hunks.flatMap((hunk, index) => [...gapView(h, model, file, index), hunkView(h, model, file, hunk, index)]),
-      ...gapView(h, model, file, file.hunks.length),
-      ...strandedComments(model.comments ?? [], file).map(comment => commentView(h, comment)),
-    )
+  const texts = textsOf(model, file)
+  return (
+    h.div
+      .attr('data-review-hunks', file.path)
+      .attr('data-review-texts', texts.real ? 'read' : 'hunks')
+      .attr('role', 'group')
+      .attr('aria-label', `Changes in ${file.path}`)
+      // Focusable, so the panel's keys (`n`, `p`, `c`) reach it once the hunks hold the focus, also with no pointer.
+      .attr('tabindex', '0')
+      .class(styles.fileBody)
+      .children(
+        h.div
+          .key(`code:${file.path}`)
+          .attr('data-review-code', file.path)
+          .class(styles.code)
+          .onMount(
+            CodeView({
+              path: file.path,
+              base: texts.base,
+              head: texts.head,
+              layout: model.layout,
+              side: 'head',
+              line: 0,
+              reveal: 0,
+              chunk: model.chunks[file.path] ?? { count: 0, delta: 1 },
+              search: 0,
+              collapse: true,
+              marks: comments
+                .filter(each => each.placement._tag !== 'Outdated')
+                .map(each => ({ side: codeSide(each.comment.side), line: each.placement.line })),
+              highlightMax: model.highlightMax,
+            }).pipe(Mount.map(event => codeMessage(file.path, event))),
+          ),
+        ...foot,
+      )
+  )
 })
 
 /** GitHub's five squares: how much of the file's change is added and how much deleted. */
@@ -1372,12 +1124,16 @@ const blocksView = (h: Html.H<typeof ReviewMessage.Type>, file: { readonly addit
       ),
     )
 
-/** The line the head opens a file at: the first added line of the hunk `n` is on, else where that hunk starts. */
-const openLineOf = (file: FileRow, hunk: number): number => {
-  const shown = file.hunks[hunk] ?? file.hunks[0]
+/** A file's first change: its first added line, else where its first hunk starts. */
+const firstChangeOf = (file: FileRow): number => {
+  const shown = file.hunks[0]
   if (shown === undefined) return 1
   return shown.lines.find(line => line.kind === 'add')?.newLine ?? Math.max(1, shown.newStart)
 }
+
+/** The line a comment or the open button acts on: the line last clicked in the file, else its first change. */
+const lineFor = (model: ReviewModel, file: FileRow): Editor =>
+  model.place !== null && model.place.file === file.path ? model.place : { file: file.path, side: 'new', line: firstChangeOf(file) }
 
 /**
  * The head's open, VS Code's Open File on a diff editor: the file as the workspace holds it, through the opener a plugin
@@ -1385,7 +1141,8 @@ const openLineOf = (file: FileRow, hunk: number): number => {
  */
 const openButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   if (file.status === 'deleted') return []
-  const line = openLineOf(file, model.file === file.path ? model.hunk : 0)
+  const at = lineFor(model, file)
+  const line = at.side === 'new' ? at.line : firstChangeOf(file)
   const opening = pagePathOpeners.opening({ path: file.path, line, threadId: model.threadId })
   if (opening === undefined) return []
   return [
@@ -1394,6 +1151,7 @@ const openButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => 
       .attr('data-review-open', file.path)
       .attr('data-tip', opening.title)
       .attr('aria-label', `${opening.title}: ${file.path}:${String(line)}`)
+      .attr('data-head-row2', '')
       .class(styles.more)
       .on('click', () => ReviewMessage.OpenedFile({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
       .children(h.span.class(classes(styles.icon, iconMasks.file)).attr('aria-hidden', 'true')),
@@ -1408,11 +1166,12 @@ const fileMenu = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   const entries = pageMenuItems.entries({ menu: 'file', facts: { path: file.path, threadId: model.threadId } })
   if (entries.length === 0) return []
   const open = model.menu === file.path
-  const trigger = `review-file-menu-${file.fingerprint}`
+  const trigger = `review-file-menu-${file.hunkHash}`
   const button = MenuTrigger(h, {
     element: h.button
       .attr('type', 'button')
       .attr('id', trigger)
+      .attr('data-head-row2', '')
       .class(styles.more)
       .attr('data-file-menu', file.path)
       .attr('aria-label', `More actions for ${file.path}`),
@@ -1497,6 +1256,7 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             .children(letter[file.status]),
           // GitHub's order: the change's size beside the fold, then the path it is about.
           h.span
+            .attr('data-head-counts', '')
             .class(styles.headCounts)
             .children(
               ...(file.additions + file.deletions === 0
@@ -1508,6 +1268,7 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
                   ]),
             ),
           h.span
+            .attr('data-head-path', '')
             .attr('data-tip', pathText(file))
             .attr('data-tip-when', 'cut')
             .class(styles.headPath)
@@ -1520,17 +1281,34 @@ const fileView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
             ),
           ...openButton(h, model, file),
           ...fileMenu(h, model, file),
-          h.label.class(file.viewed ? styles.viewedOn : styles.viewed).children(
-            h.input
-              .attr('type', 'checkbox')
-              .attr('data-review-viewed', file.path)
-              .attr('aria-keyshortcuts', 'v')
-              .checked(file.viewed)
-              .on('click', () => ReviewMessage.ToggledViewed({ path: file.path })),
-            'Viewed',
-          ),
+          ...(model.comments === null || file.hunks.length === 0 || !open
+            ? []
+            : [
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-review-comment', file.path)
+                  .attr('aria-label', `Comment on a line of ${file.path}`)
+                  .attr('aria-keyshortcuts', 'c')
+                  .attr('data-tip', 'Comment on the line last clicked (c)')
+                  .attr('data-head-row2', '')
+                  .class(styles.more)
+                  .on('click', () => ReviewMessage.AskedComment({ file: file.path }))
+                  .children(h.span.class(classes(styles.icon, iconMasks.chat)).attr('aria-hidden', 'true')),
+              ]),
+          h.label
+            .attr('data-head-row2', '')
+            .class(file.viewed ? styles.viewedOn : styles.viewed)
+            .children(
+              h.input
+                .attr('type', 'checkbox')
+                .attr('data-review-viewed', file.path)
+                .attr('aria-keyshortcuts', 'v')
+                .checked(file.viewed)
+                .on('click', () => ReviewMessage.ToggledViewed({ path: file.path })),
+              h.span.attr('data-viewed-word', '').children('Viewed'),
+            ),
         ),
-      open && bodyView(h, model, diff, file),
+      open && bodyView(h, model, file),
     )
 })
 
@@ -1691,55 +1469,39 @@ const laneOf = (from: Element): HTMLElement | null => {
 /** A revealed head keeps this much room from the lane's edge. */
 const revealMargin = 8
 
-/**
- * Brings the place a key moved to into the lane: a file's head to the top (GitHub's jump to a file), or a hunk's header
- * by the smallest scroll that shows it under its file's sticky head. No motion, no focus move.
- */
-const reveal = (element: Element, args: { readonly file: string; readonly hunk: number; readonly to: 'file' | 'hunk' }): void => {
-  const box = [...element.querySelectorAll('[data-review-file]')].find(node => node.getAttribute('data-review-file') === args.file)
+/** Brings a file's head to the top of the lane (GitHub's jump to a file). No motion, no focus move. */
+const reveal = (element: Element, file: string): void => {
+  const box = [...element.querySelectorAll('[data-review-file]')].find(node => node.getAttribute('data-review-file') === file)
   if (box === undefined) return
   const lane = laneOf(element)
   if (lane === null) return
-  const laneBox = lane.getBoundingClientRect()
-  if (args.to === 'file') {
-    lane.scrollTop += box.getBoundingClientRect().top - laneBox.top - revealMargin
-    return
-  }
-  const header = box.querySelector(`[data-hunk="${args.hunk}"] [data-hunk-head]`)
-  if (header === null) return
-  const head = box.querySelector('[data-review-file-head]')?.getBoundingClientRect().height ?? 0
-  const target = header.getBoundingClientRect()
-  const top = laneBox.top + head + revealMargin
-  const delta = target.top < top ? target.top - top : target.bottom > laneBox.bottom - revealMargin ? target.bottom - laneBox.bottom + revealMargin : 0
-  if (delta !== 0) lane.scrollTop += delta
+  lane.scrollTop += box.getBoundingClientRect().top - lane.getBoundingClientRect().top - revealMargin
 }
 
 /**
- * Reveals the place once a key or a tree row moved it: the panel's `reveal` counter grows only then, so loading the change
- * set or a comment that reloads it never jumps the reviewer's place. It reads the layout and never focuses anything.
+ * Reveals the file once a key or a tree row moved to it: the panel's `reveal` counter grows only then, so loading the
+ * change set or a comment that reloads it never jumps the reviewer's place. It reads the layout and never focuses anything.
  */
-export const RevealHunk = Mount.make(
-  'ReviewRevealHunk',
-  { args: { file: Schema.String, hunk: Schema.Int, to: Schema.Literals(['file', 'hunk']), reveal: Schema.Int } },
-  (element: Element, args, changes) =>
-    Effect.gen(function* () {
-      let moved = args.reveal
-      yield* Stream.runForEach(changes, next =>
-        Effect.sync(() => {
-          if (next.reveal <= moved) return
-          moved = next.reveal
-          reveal(element, next)
-        }),
-      )
-    }).pipe(Effect.as(Component.noop)),
+export const RevealFile = Mount.make('ReviewRevealFile', { args: { file: Schema.String, reveal: Schema.Int } }, (element: Element, args, changes) =>
+  Effect.gen(function* () {
+    let moved = args.reveal
+    yield* Stream.runForEach(changes, next =>
+      Effect.sync(() => {
+        if (next.reveal <= moved) return
+        moved = next.reveal
+        reveal(element, next.file)
+      }),
+    )
+  }).pipe(Effect.as(Component.noop)),
 )
 
-/** The panel's own keys: `j`/`k` files, `n`/`p` (and `N`) hunks, `v` Viewed, `/` the filter. */
+/** The panel's own keys: `j`/`k` files, `n`/`p` (and `N`) changes, `c` a comment, `v` Viewed, `/` the filter. */
 const panelKey = (input: { readonly key: string; readonly shift: boolean; readonly current: string }) => {
   if (input.key === 'v' && input.current !== '') return ReviewMessage.ToggledViewed({ path: input.current })
   if (input.key === 'j' || input.key === 'k') return ReviewMessage.MovedFile({ delta: input.key === 'j' ? 1 : -1 })
   if (input.key === 'n') return ReviewMessage.MovedHunk({ delta: input.shift ? -1 : 1 })
   if (input.key === 'N' || input.key === 'p') return ReviewMessage.MovedHunk({ delta: -1 })
+  if (input.key === 'c' && input.current !== '') return ReviewMessage.AskedComment({ file: input.current })
   if (input.key === '/') return ReviewMessage.FocusedFilter()
   return undefined
 }
@@ -1748,23 +1510,7 @@ const panelKey = (input: { readonly key: string; readonly shift: boolean; readon
 const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('data-review-note', id).class(settingsNote).children(text))
 
 /** The model moved to one file's head: the keys act on it and the lane scrolls to it. */
-const atFile = (model: ReviewModel, path: string) => ({ file: path, hunk: 0, revealTo: 'file' as const, reveal: model.reveal + 1 })
-
-/** The next hunk `delta` away: inside the current file, else the nearest open file with lines that way, wrapping. */
-const hunkMove = (model: ReviewModel, diff: ThreadDiff, delta: number) => {
-  const files = shownFiles(diff, model.filter)
-  const at = files.findIndex(file => file.path === model.file)
-  const current = files[at]
-  const next = model.hunk + delta
-  if (current !== undefined && isOpen(model, current) && next >= 0 && next < current.hunks.length)
-    return { hunk: next, revealTo: 'hunk' as const, reveal: model.reveal + 1 }
-  for (let step = 1; step <= files.length; step++) {
-    const candidate = files[(((Math.max(at, 0) + delta * step) % files.length) + files.length) % files.length]
-    if (candidate === undefined || !isOpen(model, candidate) || candidate.hunks.length === 0) continue
-    return { file: candidate.path, hunk: delta > 0 ? 0 : candidate.hunks.length - 1, revealTo: 'hunk' as const, reveal: model.reveal + 1 }
-  }
-  return {}
-}
+const atFile = (model: ReviewModel, path: string) => ({ file: path, reveal: model.reveal + 1 })
 
 const focusFilter = HtmlCommand.focus(FilterField, () => ReviewMessage.Focused())
 
@@ -1817,9 +1563,9 @@ export const ReviewNoDeps = ReviewDef.make({
       diff: null,
       file: '',
       layout: 'unified',
-      hunk: 0,
       reveal: 0,
-      revealTo: 'file',
+      chunks: {},
+      place: null,
       editing: null,
       draft: '',
       note: '',
@@ -1831,22 +1577,22 @@ export const ReviewNoDeps = ReviewDef.make({
       fold: {},
       treeOpen: false,
       dirs: [],
-      gaps: [],
-      context: {},
       comments: null,
-      tones: {},
+      pinned: null,
+      texts: {},
+      highlightMax: defaultHighlightMax,
       markViewedOnScroll: false,
     }).run(
       LoadThreadDiff.make(),
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { diff, comments, markViewedOnScroll }) => {
+    Loaded: ($, { diff, comments, markViewedOnScroll, pinned, highlightMax }) => {
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
       const { images, reads } = imageReads({ threadId: diff.threadId, diff, held: $.model.images })
-      return $.evolve({
+      const loaded = $.evolve({
         threadId: diff.threadId,
         diff,
         comments: comments === null ? null : [...comments],
@@ -1858,10 +1604,18 @@ export const ReviewNoDeps = ReviewDef.make({
         busy: false,
         images,
         markViewedOnScroll: markViewedOnScroll ?? $.model.markViewedOnScroll,
-      }).run(...reads, highlightRead(diff))
+        highlightMax: highlightMax ?? $.model.highlightMax,
+        pinned: pinned === undefined ? $.model.pinned : pinned,
+      })
+      const texts = withTexts(loaded.model)
+      return loaded.evolve({ texts: texts.texts }).run(...reads, ...texts.reads)
     },
     Refused: ($, { hint }) => $.evolve({ diff: null, note: hint, error: '', busy: false }),
-    SelectedFile: ($, { path }) => $.evolve({ ...atFile($.model, path), fold: { ...$.model.fold, [path]: true }, treeOpen: false }),
+    SelectedFile: ($, { path }) => {
+      const next = $.evolve({ ...atFile($.model, path), fold: { ...$.model.fold, [path]: true }, treeOpen: false })
+      const texts = withTexts(next.model)
+      return next.evolve({ texts: texts.texts }).run(...texts.reads)
+    },
     MovedFile: ($, { delta }) => {
       const files = $.model.diff === null ? [] : shownFiles($.model.diff, $.model.filter)
       if (files.length === 0) return $
@@ -1869,10 +1623,18 @@ export const ReviewNoDeps = ReviewDef.make({
       const next = files[at === -1 ? (delta > 0 ? 0 : files.length - 1) : (((at + delta) % files.length) + files.length) % files.length]
       return next === undefined ? $ : $.evolve(atFile($.model, next.path))
     },
-    MovedHunk: ($, { delta }) => ($.model.diff === null ? $ : $.evolve(hunkMove($.model, $.model.diff, delta))),
+    MovedHunk: ($, { delta }) => {
+      const file = $.model.diff?.files.find(known => known.path === $.model.file)
+      if (file === undefined || file.hunks.length === 0 || !isOpen($.model, file)) return $
+      const count = ($.model.chunks[file.path]?.count ?? 0) + 1
+      return $.evolve({ chunks: { ...$.model.chunks, [file.path]: { count, delta } } })
+    },
     ToggledFold: ($, { path }) => {
       const file = $.model.diff?.files.find(known => known.path === path)
-      return file === undefined ? $ : $.evolve({ fold: { ...$.model.fold, [path]: !isOpen($.model, file) } })
+      if (file === undefined) return $
+      const next = $.evolve({ fold: { ...$.model.fold, [path]: !isOpen($.model, file) } })
+      const texts = withTexts(next.model)
+      return next.evolve({ texts: texts.texts }).run(...texts.reads)
     },
     FilteredFiles: ($, { query }) => $.evolve({ filter: query }).run(reviewUrl.save({ q: query })),
     ReadUrl: ($, { q }) => $.evolve({ filter: q }),
@@ -1880,23 +1642,16 @@ export const ReviewNoDeps = ReviewDef.make({
     Focused: $ => $,
     ToggledTree: $ => $.evolve({ treeOpen: !$.model.treeOpen }),
     ToggledDir: ($, { path }) => $.evolve({ dirs: $.model.dirs.includes(path) ? $.model.dirs.filter(dir => dir !== path) : [...$.model.dirs, path] }),
-    ExpandedGap: ($, { path, gap }) => {
-      const key = gapKey(path, gap)
-      const gaps = $.model.gaps.includes(key) ? $.model.gaps : [...$.model.gaps, key]
-      if ($.model.context[path] !== undefined) return $.evolve({ gaps })
-      return $.evolve({ gaps }).run(LoadContext.make({ threadId: $.model.threadId, path }))
+    TextsLoaded: ($, { path, hunkHash, base, head }) =>
+      $.model.texts[path]?.hunkHash === hunkHash ? $.evolve({ texts: { ...$.model.texts, [path]: { hunkHash, state: 'read', base, head } } }) : $,
+    TextsFailed: ($, { path, hunkHash }) =>
+      $.model.texts[path]?.hunkHash === hunkHash ? $.evolve({ texts: { ...$.model.texts, [path]: { hunkHash, state: 'failed', base: null, head: null } } }) : $,
+    Placed: ($, { file, side, line }) => $.evolve({ place: { file, side, line }, file }),
+    AskedComment: ($, { file }) => {
+      const known = $.model.diff?.files.find(each => each.path === file)
+      if (known === undefined || $.model.comments === null) return $
+      return $.evolve({ editing: lineFor($.model, known), draft: '', error: '' })
     },
-    // The whole new file coloured at once: its unchanged lines, and its added lines read in the file's full grammar state.
-    ContextLoaded: ($, { path, lines }) => {
-      const read = $.evolve({ context: { ...$.model.context, [path]: { lines, error: '' } } })
-      if (Highlight.languageOf(path) === undefined) return read
-      return read.run(HighlightDiff.make({ sources: [{ path, keys: lines.map((_, at) => `n${at + 1}`), text: lines.join('\n') }] }))
-    },
-    Toned: ($, { tones }) =>
-      $.evolve({
-        tones: { ...$.model.tones, ...Record.map(tones, (lines, path) => ({ ...$.model.tones[path], ...lines })) },
-      }),
-    ContextFailed: ($, { path, message }) => $.evolve({ context: { ...$.model.context, [path]: { lines: [], error: message } } }),
     ToggledLayout: ($, { layout }) => $.evolve({ layout }),
     // Without the annotations plugin a line has nowhere to keep a comment: no input opens.
     OpenedEditor: ($, { file, line, side }) => ($.model.comments === null ? $.evolve({}) : $.evolve({ editing: { file, line, side }, draft: '', error: '' })),
@@ -1911,8 +1666,19 @@ export const ReviewNoDeps = ReviewDef.make({
       const body = $.model.draft.trim()
       // Enter and the button both reach this message, and a write already in flight owns the line until it answers.
       if (editing === null || body === '' || $.model.busy) return $.evolve({})
-      const text = lineTextOf($.model.diff, editing)
-      const comment = Comment.make({ threadId: $.model.threadId, file: editing.file, line: editing.line, side: editing.side, text, body })
+      const text = lineTextOf($.model, editing)
+      const pinned = $.model.pinned
+      const revision = pinned === null ? '' : editing.side === 'old' ? (pinned.base?.changeId ?? '') : pinned.head.changeId
+      const comment = Comment.make({
+        threadId: $.model.threadId,
+        file: editing.file,
+        line: editing.line,
+        side: editing.side,
+        // An empty line still quotes something; its anchor hash is the empty line's.
+        text: text.trim() === '' ? ' ' : text,
+        body,
+        revision,
+      })
       return $.evolve({ busy: true, error: '' }).run(comment)
     },
     Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),
@@ -1925,8 +1691,13 @@ export const ReviewNoDeps = ReviewDef.make({
       const next = withViewed(diff, [path], viewed)
       // A hand fold gives way to the mark: viewed folds the file, unviewed opens it (GitHub).
       const fold = Record.remove($.model.fold, path)
-      const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, fingerprint: file.fingerprint }], viewed })
-      if (!viewed || path !== $.model.file) return $.evolve({ diff: next, fold, error: '' }).run(mark)
+      const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, hunkHash: file.hunkHash }], viewed })
+      if (!viewed) {
+        const opened = $.evolve({ diff: next, fold, error: '' })
+        const texts = withTexts(opened.model)
+        return opened.evolve({ texts: texts.texts }).run(mark, ...texts.reads)
+      }
+      if (path !== $.model.file) return $.evolve({ diff: next, fold, error: '' }).run(mark)
       // Marking the current file viewed moves on to the next one left to read, as GitHub collapses it and scrolls on.
       const shown = nextUnviewed(next.files, path)
       if (shown === path) return $.evolve({ diff: next, fold, error: '' }).run(mark)
@@ -1938,7 +1709,7 @@ export const ReviewNoDeps = ReviewDef.make({
       const diff = $.model.diff
       const file = diff?.files.find(known => known.path === path)
       if (!$.model.markViewedOnScroll || diff === null || file === undefined || file.viewed) return $.evolve({})
-      const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, fingerprint: file.fingerprint }], viewed: true })
+      const mark = MarkViewed.make({ threadId: $.model.threadId, files: [{ path, hunkHash: file.hunkHash }], viewed: true })
       return $.evolve({ diff: withViewed(diff, [path], true), fold: { ...$.model.fold, [path]: true } }).run(mark)
     },
     ImageLoaded: ($, { path, src, bytes }) => $.evolve({ images: { ...$.model.images, [path]: { src, bytes, error: '' } } }),
@@ -2030,7 +1801,7 @@ export const ReviewNoDeps = ReviewDef.make({
               h.div
                 .attr('data-review-files', '')
                 .class(styles.files)
-                .onMount(RevealHunk({ file: model.file, hunk: model.hunk, to: model.revealTo, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
+                .onMount(RevealFile({ file: model.file, reveal: model.reveal }).pipe(Mount.map(() => Component.noop)))
                 .children(
                   ...(files.length === 0
                     ? [noteView(h, 'no-file', diff.files.length === 0 ? 'No changed file.' : 'No file matches the filter.')]
@@ -2047,7 +1818,7 @@ export const ReviewEvents = IslandEvents
 
 /** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Review = ReviewNoDeps.pipe(
-  Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer, LoadImage.layer, LoadContext.layer, HighlightDiff.layer], { local: true }),
+  Component.provide([LoadThreadDiff.layer, Comment.layer, MarkViewed.layer, LoadImage.layer, LoadTexts.layer], { local: true }),
 )
 
 export default { component: Review, events: ReviewEvents } satisfies IslandModule

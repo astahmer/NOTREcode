@@ -13,6 +13,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -91,6 +92,8 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
   ConfirmedDrop: { bookmark: Schema.String },
   KeptLine: {},
   RetryThread: { id: Schema.String },
+  /** A plugin's entry on the owner thread (`MenuItem` on `thread.row`, "Open changes in viewer"): the page runs its command. */
+  PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   /** A write answered: the panel reads the queue again and says what changed. */
   Acted: { notice: Schema.String },
   ActFailed: { message: Schema.String },
@@ -1091,6 +1094,10 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
   const drop = line.source === 'fleet' && (line.state === 'queued' || line.state === 'held')
   const retry = line.source === 'thread' && (line.state === 'refused' || line.state === 'cancelled')
   const log = line.bookmark !== null && line.state === 'refused'
+  // The owner thread's entries other plugins add to a thread row (the code viewer's "Open changes in viewer"), as
+  // buttons beside the line's own: a phone has no right click.
+  const ownerThread = line.by === null ? null : (model.owners[line.by]?.id ?? (line.source === 'thread' ? line.by : null))
+  const entries = ownerThread === null ? [] : pageMenuItems.entries({ menu: 'thread.row', facts: { threadId: ownerThread } })
   const action = (marker: string, label: string, message: Msg) =>
     Button(h, { props: { type: 'button', disabled: busy }, onPress: message })
       .attr('data-fleet-action', marker)
@@ -1184,7 +1191,7 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                     ),
                 ),
               ),
-          (requeue || drop || retry || log) &&
+          (requeue || drop || retry || log || entries.length > 0) &&
             h.div
               .class(styles.actions)
               .attr('data-fleet-actions', '')
@@ -1199,6 +1206,13 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
                 requeue && line.bookmark !== null && action('requeue', 'Requeue', LandingFleetMessage.Requeue({ bookmark: line.bookmark })),
                 drop && line.bookmark !== null && action('drop', 'Drop', LandingFleetMessage.AskedDrop({ bookmark: line.bookmark })),
                 retry && line.entry !== null && action('retry', 'Retry', LandingFleetMessage.RetryThread({ id: line.entry })),
+                ...entries.map(entry =>
+                  Button(h, { props: { type: 'button' }, onPress: LandingFleetMessage.PickedEntry(pageMenuItems.runArgs(entry)) })
+                    .key(entry.value)
+                    .attr('data-fleet-entry', entry.value)
+                    .class(buttonClasses.ghostXs)
+                    .children(entry.label),
+                ),
               ),
         ),
     )
@@ -1620,6 +1634,7 @@ export const LandingFleetNoDeps = Def.make({
 
       return $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: owner.id, title: owner.title } }, intent ?? 'current')))
     },
+    PickedEntry: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     Requeue: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '' }).run(RequeueFleetLine.make({ bookmark }))),
     AskedDrop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskDropFleetLine.make({ bookmark }))),
     ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark })),
