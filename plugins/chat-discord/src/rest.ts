@@ -21,6 +21,9 @@ const autoArchiveMinutes = 10_080
 const channelMessage = 4
 const updateMessage = 7
 const autocompleteResult = 8
+/** A private "thinking" placeholder for a slash command, and a silent acknowledgement of a button press (M60). */
+const deferredChannelMessage = 5
+const deferredUpdateMessage = 6
 
 /** An interaction answer only its author sees. */
 const ephemeral = 64
@@ -383,6 +386,67 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         HttpClientRequest.post(`/interactions/${input.id}/${input.token}/callback`).pipe(HttpClientRequest.bodyJsonUnsafe(interactionCallback(input.answer))),
         'answer the slash command',
       ).pipe(Effect.asVoid),
+    /**
+     * Acknowledge an interaction another server answers later (M60, D146): a slash command gets its private placeholder,
+     * a button press a silent acknowledgement. Discord keeps the interaction's token valid for 15 minutes.
+     */
+    defer: (input: { readonly id: string; readonly token: string; readonly kind: 'command' | 'component' }) =>
+      call(
+        HttpClientRequest.post(`/interactions/${input.id}/${input.token}/callback`).pipe(
+          HttpClientRequest.bodyJsonUnsafe(
+            input.kind === 'command' ? { type: deferredChannelMessage, data: { flags: ephemeral } } : { type: deferredUpdateMessage },
+          ),
+        ),
+        'acknowledge the interaction',
+      ).pipe(Effect.asVoid),
+    /**
+     * The answer to a deferred interaction, the Worker's way (`apps/chat-bridge-worker/src/discord.ts`): a slash command's
+     * placeholder is edited; a button press gets a private follow-up, or, when it settled the question, its message is
+     * rewritten with no buttons left.
+     */
+    answerDeferred: (input: {
+      readonly applicationId: string
+      readonly token: string
+      readonly kind: 'command' | 'component'
+      readonly text: string
+      readonly update: boolean
+    }) => {
+      const base = `/webhooks/${input.applicationId}/${input.token}`
+      const content = clip(input.text, maxContent)
+      const request =
+        input.kind === 'component' && input.update
+          ? HttpClientRequest.patch(`${base}/messages/@original`).pipe(
+              HttpClientRequest.bodyJsonUnsafe({ content, components: [], allowed_mentions: { parse: [] } }),
+            )
+          : input.kind === 'command'
+            ? HttpClientRequest.patch(`${base}/messages/@original`).pipe(HttpClientRequest.bodyJsonUnsafe({ content, allowed_mentions: { parse: [] } }))
+            : HttpClientRequest.post(base).pipe(HttpClientRequest.bodyJsonUnsafe({ content, flags: ephemeral, allowed_mentions: { parse: [] } }))
+      return call(request, 'answer the interaction').pipe(Effect.asVoid)
+    },
+    /**
+     * Up to `limit` messages of a channel before `before`, oldest first, people's and the bot's alike (M60, D147): what a
+     * server that took a conversation over reads once, so its agent knows what was said before it moved.
+     */
+    earlier: (input: { readonly channelId: string; readonly before: string; readonly limit: number }) =>
+      call(
+        HttpClientRequest.get(`/channels/${input.channelId}/messages`).pipe(
+          HttpClientRequest.setUrlParams({ before: input.before, limit: String(Math.max(1, Math.min(historyPageSize, input.limit))) }),
+        ),
+        'read earlier Discord messages',
+      ).pipe(
+        Effect.flatMap(value => decodeHistory(value).pipe(Effect.mapError(() => unexpected('read earlier Discord messages')))),
+        Effect.map(page =>
+          page
+            .toReversed()
+            .filter(message => message.content.trim() !== '')
+            .map(message => ({
+              id: message.id,
+              authorName: DiscordAuthor.of(message.author).authorName,
+              text: message.content,
+              bot: !isHumanMessage(message),
+            })),
+        ),
+      ),
     /** The bot's own user id and name. */
     me: call(HttpClientRequest.get('/users/@me'), 'read the bot user').pipe(
       Effect.flatMap(value => decodeMe(value).pipe(Effect.mapError(() => missingId('read the bot user')))),

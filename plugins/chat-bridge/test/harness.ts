@@ -47,6 +47,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform
     const posts: Array<Post> = []
     const history: Array<ChatInbound> = []
     const historyReads: Array<string> = []
+    /** Each `before` the bridge read earlier messages up to (M60). */
+    const earlierReads: Array<string> = []
     /** What a routed relay tells the next listener failover moved away while it was off (M50). */
     let movedAway: ReadonlyArray<string> = []
     const posted = yield* Queue.unbounded<Post>()
@@ -105,6 +107,17 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform
           const start = messages.findIndex(message => message.id === input.after) + 1
           return Stream.fromIterable(messages.slice(start))
         }),
+      // Earlier messages of a thread (M60): the ones recorded before `before`, oldest first, the bot's own included.
+      earlier: input =>
+        Effect.sync(() => {
+          earlierReads.push(input.before)
+          const messages = history.filter(message => message.place === input.place)
+          const end = messages.findIndex(message => message.id === input.before)
+          const before = end === -1 ? messages : messages.slice(0, end)
+          return before
+            .slice(-input.limit)
+            .map(message => ({ id: message.id, authorName: message.authorName, text: message.text, bot: message.authorId === 'bot' }))
+        }),
       listen: handlers =>
         Effect.gen(function* () {
           listeners++
@@ -162,6 +175,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0, platform
         }),
       failedPosts: () => failedPosts,
       historyReads,
+      earlierReads,
       pictures,
       pictureFetches,
       /** Picture fetches wait until `releasePictures`, as a slow image host makes them. */

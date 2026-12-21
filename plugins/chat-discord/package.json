@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./message": "./src/message.ts",
     "./relay-wire": "./src/relay-wire.ts",
+    "./router": "./src/router.ts",
     "./signature": "./src/signature.ts"
   },
   "dependencies": {

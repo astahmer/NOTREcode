@@ -81,8 +81,20 @@ export const ChatBridgeConfig = Schema.Struct({
   routing: Schema.optionalKey(
     Schema.Literals(['lock', 'routed']).annotate({
       description:
-        'How several NOTREcode servers share one bot over the relay: `lock` lets one listen at a time (the single-listener lock); `routed` sends each Discord thread to the server that holds its conversation and each new channel post to one available server, with messages for an offline server kept until it is back. Needs chat-bridge.transport relay; proposed (D117), so `lock` stays the default.',
+        'How several NOTREcode servers share one bot: `lock` lets one listen at a time (the single-listener lock); `routed` sends each Discord thread to the server that holds its conversation and each new channel post to one available server, with messages for an offline server kept until it is back. With chat-bridge.transport relay the server pulls from the Cloudflare Worker, or from the server holding the Gateway (chat-bridge.relayUrl http://<that server>/chat-bridge/relay); with transport gateway this server holds the bot’s Gateway and routes for the others (D146). Proposed (D117), so `lock` stays the default.',
       default: 'lock',
+    }),
+  ),
+  routedFailoverMs: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+      description:
+        'With chat-bridge.transport gateway and routing routed: how long, in milliseconds, a conversation waits for its offline server before it moves to an available one listening in the same Discord server; 0 never moves it (the Worker’s ROUTED_FAILOVER_MS).',
+      default: 0,
+    }),
+  ),
+  gatewayUrl: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^wss?:\/\/\S+$/u, { message: 'a Gateway address is a ws(s) address' })).annotate({
+      description: 'The Discord Gateway address, for a local fixture; defaults to wss://gateway.discord.gg/?v=10&encoding=json.',
     }),
   ),
   routingPriority: Schema.optionalKey(

@@ -231,8 +231,12 @@ export const runGatewaySession = (options: GatewayOptions) =>
     }),
   )
 
-/** The Gateway socket on this host's WebSocket (Node 22+, browsers, workerd all have a global one); it dials per session. */
-export const gatewaySocket = Socket.makeWebSocket(gatewayUrl).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+/**
+ * The Gateway socket on this host's WebSocket (Node 22+, browsers, workerd all have a global one); it dials per session.
+ * The address is Discord's unless `chat-bridge.gatewayUrl` names another (M60): a local fake Gateway a system test or a
+ * side server drives, the way `chat-bridge.discordApi` points REST at a fixture.
+ */
+export const gatewaySocketAt = (url: string = gatewayUrl) => Socket.makeWebSocket(url).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
 
 /**
  * A resident Gateway connection: each dropped session reconnects after a backoff (capped at a minute), a refused one

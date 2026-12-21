@@ -3,7 +3,8 @@ import { ChatBridgeConfig, slackUnconfiguredHint, unconfiguredHint } from '@notr
 import type { ChatAdapter } from '@notrecode/chat-bridge/contracts'
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, type Layer, Option, Ref, Stream } from 'effect'
+import type { SyncSqlite } from '@notrecode/storage/sync-sqlite'
+import { Effect, type Layer, Option, Path, Ref, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loader.ts'
@@ -41,6 +42,32 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
 })
 
 /**
+ * The router a server holding the Gateway for several servers runs (M60, D146 PROPOSED): `transport: gateway` and
+ * `routing: routed`. It needs the relay token the other servers present; without it the server listens alone, as before.
+ */
+const hubOf = Effect.fn('chat-bridge hub resolve')(function* (
+  config: ChatBridgeConfig,
+  router: SyncSqlite | undefined,
+  instance: { readonly host: string; readonly home: string },
+) {
+  if (router === undefined) return undefined
+  const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
+  const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
+  if (token._tag === 'None') {
+    yield* Effect.logWarning(
+      `chat-bridge.routing is routed but ${reference} is not set, so this server listens alone; store one with \`notre secrets set CHAT_BRIDGE_RELAY_TOKEN\` on every server, then restart \`notre serve\``,
+    )
+    return undefined
+  }
+  return {
+    sql: router,
+    server: { id: `${instance.host}:${instance.home}`, priority: config.routingPriority ?? 0 },
+    token: token.value,
+    failoverMs: config.routedFailoverMs ?? 0,
+  }
+})
+
+/**
  * An adapter that builds the real one the first time it is used and keeps it once it is configured; an unconfigured
  * answer (a token not stored yet) is built again on the next use, so storing the token needs no restart.
  */
@@ -68,6 +95,14 @@ const onFirstUse = (build: Effect.Effect<ChatAdapter>, platform: { readonly id: 
       takeover: Effect.flatMap(current, adapter => adapter.takeover),
       // M57: a guest's picture, and the events a platform pushes over HTTP (Slack), each from the adapter once built.
       avatar: input => Effect.flatMap(current, adapter => (adapter.avatar === undefined ? Effect.succeed(undefined) : adapter.avatar(input))),
+      // M60: the relay route of a server routing for others, and a moved conversation's earlier messages.
+      hub: request =>
+        Effect.flatMap(current, adapter =>
+          adapter.hub === undefined
+            ? Effect.succeed({ status: 404, body: '{"message":"this server routes for no other server"}', contentType: 'application/json' as const })
+            : adapter.hub(request),
+        ),
+      earlier: input => Effect.flatMap(current, adapter => (adapter.earlier === undefined ? Effect.succeed([]) : adapter.earlier(input))),
       receive: delivery =>
         Effect.flatMap(current, adapter =>
           adapter.receive === undefined
@@ -149,6 +184,9 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       const { chatBridgePlugin, unconfiguredAdapter } = bridge
       if (config.platform === 'slack') return [await slackBridge(config, { bridge, fetchClient: fetchClient.layer })]
       const discord = await loadPlugin('@notrecode/chat-discord')
+      // M60: only a server holding the Gateway and routing for other servers keeps a router, so only it loads the driver.
+      const routes = (config.transport ?? 'gateway') === 'gateway' && config.routing === 'routed'
+      const syncSqlite = routes ? await import('@notrecode/storage/sync-sqlite') : undefined
       const declared = chatBridgePlugin({
         adapter: unconfiguredAdapter({ problem: 'no Discord server and channel are set', hint: unconfiguredHint }),
       })
@@ -165,6 +203,21 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
             const host = yield* Host
             // One server per installation home: host and home name it in the bot's single-listener lock.
             const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
+            // M60: the router lives in a file of its own in the home, opened for this generation.
+            const path = yield* Path.Path
+            const router =
+              syncSqlite !== undefined
+                ? yield* syncSqlite
+                    .openSyncSqlite(path.join(instance.home, 'chat-bridge-router.sqlite'))
+                    .pipe(
+                      Effect.catchTag('SyncSqliteFailed', error =>
+                        Effect.as(
+                          Effect.logWarning(`the chat-bridge router did not open, so this server listens alone: ${error.message}; ${error.hint}`),
+                          undefined,
+                        ),
+                      ),
+                    )
+                : undefined
             // Built on first use, not here: a token kept in a secret store is read through the kernel, which does not
             // answer while this generation is still being set up, so a cold `notre serve` found it "not set".
             const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
@@ -177,6 +230,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                 })
               const relay = yield* relayOf(config, instance).pipe(Effect.provideService(Secrets, secrets))
               if (relay._tag === 'Unconfigured') return unconfiguredAdapter(relay)
+              const hub = yield* hubOf(config, router, instance).pipe(Effect.provideService(Secrets, secrets))
               return yield* discord
                 .discordAdapter({
                   token: token.value,
@@ -187,6 +241,8 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                   baseUrl: config.discordApi,
                   cdn: config.discordCdn,
                   relay: relay._tag === 'Relay' ? relay.transport : undefined,
+                  gatewayUrl: config.gatewayUrl,
+                  hub,
                 })
                 .pipe(Effect.provide(fetchClient.layer))
             })

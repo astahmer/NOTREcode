@@ -2,7 +2,8 @@ import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnect
 import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
-import { gatewaySocket, runGateway } from './gateway.ts'
+import { gatewaySocketAt, runGateway } from './gateway.ts'
+import { type ChatHub, type HubOptions, makeHub } from './hub.ts'
 import { DiscordAuthor } from './message.ts'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
 import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from './relay.ts'
@@ -37,6 +38,13 @@ export interface DiscordAdapterOptions {
   readonly channelId: string
   /** Defaults to the Discord Gateway over the host's WebSocket; a test hands in its own. Unused with `relay`. */
   readonly socket?: Socket.Socket
+  /** The Gateway's address when `socket` is not handed in: Discord's, unless a fake Gateway stands in for it (M60). */
+  readonly gatewayUrl?: string | undefined
+  /**
+   * Route for several servers on this bot while holding its Gateway (M60, D146 PROPOSED): the others pull this server's
+   * relay at `/chat-bridge/relay`. Unset, the Gateway's events all go to this server's bridge, as before.
+   */
+  readonly hub?: HubOptions | undefined
   /** Listen through the Cloudflare relay instead of the Gateway; posting still goes to Discord's REST API from here. */
   readonly relay?: RelayTransport | undefined
   /** Defaults to Discord's REST root. */
@@ -80,6 +88,8 @@ const slashCommands: ReadonlyArray<SlashCommand> = [
   options: [{ name: command.name, description: command.description, type: 3, required: true, autocomplete: true }],
 }))
 
+export type { HubOptions, HubSql } from './hub.ts'
+
 export interface DiscordChatAdapter extends ChatAdapter {
   /** Every connection state from now on, starting with the current one. */
   readonly connectionChanges: Stream.Stream<ChatConnection>
@@ -88,7 +98,7 @@ export interface DiscordChatAdapter extends ChatAdapter {
 export const discordAdapter = Effect.fn('discord adapter make')(function* (
   options: DiscordAdapterOptions,
 ): Effect.fn.Return<DiscordChatAdapter, never, HttpClient.HttpClient> {
-  const socket = options.socket ?? (yield* gatewaySocket)
+  const socket = options.socket ?? (yield* gatewaySocketAt(options.gatewayUrl))
   const http = yield* HttpClient.HttpClient
   const rest = yield* makeDiscordRest({ token: options.token, baseUrl: options.baseUrl })
   const connection = yield* SubscriptionRef.make<ChatConnection>({
@@ -137,7 +147,8 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
     )
   /** What the relay listener sends besides acks: a fresh watch list, a touch after a post; the oldest goes when it overflows. */
   const outgoing = yield* Queue.sliding<RelayOutgoing>(64)
-  const toRelay = (item: RelayOutgoing) => (options.relay === undefined ? Effect.void : Queue.offer(outgoing, item).pipe(Effect.asVoid))
+  const toRelay = (item: RelayOutgoing) =>
+    options.relay === undefined && options.hub === undefined ? Effect.void : Queue.offer(outgoing, item).pipe(Effect.andThen(hub?.kick ?? Effect.void))
   /** Threads this server opened since it started: watched before the bridge has stored their binding. */
   const opened = yield* Ref.make<ReadonlyArray<WatchedPlace>>([])
   /** Admit a server, registering the commands there when it is new and the bot is connected. */
@@ -151,6 +162,15 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
   const guard = yield* makeGuard({ rest, channelId: options.lockChannelId ?? options.channelId, instance: options.instance, ttlMs: lease.ttlMs })
   /** A takeover wakes a server waiting in standby at once instead of at its next look. */
   const wake = yield* Queue.sliding<void>(1)
+  /** The router for several servers, when this one holds the Gateway for them; a router it cannot open leaves the lock path. */
+  const hub: ChatHub | undefined =
+    options.hub === undefined
+      ? undefined
+      : yield* makeHub({ options: options.hub, rest, applicationId, admit, outgoing }).pipe(
+          Effect.catchTag('HubStoreFailed', error =>
+            Effect.as(Effect.logWarning(`the chat-bridge router did not start, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
+          ),
+        )
 
   const pause = Effect.raceFirst(Effect.sleep(Duration.millis(lease.renewMs)), Queue.take(wake))
   const standby = (holder: LockHolder) =>
@@ -219,6 +239,30 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         yield* standby(outcome)
       }
     })
+  /**
+   * The places this server wants to hear: the configured channel, the bridge's places and every thread opened here
+   * since. A routed server says which place is its own conversation and which takes new posts for anyone: every channel
+   * the bridge lists (not only the configured one) is a channel, or the first server to list a shared channel would own
+   * all its new posts, even while it is offline and another is up. Read for a relay's `Watch` and for a hub's own list.
+   */
+  const watchedPlaces = (handlers: ChatHandlers, routed: boolean) =>
+    Effect.gen(function* () {
+      const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
+      const places = new Map<string, WatchedPlace>()
+      const kindOf = (each: (typeof wanted)[number]) =>
+        !routed
+          ? {}
+          : { kind: each.place === options.channelId ? ('channel' as const) : 'kind' in each && each.kind !== undefined ? each.kind : ('mirror' as const) }
+      for (const each of wanted)
+        if (!places.has(each.place))
+          places.set(
+            each.place,
+            each.after === undefined
+              ? { place: each.place, guild: each.guild, ...kindOf(each) }
+              : { place: each.place, guild: each.guild, after: each.after, ...kindOf(each) },
+          )
+      return [...places.values()]
+    })
   const refused = (error: { readonly message: string; readonly hint: string }) =>
     Effect.andThen(
       SubscriptionRef.update(connection, current => ({ ...current, state: 'refused' as const, problem: error.message, hint: error.hint })),
@@ -235,32 +279,41 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           yield* Ref.set(applicationId, bot.applicationId)
           yield* handlers.ready()
           yield* Effect.forEach(yield* Ref.get(guilds), register, { discard: true, concurrency: 'unbounded' })
+          // A hub lists its own places in the router before routing anything, as a relay server's `Watch` does.
+          if (hub !== undefined)
+            yield* Effect.flatMap(watchedPlaces(handlers, true), hub.watchSelf).pipe(Effect.catch(error => Effect.logWarning(error.message)))
         }),
       onInteraction: interaction => {
-        if (interaction.kind === 'press')
-          return handlers.press({ id: interaction.id, button: interaction.name, place: interaction.channelId, authorId: interaction.userId }).pipe(
-            Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
-            Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a button press was not answered: ${error.message}`)),
-          )
         // A command this bridge did not register (an older registration, another app's) is left unanswered.
         const name = chatCommandNames.find(each => each === interaction.name)
-        if (name === undefined) return Effect.void
-        return handlers
-          .command({
-            id: interaction.id,
-            kind: interaction.kind === 'suggest' ? 'suggest' : 'run',
-            name,
-            value: interaction.value,
-            place: interaction.channelId,
-            authorId: interaction.userId,
-          })
-          .pipe(
-            Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
-            Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a slash command was not answered: ${error.message}`)),
-          )
+        const local = (moved: boolean) => {
+          const flag = moved ? { moved: true } : {}
+          if (interaction.kind === 'press')
+            return handlers.press({ id: interaction.id, button: interaction.name, place: interaction.channelId, authorId: interaction.userId, ...flag }).pipe(
+              Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
+              Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a button press was not answered: ${error.message}`)),
+            )
+          if (name === undefined) return Effect.void
+          return handlers
+            .command({
+              id: interaction.id,
+              kind: interaction.kind === 'suggest' ? 'suggest' : 'run',
+              name,
+              value: interaction.value,
+              place: interaction.channelId,
+              authorId: interaction.userId,
+              ...flag,
+            })
+            .pipe(
+              Effect.flatMap(answer => rest.respond({ id: interaction.id, token: interaction.token, answer })),
+              Effect.catchTag('DiscordRequestFailed', error => Effect.logWarning(`a slash command was not answered: ${error.message}`)),
+            )
+        }
+        if (interaction.kind !== 'press' && name === undefined) return Effect.void
+        return hub === undefined ? local(false) : hub.interaction(interaction, name, local)
       },
-      onMessage: message =>
-        handlers.message({
+      onMessage: message => {
+        const inbound = {
           id: message.id,
           place: message.channelId,
           guild: message.guildId,
@@ -268,7 +321,9 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
           authorName: message.authorName,
           ...(message.authorAvatar === undefined ? {} : { authorAvatar: message.authorAvatar }),
           text: message.content,
-        }),
+        }
+        return hub === undefined ? handlers.message(inbound) : hub.message(inbound, handlers.message)
+      },
     }).pipe(Effect.catchTag('DiscordGatewayRefused', refused))
   /**
    * The relay listener: the Cloudflare object reads Discord and queues people's messages and interactions; this server
@@ -280,25 +335,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       const bot = yield* Effect.cached(rest.me)
       const watch = Effect.gen(function* () {
         const me = yield* bot
-        const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
-
-        const places = new Map<string, WatchedPlace>()
-        // A routed server tells the object which place is its own conversation and which takes new posts for anyone:
-        // every channel the bridge lists (not only the configured one) is a channel, or the first server to list a shared
-        // channel would own all its new posts, even while it is offline and another is up.
-        const kindOf = (each: (typeof wanted)[number]) =>
-          relay.routed === undefined
-            ? {}
-            : { kind: each.place === options.channelId ? ('channel' as const) : 'kind' in each && each.kind !== undefined ? each.kind : ('mirror' as const) }
-        for (const each of wanted)
-          if (!places.has(each.place))
-            places.set(
-              each.place,
-              each.after === undefined
-                ? { place: each.place, guild: each.guild, ...kindOf(each) }
-                : { place: each.place, guild: each.guild, after: each.after, ...kindOf(each) },
-            )
-        const watch = { _tag: 'Watch' as const, bot: me.id, places: [...places.values()] }
+        const watch = { _tag: 'Watch' as const, bot: me.id, places: yield* watchedPlaces(handlers, relay.routed !== undefined) }
         return relay.routed === undefined ? watch : { ...watch, server: relay.routed.id, priority: relay.routed.priority }
       }).pipe(Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` })))
       const choices = Effect.forEach(chatCommandNames, name =>
@@ -352,7 +389,16 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         Effect.tap(() => toRelay({ _tag: 'Touch', place: input.place })),
       ),
     listen: handlers => {
-      const listener: Effect.Effect<void, unknown> = options.relay === undefined ? gatewayListener(handlers) : relayListener(handlers, options.relay)
+      const listener: Effect.Effect<void, unknown> =
+        options.relay !== undefined
+          ? relayListener(handlers, options.relay)
+          : hub === undefined
+            ? gatewayListener(handlers)
+            : // The hub routes only while it holds the lock and the Gateway; it answers the others 503 otherwise.
+              Ref.set(hub.active, true).pipe(
+                Effect.andThen(Effect.raceFirst(gatewayListener(handlers), hub.run(handlers, watchedPlaces(handlers, true)))),
+                Effect.ensuring(Ref.set(hub.active, false)),
+              )
       // A routed server needs no lock: the relay sends each event to one server, so two never answer one message.
       const held = options.relay?.routed === undefined ? guarded(listener) : listener
       return Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(Effect.andThen(held.pipe(Effect.forkScoped, Effect.asVoid)))
@@ -373,6 +419,9 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       )
     },
     channels: rest.channels.pipe(Effect.mapError(failed)),
+    ...(hub === undefined ? {} : { hub: hub.serve }),
+    // A moved conversation's earlier messages (M60, D147), for the server that took it over.
+    earlier: input => rest.earlier({ channelId: input.place, before: input.before, limit: input.limit }).pipe(Effect.mapError(failed)),
     admitGuild: guild => admit(guild).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' }))),
     mention: user => `<@${user}>`,
     owners,

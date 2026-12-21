@@ -25,7 +25,7 @@ the same handlers the Gateway listener feeds.
 src/worker.ts        Worker entry: /health, /discord/interactions (signature gate), /relay/* (bearer gate) → the object
 src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm poller, relay socket and HTTP routes
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
-src/router.ts        several servers on one bot (D117, proposed): owners, per-server outboxes, waiting lines, failover (SQL)
+src/router.ts        re-exports @notrecode/chat-discord/router: several servers on one bot (D117, proposed), shared with the Gateway hub (M60)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
 alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (secrets from the environment)
@@ -35,6 +35,11 @@ wrangler.jsonc       the local workerd config the system test runs (no secrets)
 The relay protocol (`@notrecode/chat-discord/relay-wire`) and the server side that dials the object
 (`@notrecode/chat-discord/relay`) live in chat-discord: the Worker already depends on it, and the server's listener is
 chat-discord's.
+
+Without the Worker (M60, D146 proposed): a server with `chat-bridge.transport gateway` and `routing routed` holds the
+bot's Gateway and routes for the others with the same router (`plugins/chat-discord/src/hub.ts`). The others set
+`transport relay`, `routing routed` and `relayUrl http://<that server>/chat-bridge/relay`, with the same
+`secret:CHAT_BRIDGE_RELAY_TOKEN`; they pull over HTTP, since that server serves no relay socket.
 
 ## Deploy (the owner)
 
@@ -162,6 +167,9 @@ subrequests per invocation) is a binding to add to `alchemy.run.ts` when needed.
 4. `pnpm exec vitest run plugins/chat-discord/test/relay.test.ts` — the relay listener against an in-memory socket:
    watch list, ack after the handler, answers, touch after a post, re-watch after a new mirror, standby never dials,
    refused token.
+5. `pnpm exec vitest run apps/cli/test/chat-gateway-routed.system.test.ts` — the Gateway hub without the Worker: two
+   `notre serve` processes on 7385 and 7386 against a fake Discord REST and Gateway, routing, the waiting line, the
+   move to the hub and the earlier messages it reads first.
 
 Bundle (wrangler dry run, 2026-12-05): 1,057.66 KiB, 220.22 KiB gzip, against the 3 MB Free limit.
 

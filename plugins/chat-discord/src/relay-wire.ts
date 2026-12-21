@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 
 /**
  * The relay between the Cloudflare Durable Object and the owner's NOTREcode server. The server dials out (a hibernatable
@@ -120,3 +120,22 @@ export const decodeRelayEvents = Schema.decodeUnknownEffect(RelayEvents)
 
 /** One place the server wants read, as `Watch` lists it. */
 export type WatchedPlace = typeof WatchedPlace.Type
+
+/** Where an event happened: its place is what decides which server gets it. */
+export const placeOfEvent = (event: RelayEvent) =>
+  Match.valueTags(event, { Message: each => each.message.place, Command: each => each.command.place, Component: each => each.component.place })
+
+/**
+ * An event in a moved conversation says so (M50, D127): a person's message with the thread's link, so the new server
+ * adopts the thread; a slash command or a button press with a flag, so the new server answers why it cannot act yet.
+ * Shared by the Worker's object and a server holding the Gateway for several servers (M60, D146).
+ */
+export const handedOver = (event: RelayEvent): RelayEvent =>
+  Match.valueTags(event, {
+    Message: each => ({
+      ...each,
+      message: { ...each.message, moved: { url: `https://discord.com/channels/${each.message.guild}/${each.message.place}` } },
+    }),
+    Command: each => ({ ...each, command: { ...each.command, moved: true } }),
+    Component: each => ({ ...each, component: { ...each.component, moved: true } }),
+  })
