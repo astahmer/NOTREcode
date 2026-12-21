@@ -66,6 +66,10 @@ export const WebAuthOptions = Schema.Struct({
    * Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no
    * entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.
    */
+  tailnetLogins: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(200))).check(Schema.isMaxLength(20))).annotate({
+    description:
+      'Tailscale logins (`you@github`) that open the page through `tailscale serve` as the installation owner, with no link. Only safe while tailscale serve is the one way in: a reverse proxy that passes Tailscale-User-Login through would sign anyone in. Default none.',
+  }),
   allowInsecureOrigins: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(Schema.isMaxLength(32)),
   ).annotate({
@@ -99,6 +103,8 @@ export interface ResolvedWebAuthOptions {
   readonly requestLimitPerAddress: number
   readonly requestLimit: number
   readonly allowInsecureOrigins: ReadonlyArray<string>
+  /** Lowercased. */
+  readonly tailnetLogins: ReadonlyArray<string>
 }
 
 export const resolveWebAuthOptions = (options: WebAuthOptions): ResolvedWebAuthOptions => ({
@@ -112,4 +118,5 @@ export const resolveWebAuthOptions = (options: WebAuthOptions): ResolvedWebAuthO
   requestLimitPerAddress: options.requestLimitPerAddress ?? webAuthDefaults.requestLimitPerAddress,
   requestLimit: options.requestLimit ?? webAuthDefaults.requestLimit,
   allowInsecureOrigins: options.allowInsecureOrigins ?? [],
+  tailnetLogins: (options.tailnetLogins ?? []).map(login => login.trim().toLowerCase()),
 })

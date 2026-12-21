@@ -38,6 +38,7 @@ import {
   webLogin,
   webRedeem,
   webResume,
+  webTailnet,
   webRequestAccess,
   webRequestStatus,
   webRevoke,
@@ -405,6 +406,7 @@ const exposures = exposeTools({
     },
     { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
     { _tag: 'Internal', operation: webResume.id, reason: 'pre-auth: the /web/resume route calls it as a service, so it is not offered as a tool' },
+    { _tag: 'Internal', operation: webTailnet.id, reason: 'pre-auth: the /web/tailnet route calls it as a service, so it is not offered as a tool' },
     {
       _tag: 'Internal',
       operation: webRequestAccess.id,
@@ -458,6 +460,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webLogin,
       webRedeem,
       webResume,
+      webTailnet,
       webSessions,
       webRevoke,
       webExtend,
@@ -825,6 +828,48 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
 
           return { token: input.token, sessionId: found.session.id, participant: found.session.participant, expiresAt: found.session.expiresAt }
         }).pipe(Effect.withSpan('web resume'))
+
+      /**
+       * A tailnet login the owner listed, vouched for by tailscaled: signed in as the owner, like a paired device (no idle
+       * window, `deviceDays` past each use) and bound to the tailnet name it came through.
+       */
+      const tailnetSignIn = (input: {
+        readonly login: string
+        readonly host: string
+        readonly userAgent?: string | undefined
+        readonly address?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const login = input.login.toLowerCase()
+          if (!settings.tailnetLogins.includes(login))
+            return yield* failure(
+              `the tailnet login ${login} does not sign in here`,
+              'Add it to the web-auth `tailnetLogins` setting, or sign in with a link from `notre web login`.',
+            )
+          const owner = options.ownerParticipant
+          if (owner === undefined)
+            return yield* failure('this server names no owner to sign the tailnet login in as', 'Sign in with a link from `notre web login`.')
+          const at = yield* now
+          const token = `${tokenPrefix}${yield* randomToken(32)}`
+          const sessionId = yield* randomToken(16)
+          const participant = { id: owner.id, kind: owner.kind }
+          const expiresAt = at + settings.deviceDays * dayMillis
+          yield* store.insertSession({
+            id: sessionId,
+            tokenHash: yield* hash(token),
+            participant,
+            createdAt: at,
+            expiresAt,
+            userAgent: input.userAgent ?? null,
+            address: input.address ?? null,
+            ceiling: null,
+            deviceDays: settings.deviceDays,
+            pairedBy: null,
+            host: input.host.toLowerCase(),
+          })
+
+          return { token, sessionId, participant, expiresAt }
+        }).pipe(Effect.withSpan('web tailnet sign-in'))
 
       const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
         Effect.gen(function* () {
@@ -1360,6 +1405,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webResume).impl({ name: 'web', strength: 'default', run: resumeSession }),
+        contribute(webTailnet).impl({ name: 'web', strength: 'default', run: tailnetSignIn }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
         contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),

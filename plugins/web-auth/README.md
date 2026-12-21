@@ -106,10 +106,15 @@ and Docker Desktop's dashboards behave on localhost:
 | `requestLimitPerAddress` | `5`     | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
 | `requestLimit`           | `20`    | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |
 | `allowInsecureOrigins`   | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
+| `tailnetLogins`          | `[]`    | Tailscale logins that open the page through `tailscale serve` as the owner, with no link.                |
 
 Plain HTTP is accepted for loopback (`localhost`, `127.0.0.0/8`, `::1`) and tailnet origins (`100.64.0.0/10`,
 `fd7a:115c:a1e0::/48`, `*.ts.net`). Any other origin needs https, unless `allowInsecureOrigins` names it: then the link
 is minted with a warning that the page shows as a warning bar, because the session token travels in the clear.
+
+`tailnetLogins` trusts the `Tailscale-User-Login` header `tailscale serve` sets, and only on a request that reached this
+machine's loopback, under a `*.ts.net` Host, with no Funnel or cloudflared marker. Leave it empty while anything else
+(a reverse proxy, `notre web lan` behind one) can forward that header to the server.
 
 ```sh
 notre config set server.expose '["@default","@ui"]'

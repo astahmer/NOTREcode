@@ -206,7 +206,7 @@ describe('remote coverage', () => {
         assert.notInclude(expose, operation, `${operation} mints or lists browser credentials, so a client or UI token must not reach it`)
     }
     for (const expose of [...refused, expand(['@default', '@admin', '@ui'])])
-      for (const preAuth of ['web.redeem', 'web.resume'])
+      for (const preAuth of ['web.redeem', 'web.resume', 'web.tailnet'])
         assert.notInclude(expose, preAuth, `${preAuth} is pre-auth: only its /web route calls it, never an exposed token`)
   })
 

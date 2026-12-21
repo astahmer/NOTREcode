@@ -340,6 +340,8 @@ export const ThreadViewModel = Schema.Struct({
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** Cmd/Ctrl is held over the composer: its seat previews steering instead of queueing. */
+  modifierHeld: Schema.Boolean,
   /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
   forceStopAfterMillis: Schema.Number,
   /** The turn Stop was pressed on while it still ran; `force` once it ran past `forceStopAfterMillis`. */
@@ -589,6 +591,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   RaisedGuard: { now: Schema.Number },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
   SubmittedNow: {},
+  /** Cmd/Ctrl went down or up over the composer: the seat previews steering instead of queueing. */
+  ModifierHeld: { held: Schema.Boolean },
   /** Alt+Enter or the queue button while a turn runs: send the draft as the next turn once this one completes. */
   SubmittedQueue: {},
   /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
@@ -1853,6 +1857,7 @@ const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: 
 const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   ...model,
   busy: false,
+  modifierHeld: false,
   stopping: null,
   approvalCallId: '',
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
@@ -2669,6 +2674,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
     },
     SubmittedNow: (): ThreadViewStep => (model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, '')),
+    ModifierHeld: (message): ThreadViewStep => only({ ...model, modifierHeld: message.held }),
     Submitted: (message): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'send')
       if (message.anyway !== true) return submitted(model, message.correlationId ?? '')
@@ -3531,6 +3537,7 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
+  modifierHeld: false,
   forceStopAfterMillis: defaultForceStopAfterMillis,
   stopping: null,
   fontSize: defaultFontSize,
@@ -3937,6 +3944,7 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
     OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImageRef({ imageRef: event.imageRef }),
     Submitted: (): ThreadViewMessage => ThreadViewMessage.Submitted({}),
     SubmittedNow: (): ThreadViewMessage => ThreadViewMessage.SubmittedNow(),
+    ModifierHeld: (event): ThreadViewMessage => ThreadViewMessage.ModifierHeld({ held: event.held }),
     SubmittedQueue: (): ThreadViewMessage => ThreadViewMessage.SubmittedQueue(),
     SharedRevision: (event): ThreadViewMessage => ThreadViewMessage.SharedRevision({ draftId: event.draftId, seq: event.seq }),
     EditedByOther: (event): ThreadViewMessage => ThreadViewMessage.EditedByOther({ participant: event.participant, at: event.at }),

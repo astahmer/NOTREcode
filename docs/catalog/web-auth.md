@@ -32,3 +32,5 @@ is the one that needs `@ui`.
    (default 20): how long a sign-in request waits and how many may pend per address and overall.
 5. `web-auth.allowInsecureOrigins`: hosts whose plain-HTTP origin may mint links; loopback and tailnet origins need no
    entry, any other origin needs https unless named here.
+6. `web-auth.tailnetLogins` (default none): Tailscale logins that open the page through `tailscale serve` as the owner,
+   with no link; trusted only on a loopback request under a `*.ts.net` Host with no Funnel or cloudflared marker.

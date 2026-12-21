@@ -188,7 +188,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   if (empty) return [seat(stop)]
   const steer: ButtonSpec = {
     id: queues ? 'steer' : 'send',
-    label: spoken(`Steer at the next step (${queues ? 'Alt+Enter' : 'Enter'})`),
+    label: spoken(`Steer at the next step (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
     busy: preparing,
     icon: iconMasks.steer,
     tone: queues ? styles.alternative : styles.send,
@@ -211,7 +211,8 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       wrap,
     ),
     iconButton(h, queues ? steer : queue, wrap),
-    seat(queues ? queue : steer),
+    // Holding Cmd/Ctrl over a queueing seat previews the steer it sends, and releasing it restores Queue.
+    seat(queues && model.modifierHeld ? { ...steer, id: 'send', tone: styles.send } : queues ? queue : steer),
   ]
 }
 

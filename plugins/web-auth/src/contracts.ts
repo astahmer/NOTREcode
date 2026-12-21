@@ -396,6 +396,22 @@ export const webResume = defineOperation({
   error: WebFailure,
 })
 
+export const webTailnet = defineOperation({
+  id: 'web.tailnet',
+  kind: 'mutation',
+  description:
+    'Sign in, as the installation owner, a browser that opened the page through tailscale serve under a login `tailnetLogins` lists. The /web/tailnet route calls it after checking that tailscaled carried the request.',
+  input: Schema.Struct({
+    login: Bounded(200),
+    /** The tailnet name the request reached: the session is bound to it. */
+    host: Bounded(255),
+    userAgent: Schema.optionalKey(Bounded(200)),
+    address: Schema.optionalKey(Bounded(100)),
+  }),
+  output: webRedeem.output,
+  error: WebFailure,
+})
+
 /**
  * The invitation's browser link: one code, `maxUses` sessions, each the next `guest:<inviteId>:<n>` and each carrying the
  * `@guest` ceiling, so the members thread rule and the operation family both have to allow the call. The invites plugin
@@ -574,6 +590,7 @@ export const operations = [
   webLogin,
   webRedeem,
   webResume,
+  webTailnet,
   webSessions,
   webRevoke,
   webExtend,

@@ -45,6 +45,8 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
+  /** Cmd/Ctrl went down or up over the field. */
+  ModifierHeld: { held: Schema.Boolean },
   /** The form's submit: the composer bar's Send seat while a question waits. */
   SubmittedForm: {},
   SharedRevision: { draftId: Schema.String, seq: Schema.Number },
@@ -64,6 +66,8 @@ export const ComposerEvents = UiSchema.TaggedEnum({
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
+  /** Cmd/Ctrl went down or up over the field: the seat previews steering instead of queueing. */
+  ModifierHeld: { held: Schema.Boolean },
   /** The shared draft and the revision the field shows (multiplayer M9): a send claims it; `draftId: ''` once local. */
   SharedRevision: { draftId: Schema.String, seq: Schema.Number },
   /** Another person's edit reached the shared draft. */
@@ -192,6 +196,8 @@ const ComposerModel = Schema.Struct({
   dismissed: Schema.String,
   /** The plugin registry's version: a binder that registers after the first frame draws on its change. */
   registry: Schema.Number,
+  /** Cmd/Ctrl is held over the field: the seat previews steering instead of queueing. */
+  modifierHeld: Schema.Boolean,
   panel: Schema.String,
 })
 type ComposerModel = typeof ComposerModel.Type
@@ -247,6 +253,7 @@ export const Composer = ComposerDef.make({
       run: runControlChannels.of(panel).current(),
       dismissed: composerAnswers.of(panel).current().dismissed,
       registry: 0,
+      modifierHeld: false,
       panel,
     })
   },
@@ -258,12 +265,18 @@ export const Composer = ComposerDef.make({
       composerAnswers.of($.props.panel).changes.pipe(Stream.map(answer => ComposerMessage.ReceivedAnswer({ dismissed: answer.dismissed }))),
     ),
     Subscription.make('registry', registryVersions.pipe(Stream.map(version => ComposerMessage.RegistryChanged({ version })))),
+    Subscription.make(
+      'modifier-blur',
+      Stream.fromEventListener<Event>(globalThis, 'blur').pipe(Stream.map(() => ComposerMessage.ModifierHeld({ held: false }))),
+    ),
   ],
   update: {
     Received: ($, { facts }) => $.set({ ...$.model, ...receive($.model, facts) }),
     ReceivedRun: ($, { run }) => $.evolve({ run }),
     ReceivedAnswer: ($, { dismissed }) => $.evolve({ dismissed }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+    ModifierHeld: ($, { held }) =>
+      $.model.modifierHeld === held ? $.evolve({}) : $.evolve({ modifierHeld: held }).emit(ComposerEvents.ModifierHeld({ held })),
     Typed: ($, { value }) => $.evolve({ draft: value, echoes: [...$.model.echoes, value] }).emit(ComposerEvents.Typed({ value })),
     Recalled: ($, { step }) => $.emit(ComposerEvents.Recalled({ step })),
     OpenedImage: ($, { imageRef }) => $.emit(ComposerEvents.OpenedImage({ imageRef })),
@@ -358,18 +371,28 @@ export const Composer = ComposerDef.make({
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {
                 if (composing) return undefined
+                if (key === 'Meta' || key === 'Control') {
+                  return model.modifierHeld ? undefined : ComposerMessage.ModifierHeld({ held: true })
+                }
                 // While a turn runs (DSH): Enter does what `web.busyEnter` says (queue by default, or steer at the next
-                // step), Alt+Enter the other, Mod+Enter interrupts the turn and sends now.
+                // step), Alt+Enter the other, Cmd/Ctrl+Enter steers when Enter queues (and interrupts and sends now when
+                // Enter steers).
                 const queue = ComposerMessage.SubmittedQueue()
                 const steer = ComposerMessage.Submitted()
                 if (key === 'Enter' && alt && !shift && facts.busy) return facts.busyEnter === 'queue' ? steer : queue
                 if (key !== 'Enter' || shift || alt) return undefined
-                if (facts.busy && (meta || ctrl)) return ComposerMessage.SubmittedNow()
+                if (facts.busy && (meta || ctrl)) return facts.busyEnter === 'queue' && model.draft.trim() !== '' ? steer : ComposerMessage.SubmittedNow()
                 if (!facts.busy) return ComposerMessage.Submitted()
                 return facts.busyEnter === 'queue' ? queue : steer
               },
               { preventDefault: true },
-            ),
+            )
+            .on('keyup', ({ key, meta, ctrl }) => {
+              const held = meta || ctrl
+              if (key === 'Meta' || key === 'Control' || !held) return model.modifierHeld ? ComposerMessage.ModifierHeld({ held: false }) : undefined
+              return undefined
+            })
+            .on('blur', () => (model.modifierHeld ? ComposerMessage.ModifierHeld({ held: false }) : undefined)),
           // A field binder (the drafts plugin's shared draft) draws inside the form, keyed by thread: another thread is
           // another item; it reports through the field's events (`@notrecode/web-plugin/composer`).
           ...(facts.threadId === ''

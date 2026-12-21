@@ -3,7 +3,8 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { AccessRequestRole, AccessRequestThread, webRedeem, webRequestAccess, webRequestStatus, webResume } from './contracts.ts'
+import { AccessRequestRole, AccessRequestThread, webRedeem, webRequestAccess, webRequestStatus, webResume, webTailnet } from './contracts.ts'
+import { tailnetLogin } from './tailnet-identity.ts'
 
 /**
  * The sign-in endpoints of the served page: `POST /web/login` trades a one-time code for a browser session token,
@@ -207,6 +208,31 @@ const resume = Effect.fn('web resume route')(function* (options: { readonly kern
   )
 })
 
+/** `POST /web/tailnet`: a tailnet login the owner listed, when tailscaled carried the request, signs in with no link. */
+const tailnet = Effect.fn('web tailnet route')(function* (options: { readonly kernel: KernelShape }) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (!sameOrigin(request)) return crossOriginRefusal()
+  const login = tailnetLogin({ address: Option.getOrNull(request.remoteAddress), headers: request.headers })
+  const host = request.headers['host']
+  if (Option.isNone(login) || host === undefined)
+    return json(403, { error: 'this request did not come through tailscale serve', hint: 'Sign in with a link from `notre web login`.' })
+  const userAgent = request.headers['user-agent']
+  const address = request.headers['x-forwarded-for']?.split(',')[0]?.trim()
+  return yield* options.kernel
+    .invoke(webTailnet, {
+      login: login.value,
+      host,
+      ...(userAgent === undefined ? {} : { userAgent: userAgent.slice(0, 200) }),
+      ...(address === undefined || address === '' ? {} : { address: address.slice(0, 100) }),
+    })
+    .pipe(
+      Effect.provideService(CurrentInvocation, serviceInvocation),
+      Effect.map(signedIn => keepSession(signedIn.token)(json(200, signedIn))),
+      Effect.catchTag('WebFailure', failure => Effect.succeed(json(403, { error: failure.message, hint: failure.hint }))),
+      Effect.withSpan('web tailnet exchange'),
+    )
+})
+
 export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   readonly kernel: KernelShape
 }): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> {
@@ -216,6 +242,7 @@ export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   if (path === '/web/request') return yield* askAccess(options)
   if (path === '/web/request/status') return yield* pollAccess(options)
   if (path === '/web/resume') return yield* resume(options)
+  if (path === '/web/tailnet') return yield* tailnet(options)
 
   return json(404, {
     error: `${path} is not a sign-in endpoint`,

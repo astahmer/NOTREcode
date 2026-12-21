@@ -75,6 +75,8 @@ export const enterServed = async (input: {
   }
   // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
   if (Option.isNone(session)) session = await Effect.runPromise(LoginSession.resume())
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the served page's boot, before any runtime exists: the entry's own boundary
+  if (Option.isNone(session) && globalThis.location.hostname.endsWith('.ts.net')) session = await Effect.runPromise(LoginSession.tailnet())
   if (Option.isNone(session)) {
     // `<origin>/join`: the page where an outsider types the in-person code the sharer shows.
     if (globalThis.location.pathname === '/join') return showLogin(input.container, { mode: 'join' })

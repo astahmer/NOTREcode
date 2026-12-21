@@ -289,20 +289,25 @@ const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<S
   return { session, thread: decoded.value.thread }
 })
 
-/**
- * The session this origin's HttpOnly cookie still names, when the page's own storage lost it (Safari clears
- * script-writable storage after seven days without a visit). Kept again on success; any other answer is `None` and the
- * page signs in as before.
- */
-const resume = (): Effect.Effect<Option.Option<StoredSession>> =>
+/** A same-origin `POST` that answers a session with no code: kept like a redeemed link; any other answer is `None`. */
+const keptFrom = (path: '/web/resume' | '/web/tailnet'): Effect.Effect<Option.Option<StoredSession>> =>
   Effect.tryPromise(async () => {
-    const response = await fetch('/web/resume', { method: 'POST' })
+    const response = await fetch(path, { method: 'POST' })
     return response.ok ? Schema.decodeUnknownOption(Schema.fromJsonString(Redeemed))(await response.text()) : Option.none()
   }).pipe(
     Effect.orElseSucceed(() => Option.none()),
     Effect.map(Option.map(keptOf)),
     Effect.tap(Option.match({ onNone: () => Effect.void, onSome: session => Effect.sync(() => save(session)) })),
   )
+
+/**
+ * The session this origin's HttpOnly cookie still names, when the page's own storage lost it (Safari clears
+ * script-writable storage after seven days without a visit).
+ */
+const resume = () => keptFrom('/web/resume')
+
+/** A sign-in with no link for a tailnet login the owner listed: the server checks that tailscaled carried the request. */
+const tailnet = () => keptFrom('/web/tailnet')
 
 /**
  * The page's credential when this server signs nobody in (`web-auth` off on loopback): `GET /web/local` answers it to the
@@ -451,6 +456,7 @@ export class LoginSession {
   static readonly endedSignedIn = LoginStore.endedSignedIn
   static readonly signIn = signIn
   static readonly resume = resume
+  static readonly tailnet = tailnet
   static readonly probe = probe
   static readonly check = check
   static readonly strictNext = strictNext

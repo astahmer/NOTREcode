@@ -29,6 +29,7 @@ export const webAuthBuiltin = {
         'web.login',
         'web.redeem',
         'web.resume',
+        'web.tailnet',
         'web.sessions',
         'web.revoke',
         'web.extend',

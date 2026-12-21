@@ -47,6 +47,47 @@ interface RemoteBase {
   readonly commit: string
 }
 
+const isRootCommit = (commit: string): boolean => /^0+$/u.test(commit)
+
+/** Whether a failed resolution says the revision does not exist, rather than the repository itself failing. */
+const missingRevision = (failure: Option.Option<JjCommandFailed>): boolean =>
+  Option.match(failure, { onNone: () => false, onSome: error => error.kind === 'missing-revision' })
+
+interface MissingBaseFallback {
+  readonly base: string
+  readonly revision: string
+}
+
+/**
+ * Where a workspace starts when the requested base does not exist yet: the working copy's own change when it holds
+ * work, its parent when the working copy is empty, and `root()` when the repository has no commits at all. Logs the
+ * fallback once as a structured event so a missing `main` is visible without failing the thread.
+ */
+const fallbackBase = Effect.fn('workspace base fallback')(function* (jj: Jj, project: string, requested: string) {
+  const listed = yield* Effect.result(
+    jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id ++ "\\t" ++ if(empty, "1", "0") ++ "\\t" ++ parents.map(|p| p.commit_id()).join(" ")'], {
+      cwd: project,
+      ignoreWorkingCopy: true,
+    }),
+  )
+  if (listed._tag === 'Failure') return Option.none<MissingBaseFallback>()
+  const [commit = '', empty = '', parents = ''] = listed.success.trim().split('\t')
+  if (commit === '') return Option.none<MissingBaseFallback>()
+  const parent = parents.split(' ').find(id => id !== '' && !isRootCommit(id))
+  const fallback =
+    empty === '0' ? { base: commit, revision: commit } : parent === undefined ? { base: 'root()', revision: 'root()' } : { base: parent, revision: parent }
+  yield* Effect.logInfo(`workspace base: ${requested} is missing in ${project}; starting from ${fallback.base}`).pipe(
+    Effect.annotateLogs({
+      event: 'workspace.base.fallback',
+      project,
+      requested,
+      base: fallback.base,
+    }),
+  )
+
+  return Option.some(fallback satisfies MissingBaseFallback)
+})
+
 const resolveCommit = (jj: Jj, project: string, revset: string): Effect.Effect<ResolvedCommit> =>
   Effect.result(jj.text(['log', '--no-graph', '-r', revset, '-T', 'commit_id'], { cwd: project, ignoreWorkingCopy: true })).pipe(
     Effect.map(result => {
@@ -223,6 +264,10 @@ export class JjBase {
     if (localBaseBookmark(options.requested) === null) {
       const resolved = yield* resolveCommit(jj, options.project, options.requested)
       if (Option.isSome(resolved.commit)) return { base: options.requested, revision: resolved.commit.value }
+      if (options.requested === options.pluginBase && missingRevision(resolved.failure)) {
+        const fallback = yield* fallbackBase(jj, options.project, options.requested)
+        if (Option.isSome(fallback)) return fallback.value
+      }
       return yield* Effect.fail(
         failureOf(
           resolved.failure,
@@ -255,6 +300,11 @@ export class JjBase {
       return { base: options.requested, revision: local.commit.value }
     }
     if (Option.isSome(remote)) return { base: remote.value.selector, revision: remote.value.commit }
+    // Only the default base falls back: an explicit base that is missing is a caller typo and must error.
+    if (options.requested === options.pluginBase && missingRevision(local.failure)) {
+      const fallback = yield* fallbackBase(jj, options.project, options.requested)
+      if (Option.isSome(fallback)) return fallback.value
+    }
     return yield* Effect.fail(
       failureOf(
         local.failure,
