@@ -887,6 +887,8 @@ const makePresence = (options: {
       yield* sweepIfDue(now)
       yield* expireThread(thread, now)
       const presenting = yield* presentingOf(input, { thread, participant, kind, now })
+      // Another installation's person (M75): its Invisible outlives this lease, for the thread its hidden tab keeps open.
+      if (kind === 'peer') yield* store.rememberForwarded({ participant: participant.id, invisible: input.invisible === true })
       const joined = yield* store.beat({
         thread,
         participant: participant.id,

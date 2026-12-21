@@ -96,8 +96,8 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
-    // Who sees a person at all (M75). `status` is `visible` or `invisible`; "Hide where I am" stays `share_where = 0`, so
-    // every stored row keeps its meaning. `show_idle = 0` is "Don't show when I'm idle". A lease's `invisible` is a
+    // Who sees a person at all (M75). `status` is `visible`, `invisible`, or `invisible-peer` (another installation said
+    // so, see `rememberForwarded`); "Hide where I am" stays `share_where = 0`, so every stored row keeps its meaning. `show_idle = 0` is "Don't show when I'm idle". A lease's `invisible` is a
     // heartbeat another installation forwarded for a person Invisible there: shown to its holder only.
     id: '009-presence-status-m75',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -308,7 +308,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       Effect.flatMap(
         sql`SELECT thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, presenting, invisible, host, owner, since, seen_at FROM presence_leases
           WHERE expires_at > ${options.now} AND seen_at > ${options.freshAfter} AND invisible = 0
-            AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status = 'invisible')
+            AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status IN ('invisible', 'invisible-peer'))
           ORDER BY seen_at DESC LIMIT ${options.limit}`,
         decodeEverywhere,
       ),
@@ -334,7 +334,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
         rows => {
           const row = rows[0]
           const agents: AgentsChoice = row?.agents === 'all' || row?.agents === 'hidden' ? row.agents : 'grouped'
-          const invisible = row?.status === 'invisible'
+          const invisible = row?.status === 'invisible' || row?.status === 'invisible-peer'
           const shareWhere = row?.share_where !== 0
           const status: PresenceStatus = invisible ? 'invisible' : shareWhere ? 'visible' : 'hide-where'
 
@@ -350,7 +350,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
   const invisibleAmong = (participants: ReadonlyArray<string>) =>
     run(
       Effect.map(
-        Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE status = 'invisible'`, decodeHidden),
+        Effect.flatMap(sql`SELECT participant FROM presence_prefs WHERE status IN ('invisible', 'invisible-peer')`, decodeHidden),
         rows => new Set(rows.flatMap(row => (participants.includes(row.participant) ? [row.participant] : []))),
       ),
     )
@@ -379,6 +379,20 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
             yield* sql`UPDATE presence_prefs SET show_idle = ${options.showIdle ? 1 : 0} WHERE participant = ${options.participant}`
         }),
       ),
+    )
+
+  /**
+   * Remembers what another installation's heartbeat said of its person (M75): Invisible there holds here past the lease,
+   * so the thread that person still has open (a hidden tab's live view) never shows them either. Stored as
+   * `invisible-peer`, so a heartbeat without the mark turns back only what a heartbeat set, never a status the participant
+   * chose here; a person never seen invisible gets no row.
+   */
+  const rememberForwarded = (options: { readonly participant: string; readonly invisible: boolean }) =>
+    run(
+      options.invisible
+        ? sql`INSERT INTO presence_prefs (participant, share_where, status) VALUES (${options.participant}, 1, 'invisible-peer')
+            ON CONFLICT (participant) DO UPDATE SET status = 'invisible-peer' WHERE status = 'visible'`
+        : sql`UPDATE presence_prefs SET status = 'visible' WHERE participant = ${options.participant} AND status = 'invisible-peer'`,
     )
 
   const setSharesWhere = (options: { readonly participant: string; readonly where: boolean }) =>
@@ -477,7 +491,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     run(
       Effect.flatMap(
         sql`SELECT thread, participant, kind, since, until FROM presence_typing
-          WHERE until > ${now} AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status = 'invisible')
+          WHERE until > ${now} AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0 OR status IN ('invisible', 'invisible-peer'))
           ORDER BY since DESC LIMIT ${typistsLimit}`,
         decodeTyping,
       ),
@@ -498,6 +512,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     invisibleAmong,
     hidingIdleAmong,
     setStatus,
+    rememberForwarded,
     agentsOf,
     setAgents,
     startTyping,

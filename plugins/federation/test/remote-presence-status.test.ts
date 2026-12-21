@@ -7,6 +7,7 @@ import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import {
   type PresenceView,
   presenceChanged,
+  presenceLeave,
   presenceList,
   presenceOverview,
   presenceSetStatus,
@@ -88,6 +89,42 @@ describe('federation: Invisible holds on the installation hosting a shared threa
         // Visible again: his next heartbeat goes unmarked, and alice sees him.
         yield* shared.b.kernel.invoke(presenceSetStatus, { status: 'visible' }).pipe(as(shared.bob))
         yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        const back = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.deepStrictEqual(watching(back), [shared.alice.id, shared.bob.id].sort())
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    'bob, Invisible on B, stays hidden on A once his tab hides: his lease is gone, his open thread is not',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared
+        yield* shared.a.kernel.invoke(presenceWatch, { thread: shared.thread.id, via: 'web', session: 'alice-tab' }).pipe(as(shared.alice))
+        yield* shared.b.kernel.invoke(presenceSetStatus, { status: 'invisible' }).pipe(as(shared.bob))
+        // His page: the thread followed live from B (a watch A counts as having it open), and one heartbeat.
+        const opened = yield* Queue.unbounded<unknown>()
+        yield* shared.b.kernel.stream(messagesWatch, { thread: shared.resource }).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(shared.bob)),
+          Stream.runForEach(event => Queue.offer(opened, event)),
+          Effect.forkScoped,
+        )
+        yield* Queue.take(opened).pipe(Effect.timeout('5 seconds'))
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        // He switches to his game: the hidden tab leaves its lease, and the thread stays open behind it.
+        yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(as(shared.bob))
+
+        const onHost = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
+        assert.deepStrictEqual(watching(onHost), [shared.alice.id], 'no "watching" face for him on A while his thread is open')
+        const live = yield* shared.a.kernel
+          .stream(presenceChanged, { thread: shared.thread.id })
+          .pipe(Stream.provideService(CurrentInvocation, invocationOf(shared.alice)), Stream.runHead, Effect.timeout('5 seconds'))
+        assert.deepStrictEqual(Option.map(live, watching), Option.some([shared.alice.id]), 'nor in the header alice follows')
+
+        // Visible again: his next heartbeat shows him, and so does his open thread once that tab hides again.
+        yield* shared.b.kernel.invoke(presenceSetStatus, { status: 'visible' }).pipe(as(shared.bob))
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(as(shared.bob))
         const back = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
         assert.deepStrictEqual(watching(back), [shared.alice.id, shared.bob.id].sort())
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
