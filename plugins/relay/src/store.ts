@@ -777,9 +777,11 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     return yield* transaction(
       Effect.gen(function* () {
         yield* sql`UPDATE relay_asks SET status = 'expired' WHERE status = 'pending' AND expires_at <= ${now}`
-        // A request nobody let in stays while its thread is open: it is what that opening spent (M68), and sweeping it
-        // after the hour would hand a stranger a new budget for the price of waiting.
-        yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs} AND (status = 'allowed' OR thread NOT IN (SELECT thread FROM relay_ask_threads))`
+        // A request nobody let in stays while the opening it came in on lasts: it is what that opening spent (M68), and
+        // sweeping it after the hour would hand a stranger a new budget for the price of waiting. One from an earlier
+        // opening no longer counts, so it goes after its hour, or a link kept open would keep every opening's rows.
+        yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs} AND (status = 'allowed'
+          OR NOT EXISTS (SELECT 1 FROM relay_ask_threads opened WHERE opened.thread = relay_asks.thread AND opened.opened_at <= relay_asks.created_at))`
         const opener = (yield* sql`SELECT opened_by, opened_at FROM relay_ask_threads WHERE thread = ${options.thread}`.pipe(Effect.flatMap(decodeOpenings)))[0]
         if (opener === undefined) return { _tag: 'Closed' } as const
         const known = yield* sql`SELECT id FROM relay_devices WHERE did = ${options.did} AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})`
