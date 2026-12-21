@@ -26,7 +26,11 @@ const rememberCredentials = (credentials: DeviceCredentials): void => globalThis
 /** The pairing link in this page's fragment, if it holds one. */
 const pairingLinkOf = (hash: string): Option.Option<PairingLink> => (hash.length > 1 ? PairingLinks.parse(hash) : Option.none())
 
-/** Leaves the pairing page for the app, which connects through the relay with the stored credentials. */
-const openApp = (): void => globalThis.location.assign(`${globalThis.location.pathname}?relay=1`)
+/**
+ * Leaves the pairing page for the app, which connects through the relay with the stored credentials. A phone paired from
+ * an invitation (D122) opens on the one thread it was invited to, as a browser guest opens `/?thread=<id>`.
+ */
+const openApp = (thread?: string): void =>
+  globalThis.location.assign(`${globalThis.location.pathname}?relay=1${thread === undefined ? '' : `&thread=${encodeURIComponent(thread)}`}`)
 
 export const Pairing = { linkOf: pairingLinkOf, transport: storedTransport, remember: rememberCredentials, openApp }

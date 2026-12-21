@@ -1,0 +1,243 @@
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import {
+  invitesApprove,
+  invitesCreate,
+  invitesDeny,
+  invitesList,
+  invitesPending,
+  invitesRemoveGuest,
+  invitesRevoke,
+  makeInvitesPlugin,
+} from '@notrecode/invites'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import type { AnyOperation, Audience } from '@notrecode/kernel/operation'
+import { makeMembersPlugin } from '@notrecode/members'
+import { makeParticipantsPlugin } from '@notrecode/participants'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { connect } from '@notrecode/transport/client'
+import { webAuthPlugin } from '@notrecode/web-auth'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Scope, Stream } from 'effect'
+import { Socket } from 'effect/socket'
+import { relayCryptoLayer } from '../src/channel.ts'
+import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
+import { devicesList, devicesPair, relayServe } from '../src/contracts.ts'
+import { PairingLinks } from '../src/link.ts'
+import { serveRelay } from '../src/node.ts'
+import { relayPlugin } from '../src/plugin.ts'
+
+/**
+ * D107/D122: a phone paired through the relay from a named person's invitation is that invitation's guest, not one of the
+ * owner's devices. It waits in Share with the relay's match code like a browser waiting on the link, runs as
+ * `guest:<invite>:1` under the `@guest` ceiling once the sharer lets it in, reaches only the invited thread (the members
+ * rule confines a guest), and loses the installation the moment the invitation is revoked or its guest removed. The
+ * plugins are the real ones an installation composes: threads, participants, members, web-auth, invites and the relay.
+ */
+
+const root: Invocation = { participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'relay-guest' }
+
+/** The runtime's expansion: each group stands for the loaded operations declaring that audience. */
+const audiences = new Map<string, Audience>([
+  ['@default', 'default'],
+  ['@admin', 'admin'],
+  ['@ui', 'ui'],
+  ['@guest', 'guest'],
+])
+const expandExposure = (options: { readonly expose: ReadonlyArray<string>; readonly operations: ReadonlyArray<AnyOperation> }) => [
+  ...new Set(
+    options.expose.flatMap(entry => {
+      const audience = audiences.get(entry)
+      if (audience === undefined) return [entry]
+      return options.operations.filter(operation => operation.exposure?.includes(audience) === true).map(operation => operation.id)
+    }),
+  ),
+]
+
+const database = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+
+    return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'relay-guest.db') })
+  }).pipe(Effect.provide(NodeServices.layer)),
+)
+
+const environment = Layer.mergeAll(database, Socket.layerWebSocketConstructorGlobal, relayCryptoLayer)
+
+const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scope>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.scoped, Effect.provide(environment))
+
+const asRoot = withInvocation(root)
+
+/** A relay on loopback, an installation behind it holding the relay connection, and two threads `root` owns. */
+const installation = Effect.gen(function* () {
+  const relay = yield* serveRelay({})
+  const kernel = yield* makeKernelWithBus([
+    threadsPlugin,
+    makeParticipantsPlugin(),
+    makeMembersPlugin({ owners: ['root'] }),
+    webAuthPlugin(),
+    makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50 }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, revocationCheckSeconds: 1 }),
+  ])
+  const connected = yield* Deferred.make<void>()
+  yield* kernel.stream(relayServe, {}).pipe(
+    Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
+    asRoot,
+    Effect.forkScoped,
+  )
+  yield* Deferred.await(connected)
+  const invited = yield* kernel.invoke(threadsCreate, { title: 'Fix login' }).pipe(asRoot)
+  const other = yield* kernel.invoke(threadsCreate, { title: 'Payroll' }).pipe(asRoot)
+  const { invite } = yield* kernel
+    .invoke(invitesCreate, { thread: invited.id, role: 'member', target: 'person', name: 'Bea', origin: 'https://mates.tail1234.ts.net:7340' })
+    .pipe(asRoot)
+
+  /** The phone pairs from the link `devices.pair --invite <id> --confirm` printed. */
+  const pairGuest = Effect.gen(function* () {
+    const pairing = yield* kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot)
+    const link = PairingLinks.parse(pairing.link)
+    if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
+    const credentials = yield* pairDevice({ link: link.value, name: 'Bea phone' })
+    return { pairing, link: link.value, credentials }
+  })
+  return { kernel, invited, other, invite, pairGuest }
+})
+
+const clientOf = (credentials: DeviceCredentials) =>
+  connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
+
+describe('a relay device paired from an invitation (D122)', () => {
+  it.live(
+    'is refused without --confirm, and only a live invitation for one person can bind a device',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, invite } = yield* installation
+          const unconfirmed = yield* Effect.flip(kernel.invoke(devicesPair, { invite: invite.id }).pipe(asRoot))
+          assert.include(unconfirmed.message, '--confirm')
+
+          const { invite: anyone } = yield* kernel
+            .invoke(invitesCreate, { thread: invited.id, role: 'viewer', target: 'anyone', origin: 'https://mates.tail1234.ts.net:7340' })
+            .pipe(asRoot)
+          const forAnyone = yield* Effect.flip(kernel.invoke(devicesPair, { invite: anyone.id, confirm: true }).pipe(asRoot))
+          assert.include(forAnyone.message, 'one person')
+
+          yield* kernel.invoke(invitesRevoke, { id: invite.id, confirm: true }).pipe(asRoot)
+          const revoked = yield* Effect.flip(kernel.invoke(devicesPair, { invite: invite.id, confirm: true }).pipe(asRoot))
+          assert.include(revoked.message, 'no longer')
+
+          const missing = yield* Effect.flip(kernel.invoke(devicesPair, { invite: 'nope', confirm: true }).pipe(asRoot))
+          assert.include(missing.message, 'nope')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'waits in Share with the relay code, then runs as the guest on the invited thread only, and invites.revoke cuts it off',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, other, invite, pairGuest } = yield* installation
+          const { pairing, link, credentials } = yield* pairGuest
+          const guest = `guest:${invite.id}:1`
+          assert.strictEqual(pairing.guest, guest)
+          assert.strictEqual(pairing.thread, invited.id)
+          assert.deepStrictEqual(pairing.expose, ['@guest'])
+          assert.isTrue(pairing.confirm)
+          assert.strictEqual(link.thread, invited.id, 'the link tells the pair page which thread to open')
+
+          // The sharer's waiting row: the relay's own match code, with the phone's name.
+          const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
+          assert.lengthOf(waiting, 1)
+          assert.strictEqual(waiting[0]?.matchCode, credentials.sas)
+          assert.strictEqual(waiting[0]?.invite, invite.id)
+          assert.strictEqual(waiting[0]?.name, 'Bea')
+          assert.include(waiting[0]?.device ?? '', 'Bea phone')
+          assert.include(waiting[0]?.device ?? '', 'relay')
+          assert.strictEqual((yield* Effect.flip(clientOf(credentials)))._tag, 'Unauthenticated', 'nothing runs before the sharer decides')
+
+          // Share's Approve sends the row's id; the code itself works too, as typed on the CLI.
+          const decided = yield* kernel.invoke(invitesApprove, { code: waiting[0]?.id ?? '' }).pipe(asRoot)
+          assert.strictEqual(decided.decision, 'approve')
+          assert.strictEqual(decided.matchCode, credentials.sas)
+          assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending, 0)
+
+          const client = yield* clientOf(credentials)
+          assert.strictEqual(client.participant.id, guest, 'the device speaks for the invitation, not for the owner')
+          assert.strictEqual((yield* client.invoke(threadsGet, { thread: invited.id })).id, invited.id)
+          const elsewhere = yield* Effect.flip(client.invoke(threadsGet, { thread: other.id }))
+          assert.notStrictEqual(elsewhere, undefined, 'another thread stays out of reach')
+          const create = yield* Effect.flip(client.invoke(threadsCreate, { title: 'mine' }))
+          assert.include(JSON.stringify(create), 'not exposed', 'the @guest ceiling never holds threads.create')
+
+          const joined = (yield* kernel.invoke(invitesList, { thread: invited.id }).pipe(asRoot)).invites.find(each => each.id === invite.id)
+          assert.strictEqual(joined?.status, 'joined')
+          assert.strictEqual(joined?.joined[0]?.participant, guest)
+          assert.include(joined?.joined[0]?.device ?? '', 'relay')
+
+          yield* kernel.invoke(invitesRevoke, { id: invite.id, confirm: true }).pipe(asRoot)
+          const device = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)
+          assert.isNotNull(device?.revokedAt ?? null, 'revoking the invitation revokes its relay device')
+          assert.strictEqual((yield* Effect.flip(clientOf(credentials)))._tag, 'Unauthenticated')
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'invites.removeGuest revokes the device bound to that guest, and Deny refuses a waiting one',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel, invited, invite, pairGuest } = yield* installation
+          const first = yield* pairGuest
+          yield* kernel.invoke(invitesApprove, { code: first.credentials.sas.toLowerCase() }).pipe(asRoot)
+          yield* clientOf(first.credentials)
+          yield* kernel.invoke(invitesRemoveGuest, { id: invite.id, guest: `guest:${invite.id}:1`, confirm: true }).pipe(asRoot)
+          const removed = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(
+            each => each.id === first.credentials.deviceId,
+          )
+          assert.isNotNull(removed?.revokedAt ?? null)
+          assert.strictEqual((yield* Effect.flip(clientOf(first.credentials)))._tag, 'Unauthenticated')
+
+          // The invitation itself stays: the sharer can let the same person in again from a fresh pairing.
+          const second = yield* pairGuest
+          const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
+          assert.strictEqual(waiting[0]?.matchCode, second.credentials.sas)
+          yield* kernel.invoke(invitesDeny, { code: waiting[0]?.id ?? '' }).pipe(asRoot)
+          const denied = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(
+            each => each.id === second.credentials.deviceId,
+          )
+          assert.isNotNull(denied?.revokedAt ?? null, 'a denied phone is revoked, never left waiting')
+          assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending, 0)
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a relay device paired without an invite stays the owner-side device it always was',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const { kernel } = yield* installation
+          const pairing = yield* kernel.invoke(devicesPair, {}).pipe(asRoot)
+          assert.strictEqual(pairing.guest ?? null, null)
+          const link = PairingLinks.parse(pairing.link)
+          if (Option.isNone(link)) throw new Error('unparseable link')
+          assert.strictEqual(link.value.thread, undefined)
+          const credentials = yield* pairDevice({ link: link.value, name: 'own phone' })
+          const client = yield* clientOf(credentials)
+          assert.isTrue(client.participant.id.startsWith('did:key:'))
+          const device = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === credentials.deviceId)
+          assert.strictEqual(device?.guest ?? null, null)
+        }),
+      ),
+    20_000,
+  )
+})

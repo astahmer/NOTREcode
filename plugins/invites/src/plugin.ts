@@ -30,6 +30,7 @@ import {
   invitesLink,
   invitesList,
   invitesPending,
+  invitesRelayGuest,
   invitesRemoveGuest,
   invitesReset,
   invitesRevoke,
@@ -158,6 +159,35 @@ const GuestRequests = Schema.Struct({
   ),
 })
 const decodeGuestRequests = Schema.decodeUnknownOption(GuestRequests)
+/**
+ * What `devices.invited` answers about the relay devices paired from invitations (D122): the fields Share's waiting row
+ * and its `joined` list need, nothing of a device's key or token.
+ */
+const RelayDevices = Schema.Struct({
+  devices: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      guest: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      invite: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      confirmedAt: Schema.NullOr(Schema.Number),
+      sas: Schema.NullOr(Schema.String),
+      createdAt: Schema.Number,
+      revokedAt: Schema.NullOr(Schema.Number),
+    }),
+  ),
+})
+const decodeRelayDevices = Schema.decodeUnknownOption(RelayDevices)
+type RelayDevice = (typeof RelayDevices.Type.devices)[number]
+/** A relay match code as typed (`ab12 cd34`): case, spaces and the dash do not matter, as on `devices.confirm`. */
+const relayCodeKey = (code: string) =>
+  code
+    .replace(/[^0-9A-Za-z]/g, '')
+    .toUpperCase()
+    .replace(/[IL]/g, '1')
+    .replace(/O/g, '0')
+/** How Share names a phone that joins through the relay, beside a browser's own summary. */
+const relayLabel = (device: RelayDevice) => `${device.name} · relay`
 type GuestRequest = (typeof GuestRequests.Type.requests)[number]
 const GuestCode = Schema.Struct({ code: Schema.String, expiresAt: Schema.Int })
 const decodeGuestCode = Schema.decodeUnknownOption(GuestCode)
@@ -368,6 +398,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: invitesAdmit.id,
       reason: 'invite plumbing: web-auth admits the browser an owner approved to view or comment on one thread; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: invitesRelayGuest.id,
+      reason: 'invite plumbing: the relay asks which guest a phone paired from a named invitation speaks for; in-process only, never a tool',
     },
     {
       _tag: 'Internal',
@@ -623,6 +658,58 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return new Map(decoded.value.profiles.map(profile => [profile.participant, profile.name] as const))
         })
 
+      /**
+       * The relay devices paired from these invitations (D122); none while the relay is not loaded, so an installation
+       * without it lists and revokes exactly as before.
+       */
+      const relayDevices = (ids: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          if (ids.length === 0) return []
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('devices.invited', { invites: ids }).pipe(
+            Effect.map(Option.some),
+            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+          )
+          if (Option.isNone(output)) return []
+          const decoded = decodeRelayDevices(output.value)
+          if (Option.isNone(decoded)) return yield* storage('devices.invited returned an unexpected answer')
+
+          return decoded.value.devices
+        })
+
+      /** A relay device the sharer let in counts as its guest having joined, like a browser session on the link. */
+      const relaySessionOf = (device: RelayDevice): GuestSession | undefined =>
+        device.revokedAt !== null || device.confirmedAt === null || device.guest === undefined || device.guest === null
+          ? undefined
+          : { participant: { id: device.guest }, createdAt: device.confirmedAt, removedAt: null, device: relayLabel(device) }
+
+      /** A relay device still waiting for the sharer to compare its match code. */
+      const waitingOnRelay = (device: RelayDevice) => device.revokedAt === null && device.confirmedAt === null && device.sas !== null
+
+      /** Revokes every live relay device bound to this invitation (or only to one of its guests); how many it revoked. */
+      const revokeRelayDevices = (input: { readonly invite: string; readonly guest?: string }) =>
+        Effect.gen(function* () {
+          const devices = (yield* relayDevices([input.invite])).filter(
+            device => device.revokedAt === null && (input.guest === undefined || device.guest === input.guest),
+          )
+          const kernel = yield* Kernel
+          yield* Effect.forEach(
+            devices,
+            device =>
+              kernel
+                .invokeEncoded('devices.revoke', { id: device.id, confirm: true })
+                .pipe(
+                  Effect.catch(error =>
+                    Effect.fail(
+                      storage(`the relay device ${device.name} (${device.id}) bound to invitation ${input.invite} was not revoked: ${messageOf(error)}`),
+                    ),
+                  ),
+                ),
+            { discard: true },
+          )
+          return devices.length
+        })
+
       const viewOf = (row: StoredInvite, sessions: ReadonlyArray<GuestSession>, names: ReadonlyMap<string, string>) =>
         Effect.gen(function* () {
           const at = yield* now
@@ -657,7 +744,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       /** One invitation with who joined it: the sessions web-auth minted for its prefix, named by their profiles. */
       const describe = (row: StoredInvite) =>
         Effect.gen(function* () {
-          const sessions = yield* guestSessions(row.id)
+          const browsers = yield* guestSessions(row.id)
+          const phones = (yield* relayDevices([row.id])).flatMap(device => relaySessionOf(device) ?? [])
+          const sessions = [...browsers, ...phones]
           const names = yield* namesOf(sessions.map(session => session.participant.id))
           return yield* viewOf(row, sessions, names)
         })
@@ -835,11 +924,14 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const thread = input.thread
           if (thread !== undefined) yield* requireManage(thread)
           const rows = thread === undefined ? yield* liveRows : yield* store.listByThread(thread)
+          // One read for every row's relay phones (D122), joined beside the browsers on each link.
+          const phones = yield* relayDevices(rows.filter(row => row.target === 'person').map(row => row.id))
           const invites = yield* Effect.forEach(
             rows,
             row =>
               Effect.gen(function* () {
-                const sessions = yield* guestSessions(row.id)
+                const browsers = yield* guestSessions(row.id)
+                const sessions = [...browsers, ...phones.filter(device => device.invite === row.id).flatMap(device => relaySessionOf(device) ?? [])]
                 const names = yield* namesOf(sessions.map(session => session.participant.id))
                 return yield* viewOf(row, sessions, names)
               }),
@@ -887,6 +979,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             .pipe(Effect.catch(error => Effect.fail(unshareFailure(error, row))))
           // 2. Then the browser sessions and the unused links.
           yield* kernel.invokeEncoded('web.guestRevoke', { prefix }).pipe(Effect.catch(error => Effect.fail(guestRevokeFailure(error, row))))
+          // 2b. And the phones paired through the relay from it (D122): their sessions close on the revocation.
+          yield* revokeRelayDevices({ invite: row.id })
           // 3. Only then the row and the event.
           const at = yield* now
           yield* store.revoke({ id: row.id, at })
@@ -916,6 +1010,16 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             `List who joined with \`notre invites list ${row.thread}\` and remove one of the guests it names.`,
           )
           if (!input.guest.startsWith(`${prefixOf(row.id)}:`)) return yield* noGuest
+          // D122: a phone paired through the relay as this guest leaves with it, whatever the invitation's target. A named
+          // person's invitation stays live, so the sharer can let the same person in again from a fresh pairing.
+          const phones = yield* revokeRelayDevices({ invite: row.id, guest: input.guest })
+          if (phones > 0) {
+            yield* store.event(
+              { invite: row.id, thread: row.thread, kind: 'removed', participant: invocation.participant.id, reason: input.guest, at: yield* now },
+              settings.auditEvents,
+            )
+            if (row.target === 'person') return yield* describe(row)
+          }
           // A named person's invitation is that one guest: removing it alone would leave a live invitation nobody holds (D29).
           if (row.target === 'person')
             return yield* invalid(
@@ -1033,8 +1137,24 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             const row = byPrefix.get(request.prefix)
             return row === undefined ? [] : [joinRequestOf(request, row)]
           })
+          // D122: a phone paired through the relay from one of these invitations waits here too, with the relay's match code.
+          const byId = new Map(rows.map(row => [row.id, row] as const))
+          const phones = (yield* relayDevices([...byId.keys()])).filter(waitingOnRelay).flatMap(device => {
+            const row = device.invite === undefined || device.invite === null ? undefined : byId.get(device.invite)
+            if (row === undefined || device.sas === null) return []
+            const request: JoinRequest = {
+              id: device.id,
+              invite: row.id,
+              name: row.name,
+              matchCode: device.sas,
+              device: relayLabel(device),
+              createdAt: device.createdAt,
+              expiresAt: row.expires_at,
+            }
+            return [request]
+          })
 
-          return { thread: input.thread, pending: waiting }
+          return { thread: input.thread, pending: [...waiting, ...phones] }
         })
 
       /** In-process, as the kind's registered producer: the center accepts `invites.join-request` from nobody else. */
@@ -1059,6 +1179,61 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
       /**
+       * D122: the same decision for a phone paired through the relay, matched by its row id (Share's button) or its match
+       * code as typed. Approving confirms the device with the code it showed; denying revokes it, never leaving it waiting.
+       * `undefined` when no waiting phone matches, so the browsers on the links are tried next.
+       */
+      const decideRelay = (input: { readonly decision: 'approve' | 'deny'; readonly code: string; readonly rows: ReadonlyArray<StoredInvite> }) =>
+        Effect.gen(function* () {
+          const byId = new Map(input.rows.filter(row => row.target === 'person').map(row => [row.id, row] as const))
+          const typed = relayCodeKey(input.code)
+          const device = (yield* relayDevices([...byId.keys()]))
+            .filter(waitingOnRelay)
+            .find(each => each.id === input.code || (typed.length === 8 && each.sas !== null && relayCodeKey(each.sas) === typed))
+          const row = device?.invite === undefined || device.invite === null ? undefined : byId.get(device.invite)
+          if (device === undefined || row === undefined || device.sas === null) return undefined
+          yield* requireManage(row.thread).pipe(Effect.catch(() => notWaiting(input.code)))
+          const kernel = yield* Kernel
+          yield* (
+            input.decision === 'approve'
+              ? kernel.invokeEncoded('devices.confirm', { id: device.id, code: device.sas })
+              : kernel.invokeEncoded('devices.revoke', { id: device.id, confirm: true })
+          ).pipe(
+            Effect.catch(error =>
+              Effect.fail(storage(`the relay device ${device.name} was not ${input.decision === 'approve' ? 'let in' : 'turned away'}: ${messageOf(error)}`)),
+            ),
+          )
+
+          return { invite: row.id, thread: row.thread, matchCode: device.sas, decision: input.decision }
+        })
+
+      /** D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks. */
+      const relayGuest = (input: typeof invitesRelayGuest.input.Type) =>
+        Effect.gen(function* () {
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          if (row.target !== 'person')
+            return yield* invalid(
+              `${row.id} is a link for anyone, and a paired phone joins as one person`,
+              'Invite one person (`notre invites create <thread> --target person --name Bea`), then pair with that invitation.',
+            )
+          if (!live(row, yield* now))
+            return yield* failure(
+              'expired',
+              `invitation ${row.id} is no longer live (revoked or expired)`,
+              'Create a new invitation for this person, then pair with it.',
+            )
+          const browsers = (yield* guestSessions(row.id)).filter(session => session.removedAt === undefined || session.removedAt === null)
+          if (browsers.length > 0)
+            return yield* invalid(
+              `${row.name ?? 'the person'} already joined invitation ${row.id} from a browser`,
+              'They are in already; to move them to a phone, revoke this invitation and invite them again.',
+            )
+          return { guest: guestOf(row.id), thread: row.thread }
+        })
+
+      /**
        * Approve or deny the browser waiting with these two words (or the notification's id). The same not-found answer for
        * an unknown, expired or decided code and for a thread the caller cannot manage, so a code is never probed.
        */
@@ -1067,6 +1242,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const at = yield* now
           const code = input.code.trim()
           const rows = yield* store.livePeople(at)
+          const phone = yield* decideRelay({ decision, code, rows })
+          if (phone !== undefined) return phone
           const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
           const requests = yield* guestRequests([...byPrefix.keys()])
           const match = requests.find(request => request.id === code.toUpperCase() || request.matchCode === code.toLowerCase())
@@ -1205,6 +1382,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesCode).impl({ name: 'invites', strength: 'default', run: code }),
         contribute(invitesJoinRequested).impl({ name: 'invites', strength: 'default', run: joinRequested }),
         contribute(invitesAdmit).impl({ name: 'invites', strength: 'default', run: admit }),
+        contribute(invitesRelayGuest).impl({ name: 'invites', strength: 'default', run: relayGuest }),
         whenLoaded(contribute(threadsShare).admit({ name: 'guest-role-caps', guard: guardShare })),
         whenLoaded(exposures),
       ]

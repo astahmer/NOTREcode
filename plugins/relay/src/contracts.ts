@@ -55,6 +55,14 @@ export const Device = Schema.Struct({
   createdAt: Timestamp,
   lastSeenAt: Schema.NullOr(Timestamp),
   revokedAt: Schema.NullOr(Timestamp),
+  /**
+   * The invitation guest this device speaks for (`guest:<invite>:1`, D122), when it paired from a named person's
+   * invitation (`devices.pair { invite }`): its calls run as that guest under the `@guest` ceiling, on the invited thread
+   * only, and revoking the invitation revokes it. `null`/absent for the owner's own devices, which stay what they were.
+   */
+  guest: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The invitation id behind `guest`; `null`/absent for a device paired without one. */
+  invite: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type Device = typeof Device.Type
 
@@ -78,6 +86,10 @@ export const Pairing = Schema.Struct({
    * (`devices.pair { confirm: true }`) before the device reaches anything.
    */
   confirm: Schema.Boolean,
+  /** The invitation guest the paired device will speak for (`devices.pair { invite }`); absent for an owner-side pairing. */
+  guest: Schema.optionalKey(Schema.String),
+  /** The one thread that guest was invited to, which the pair page opens; absent for an owner-side pairing. */
+  thread: Schema.optionalKey(Schema.String),
 })
 export type Pairing = typeof Pairing.Type
 
@@ -86,7 +98,7 @@ export const devicesPair = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed.',
+    'Create a one-time pairing link and QR code a phone opens to become a device of this installation through the relay. Runs only when the user asked. The link holds a single-use secret valid for `ttlSeconds` (default 600); the device gets `expose` (default ["@default"]; "@admin" only when listed here) and lasts `deviceTtlSeconds` (default: forever). `approve: true` grants the device the approval capability: without it a device can start runs but a person on this installation must answer the approvals they park. `confirm: true` holds the device until the owner compares the 8-character match code both screens show and runs `devices.confirm`. Needs relay.url and relay.appUrl. With `peer: true` the link is for another installation (`relay.pair` there): it reaches this installation\'s federation app over the relay and gets no operations through the transport unless `expose` lists some; relay.appUrl is not needed. With `invite` (a named person\'s invitation, D122) the phone joins as that invitation\'s guest: it reaches only the invited thread under the `@guest` ceiling, `confirm: true` is required, the sharer approves its match code in Share (`invites.approve`), and revoking the invitation revokes the device.',
   input: Schema.Struct({
     expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1))),
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 86_400 }))),
@@ -101,6 +113,15 @@ export const devicesPair = defineOperation({
     /** Hold the device until the owner confirms the match code both screens show. */
     confirm: Schema.optionalKey(Schema.Boolean),
     peer: Schema.optionalKey(Schema.Boolean),
+    /**
+     * A named person's invitation (`notre invites list`): the device becomes that invitation's guest instead of one of
+     * the owner's devices. Needs `confirm: true`; the match code then waits in Share like a browser on the link.
+     */
+    invite: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description: "A named person's invitation id: the paired phone joins as its guest, on its thread only. Needs confirm.",
+      }),
+    ),
   }),
   output: Pairing,
   error: RelayFailure,
@@ -243,4 +264,28 @@ export const relayServe = defineOperation({
   error: RelayFailure,
 })
 
-export const operations = [devicesPair, devicesList, devicesConfirm, devicesRevoke, devicesTrust, devicesSelf, relayStatus, relayServe, relayPair] as const
+/**
+ * The relay devices bound to these invitations (D122), for the invites plugin: Share lists a waiting one beside the
+ * browsers on the link, and revoking the invitation revokes them. In-process only: no exposure, so no client reaches it.
+ */
+export const devicesInvited = defineOperation({
+  id: 'devices.invited',
+  kind: 'query',
+  description: 'Internal: the relay devices paired from these invitations, revoked ones included, newest first. Read-only.',
+  input: Schema.Struct({ invites: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ devices: Schema.Array(Device) }),
+  error: RelayFailure,
+})
+
+export const operations = [
+  devicesPair,
+  devicesList,
+  devicesConfirm,
+  devicesRevoke,
+  devicesTrust,
+  devicesSelf,
+  devicesInvited,
+  relayStatus,
+  relayServe,
+  relayPair,
+] as const
