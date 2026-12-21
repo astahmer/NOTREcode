@@ -75,12 +75,12 @@ const decodeAgentIdentity = Schema.decodeUnknownOption(AgentIdentityAnswer)
  * The identity this installation gives `agent:<handle>` (`agent:<handle>@<did>`), or none: an installation without the
  * participants plugin, or one that cannot answer, names its agents by handle alone, as before identities.
  */
-const identityOf = (handle: string) =>
-  Effect.gen(function* () {
-    if (!(yield* registered('participants.resolve'))) return undefined
-    const answer = yield* (yield* Kernel).invokeEncoded('participants.resolve', { ids: [`agent:${handle}`] }).pipe(Effect.option)
-    return Option.getOrUndefined(Option.flatMap(answer, decodeAgentIdentity))?.profiles[0]?.agent?.identity ?? undefined
-  })
+const identityOf = Effect.fn('mentions resolve identity')(function* (handle: string) {
+  if (!(yield* registered('participants.resolve'))) return undefined
+  const answer = yield* (yield* Kernel).invokeEncoded('participants.resolve', { ids: [`agent:${handle}`] }).pipe(Effect.option)
+
+  return Option.getOrUndefined(Option.flatMap(answer, decodeAgentIdentity))?.profiles[0]?.agent?.identity ?? undefined
+})
 
 /**
  * An agent mention: who it is, and the operations that reach it. The target is a handle, or the agent's identity
@@ -105,6 +105,7 @@ const agentBlock = Effect.fn('agent block')(function* (target: string) {
   const model = agent.model === null ? '' : ` (model ${agent.model})`
   const named = identity === undefined ? '' : `, identity ${identity}`
   const live = (yield* registered('agents.send')) ? ` To reach whichever of its runs is live, call agents.send with to: "agent:${agent.id}".` : ''
+
   return `${token} "${agent.description}"${model}${named} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".${live}`
 })
 

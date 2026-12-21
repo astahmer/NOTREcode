@@ -124,7 +124,7 @@ export class QuestionNotices {
  * a route for was refused on it (owner 2026-12-16, Q-B). One row per thread: the payload names the thread and the lost
  * route, so the row opens that thread, where its model picker sets a new one.
  */
-export const routeLostKind = NotificationKinds.define({
+const routeLostKind = NotificationKinds.define({
   id: 'agent.routeLost',
   title: 'A thread lost its model',
   version: 1,
@@ -155,7 +155,7 @@ export interface LostRoute {
 }
 
 /** One thread is one row: a later refusal on the same thread updates it instead of stacking another. */
-export const routeLostDedupeKey = (threadId: string): string => `agent.routeLost:${threadId}`.slice(0, 400)
+const routeLostDedupeKey = (threadId: string): string => `agent.routeLost:${threadId}`.slice(0, 400)
 
 /** Publishes the lost route to the people of its thread; nothing happens without a center, and the refusal stands either way. */
 export const publishLostRoute = Effect.fn('lost route publish')(function* (lost: LostRoute): Effect.fn.Return<PublishReceipt, never, Kernel> {
