@@ -351,9 +351,17 @@ export const webPushPlugin = (options: WebPushOptions) =>
       /**
        * Whether one device may get this event: the router answers for that device (its own rules and quiet hours, VISION
        * §6.29), asked in-process like the center's own review. The account answer already let `push` through, so a device
-       * row can only narrow it. A router that is absent or cannot answer keeps the device, as the account allowed.
+       * row can only narrow it. A router that is absent or cannot answer keeps the device, as the account allowed. It is
+       * asked from the person's own installation (null for this one), never the caller's of the delivery: the router reads
+       * a Participant under the asker's installation, so `alice` from another installation is never decided with the rules
+       * of the `alice` who lives here (PR #82 review).
        */
-      const deviceAllows = (input: { readonly participant: string; readonly event: DeliveredEvent; readonly device: string }) =>
+      const deviceAllows = (input: {
+        readonly participant: string
+        readonly installation: string | null
+        readonly event: DeliveredEvent
+        readonly device: string
+      }) =>
         NotificationRoutes.route({
           audience: { _tag: 'Participant', participant: input.participant },
           kind: input.event.kind,
@@ -362,6 +370,11 @@ export const webPushPlugin = (options: WebPushOptions) =>
           channels: ['push'],
           device: input.device,
         }).pipe(
+          withInvocation({
+            participant: input.installation === null ? { id: 'push', kind: 'service' } : { id: 'push', kind: 'service', installation: input.installation },
+            scope: {},
+            correlationId: `push:${input.device}`,
+          }),
           Effect.provideService(CallerGrant, undefined),
           Effect.map(outcome =>
             outcome._tag !== 'Routed'
@@ -377,6 +390,8 @@ export const webPushPlugin = (options: WebPushOptions) =>
        */
       const pushToParticipant = (input: {
         readonly participant: string
+        /** The participant's installation, null for this one: with the id, whose device rules decide each push. */
+        readonly installation?: string | null | undefined
         readonly payload: PushPayload
         readonly urgency: 'high' | 'normal'
         readonly event?: DeliveredEvent | undefined
@@ -392,9 +407,13 @@ export const webPushPlugin = (options: WebPushOptions) =>
           const subscriptions =
             event === undefined
               ? stored
-              : yield* Effect.filter(stored, subscription => deviceAllows({ participant: input.participant, event, device: subscription.id }), {
-                  concurrency: 4,
-                })
+              : yield* Effect.filter(
+                  stored,
+                  subscription => deviceAllows({ participant: input.participant, installation: input.installation ?? null, event, device: subscription.id }),
+                  {
+                    concurrency: 4,
+                  },
+                )
           if (subscriptions.length === 0) return
           yield* Effect.forEach(
             subscriptions,
@@ -469,6 +488,7 @@ export const webPushPlugin = (options: WebPushOptions) =>
                   ? Effect.flatMap(ownerPhones(item.participant.id), alsoUnder =>
                       pushToParticipant({
                         participant: item.participant.id,
+                        installation: item.participant.installation,
                         payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
                         urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
                         event: event.input.event,

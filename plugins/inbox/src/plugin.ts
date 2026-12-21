@@ -228,6 +228,43 @@ const liveFor = Effect.fn('live for')(function* (sql: SqlClient.SqlClient) {
   return live
 })
 
+/**
+ * How much each of the inbox's own rows asks of quiet hours: the severity is what the router weighs against a person's
+ * quiet window (its default breakthrough is `blocking`). An approval is not `blocking` here on purpose: no DECIDED
+ * decision lets an approval interrupt quiet hours (PR #82 review), so it waits like a mention until the person's own
+ * window says it may break through, or the owner decides otherwise.
+ */
+const ownSeverity: Readonly<Record<AttentionKind, DeliveredEvent['severity']>> = {
+  needsApproval: 'info',
+  failed: 'failed',
+  mentioned: 'info',
+  replied: 'info',
+  finished: 'ready',
+  notification: 'info',
+}
+
+/**
+ * What the router is asked about one of the inbox's own rows, and what a per-device channel asks it again: the kind under
+ * the inbox's namespace (`inbox.mentioned`, the id `decidersOf` already uses for approvals) and the thing a person mutes
+ * (the run, else the thread, else the row). No label: an own row's push shows its title only, as it always did.
+ */
+const ownEvent = (item: AttentionItem): DeliveredEvent => ({
+  kind: `inbox.${item.kind}`,
+  severity: ownSeverity[item.kind],
+  subject:
+    item.runId !== null ? { kind: 'run', id: item.runId } : item.thread !== null ? { kind: 'thread', id: item.thread } : { kind: 'inbox.item', id: item.id },
+})
+
+/**
+ * The inbox asking in-process on a recipient's behalf, from that recipient's installation (null for this one): a
+ * Participant audience is read as the asker's installation, which is how a federated `alice@B` stays herself.
+ */
+const inboxAsking = (installation: string | null, correlationId: string): Invocation => ({
+  participant: installation === null ? { id: 'inbox', kind: 'service' } : { id: 'inbox', kind: 'service', installation },
+  scope: {},
+  correlationId,
+})
+
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,
   kind: participant.kind,
@@ -483,7 +520,9 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const item = input.from === undefined ? anchored : { ...anchored, from: input.from }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
-          yield* deliver(change.item, input.notify, route)
+          // A route the caller named (a settings surface's test notice) is that test's own; every other row is the
+          // inbox's own interruption, which the person's rules and quiet hours decide like any event's.
+          yield* input.route === undefined || input.route === null ? deliverOwn(change.item, input.notify, route) : deliver(change.item, input.notify, route)
 
           return item
         })
@@ -674,7 +713,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             const write: Effect.Effect<InboxChange | undefined, InboxStorageFailure> =
               prior === undefined ? store.insert({ item, dedupeKey: `run:${item.participant.id}:${run.runId}` }) : store.update(item)
             return Effect.flatMap(write, change =>
-              change === undefined ? Effect.void : Effect.andThen(publish(change), deliver(change.item, recipient.notify, route)),
+              change === undefined ? Effect.void : Effect.andThen(publish(change), deliverOwn(change.item, recipient.notify, route)),
             )
           })
         }).pipe(withWrites, logFailure('could not update a run’s attention row'))
@@ -1185,6 +1224,48 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
        */
       const offDesktop = (route: NotificationRoute): NotificationRoute =>
         route.channels.includes('desktop') ? { ...route, channels: route.channels.filter(channel => channel !== 'desktop') } : route
+
+      /**
+       * One row the inbox made itself (a mention, a reply, a run's ask, failure or finish), delivered through the same
+       * policy a published event is (PR #82 review): the router decides this person's channels with their rules and quiet
+       * hours, the category still caps them, and the push it lets through asks again per device. The desktop was not
+       * shown yet, so it stays in the route the policy allows. With no policy, a row that only lands, or a recipient the
+       * router cannot interrupt (an agent), the category routes alone as before; a policy that refused keeps the row and
+       * says why in health, then delivers by category, exactly as a refused event does.
+       */
+      const deliverOwn = (item: AttentionItem, notify: boolean, route: NotificationRoute) =>
+        Effect.gen(function* () {
+          const event = ownEvent(item)
+          const policy = options.deliveryPolicy
+          if (policy === undefined || !notify || item.participant.kind !== 'human') return yield* deliver(item, notify, route, event)
+          const request: RouteRequest = {
+            audience: { _tag: 'Participant', participant: item.participant.id },
+            kind: event.kind,
+            severity: event.severity,
+            subject: event.subject,
+          }
+          // Asked by the inbox in-process, never with the transport caller's grant, and from the recipient's own
+          // installation: a Participant audience is the person under the asker's installation, so `alice` from another
+          // installation is decided with her rules, never the local `alice`'s.
+          const answer = yield* Effect.result(
+            policy
+              .review(request)
+              .pipe(Effect.provideService(CallerGrant, undefined), withInvocation(inboxAsking(item.participant.installation, 'inbox:own-row'))),
+          )
+          if (Result.isFailure(answer)) {
+            yield* reportSuppressed(answer.failure)
+            return yield* deliver(item, notify, route, event)
+          }
+          if (Option.isNone(answer.success)) return yield* deliver(item, notify, route, event)
+          const reviewed = answer.success.value.find(recipient => {
+            const participant = participantRefOf(recipient.participant)
+            return participant !== undefined && recipientKey(participant) === recipientKey(item.participant)
+          })
+          const narrowed = reviewed === undefined ? undefined : narrowedRoute({ legacy: route, allowed: new Set(reviewed.channels) })
+          // Nothing allowed: the row is the whole record, as for an event the policy kept from this person.
+          if (narrowed === undefined) return
+          yield* deliver(item, true, narrowed, event)
+        })
 
       /**
        * One committed event, delivered through the policy: it answers once per event, and only the intersection of its
