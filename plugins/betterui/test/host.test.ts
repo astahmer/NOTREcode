@@ -76,7 +76,7 @@ const titles = (element: Element) => [...element.querySelectorAll('[data-betteru
 const deploy = 'root = Card("Deploy strategy", [Choice([Option("Canary"), Option("Rolling")])])'
 
 describe('the betterui saved cards panel', () => {
-  it.live('starts empty, refuses a paste that draws nothing, and imports a fenced program', () =>
+  it.live('starts empty, refuses a paste that draws nothing, and imports a program pasted in its comment', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([betteruiPlugin()])
       const element = yield* mount(kernel)
@@ -92,7 +92,7 @@ describe('the betterui saved cards panel', () => {
       assert.include(element.querySelector('[data-betterui-import] [role="alert"]')?.textContent, "That program doesn't look valid")
       assert.deepStrictEqual((yield* kernel.invoke(betteruiSavedList, {})).cards, [], 'nothing is saved')
 
-      type(field, `\`\`\`betterui\n${deploy}\n\`\`\``)
+      type(field, `<!--betterui\n${deploy}\n-->`)
       yield* settled(element, () => element.querySelector('[data-betterui-import-preview]') !== null)
       action(element, 'import-save').click()
       yield* settled(element, () => element.querySelector('[data-betterui-saved]') !== null)

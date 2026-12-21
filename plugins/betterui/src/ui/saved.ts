@@ -23,8 +23,8 @@ const { classes: chromeClasses, expandDialog } = CardChrome
  * The Saved cards panel: the cards a person pinned or imported, across threads (`betterui.saved.*`), newest first.
  * Search runs on the server (title and program, case-insensitive), so the rows are the ones `notre betterui saved list
  * --search` prints. A row opens read-only in a dialog (the card drawn locked, with the variables it was pinned with),
- * copies its program as a fence, or is deleted after the page asks. Import takes a pasted program (bare or in its
- * fence), refuses one that draws nothing, and saves it.
+ * copies its program as a `<!--betterui … -->` comment, or is deleted after the page asks. Import takes a pasted program
+ * (bare, in its comment, or in a ```` ```betterui ```` / ```` ```ui ```` fence), refuses one that draws nothing, and saves it.
  */
 
 export const SavedMessage = UiSchema.TaggedEnum({
@@ -84,8 +84,13 @@ const styles = {
   }),
 }
 
-/** The program inside a pasted fence (```` ```betterui ```` or ```` ```ui ````), or the paste itself. */
-const unfence = (paste: string): string => {
+/**
+ * The program inside a pasted `<!--betterui … -->` comment (what Copy program writes), or inside a fence (```` ```betterui ````
+ * or ```` ```ui ````, as older copies and upstream's Rune UI wrote it), or the paste itself.
+ */
+const unwrap = (paste: string): string => {
+  const commented = /^\s*<!--\s*betterui\b([\s\S]*?)-->\s*$/iu.exec(paste)
+  if (commented !== null) return (commented[1] ?? '').trim()
   const fenced = /^\s*(`{3,})[ \t]*(?:betterui|ui)?[ \t]*\n([\s\S]*?)\n\1\s*$/u.exec(paste)
   return (fenced?.[2] ?? paste).trim()
 }
@@ -229,7 +234,7 @@ const row = SavedDef.fragment((h, model: SavedModel, card: SavedCard) =>
 )
 
 const importForm = SavedDef.fragment((h, model: SavedModel) => {
-  const source = unfence(model.importText)
+  const source = unwrap(model.importText)
   const evaluation = source === '' ? null : evaluateProgram(CardState.program(source), { card: { vars: {}, initials: {} }, shared: { vars: {}, initials: {} } })
   const draws = evaluation !== null && CardState.draws(evaluation.root)
   return h.div
@@ -243,7 +248,7 @@ const importForm = SavedDef.fragment((h, model: SavedModel) => {
           .attr('data-betterui-import-text', '')
           .attr('aria-label', 'BetterUI program to import')
           .attr('rows', '8')
-          .attr('placeholder', '```betterui\nroot = Card("Title", [Text("…")])\n```')
+          .attr('placeholder', '<!--betterui\nroot = Card("Title", [Text("…")])\n-->')
           .class(styles.textarea)
           .value(model.importText)
           .on('input', ({ value }) => SavedMessage.TypedImport({ value })),
@@ -295,7 +300,7 @@ export const SavedNoDeps = SavedDef.make({
       const card = cardOf($.model, id)
       return card === undefined
         ? $.set($.model)
-        : $.set($.model).run(CopyProgram.make({ text: CardState.fence(card.source), what: `Copied “${card.title}” as a program` }))
+        : $.set($.model).run(CopyProgram.make({ text: CardState.comment(card.source), what: `Copied “${card.title}” as a program` }))
     },
     CopyText: ($, { text }) => $.set($.model).run(CopyProgram.make({ text, what: 'Copied' })),
     Copied: ($, { ok, what }) => $.set({ ...$.model, notice: ok ? what : '', error: ok ? '' : 'The clipboard is not available on this page.' }),
@@ -316,7 +321,7 @@ export const SavedNoDeps = SavedDef.make({
     ImportToggled: $ => $.set({ ...$.model, importing: !$.model.importing, importText: '', importError: '' }),
     TypedImport: ($, { value }) => $.set({ ...$.model, importText: value, importError: '' }),
     ImportAsked: $ => {
-      const source = unfence($.model.importText)
+      const source = unwrap($.model.importText)
       const root = evaluateProgram(CardState.program(source), { card: { vars: {}, initials: {} }, shared: { vars: {}, initials: {} } }).root
       if (source === '' || !CardState.draws(root)) return $.set({ ...$.model, importError: "That program doesn't look valid." })
       return $.set({ ...$.model, busy: true, importError: '' }).run(ImportCard.make({ source }))

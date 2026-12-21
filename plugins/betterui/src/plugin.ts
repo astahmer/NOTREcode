@@ -15,7 +15,7 @@ import { makeStore, migrations } from './store.ts'
 import { uiEntries } from './ui-metadata.ts'
 
 /**
- * BetterUI, ported from `rune-betterui` (MIT): agents draw interactive cards in ```betterui fences, the page renders
+ * BetterUI, ported from `rune-betterui` (MIT): agents draw interactive cards in hidden `<!--betterui` comments, the page renders
  * them (`./ui`), and this plugin keeps what outlives a page in its own SQLite tables (`store.ts`): each card's state
  * and answer per thread, the thread's shared `@` state and the cards a person pinned. Setup needs the `SqlClient` the
  * entry point provides; the instructions paragraph is on unless `instructions: false`.

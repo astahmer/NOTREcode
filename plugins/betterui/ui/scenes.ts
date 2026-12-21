@@ -1,15 +1,20 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**
- * One ```` ```betterui ```` fence as the timeline draws it (`plugins/betterui/src/ui/card.ts`): an empty fence, the card
- * waiting on its stored state, a program with lines left out, a dashboard (metrics, chart, table) on a desktop and on a
- * phone, a booking wizard, and a choice already answered once, locked until Change (also on a phone). The viewer hands each card scene its
- * fence from `fences` (`apps/web/sandbox/islands.ts`); every card scene but the loading one answers the card's two reads.
+ * One hidden `<!--betterui … -->` comment as the timeline draws it (`plugins/betterui/src/ui/card.ts`): a comment still
+ * streaming (the "Building view…" placeholder), an empty program, the card waiting on its stored state, a program with
+ * lines left out, a dashboard (metrics, chart, table) on a desktop and on a phone, a booking wizard, and a choice already
+ * answered once, locked until Change (also on a phone). The viewer hands each card scene the params `paramsOf` gives
+ * (`apps/web/sandbox/islands.ts`); every card scene but the loading and building ones answers the card's two reads.
  * The `betterui-saved` scenes draw the Saved cards panel (`src/ui/saved.ts`) instead, on a desktop and on a phone.
  */
 
-/** The fence body each scene's card is handed, as the Markdown renderer passes it (`markdown.code:betterui`). */
-export const fences = {
+/**
+ * The comment body each scene's card is handed, as the Markdown renderer passes it (`markdown.comment:betterui`): a
+ * comment still streaming is handed no text yet.
+ */
+export const programs = {
+  'betterui-building': '',
   'betterui-empty': '',
   'betterui-loading': dashboard(),
   'betterui-error': [
@@ -36,8 +41,15 @@ export const fences = {
   'betterui-phone-answered': deployChoice(),
 } satisfies Readonly<Record<string, string>>
 
-/** The fence `scene`'s card is handed; an id with none (the Saved cards scenes) gets an empty fence. */
-export const fenceOf = (scene: string): string => new Map<string, string>(Object.entries(fences)).get(scene) ?? ''
+/** The scenes whose comment has not closed yet: the renderer hands their card `open: 'true'`. */
+const streaming = new Set(['betterui-building'])
+
+/** The params `scene`'s card is handed besides its thread; an id with no program (the Saved cards scenes) gets an empty one. */
+export const paramsOf = (scene: string) => ({
+  name: 'betterui',
+  text: new Map<string, string>(Object.entries(programs)).get(scene) ?? '',
+  open: String(streaming.has(scene)),
+})
 
 function deployChoice(): string {
   return [
@@ -101,7 +113,14 @@ const savedReads = [{ operation: 'betterui.saved.list', reply: { ok: true as con
 export default defineScenes({
   plugin: 'betterui',
   scenes: [
-    { id: 'betterui-empty', label: 'An empty betterui fence shows its (empty) code', state: 'empty', viewport: 'desktop', fixtures: reads() },
+    {
+      id: 'betterui-building',
+      label: 'The comment still streams: a "Building view…" placeholder where the card will draw',
+      state: 'loading',
+      viewport: 'desktop',
+      fixtures: [],
+    },
+    { id: 'betterui-empty', label: 'An empty betterui comment shows its (empty) program', state: 'empty', viewport: 'desktop', fixtures: reads() },
     {
       id: 'betterui-loading',
       label: 'The card draws its starting values, locked, while its stored state is read',

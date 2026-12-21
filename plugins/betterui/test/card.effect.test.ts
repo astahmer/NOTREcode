@@ -9,10 +9,13 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
+import { parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { betteruiSavedList, betteruiStateGet } from '../src/contracts.ts'
+import { evaluateProgram } from '../src/lang/evaluate.ts'
+import { parseProgram } from '../src/lang/parse.ts'
 import { betteruiPlugin } from '../src/plugin.ts'
 import card from '../src/ui/card.ts'
 import { CardState } from '../src/ui/card-chrome.ts'
@@ -102,7 +105,7 @@ const mount = (kernel: KernelShape, params: { readonly threadId: string; readonl
       Effect.sync(() => document.body.appendChild(document.createElement('div'))),
       created => Effect.sync(() => created.remove()),
     )
-    const island = card.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ ...params, language: 'betterui' }))]))
+    const island = card.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of({ ...params, name: 'betterui', open: 'false' }))]))
     yield* BrowserHost.mountEffect(island, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, clientOf(kernel)))
     // Loaded: the stored state was read, so presses are live.
     yield* settled(element, () => element.querySelector('[data-betterui-card-island]')?.getAttribute('aria-busy') === 'false')
@@ -193,7 +196,7 @@ describe('the betterui card island', () => {
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 
-  it.live('Copy program writes the program as a betterui fence; Pin saves it from its thread', () =>
+  it.live('Copy program writes the program as a betterui comment; Pin saves it from its thread', () =>
     Effect.gen(function* () {
       const written: Array<string> = []
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => (written.push(text), Promise.resolve()) } })
@@ -202,7 +205,7 @@ describe('the betterui card island', () => {
 
       buttonNamed(element, 'Copy program').click()
       yield* settled(element, () => element.querySelector('[role="status"]')?.textContent === 'Program copied')
-      assert.deepStrictEqual(written, [`\`\`\`betterui\n${choice}\n\`\`\``])
+      assert.deepStrictEqual(written, [`<!--betterui\n${choice}\n-->`])
 
       buttonNamed(element, 'Pin').click()
       yield* settled(element, () => element.querySelector('[data-betterui-action="pin"]')?.getAttribute('aria-pressed') === 'true')
@@ -213,6 +216,20 @@ describe('the betterui card island', () => {
       )
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
+
+  it('copies a program holding --> so its comment still closes at the end and draws the same text', () => {
+    const source = 'root = Card("Flow", [Text("build --> test")])'
+    const copied = CardState.comment(source)
+    assert.strictEqual(copied, '<!--betterui\nroot = Card("Flow", [Text("build --\\> test")])\n-->')
+    const [block, ...rest] = parseBlocks(`Here.\n\n${copied}`).slice(1)
+    assert.deepStrictEqual(rest, [])
+    assert.deepInclude(block, { _tag: 'Comment', name: 'betterui', text: 'root = Card("Flow", [Text("build --\\> test")])' })
+    const drawn = evaluateProgram(parseProgram(block?._tag === 'Comment' ? block.text : ''), {
+      card: { vars: {}, initials: {} },
+      shared: { vars: {}, initials: {} },
+    })
+    assert.include(JSON.stringify(drawn.root), 'build --> test')
+  })
 
   it('never writes a password field’s variable', () => {
     const root = {

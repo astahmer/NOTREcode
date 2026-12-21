@@ -23,11 +23,12 @@ import { CardChrome, CardState } from './card-chrome.ts'
 import { renderValue } from './render.ts'
 
 const { isAction, isBinding, isComponent } = Coerce
-const { actionsRow, answeredStrip, classes: chromeClasses, codeFallback, diagnosticsDisclosure, errorLine, expandDialog } = CardChrome
+const { actionsRow, answeredStrip, building, classes: chromeClasses, codeFallback, diagnosticsDisclosure, errorLine, expandDialog } = CardChrome
 
 /**
- * A ```` ```betterui ```` fence drawn as its card (`markdown.code:betterui`), the island upstream's `init.js` was for
- * Rune. The Markdown renderer passes `{ threadId, language, text }`; the card is stored under its `cardKey` in that
+ * A hidden `<!--betterui … -->` comment drawn as its card (`markdown.comment:betterui`), the island upstream's `init.js`
+ * was for Rune. The Markdown renderer passes `{ threadId, name, text, open }`: while `open` (the comment still streams)
+ * the card is a "Building view…" placeholder and reads nothing; once `-->` arrives the card is stored under its `cardKey` in that
  * thread (`id:<Card id>` or `hash:<16 hex sha-256 of the program>`), so the same program in the same thread is the same
  * card across reloads and pages.
  *
@@ -45,7 +46,7 @@ const { actionsRow, answeredStrip, classes: chromeClasses, codeFallback, diagnos
 const Stored = Schema.NullOr(CardStateSchema)
 
 export const CardMessage = UiSchema.TaggedEnum({
-  Configured: { source: Schema.String, threadId: Schema.String, cardKey: Schema.String },
+  Configured: { source: Schema.String, threadId: Schema.String, cardKey: Schema.String, building: Schema.Boolean },
   Loaded: { state: CardStateSchema, savedId: Schema.NullOr(Schema.String) },
   LoadFailed: { message: Schema.String },
   SetUi: { key: Schema.String, value: Schema.Json },
@@ -78,6 +79,8 @@ const CardModel = Schema.Struct({
   /** The state the card draws: the last one stored, with this page's unsaved changes on top. `null` until read. */
   state: Stored,
   loading: Schema.Boolean,
+  /** The comment is still streaming: the card draws its placeholder until the program arrives whole. */
+  building: Schema.Boolean,
   /** A write is in flight; `dirty` means the page changed again since it left, so another write follows. */
   saving: Schema.Boolean,
   dirty: Schema.Boolean,
@@ -116,8 +119,10 @@ class Configure extends Command.Service<Configure>()('betterui/CardConfigure', {
 
       return () => {
         const source = params['text'] ?? ''
+        const threadId = params['threadId'] ?? ''
+        if (params['open'] === 'true') return Effect.succeed(CardMessage.Configured({ source, threadId, cardKey: '', building: true }))
 
-        return Effect.map(CardState.key(source), cardKey => CardMessage.Configured({ source, threadId: params['threadId'] ?? '', cardKey }))
+        return Effect.map(CardState.key(source), cardKey => CardMessage.Configured({ source, threadId, cardKey, building: false }))
       }
     }),
   )
@@ -373,6 +378,7 @@ export const BetterUiCard = CardDef.make({
       cardKey: '',
       state: null,
       loading: true,
+      building: false,
       saving: false,
       dirty: false,
       replying: false,
@@ -384,10 +390,12 @@ export const BetterUiCard = CardDef.make({
       error: '',
     }).run(Configure.make()),
   update: {
-    Configured: ($, { source, threadId, cardKey }) =>
-      threadId === ''
-        ? $.set({ ...$.model, source, threadId, cardKey, loading: false, state: fresh(threadId, cardKey) })
-        : $.set({ ...$.model, source, threadId, cardKey }).run(LoadState.make({ threadId, cardKey, source })),
+    Configured: ($, { source, threadId, cardKey, building }) =>
+      building
+        ? $.set({ ...$.model, source, threadId, cardKey, building, loading: false })
+        : threadId === ''
+          ? $.set({ ...$.model, source, threadId, cardKey, loading: false, state: fresh(threadId, cardKey) })
+          : $.set({ ...$.model, source, threadId, cardKey }).run(LoadState.make({ threadId, cardKey, source })),
     Loaded: ($, { state, savedId }) => $.set({ ...$.model, state, savedId, loading: false, error: '' }),
     LoadFailed: ($, { message }) =>
       // The card still draws from its program; it only cannot remember what was typed or answered.
@@ -441,12 +449,13 @@ export const BetterUiCard = CardDef.make({
     Unpinned: $ => $.set({ ...$.model, pinning: false, savedId: null, status: 'Unpinned' }),
     PinFailed: ($, { message }) => $.set({ ...$.model, pinning: false, error: message }),
     CopyRequested: ($, { text }) => $.set($.model).run(CopyText.make({ text, what: 'Copied' })),
-    CopyProgram: $ => $.set($.model).run(CopyText.make({ text: CardState.fence($.model.source), what: 'Program copied' })),
+    CopyProgram: $ => $.set($.model).run(CopyText.make({ text: CardState.comment($.model.source), what: 'Program copied' })),
     Copied: ($, { ok, what }) =>
       what === '' ? $.set($.model) : $.set({ ...$.model, status: ok ? what : '', error: ok ? $.model.error : 'The clipboard is not available on this page.' }),
     Opened: $ => $.set($.model),
   },
   view: (h, model) => {
+    if (model.building) return h.section.class(chromeClasses.island).attr('data-betterui-card-island', '').children(building(h))
     const evaluation = evaluationOf(model)
     const stored = model.state ?? fresh(model.threadId, model.cardKey)
     const draws = CardState.draws(evaluation.root)

@@ -179,9 +179,10 @@ describe('the betterui skill', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const skill = yield* fs.readFileString(decodeURIComponent(new URL('../skill/betterui/SKILL.md', import.meta.url).pathname))
-      const fences = [...skill.matchAll(/^```betterui\n([\s\S]*?)^```$/gmu)].map(match => match[1] ?? '')
-      assert.isAbove(fences.length, 10)
-      for (const source of fences) {
+      const programs = [...skill.matchAll(/^<!--betterui\n([\s\S]*?)^-->$/gmu)].map(match => match[1] ?? '')
+      assert.isAbove(programs.length, 10)
+      assert.notMatch(skill, /^```betterui$/mu, 'the skill teaches the comment, never a fence')
+      for (const source of programs) {
         const result = ProgramCheck.check(source)
         assert.deepStrictEqual({ ok: result.ok, unknown: result.unknown, diagnostics: result.diagnostics }, { ok: true, unknown: [], diagnostics: [] }, source)
       }

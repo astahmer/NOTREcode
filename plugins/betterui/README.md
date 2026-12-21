@@ -1,30 +1,36 @@
 # betterui
 
-An agent answers with an interactive card instead of a wall of text. A closed ` ```betterui ` fence in an answer holds a
-tiny declarative program; the page draws it as a card (layout, text, metrics, charts, tables, forms, choices, wizards,
-kanban…) whose presses set local state or reply in the thread as the person.
+An agent answers with an interactive card instead of a wall of text. A hidden `<!--betterui … -->` comment in an answer
+holds a tiny declarative program; the page hides the comment and draws the program as a card where it stands (layout,
+text, metrics, charts, tables, forms, choices, wizards, kanban…) whose presses set local state or reply in the thread as
+the person.
 
 A port of [rune-betterui](https://github.com/anak1n-twelf/rune-betterui) v0.7.3 (MIT, © 2026 Anak1n, TWELF Tech and Design;
 licence in `NOTICE-betterui-upstream.LICENSE`). The language, the catalog and every component's behaviour are
 upstream's; the look is NOTREcode's: Effect UI, `@effect/ui-kit` controls and the tokens of `@notrecode/design`. One
 renderer, one look: upstream's 17 palettes and per-card themes are not ported.
 
-On by default. With the plugin off a betterui fence reads as code.
+On by default. With the plugin off the comment stays hidden, as any named comment nobody draws does.
 
-## The fence
+## The comment
 
-````text
-```betterui
+```text
+<!--betterui
 root = Card("Weekly revenue", "Dec 14 – Dec 20", "chart", [stats, trend])
 stats = Metrics([Metric("Revenue", money(48210, "$"), "+12.4%", [31, 34, 38, 44, 48]), Metric("Orders", 1284, "+5.1%")])
 trend = AreaChart("By day", ["Mon", "Tue", "Wed"], [Series("This week", [52, 61, 58])])
+-->
 ```
-````
+
+The Markdown renderer hands the comment to the card through `markdown.comment:betterui` (upstream's transport, a
+block-level `<!--name … -->` comment any plugin can draw). The program ends at the first `-->`, so a program never holds one: in a
+string `--\>` reads as `-->`, and Copy program writes it that way.
 
 One statement per line, `name = expression`; `root` is the card. Names resolve lazily, so order does not matter. A
 line that does not parse, an unknown name or a cycle is left out and listed under the card (`2 lines left out`, each
-with its line number and why); the rest still draws. A program that draws nothing shows its code. A streaming fence stays
-code until its closing fence arrives.
+with its line number and why); the rest still draws. A program that draws nothing shows its code. While the comment still
+streams, a "Building view…" placeholder (a light sweep, still under reduced motion) holds the card's place; the program
+draws once `-->` arrives.
 
 Agents learn the language from the `betterui` skill (`skill/betterui/SKILL.md`, read on demand) and one short paragraph
 in every thread's instructions. `betterui.check` validates a program before it is sent: the components it draws, names
@@ -63,16 +69,16 @@ scroll inside their own box at phone width.
 ## Saved cards
 
 Under every card: **Expand** (the same live card in a wide dialog), **Pin / Unpin** (`betterui.saved.save` /
-`betterui.saved.remove`: title, program, public `$` variables, thread) and **Copy program** (the program as a betterui
-fence). The **Saved cards** panel (`betterui-saved`) lists pinned and imported cards across threads, searches them on
-the server, opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in a
-` ```betterui ` or ` ```ui ` fence); a paste that draws nothing is refused.
+`betterui.saved.remove`: title, program, public `$` variables, thread) and **Copy program** (the program in its
+`<!--betterui … -->` comment). The **Saved cards** panel (`betterui-saved`) lists pinned and imported cards across
+threads, searches them on the server, opens one read-only, copies its program, deletes after asking, and imports a pasted program (bare, in its
+comment, or in a ` ```betterui ` or ` ```ui ` fence); a paste that draws nothing is refused.
 
 ## Options
 
 `plugins.builtin.betterui.config`:
 
-- `instructions` (default `true`): the paragraph in every thread's instructions. Off, the fences still draw.
+- `instructions` (default `true`): the paragraph in every thread's instructions. Off, the cards still draw.
 - `maxSaved` (default `500`): saved cards kept; pinning past it is refused with a hint to delete some.
 
 ## Operations
@@ -83,8 +89,6 @@ the server, opens one read-only, copies its program, deletes after asking, and i
 ## Not ported
 
 - Palettes, per-card themes and the style stores: the design tokens replace them.
-- Upstream's hidden `<!--betterui … -->` comment transport: the fence is the transport (import still takes a ` ```ui `
-  fence).
 - Retiring a thread's unanswered cards when the person types a free-text message (Rune's `Composer.Submitted`).
 - Upstream's Spanish locale: the chrome is in English, the card's own text is whatever the program says.
 

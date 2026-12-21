@@ -1,14 +1,14 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * A closed ```` ```betterui ```` fence drawn as its card (`markdown.code:betterui`): the Markdown renderer hands the
- * island `{ threadId, language, text }`. With the plugin off the fence reads as code. A streaming fence stays code until
- * its closing fence arrives, so a half-written program never draws.
+ * A hidden `<!--betterui … -->` comment drawn as its card (`markdown.comment:betterui`): the Markdown renderer hands the
+ * island `{ threadId, name, text, open }`. While the comment streams (`open`) the card is a "Building view…" placeholder,
+ * so a half-written program never draws. With the plugin off the comment stays hidden.
  */
 export const cardBlock = {
   _tag: 'SlotItem',
   plugin: 'betterui',
-  slot: 'markdown.code:betterui',
+  slot: 'markdown.comment:betterui',
   id: 'betterui.card',
   title: 'BetterUI card',
   source: { _tag: 'Island', module: '@notrecode/betterui/ui/card' },

@@ -819,7 +819,7 @@ const drawn = {
             onEvent: () => {},
           })
         }
-        // The fence each scene's card holds (`plugins/betterui/ui/scenes.ts`), as the Markdown renderer hands it.
+        // The comment each scene's card holds (`plugins/betterui/ui/scenes.ts`), as the Markdown renderer hands it.
         const [module, declared] = yield* Effect.all([
           loading(() => import('@notrecode/betterui/ui/card')),
           loading(() => import('@notrecode/betterui/scenes')),
@@ -829,10 +829,7 @@ const drawn = {
           events: module.default.events,
           props: {},
           element,
-          layer: Layer.merge(
-            kernelLayer(client),
-            Layer.succeed(IslandParams, { threadId: sceneThread, language: 'betterui', text: declared.fenceOf(scene) }),
-          ),
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, ...declared.paramsOf(scene) })),
           onEvent: () => {},
         })
       }),

@@ -1,40 +1,40 @@
 ---
 name: betterui
-description: 'Load this BEFORE writing a reply in NOTREcode that shows several pieces the person will scan or act on: data or metrics, prices, a comparison or ranking, a change over time, parts of a total, research findings with links, generated files, the progress or status of real work, steps or a plan, or options to choose from. Keep the prose short and add one interactive card in a ```betterui fence: metrics, charts, tables, timelines, steps, progress, sources, choice cards, forms or wizards. Skip it for chit-chat, code, explanations, definitions, tutorials, a yes/no, a single number or date, or anything that fits in two sentences.'
+description: 'Load this BEFORE writing a reply in NOTREcode that shows several pieces the person will scan or act on: data or metrics, prices, a comparison or ranking, a change over time, parts of a total, research findings with links, generated files, the progress or status of real work, steps or a plan, or options to choose from. Keep the prose short and add one interactive card in a hidden <!--betterui ... --> comment: metrics, charts, tables, timelines, steps, progress, sources, choice cards, forms or wizards. Skip it for chit-chat, code, explanations, definitions, tutorials, a yes/no, a single number or date, or anything that fits in two sentences.'
 ---
 
 # Interactive cards (BetterUI)
 
-In NOTREcode, a BetterUI program in a fenced code block tagged `betterui` renders as an interactive card in place of the code. Write prose as usual and put the program in the fence, at the end of the reply:
+In NOTREcode, a BetterUI program renders as an interactive card. Write prose as usual and put the program in a hidden HTML comment that starts with `<!--betterui` on its own line and ends with `-->` on its own line, at the end of the reply. The page doesn't show the comment; the card draws where it stands, and while the reply is still streaming a "Building view…" placeholder holds its place. Don't put the program in a code fence: a fence stays code.
 
-````text
-```betterui
+```text
+<!--betterui
 root = Card("Weekly revenue", [stats])
 stats = Metrics([Metric("Revenue", money(48210, "$"), "+12.4%")])
+-->
 ```
-````
 
-The fence holds a tiny program: one statement per line, `name = expression`, with `root` as the card. Only the language tag `betterui` draws a card; any other fence stays code.
+The comment holds a tiny program: one statement per line, `name = expression`, with `root` as the card. Never write `-->` inside the program, since it would end the comment early: inside a string write `--\>` (it still reads `-->`).
 
-**Check before you send.** Call the `betterui.check` tool with the program (the fence body, without the backticks). It answers `ok`, the catalog components the program draws, names outside the catalog (`unknown`), and every line left out with the reason (`diagnostics`). Fix every diagnostic and unknown name before answering: the page drops broken parts silently.
+**Check before you send.** Call the `betterui.check` tool with the program (the comment body, without the `<!--betterui` and `-->` lines). It answers `ok`, the catalog components the program draws, names outside the catalog (`unknown`), and every line left out with the reason (`diagnostics`). Fix every diagnostic and unknown name before answering: the page drops broken parts silently.
 
-```betterui
+<!--betterui
 root = Card("Weekly revenue", "Dec 1 – Dec 7", "chart", [stats, trend, next])
 stats = Metrics([Metric("Revenue", money(48210), "+12.4%", [31, 34, 38, 44, 48]), Metric("Orders", 1284, "+5.1%")])
 trend = AreaChart("By day", ["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("This week", [52, 61, 58, 74, 81]), Series("Last week", [48, 53, 56, 61, 72])])
 next = Suggestions(["Why did Friday spike?", "Compare with November"])
-```
+-->
 
 ## Visual first, never a newspaper
 
-**No card for simple answers — text only.** Add a card only when the answer needs 3 or more facts, numbers, options or steps shown together, or the user must choose or fill in something. For a definition, an explanation, a yes/no, a date, one number or a calculation, reply with prose only — even a one-sentence answer such as "**Son 12 € al mes.**". If the answer is simple, skip the ` ```betterui ` fence entirely.
+**No card for simple answers — text only.** Add a card only when the answer needs 3 or more facts, numbers, options or steps shown together, or the user must choose or fill in something. For a definition, an explanation, a yes/no, a date, one number or a calculation, reply with prose only — even a one-sentence answer such as "**Son 12 € al mes.**". If the answer is simple, skip the `<!--betterui … -->` comment entirely.
 
 **The card is flat and integrated by default.** By default `Card` draws no box: no background, border, radius or padding of its own — the title and content flow directly in the thread, separated by whitespace (and a thin divider between blocks). Pass `{card: true}` in the options map of `Card` — the same final map as `id`, e.g. `Card("Book a table", [form], {card: true})` — only when the content should read as a separate object apart from the conversation, e.g. a booking/collection form the user must fill in. Otherwise leave it out.
 
 The goal: the user understands the answer in a few seconds. Text is short; the visual carries the content.
 
 - **Prose:** 1–3 sentences, usually 1–2. Lead with the takeaway in **bold**. With a `Choice`, `Form` or `Wizard` card the prose is one line of context plus the question or instruction, and you do not pick an option for the user. No long lists, no repeated headings, no Markdown tables next to the card. If something needs more, it goes in the card (or a collapsed `Accordion`), not in prose.
-- **One card per reply, built from 2–5 components.** A card is exactly one ` ```betterui ` fence with one `Card(...)` root; never emit two fences in one reply. Choose the components by what is being shown, not from a fixed template:
+- **One card per reply, built from 2–5 components.** A card is exactly one `<!--betterui … -->` comment with one `Card(...)` root; never emit two comments in one reply. Choose the components by what is being shown, not from a fixed template:
 
 | What the answer is about                                          | Visual                                                                                                                                              |
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,7 +58,7 @@ The goal: the user understands the answer in a few seconds. Text is short; the v
     A `Notice` + `Sources` pairing is right only for a genuine research verdict backed by links — not as the house style for every answer.
 - **Tables: at most 4 columns, and short cells (≤ 25 characters each).** Cells are labels, short names and numbers — not sentences. If there is more data than that, show fewer columns, or switch to `KeyValue` (one fact per row) or `BarList`; never emit a wide table with long cell text.
 - Mix components only when each one helps (e.g. `Notice` + `BarList`). Keep the card short: 2–5 blocks and at most 8 rows, points or bars; for more, aggregate or show the top 5 plus "Other".
-- Gather the data first (run tools before you render). Exactly **one** ` ```betterui ` fence per reply, at the end of the reply.
+- Gather the data first (run tools before you render). Exactly **one** `<!--betterui … -->` comment per reply, at the end of the reply.
 - Use the user's own question to pick the visual: "¿cuál es mejor?" → a `Table` or `BarList` of the options with the best one highlighted (`{highlight: …}`), and the pick in bold in prose; "¿cuánto?" → `Metrics`; "¿cómo va?" → `Progress`/`Timeline`; "¿qué tiempo hace?" → `Weather`; "¿qué encontraste?" → `Notice` with the conclusion + `Sources`.
 - When the card asks the user to choose (`Choice`) or fill in (`Form`/`Wizard`), write the short context sentence and the card in one reply and end that reply; their answer arrives as their next message.
 
@@ -154,7 +154,7 @@ Never emit these from a program; the page draws them under every card:
 
 - **Expand** — opens the same card, with its state, in a larger dialog.
 - **Pin / Unpin** — saves or removes the card in the Saved cards panel (title, program, public `$vars`, thread; password state is never saved). Pinning the same program from the same thread again does not duplicate it.
-- **Copy program** — copies the whole program as a ` ```betterui ` fence, ready to paste into another thread.
+- **Copy program** — copies the whole program in its hidden comment (`<!--betterui … -->`), ready to paste into another thread.
 - **Change** — on a card answered in `once` mode, unlocks it so the person can answer again.
 
 The **Saved cards** panel lists pinned cards across threads with search; each can be opened read-only, copied as a program or deleted, and a pasted program can be imported (an invalid one is refused and saves nothing). The `betterui.saved.list`, `betterui.saved.save` and `betterui.saved.remove` tools reach the same store.
@@ -163,61 +163,61 @@ The **Saved cards** panel lists pinned cards across threads with search; each ca
 
 Decision:
 
-```betterui
+<!--betterui
 root = Card("Pick a deployment strategy", "~2k rps, 3 replicas", [opts])
 opts = Choice([Option("Canary", "5% first, watch errors 15 min", "flask"), Option("Blue-green", "Instant rollback, 2× capacity", "refresh"), Option("Rolling", "One pod at a time", "cube")])
-```
+-->
 
 Form whose answer comes back as text:
 
-```betterui
+<!--betterui
 root = Card("Book a table", [form], {card: true})
 $guests = 2
 $time = "20:00"
 form = Form([Stepper("Guests", $guests, 1, 12), Segmented("Time", ["19:00", "20:00", "21:30"], $time), Actions([Submit("Request", reply("Book for " + $guests + " at " + $time))])])
-```
+-->
 
 Status:
 
-```betterui
+<!--betterui
 root = Card("Release 2.4", "Tuesday's train", "rocket", [facts, steps])
 facts = KeyValue([["Status", "In review", "warning"], ["Owner", "Ana Ruiz"]])
 steps = Steps(["Freeze", "QA", "Staging", "Production"], 2)
-```
+-->
 
 Research verdict (the prose is only: "**Yes, the M4 Air is enough for your use.** It beats the M3 in single-core and battery; the Pro only wins in long renders."):
 
-```betterui
+<!--betterui
 root = Card("MacBook Air M4 vs Pro M4", "For coding + light video", [verdict, facts, bench, src])
 verdict = Notice("Pick the Air", "Same chip for your workloads; €700 cheaper", "success")
 facts = KeyValue([["Battery", "18 h vs 22 h"], ["Fan", "None vs active"], ["Price difference", "€700", "warning"]])
 bench = BarList("Multi-core score (example)", [["Pro M4", 15200], ["Air M4", 14600], ["Air M3", 12100]])
 src = Sources([["Benchmarks", "https://example.com/bench"], ["Battery test", "https://example.com/battery"]])
-```
+-->
 
 Comparison (prose: "**The 2nd option is the cheapest per month.**"):
 
-```betterui
+<!--betterui
 root = Card("Mobile plans", "Monthly, with VAT (example)", [t])
 t = Table(["Plan", "Data", "Price"], [["Basic", "10 GB", "€9"], ["Plus", "50 GB", Badge("€15", "success")], ["Max", "Unlimited", "€25"]])
-```
+-->
 
 Form with a slider:
 
-```betterui
+<!--betterui
 root = Card("Monthly budget", [form], {card: true})
 $percent = 30
 form = Form([Slider("Savings", $percent, 0, 100, 5), Actions([Submit("Save", reply("Save " + $percent + "% of income"))])])
-```
+-->
 
 Generated media / audio (keep the file paths in short prose only if the person needs to open them; do not repeat long descriptions or specs in both prose and card):
 
-```betterui
+<!--betterui
 root = Card("Fish Audio S3 Pro · 2 samples", "128 kbps · 44.1 kHz (example)", "audio", [stats, files, next])
 stats = Metrics([Metric("Cost", "$0", null, "free tier"), Metric("Samples", 2, null, "40.7 s total")])
 files = List([Item("Verity · hard text", "Date, time, order ID, decimal price, email and phone", "29.9 s", "audio", copy("samples/verity-hardtext.mp3")), Item("Felix · directions", "[surprised], [laughing], whisper and emphasis tags", "10.8 s", "audio", copy("samples/felix-directions.mp3"))])
 next = Suggestions(["Try paid s3-pro", "Try drama-3"])
-```
+-->
 
 Keep cards focused: one `Card` root, 2–5 blocks inside, and one clear next step.
 
@@ -241,53 +241,53 @@ Decision — the click sends only the title:
 User: I need to deploy the API without downtime. What should I do?
 Assistant: Three real options; pick one:
 
-```betterui
+<!--betterui
 root = Card("Deployment strategy", "Choose one option", "rocket", [pick])
 pick = Choice([Option("Canary", "5% first, watch errors for 15 min", "flask"), Option("Blue-green", "Instant rollback, 2x capacity", "refresh"), Option("Rolling", "One pod at a time", "cube")])
-```
+-->
 
 User (from card): Canary
 Assistant: Perfect, Canary. I will prepare the 5% and watch errors; I have not deployed anything yet.
 
-```betterui
+<!--betterui
 root = Card("Canary at 5%", "Next step", "flask", [s])
 s = Suggestions(["Run the 5% canary", "Show me the rollback plan"])
-```
+-->
 
 Form — the model builds the message in `reply`:
 User: Book a table for Friday, there are 4 of us, around 20:00.
 Assistant: Adjust people and time, then press Request booking:
 
-```betterui
+<!--betterui
 root = Card("Friday booking", [form], {card: true})
 $people = 4
 $time = "20:00"
 form = Form([Stepper("People", $people, 1, 12), Segmented("Time", ["19:30", "20:00", "20:30"], $time), Actions([Submit("Request booking", reply("Booking request for Friday: " + $people + " people at " + $time))])])
-```
+-->
 
 User (from card): Booking request for Friday: 4 people at 20:00
 Assistant: Request received; this is not a confirmed booking yet.
 
-```betterui
+<!--betterui
 root = Card("Booking requested", "Pending confirmation", "checklist", [facts])
 facts = KeyValue([["People", "4"], ["Friday time", "20:00"], ["Status", "Pending", "warning"]])
-```
+-->
 
 Data, then a drill-down — a new card, not the previous one repeated:
 User: How did this week's sales go?
 Assistant: A solid week, with a Friday peak:
 
-```betterui
+<!--betterui
 root = Card("This week's sales", "Monday to Sunday", "chart", [m, g, s])
 m = Metrics([Metric("Sales", money(48210), "+12%"), Metric("Orders", 1284, "+5%")])
 g = BarChart("By day", [["Mon", 52], ["Tue", 61], ["Fri", 81], ["Sun", 74]])
 s = Suggestions(["Which category led on Friday?"])
-```
+-->
 
 User (from card): Which category led on Friday?
 Assistant: Audio led; here is the detail:
 
-```betterui
+<!--betterui
 root = Card("Friday by category", [b])
 b = BarList("Category", [["Audio", 18200], ["Home", 12400], ["Sports", 9100]])
-```
+-->

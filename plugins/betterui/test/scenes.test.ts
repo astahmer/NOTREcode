@@ -11,10 +11,10 @@ import { evaluateProgram } from '../src/lang/evaluate.ts'
 import { parseProgram } from '../src/lang/parse.ts'
 import card from '../src/ui/card.ts'
 import saved from '../src/ui/saved.ts'
-import scenes, { fenceOf, fences } from '../ui/scenes.ts'
+import scenes, { paramsOf, programs } from '../ui/scenes.ts'
 
 /**
- * The card's scenes (`plugins/betterui/ui/scenes.ts`): every scene's fence is a real program, and the real card island
+ * The card's scenes (`plugins/betterui/ui/scenes.ts`): every scene's comment holds a real program, and the real card island
  * mounted on each scene's fake kernel draws what the scene's label promises, with no call the scene leaves unanswered.
  */
 
@@ -24,19 +24,22 @@ const sceneOf = (id: string) => {
   return found
 }
 
-/** Mounts the card as the viewer does: the scene's fence, thread `t1`, the scene's fake kernel as the page's connection. */
-const mountScene = (id: string, island: 'card' | 'saved' = 'card') =>
+/** Mounts the card as the viewer does: the scene's comment, thread `t1`, the scene's fake kernel as the page's connection. */
+const mountScene = (id: string, island: 'card' | 'saved' = 'card', asked: Array<string> = []) =>
   Effect.gen(function* () {
     const kernel = yield* SceneKernel.make({
       scene: id,
       fixtures: sceneOf(id).fixtures,
-      park: operation => sceneOf(id).state === 'loading' && !sceneOf(id).fixtures.some(fixture => fixture.operation === operation),
+      park: operation => {
+        asked.push(operation)
+        return sceneOf(id).state === 'loading' && !sceneOf(id).fixtures.some(fixture => fixture.operation === operation)
+      },
     })
     const element = yield* Effect.acquireRelease(
       Effect.sync(() => document.body.appendChild(document.createElement('div'))),
       created => Effect.sync(() => created.remove()),
     )
-    const params = IslandParams.of({ threadId: 't1', language: 'betterui', text: fenceOf(id) })
+    const params = IslandParams.of({ threadId: 't1', ...paramsOf(id) })
     const client = KernelClient.of(kernel.client)
     // Each island is mounted on its own: a union of the two components would not type as one mountable component.
     if (island === 'card')
@@ -75,6 +78,7 @@ const loaded = (id: string) =>
 describe('the betterui scenes', () => {
   it('declares the entry states, the wizard and answered checkpoints, and a phone viewport', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/betterui/ui/scenes.ts', scenes }]), [
+      'betterui-building',
       'betterui-empty',
       'betterui-error',
       'betterui-loading',
@@ -87,11 +91,11 @@ describe('the betterui scenes', () => {
       'betterui-saved-phone',
     ])
     const cardScenes = scenes.scenes.map(scene => scene.id).filter(id => !id.startsWith('betterui-saved'))
-    assert.deepStrictEqual(Object.keys(fences).sort(), cardScenes.sort())
+    assert.deepStrictEqual(Object.keys(programs).sort(), cardScenes.sort())
   })
 
   it('hands every scene but the empty and error ones a program with no line left out', () => {
-    for (const [id, source] of Object.entries(fences)) {
+    for (const [id, source] of Object.entries(programs)) {
       const evaluation = evaluateProgram(parseProgram(source), { card: { vars: {}, initials: {} }, shared: { vars: {}, initials: {} } })
       if (id === 'betterui-error') assert.isAbove(evaluation.diagnostics.length, 0, id)
       else assert.deepStrictEqual(evaluation.diagnostics, [], id)
@@ -108,7 +112,20 @@ describe('the betterui scenes', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.live('empty: an empty fence shows its code instead of a blank space', () =>
+  it.live('building: a comment still streaming draws the placeholder and reads nothing', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      const { element } = yield* mountScene('betterui-building', 'card', asked)
+      yield* settled(element, () => element.querySelector('[data-betterui-building]') !== null)
+      assert.include(element.textContent, 'Building view…')
+      assert.strictEqual(element.querySelector('[data-betterui-building]')?.getAttribute('role'), 'status')
+      assert.isNotNull(element.querySelector('[data-betterui-building] [data-shimmer]'))
+      assert.isNull(element.querySelector('[data-betterui-actions]'))
+      assert.deepStrictEqual(asked, [])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('empty: an empty comment shows its program instead of a blank space', () =>
     Effect.gen(function* () {
       const element = yield* loaded('betterui-empty')
       assert.isNotNull(element.querySelector('[data-betterui-fallback]'))

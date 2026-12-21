@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { sha256Hex } from '@notrecode/transport/sha256'
 import { Effect, Record } from 'effect'
 import { Coerce } from '../lang/coerce.ts'
@@ -55,6 +56,18 @@ const chromeClasses = {
     borderRadius: 'sm',
   }),
   note: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted' }),
+  // The card's frame while its program streams: the place it will take, one quiet line inside.
+  building: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: '56px',
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    fontSize: 'sm',
+  }),
   // The expand dialog: the page's dialog frame at a card's reading width, a bottom sheet on a phone.
   layer: css.class({
     position: 'fixed',
@@ -170,6 +183,17 @@ const codeFallback = <M>(h: Html.H<M>, source: string): Content<M> =>
       h.pre.class(chromeClasses.code).children(h.code.children(source)),
     )
 
+/**
+ * Where the card will draw while its `<!--betterui` comment still streams (upstream's "Building view…"): the words
+ * sweep light (`textShimmer`), a static tint under reduced motion.
+ */
+const building = <M>(h: Html.H<M>): Content<M> =>
+  h.div
+    .class(chromeClasses.building)
+    .attr('data-betterui-building', '')
+    .attr('role', 'status')
+    .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Building view…'))
+
 /** An error a press or a read ended with, in the page's inline error style. */
 const errorLine = <M>(h: Html.H<M>, message: string): Content<M> | null =>
   message === '' ? null : h.p.class(inlineError).attr('role', 'alert').attr('data-betterui-error', '').children(message)
@@ -218,13 +242,14 @@ export class CardChrome {
   static readonly answeredStrip = answeredStrip
   static readonly diagnosticsDisclosure = diagnosticsDisclosure
   static readonly codeFallback = codeFallback
+  static readonly building = building
   static readonly errorLine = errorLine
   static readonly expandDialog = expandDialog
 }
 
 /**
  * The card island's decisions that need no I/O, apart so the island stays a state machine and the tests can read them:
- * which key a card is stored under, which variables are secret, the fence Copy program writes, the label an answer is
+ * which key a card is stored under, which variables are secret, the comment Copy program writes, the label an answer is
  * shown with.
  */
 
@@ -285,13 +310,14 @@ export class CardState {
   static readonly withoutSecrets = <V>(vars: { readonly [name: string]: V }, secrets: ReadonlyArray<string>): { readonly [name: string]: V } =>
     secrets.length === 0 ? vars : Record.filter(vars, (_, name) => !secrets.includes(name))
 
-  /** What Copy program writes: the program in its fence, ready to paste into another thread. */
-  static readonly fence = (source: string): string => {
-    const body = source.replace(/\n+$/u, '')
-    // A program containing a three-backtick run needs a longer fence so the copy stays one block.
-    const longest = Math.max(2, ...[...body.matchAll(/`+/gu)].map(run => run[0].length))
-    const ticks = '`'.repeat(longest + 1)
-    return `${ticks}betterui\n${body}\n${ticks}`
+  /**
+   * What Copy program writes: the program in the hidden comment an answer carries it in, ready to paste into another
+   * thread. A `-->` inside it would close the comment early, so each becomes `--\>`: inside a string the backslash
+   * keeps the `>` as it was, and in a `//` note it changes nothing.
+   */
+  static readonly comment = (source: string): string => {
+    const body = source.replace(/\n+$/u, '').replaceAll('-->', '--\\>')
+    return `<!--betterui\n${body}\n-->`
   }
 
   /** The label a locked card shows for an answer: the pressed label, else the sent text, cut to upstream's 140. */

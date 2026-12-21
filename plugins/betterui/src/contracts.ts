@@ -19,7 +19,7 @@ const ThreadId = Schema.NonEmptyString.annotate({ description: 'The thread the c
 const CardKey = Schema.NonEmptyString.check(Schema.isMaxLength(200)).annotate({
   description: 'The card within the thread: `id:<the Card id>` when the program names one, else `hash:<16 hex of its program>`.',
 })
-const Source = Schema.String.check(Schema.isMaxLength(64_000)).annotate({ description: 'The BetterUI program, without the fence.' })
+const Source = Schema.String.check(Schema.isMaxLength(64_000)).annotate({ description: 'The BetterUI program, without its `<!--betterui` and `-->` lines.' })
 
 export class BetterUiStorageFailure extends Schema.TaggedError<BetterUiStorageFailure>()('BetterUiStorageFailure', {
   message: Schema.String,
@@ -49,7 +49,7 @@ export const betteruiCheck = defineOperation({
   id: 'betterui.check',
   kind: 'query',
   description:
-    'Validate a BetterUI program (the body of a ```betterui fence) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog and every line left out with why. Read-only; spends nothing.',
+    'Validate a BetterUI program (the body of a `<!--betterui … -->` comment) before answering with it: parses and evaluates it, and lists the components it draws, names outside the catalog and every line left out with why. Read-only; spends nothing.',
   input: Schema.Struct({ source: Source }),
   output: CheckResult,
 })
@@ -111,7 +111,7 @@ export const betteruiStatePut = defineOperation({
 export const SavedCard = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
-  /** The program, so the card draws again anywhere; Copy program copies it as a ```betterui fence. */
+  /** The program, so the card draws again anywhere; Copy program copies it as a `<!--betterui … -->` comment. */
   source: Source,
   /** The card's public `$` variables when it was pinned (secret ones are never saved). */
   vars: Vars,
