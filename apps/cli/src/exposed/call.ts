@@ -407,12 +407,17 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
   const out = yield* Output
   /**
    * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width
-   * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at).
+   * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at). Piped, a table whose
+   * prose 80 columns would squeeze to a letter or two prints one block per row instead (`TableLayout.piped`).
    */
-  const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal> => {
-    const table = value.table
-    return table === undefined ? Effect.succeed(value.lines) : Effect.map(terminalWidth, width => TableLayout.lines({ table, after: value.after, width }))
-  }
+  const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal | Stdio.Stdio> =>
+    Effect.gen(function* () {
+      const table = value.table
+      if (table === undefined) return value.lines
+      const width = yield* terminalWidth
+      const terminal = yield* Effect.flatMap(Stdio.Stdio, stdio => stdio.stdoutIsTerminal)
+      return terminal ? TableLayout.lines({ table, after: value.after, width }) : TableLayout.piped({ table, after: value.after, width })
+    })
   yield* render(
     output,
     rendered !== undefined
