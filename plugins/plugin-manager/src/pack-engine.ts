@@ -19,6 +19,7 @@ import { Cause, Clock, Effect, FileSystem, Match, Option, Path, Record, Schema }
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ClaudeCode } from './claude-code.ts'
+import { PersonalConfig } from './personal-config.ts'
 import {
   AnyPack,
   ConfigScope,
@@ -696,6 +697,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           !sameJson(canonical(plugin.config), canonical(known === undefined ? null : (deps.effectiveConfig(view, known) ?? null)))
         const enableChanges = known === undefined || known.configured !== enabled
         const action = known === undefined ? 'add' : configChanges || enableChanges ? 'change' : 'unchanged'
+        // A plan line shows the pack's config as its caller may read it (`PersonalConfig.planned`); the comparison stays whole.
+        const shownConfig = plugin.config === undefined ? undefined : yield* PersonalConfig.shown(plugin.id, plugin.config)
         items.push({
           kind: 'plugin',
           id: plugin.id,
@@ -705,7 +708,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
               ? `plugin ${plugin.id}: install from ${plugin.lock === undefined ? plugin.source : Sources.describeSource(plugin.lock.source)}`
               : `plugin ${plugin.id} (${known.kind})`,
             enabled ? 'enabled' : 'disabled',
-            ...(plugin.config === undefined ? [] : [`config ${JSON.stringify(plugin.config).slice(0, 120)}`]),
+            ...(shownConfig === undefined ? [] : [`config ${JSON.stringify(shownConfig).slice(0, 120)}`]),
             ...(plugin.lock === undefined ? [] : [`locked ${plugin.lock.integrity.slice(0, 19)}`]),
             ...(known === undefined && (plugin.grant ?? plugin.lock?.grant) !== undefined
               ? [`grant ${Grants.merge(plugin.lock?.grant, plugin.grant).join(' ') || '(none)'}`]
