@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { bindWhenShared } from '../src/ui/composer-presence.ts'
 import type { SharedComposerClient } from '../src/ui/shared-composer.ts'
@@ -51,10 +51,10 @@ describe('bindWhenShared', () => {
           { participant: bobKey, kind: 'peer', name: 'Bob', stale: false },
         ],
       }
-      const opened = yield* Ref.make(0)
+      const opened = yield* Deferred.make<void>()
       const client: SharedComposerClient = {
         participant: { id: 'did:key:zBob', kind: 'human' },
-        invoke: () => Ref.update(opened, count => count + 1).pipe(Effect.andThen(Effect.never)),
+        invoke: () => Deferred.succeed(opened, undefined).pipe(Effect.andThen(Effect.never)),
         invokeById: () => Effect.die('the gate follows presence'),
         stream: operation => Stream.make(together).pipe(Stream.mapEffect(view => Schema.decodeUnknownEffect(operation.output)(view).pipe(Effect.orDie))),
       }
@@ -66,13 +66,9 @@ describe('bindWhenShared', () => {
           report: { text: () => undefined },
         }),
       )
-      // The binder loads with a dynamic import, a real promise the test clock does not move: wait for its first call.
-      yield* Ref.get(opened).pipe(
-        Effect.tap(() => Effect.promise(() => new Promise(resolve => setTimeout(resolve, 5)))),
-        Effect.repeat({ until: count => count > 0, times: 400 }),
-      )
 
-      assert.strictEqual(yield* Ref.get(opened), 1, 'two people watch, Bob among them: his field opens the shared draft')
+      // Two people watch, Bob among them: his field opens the shared draft (before the fix, it never did).
+      yield* Deferred.await(opened)
       yield* Fiber.interrupt(gate)
     }),
   )

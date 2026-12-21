@@ -17,9 +17,9 @@ import {
   PresenceInputInvalid,
   presenceLeave,
   presenceIdOf,
+  PresenceKey,
   presenceList,
   type PresenceView,
-  profileIdOf,
   presenceWatch,
   type Watcher,
   type WatcherKind,
@@ -500,9 +500,9 @@ const makePresence = (options: {
   const withNames = (watchers: ReadonlyArray<Watcher>, people: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const asked = [...new Set([...watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])), ...people])]
-      const resolved = yield* profilesOf([...new Set(asked.flatMap(id => profileIdOf(id) ?? []))])
+      const resolved = yield* profilesOf([...new Set(asked.flatMap(id => PresenceKey.profileIdOf(id) ?? []))])
       const names = new Map(
-        asked.flatMap(id => Option.toArray(Option.map(Option.fromNullishOr(resolved.get(profileIdOf(id) ?? '')), name => [id, name] as const))),
+        asked.flatMap(id => Option.toArray(Option.map(Option.fromNullishOr(resolved.get(PresenceKey.profileIdOf(id) ?? '')), name => [id, name] as const))),
       )
 
       return {

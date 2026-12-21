@@ -2,7 +2,7 @@ import { participantsAvatar, participantsResolve } from '@notrecode/participants
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Deferred, Effect, Record, Stream } from 'effect'
-import { profileIdOf } from '../contracts/heartbeat.ts'
+import { PresenceKey } from '../contracts/heartbeat.ts'
 import { Avatar, type Face } from './avatar.ts'
 
 /**
@@ -15,7 +15,7 @@ import { Avatar, type Face } from './avatar.ts'
  * The bytes become a `data:` URL, as the participants plugin's own profile settings draw them (`ui/profile.ts`).
  *
  * A face is keyed by presence's id for it, another installation's person `["<installation>","<id>"]` (D186), and is
- * resolved and followed by `profileIdOf`, their did: their colour and picture are the same person's on every surface.
+ * resolved and followed by `PresenceKey.profileIdOf`, their did: their colour and picture are the same person's on every surface.
  */
 
 type Client = KernelClient['Service']
@@ -32,8 +32,8 @@ export interface Pictured {
   readonly pictures: Record.ReadonlyRecord<string, string>
 }
 
-/** The id a face is resolved and followed by: `profileIdOf`, or its own key for a person who names nobody here (a colour only). */
-const askedAs = (participant: string) => profileIdOf(participant) ?? participant
+/** The id a face is resolved and followed by: `PresenceKey.profileIdOf`, or its own key for a person who names nobody here (a colour only). */
+const askedAs = (participant: string) => PresenceKey.profileIdOf(participant) ?? participant
 
 /** Separates the ids `people` names: a comma is part of another installation's person's key. */
 const separator = '\n'
