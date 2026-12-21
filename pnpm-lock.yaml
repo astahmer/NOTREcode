@@ -958,9 +958,6 @@ importers:
       '@notrecode/best-of':
         specifier: workspace:*
         version: link:../../plugins/best-of
-      '@notrecode/notreui':
-        specifier: workspace:*
-        version: link:../../plugins/notreui
       '@notrecode/branch-map':
         specifier: workspace:*
         version: link:../../plugins/branch-map
@@ -1084,6 +1081,9 @@ importers:
       '@notrecode/notification-routing':
         specifier: workspace:*
         version: link:../../plugins/notification-routing
+      '@notrecode/notreui':
+        specifier: workspace:*
+        version: link:../../plugins/notreui
       '@notrecode/paired-servers':
         specifier: workspace:*
         version: link:../../plugins/paired-servers
@@ -3510,81 +3510,6 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
-
-  plugins/notreui:
-    dependencies:
-      '@effect/ui':
-        specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
-      '@effect/ui-kit':
-        specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7))(effect@4.1.7)
-      '@notrecode/design':
-        specifier: workspace:*
-        version: link:../../packages/design
-      '@notrecode/instructions':
-        specifier: workspace:*
-        version: link:../instructions
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../packages/runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../threads
-      '@notrecode/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
-      '@notrecode/web-plugin':
-        specifier: workspace:*
-        version: link:../../packages/web-plugin
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-
-  plugins/notreui/test:
-    devDependencies:
-      '@effect/ui':
-        specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.1.7)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/notreui':
-        specifier: workspace:*
-        version: link:..
-      '@notrecode/events-bus':
-        specifier: workspace:*
-        version: link:../../events-bus
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../../packages/kernel
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../../../packages/kernel/test
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
-      '@notrecode/threads':
-        specifier: workspace:*
-        version: link:../../threads
-      '@notrecode/web-plugin':
-        specifier: workspace:*
-        version: link:../../../packages/web-plugin
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-      happy-dom:
-        specifier: 'catalog:'
-        version: 21.0.4
 
   plugins/branch-map:
     dependencies:
@@ -7332,6 +7257,88 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+
+  plugins/notreui:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1))(effect@4.2.1)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../packages/ui-scenes
+
+  plugins/notreui/test:
+    devDependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=85f38f83a256467a4d7abaf8729b5c3b3b5a04cd318e698adb9813b90f719619)(effect@4.2.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../events-bus
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@notrecode/notreui':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/ui-scenes':
+        specifier: workspace:*
+        version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/paired-servers:
     dependencies:

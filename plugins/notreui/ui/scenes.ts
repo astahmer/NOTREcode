@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * One hidden `<!--notreui … -->` comment as the timeline draws it (`plugins/notreui/src/ui/card.ts`): a comment still
