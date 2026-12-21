@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList, runsWatchLifecycle } from '@notrecode/runs/contracts'
-import { messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, StartedBy, type StartedByRef, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Effect, Stream } from 'effect'
@@ -238,15 +238,21 @@ const threadFactsContribution = whenLoaded(
   }),
 )
 
-/** Of these threads, the ones in `project` (every one when no project is asked). */
-const inProject = Effect.fn('threads count in project')(function* (threads: ReadonlyArray<string>, project: string | undefined) {
-  if (project === undefined) return threads.length
+/** What `threads.counts` counts in: a project and the creators (multiplayer M77), each every one when absent. */
+interface CountScope {
+  readonly project?: string | undefined
+  readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+}
+
+/** Of these threads, the ones in `scope`'s project and started by its creators, as `threads.list` keeps them. */
+const inScope = Effect.fn('threads count in scope')(function* (threads: ReadonlyArray<string>, scope: CountScope) {
+  if (scope.project === undefined && scope.startedBy === undefined) return threads.length
   const kernel = yield* Kernel
   const inside = yield* Effect.forEach(
     threads,
     thread =>
       kernel.invoke(threadsGet, { thread }).pipe(
-        Effect.map(found => found.project === project),
+        Effect.map(found => (scope.project === undefined || found.project === scope.project) && StartedBy.keeps(found.createdBy, scope.startedBy)),
         Effect.orElseSucceed(() => false),
       ),
     { concurrency: 8 },
@@ -260,19 +266,19 @@ const inProject = Effect.fn('threads count in project')(function* (threads: Read
  * (`ThreadSections.runRowState`: a turn, ours or an external CLI's, queued, running, waiting or parked, or any run parked
  * on work that still goes on), or waiting on the person.
  */
-const workingCount = (project: string | undefined) =>
+const workingCount = (scope: CountScope) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const active = yield* kernel.invoke(runsList, { states: goingOn, limit: 500 })
     const moving = active.filter(run => ThreadSections.runRowState(run) !== null)
-    return yield* inProject([...new Set(moving.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], project)
+    return yield* inScope([...new Set(moving.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], scope)
   }).pipe(Effect.orElseSucceed(() => 0))
 
 /**
  * Threads blocked on the caller (`threads.counts` attention, the rail's red badge): a turn waiting for an approval, or a
  * question asked of the caller and not answered, counted in the thread it is relayed to (where the person answers it).
  */
-const attentionCount = (project: string | undefined) =>
+const attentionCount = (scope: CountScope) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const approvals = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['waitingApproval'], limit: 500 }).pipe(Effect.orElseSucceed(() => []))
@@ -281,14 +287,14 @@ const attentionCount = (project: string | undefined) =>
       ...approvals.flatMap(run => (run.threadId === null ? [] : [run.threadId])),
       ...questions.flatMap(question => [question.relayThreadId ?? question.threadId ?? ''].filter(thread => thread !== '')),
     ])
-    return yield* inProject([...threads], project)
+    return yield* inScope([...threads], scope)
   }).pipe(Effect.orElseSucceed(() => 0))
 
 const threadCountsContribution = whenLoaded(
   contribute(threadsCounts).finalize({
     name: 'agent-loop-working',
     map: (output, input) =>
-      Effect.map(Effect.all([workingCount(input.project), attentionCount(input.project)], { concurrency: 2 }), ([working, attention]) => ({
+      Effect.map(Effect.all([workingCount(input), attentionCount(input)], { concurrency: 2 }), ([working, attention]) => ({
         ...output,
         working,
         attention,

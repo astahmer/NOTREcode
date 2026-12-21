@@ -3,9 +3,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
-import { StartedBy, type Thread, threadsCreate, threadsList } from '../src/contracts.ts'
-import { threadsPlugin } from '../src/index.ts'
-import { agent, alice, bob, database } from './harness.ts'
+import { StartedBy, type Thread, threadsArchive, threadsCreate, threadsList, threadsSearch } from '../src/contracts.ts'
+import { threadsCounts } from '../src/facts-contracts.ts'
+import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
+import { agent, alice, bob, database, send } from './harness.ts'
 
 /** A peer installation's own alice: the same id as the local one, another person (PR #82 review). */
 const peerAlice: Invocation = {
@@ -59,6 +60,72 @@ describe('threads.list startedBy (multiplayer M77)', () => {
 
       assert.deepStrictEqual(yield* walk(kernel, [{ id: 'alice' }]), ['alice one', 'alice two'], 'pages hold only kept rows and end with them')
       assert.deepStrictEqual(yield* walk(kernel, [{ id: 'alice' }, { id: 'claude' }]), ['agent one', 'alice one', 'alice two'])
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+// The thread list counts and searches the creators it lists (M77 follow-up): the same rule as `threads.list`, in the query.
+describe('threads.counts and threads.search startedBy (multiplayer M77)', () => {
+  it.effect('count only the threads the named creators started, a peer’s alice apart from the local one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const archived = yield* create(kernel, 'alice archived', alice)
+      yield* kernel.invoke(threadsArchive, { thread: archived.id }).pipe(withInvocation(alice))
+      // A section holds the threads with a message: an empty one is a draft.
+      for (const [title, by] of [
+        ['alice one', alice],
+        ['bob one', bob],
+        ['bob two', bob],
+        ['peer alice', peerAlice],
+      ] as const) {
+        const thread = yield* create(kernel, title, by)
+        yield* send(kernel, thread.id, `hello from ${title}`)
+      }
+      const counts = (startedBy?: (typeof threadsCounts.input.Type)['startedBy']) =>
+        kernel.invoke(threadsCounts, startedBy === undefined ? {} : { startedBy }).pipe(withInvocation(alice))
+
+      const every = yield* counts()
+      assert.deepStrictEqual([every.all, every.archived, every.sections.idle], [4, 1, 4])
+      const alices = yield* counts([{ id: 'alice' }])
+      assert.deepStrictEqual([alices.all, alices.archived, alices.sections.idle], [1, 1, 1], 'the local alice only: the peer’s is another person')
+      const bobs = yield* counts([{ id: 'bob', installation: null }])
+      assert.deepStrictEqual([bobs.all, bobs.archived, bobs.sections.idle], [2, 0, 2])
+      const peers = yield* counts([{ id: 'alice', installation: 'did:key:z6MkPeer' }])
+      assert.deepStrictEqual([peers.all, peers.sections.idle], [1, 1])
+      const nobody = yield* counts([])
+      assert.deepStrictEqual([nobody.all, nobody.archived, nobody.sections.idle], [0, 0, 0], 'an empty list counts nobody')
+    }).pipe(Effect.provide(database)),
+  )
+
+  const searches = (kernel: KernelShape) =>
+    Effect.gen(function* () {
+      const aliceThreads = [yield* create(kernel, 'login alice one', alice), yield* create(kernel, 'login alice two', alice)]
+      const bobs = yield* create(kernel, 'login bob', bob)
+      yield* send(kernel, bobs.id, 'the login form again', bob)
+      // Newer than bob's: with no narrowing they fill a one-hit page before his is read.
+      for (const each of aliceThreads) yield* send(kernel, each.id, 'login still broken')
+      const hits = (input: Omit<typeof threadsSearch.input.Type, 'query'>, query = 'login') =>
+        Effect.map(kernel.invoke(threadsSearch, { query, ...input }), result => result.hits.map(hit => hit.thread.title).sort())
+
+      assert.deepStrictEqual(yield* hits({}), ['login alice one', 'login alice two', 'login bob'])
+      assert.deepStrictEqual(yield* hits({ startedBy: [{ id: 'alice' }] }), ['login alice one', 'login alice two'])
+      assert.deepStrictEqual(yield* hits({ startedBy: [{ id: 'bob' }], limit: 1 }), ['login bob'], 'narrowed before the limit cuts the hits')
+      assert.deepStrictEqual(yield* hits({ startedBy: [{ id: 'bob', installation: 'did:key:z6MkPeer' }] }), [], 'a peer’s bob is not ours')
+      assert.deepStrictEqual(yield* hits({ startedBy: [] }), [])
+      // A pasted id names one thread: it leads only when its creator is one of those asked for.
+      assert.deepStrictEqual(yield* hits({ startedBy: [{ id: 'alice' }] }, bobs.id), [])
+      assert.deepStrictEqual(yield* hits({ startedBy: [{ id: 'bob' }] }, bobs.id), ['login bob'])
+    })
+
+  it.effect('search only the threads the named creators started, before the limit, with full-text search', () =>
+    Effect.gen(function* () {
+      yield* searches(yield* makeKernelWithBus([threadsPlugin]))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('search only the threads the named creators started, before the limit, with the LIKE fallback', () =>
+    Effect.gen(function* () {
+      yield* searches(yield* makeKernelWithBus([makeThreadsPlugin({ search: 'like' })]))
     }).pipe(Effect.provide(database)),
   )
 })

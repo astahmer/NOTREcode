@@ -263,6 +263,13 @@ describe('threads.facts', () => {
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 1 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: dirs.workspace }), { attention: 1 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { attention: 0 }, 'another project is not blocked')
+          // Multiplayer M77: Started by narrows the counts the list shows beside it, these two as well.
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { startedBy: [{ id: thread.createdBy.id }] }), { attention: 1, working: 1 })
+          assert.deepInclude(
+            yield* kernel.invoke(threadsCounts, { startedBy: [{ id: 'someone-else' }] }),
+            { attention: 0, working: 0 },
+            'a thread someone else started is not counted for them',
+          )
         }),
       )
     }),

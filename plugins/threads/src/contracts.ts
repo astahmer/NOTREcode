@@ -64,6 +64,15 @@ export class StartedBy {
   static readonly keeps = startedByKeeps
 }
 
+/**
+ * The `startedBy` field `threads.list`, `threads.search` and `threads.counts` share (multiplayer M77): one rule for which
+ * creators a list, its search and its counts read.
+ */
+export const StartedByInput = Schema.Array(StartedByRef).check(Schema.isMaxLength(100)).annotate({
+  description:
+    'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one. `[]` keeps none; omit for every creator.',
+})
+
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Seq = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Millis = Schema.Int
@@ -319,10 +328,7 @@ export const threadsList = defineOperation({
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),
-    startedBy: Schema.optionalKey(Schema.Array(StartedByRef).check(Schema.isMaxLength(100))).annotate({
-      description:
-        'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one. `[]` keeps none; omit for every creator.',
-    }),
+    startedBy: Schema.optionalKey(StartedByInput),
   }),
   output: Schema.Struct({
     threads: Schema.Array(Thread),
@@ -361,6 +367,7 @@ export const threadsSearch = defineOperation({
     project: Schema.optionalKey(Schema.String),
     includeArchived: Schema.optionalKey(Schema.Boolean),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+    startedBy: Schema.optionalKey(StartedByInput),
   }),
   output: Schema.Struct({ hits: Schema.Array(ThreadSearchHit) }),
   error: ThreadsStorageFailure,

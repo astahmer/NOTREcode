@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { threadsCreate, threadsList, threadsSearch } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Path, Scope } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, sharesAudit } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -70,6 +70,16 @@ describe.concurrent('federation: remote threads reach threads.list through a fed
           "A's creator wrote `installation: null` on A: here that names A's person, not a local one of the same id",
         )
         assert.deepStrictEqual(yield* ids({ startedBy: [{ id: shared.createdBy.id, installation: a.did }] }), [resource])
+
+        // Search narrows the same way, the shared hits in their owner's frame too (M77 follow-up).
+        const found = (startedBy: typeof threadsSearch.input.Type.startedBy) =>
+          Effect.map(b.kernel.invoke(threadsSearch, { query: 'started', ...(startedBy === undefined ? {} : { startedBy }) }).pipe(as(bobOnB)), output =>
+            output.hits.map(hit => hit.thread.id).sort(),
+          )
+        assert.deepStrictEqual(yield* found(undefined), [own.id, resource].sort())
+        assert.deepStrictEqual(yield* found([{ id: bob.id }]), [own.id])
+        assert.deepStrictEqual(yield* found([{ id: shared.createdBy.id }]), [])
+        assert.deepStrictEqual(yield* found([{ id: shared.createdBy.id, installation: a.did }]), [resource])
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000, // two installations, a loopback HTTP call between them
   )
