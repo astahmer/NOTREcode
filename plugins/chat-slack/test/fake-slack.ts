@@ -54,6 +54,15 @@ export interface FakePerson {
 const PostBody = Schema.Record(Schema.String, Schema.Unknown)
 const decodePostBody = Schema.decodeUnknownEffect(PostBody)
 
+const SectionBlock = Schema.Struct({ type: Schema.Literal('section'), text: Schema.Struct({ text: Schema.String }) })
+const decodeSection = Schema.decodeUnknownOption(SectionBlock)
+
+/** How long a Block Kit section's text is, 0 for any other block: Slack caps it at 3000 characters. */
+const sectionTextLength = (block: unknown) => {
+  const section = decodeSection(block)
+  return section._tag === 'Some' ? section.value.text.text.length : 0
+}
+
 /**
  * Slack's Web API and image host on a loopback socket: a workspace with one channel, its messages, and two people (Ada,
  * who uploaded a picture, and Grace, who did not). Every call is recorded; a wrong bot token answers `invalid_auth`, as
@@ -108,6 +117,9 @@ export const fakeSlack = Effect.gen(function* () {
           case '/chat.postMessage': {
             const channel = field('channel') ?? ''
             if (channel !== fakeChannel) return json({ ok: false, error: 'not_in_channel' })
+            // Slack refuses the whole message when a section's text passes 3000 characters.
+            const blocks: ReadonlyArray<unknown> = Array.isArray(body.blocks) ? body.blocks : []
+            if (blocks.some(block => sectionTextLength(block) > 3_000)) return json({ ok: false, error: 'invalid_blocks' })
             const threadTs = field('thread_ts')
             const message: FakeMessage = {
               channel,

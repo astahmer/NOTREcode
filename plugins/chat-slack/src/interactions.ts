@@ -60,6 +60,21 @@ export type SlackInteraction = SlackPress | SlackCommand | { readonly _tag: 'Oth
 /** Slack keeps a button's `value` to 2000 characters and its `action_id` to 255; the bridge's ids stay far under both. */
 const maxValue = 2_000
 
+/**
+ * Slack refuses a whole message whose section text passes 3000 characters, so a question quoting a long call (an address,
+ * a command) would not be posted at all. Past it the section is cut, never inside an escape such as `&amp;`; the plain
+ * `text` beside the blocks keeps all of it.
+ */
+const maxSection = 3_000
+
+const sectionText = (text: string) => {
+  if (text.length <= maxSection) return text
+  const cut = text.slice(0, maxSection - 1)
+  const escape = cut.lastIndexOf('&')
+
+  return `${escape > cut.lastIndexOf(';') ? cut.slice(0, escape) : cut}…`
+}
+
 /** Hosts a `response_url` may point at: Slack's own, over https. The configured API's origin is a local fixture's. */
 const slackHooks = (host: string) => host === 'hooks.slack.com' || host.endsWith('.slack.com')
 
@@ -129,7 +144,7 @@ export class SlackInteractions {
    * press hands back; it is a reference, never a grant.
    */
   static readonly blocks = (text: string, buttons: ReadonlyArray<ChatButton>) => [
-    { type: 'section', text: { type: 'mrkdwn', text } },
+    { type: 'section', text: { type: 'mrkdwn', text: sectionText(text) } },
     {
       type: 'actions',
       elements: buttons.map((button, index) => ({

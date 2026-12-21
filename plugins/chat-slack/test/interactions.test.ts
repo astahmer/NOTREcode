@@ -77,6 +77,29 @@ describe('Slack buttons and slash commands (M59)', () => {
     ),
   )
 
+  it.live('still posts a question whose text is past a section’s 3000 characters, shortened above its buttons', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { slack, adapter } = yield* adapterOn()
+        // A reason quoting a long address: Slack refuses a whole message whose section passes 3000 characters.
+        const reason = `> navigating to https://example.test/${'a'.repeat(4_000)} leaves this machine`
+        yield* adapter.post({
+          place: `${fakeChannel}/1700000000.000100`,
+          text: `The turn waits for an approval in notrecode.\n${reason}`,
+          buttons: [
+            { id: 'notre:run:r1:approve:k1', label: 'Approve', style: 'success' },
+            { id: 'notre:run:r1:deny:k1', label: 'Deny', style: 'danger' },
+          ],
+        })
+        const posted = yield* slack.nextPost.pipe(Effect.timeout('4 seconds'))
+        const section = JSON.stringify(posted.blocks?.[0])
+        assert.include(section, 'The turn waits for an approval in notrecode.')
+        assert.include(section, '…', 'shortened where it is cut')
+        assert.include(JSON.stringify(posted.blocks?.[1]), 'notre:run:r1:approve:k1', 'the buttons still come with it')
+      }),
+    ),
+  )
+
   it.live('hands a signed press to the bridge, acknowledges it at once and rewrites the message at its response_url', () =>
     Effect.scoped(
       Effect.gen(function* () {
