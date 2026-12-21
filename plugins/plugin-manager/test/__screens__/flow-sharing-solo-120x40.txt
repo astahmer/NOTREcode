@@ -4,25 +4,25 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│              ┌─ Sharing · this installation · 3 ──────────────────────────────────────────────────────┐              │
+│              ┌─ Sharing · this installation · 15 ─────────────────────────────────────────────────────┐              │
 │              │ › ○ Solo            Solo: only you use this installation                               │              │
 │              │   Share             Sign-in links, presence and comments for the people you invite     │              │
-│              │   Share with a team The team profile: sign-in, presence, comments, members, invitatio… │              │
+│              │   Share with a team The team profile: members, invitations, comments, presence and mu… │              │
+│              │   Share links       solo leaves it off                                                 │              │
+│              │   Members           solo leaves it off                                                 │              │
+│              │   Team              solo leaves it off                                                 │              │
+│              │   Presence          solo leaves it off                                                 │              │
+│              │   Invites           solo leaves it off                                                 │              │
+│              │   Multiplayer       solo leaves it off                                                 │              │
+│              │   Comments          solo leaves it off                                                 │              │
+│              │   Members           team turns it on                                                   │              │
+│              │   Invites           team turns it on                                                   │              │
+│              │   Comments          team turns it on                                                   │              │
+│              │   Presence          team turns it on                                                   │              │
+│              │   Multiplayer       team turns it on                                                   │              │
 │              │                                                                                        │              │
 │              │ [esc] close                                                                            │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>                                                              esc close · ↑↓ move
+ local  ● idle  default  pair <lease>                                                esc close · ↑↓ move · tab section

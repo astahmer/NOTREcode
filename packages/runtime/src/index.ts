@@ -60,6 +60,7 @@ export {
   TrustSettings,
 } from './config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
+export { profileSets, teamBuiltins } from './profile-sets.ts'
 export {
   describeComposition,
   parseExtendsEntry,

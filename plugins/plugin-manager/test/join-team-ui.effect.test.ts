@@ -49,7 +49,11 @@ describe('the invite link a teammate sends', () => {
     assert.deepStrictEqual(joinTargetOf(`notre://${owner}/team/t1?at=https://owner.example:7777`), {
       link: `notre://${owner}/team/t1?at=https://owner.example:7777`,
     })
-    assert.include(joinTargetOf('mt_abc123'), { hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.' })
+    assert.include(joinTargetOf('https://example.com'), { hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.' })
+    // A bare code names its team only on the owner's installation, and nothing in it says where that is (M55 review).
+    assert.include(joinTargetOf(' mt_abc123 '), {
+      hint: 'That is the invite code alone, and it does not say where the team’s owner answers: paste the whole invite link your teammate sent, from `notre://` to `#code=…`.',
+    })
     assert.property(joinTargetOf(`notre://${owner}/team/t1#code=mt_abc123`), 'hint')
   })
 })
@@ -132,11 +136,22 @@ describe('the Join a team form', () => {
   it.effect('a line that is not an invite link says what to paste and calls nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(joinTeamComponent, {})
-      s.type(HtmlLocator.label('Invite link'), 'mt_abc123')
+      s.type(HtmlLocator.label('Invite link'), 'https://owner.example:7777')
         .click(Locator.attr('data-join-team', 'join'))
         .expectExact()
         .expect(Locator.attr('role', 'alert'))
         .toHaveText(/starts with/)
+    }),
+  )
+
+  it.effect('a bare invite code says to paste the whole link, since it does not say where the owner answers, and calls nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(joinTeamComponent, {})
+      s.type(HtmlLocator.label('Invite link'), 'mt_abc123')
+        .click(Locator.attr('data-join-team', 'join'))
+        .expectExact()
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText(/invite code alone.*paste the whole invite link/)
     }),
   )
 

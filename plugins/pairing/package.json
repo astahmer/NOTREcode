@@ -13,6 +13,7 @@
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/plugin-manager": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
@@ -38,14 +39,18 @@
         "path": [
           "join"
         ],
-        "summary": "Join a pairing someone started elsewhere: pass the `notre-door-1:` code `notre get-help --method code` printed (the owner decides) or a `notre pair` link, and compare the code with their screen.",
+        "summary": "Join a pairing someone started elsewhere: pass the `notre-door-1:` code `notre get-help --method code` printed (the owner decides) or a `notre pair` link, and compare the code with their screen. A teammate’s `notre://…/team/…` invite link joins their team instead, turning on sharing and the team plugin first.",
         "module": "./cli/join",
         "export": "joinCommand",
         "operations": [
-          "pairing.accept"
+          "pairing.accept",
+          "runtime.info",
+          "sharing.status",
+          "sharing.start",
+          "plugins.enable"
         ],
         "capabilities": [],
-        "json": "PairingAccepted {installation, deviceId, sas, path, credentials}",
+        "json": "PairingAccepted {installation, deviceId, sas, path, credentials}, or {team, name, started, enabled} for a team invite link",
         "remote": {
           "localOnly": "joining makes this installation a device of another one, from this machine’s own key: it cannot be pointed at another server"
         }

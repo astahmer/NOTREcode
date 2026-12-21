@@ -10,7 +10,10 @@ export type BuiltinSwitches = Pick<NotrecodeConfig['plugins'], 'builtin'>
  * `sharing.ts` resolves it): one person pays nothing for members, invitations or comments until the first Share. An
  * unresolved `sharing` keeps the shipped default, so a caller that never resolves it reads what it always read.
  */
-export const isBuiltinEnabled = (entry: BuiltinPlugin, config: { readonly plugins: BuiltinSwitches; readonly sharing?: boolean }) => {
+export const isBuiltinEnabled = (
+  entry: Pick<BuiltinPlugin, 'id' | 'people' | 'enabledByDefault' | 'enabledWhen'>,
+  config: { readonly plugins: BuiltinSwitches; readonly sharing?: boolean },
+) => {
   const settings = config.plugins.builtin[entry.id]
   if (settings?.enabled !== undefined) return settings.enabled
   if (entry.people === true && config.sharing === false) return false

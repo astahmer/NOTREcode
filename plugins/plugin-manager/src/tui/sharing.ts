@@ -10,7 +10,40 @@ const Status = Schema.Struct({
   summary: Schema.String,
   mode: Schema.Literals(['solo', 'shared', 'team']),
   holds: Schema.Array(Schema.Struct({ kind: Schema.String, id: Schema.String, label: Schema.String })),
+  /** Each mode's set (M55); absent from a server older than M55, which then shows no set rows. */
+  sets: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        profile: Schema.Literals(['solo', 'team']),
+        plugins: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, yours: Schema.optionalKey(Schema.Literals(['on', 'off'])) })),
+      }),
+    ),
+  ),
 })
+
+/** Each set's section title and what a plugin in it does, in the words Settings › Sharing uses for the same two lists. */
+const setWords = {
+  solo: { section: 'solo leaves off', plain: 'solo leaves it off' },
+  team: { section: 'team turns on', plain: 'team turns it on' },
+} as const
+
+/** What a person's own switch keeps, said where the set would otherwise have decided. */
+const yoursWords = { on: 'stays on: you switched it on', off: 'stays off: you switched it off' } as const
+
+/**
+ * The two sets as rows (M55), one per plugin under its set's section, after the offers: the list reads flat, so each
+ * row's detail says which set it belongs to, or the person's own switch that overrides it. A set row offers no key.
+ */
+const setRows = (sets: NonNullable<(typeof Status.Type)['sets']>): ReadonlyArray<ScreenRow> =>
+  sets.flatMap(set =>
+    set.plugins.map(plugin => ({
+      key: `set:${set.profile}:${plugin.id}`,
+      label: plugin.name,
+      detail: plugin.yours === undefined ? setWords[set.profile].plain : yoursWords[plugin.yours],
+      section: setWords[set.profile].section,
+      data: { set: set.profile, plugin: plugin.id },
+    })),
+  )
 
 /** What a row offers: the first Share, the team profile, or back to solo. A hold row and the indicator offer nothing. */
 const Offer = Schema.Struct({ offer: Schema.Literals(['share', 'team', 'solo']) })
@@ -25,6 +58,7 @@ const labels = { solo: '○ Solo', shared: '● Shared', team: '● Team' } as c
 
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const status = ScreenSpecs.decode(Status, output)
+  const sets = setRows(status.sets ?? [])
   const state: ScreenRow = { key: 'state', label: labels[status.mode], detail: status.summary, section: 'this installation', data: { mode: status.mode } }
   if (!status.on)
     return [
@@ -39,10 +73,11 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       {
         key: 'team',
         label: 'Share with a team',
-        detail: 'The team profile: sign-in, presence, comments, members, invitations and multiplayer',
+        detail: 'The team profile: members, invitations, comments, presence and multiplayer',
         section: 'this installation',
         data: { offer: 'team' },
       },
+      ...sets,
     ]
   const team: ReadonlyArray<ScreenRow> =
     status.mode === 'team'
@@ -76,12 +111,13 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     section: 'still shared',
     data: { hold: hold.kind },
   }))
-  return [state, ...team, ...solo, ...holds]
+  return [state, ...team, ...solo, ...holds, ...sets]
 }
 
 /**
  * Solo or shared, from a terminal (multiplayer M42): the indicator first, then `s` Share or `t` Share with a team on a
- * solo home, and `o` Back to solo on a shared one with nothing left that someone else would lose.
+ * solo home, and `o` Back to solo on a shared one with nothing left that someone else would lose. Then the two sets
+ * Settings › Sharing lists (M55), so the terminal says what each way changes before a key changes it.
  */
 const sharingScreen: ScreenSpec = {
   id: 'sharing',

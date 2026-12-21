@@ -21,7 +21,6 @@ import {
 import { addServer, checkServer } from './pairing.ts'
 import { makeServerLinks } from './server-links.ts'
 import { makeServerRowsStore } from './server-rows-store.ts'
-import { serverThreadRoutes } from './server-thread-routes.ts'
 import { serverThreadContributions } from './server-threads.ts'
 import { WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { copyUrlCommand, copyUrlLauncher } from './ui-metadata.ts'
@@ -311,14 +310,25 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         retryAfter: options.links?.retryAfter,
       })
 
+      // The routes forward a paired server's thread reads and writes, so with no server paired none would ever forward. Their
+      // module names the members and presence contracts, which a solo home never loads (M55): it is imported only once a
+      // server is paired, and adding one writes the config that builds the next generation with it.
+      const routes =
+        settings.serverThreads === false || servers.length === 0
+          ? [contribute(webServerTurns).impl({ name: 'none', run: () => Stream.empty })]
+          : (yield* Effect.promise(() => import('./server-thread-routes.ts'))).serverThreadRoutes({
+              servers,
+              links,
+              readTimeout: options.links?.readTimeout,
+              redial: options.links?.redial,
+            })
+
       return [
         // Each binds only when the plugin that defines the operation is loaded: a home without runs or the agent loop still opens threads.
         ...(settings.serverThreads === false
-          ? [contribute(webServerTurns).impl({ name: 'none', run: () => Stream.empty })]
-          : [
-              ...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }),
-              ...serverThreadRoutes({ servers, links, readTimeout: options.links?.readTimeout, redial: options.links?.redial }),
-            ].map(whenLoaded)),
+          ? routes
+          : [...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }), ...routes]
+        ).map(whenLoaded),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         contribute(webServerInvoke).impl({ name: 'web', strength: 'default', run: invokeOnServer }),

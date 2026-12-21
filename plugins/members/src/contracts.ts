@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
+import { ApprovalPolicy } from './config.ts'
 
 /**
  * Organizations, projects, members, roles, invitations and per-thread sharing. Schema only: other plugins and clients
@@ -176,16 +177,9 @@ export const AccessEntry = Schema.Struct({
 })
 export type AccessEntry = typeof AccessEntry.Type
 
-/**
- * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
- * D48). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone` (default,
- * D39: approval required for everyone but the owner): every other person's turn asks; `by-role`: a turn asks unless its
- * person holds `approve` on the thread, since they could approve it themselves; `nobody`: every turn runs as the
- * sharer's would.
- */
-export const ApprovalPolicy = Schema.Literals(['everyone', 'by-role', 'nobody'])
-export type ApprovalPolicy = typeof ApprovalPolicy.Type
-export const defaultApprovalPolicy: ApprovalPolicy = 'everyone'
+// Declared beside the config that names it (`./config.ts`), so the catalog reads the members settings without
+// evaluating these contracts: a solo boot loads no members module past its declaration (M55).
+export { ApprovalPolicy, defaultApprovalPolicy } from './config.ts'
 
 export const ThreadAccess = Schema.Struct({
   thread: Schema.String,

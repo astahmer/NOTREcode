@@ -7,8 +7,12 @@ import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatc
 /**
  * The `/sharing` screen (`plugins/plugin-manager/src/tui/sharing.ts`) over the real plugin manager on a scratch home that
  * nobody shared yet (multiplayer M42): it reads Solo and offers the first Share; `t` twice turns the team profile on, the
- * reload reads Team and offers Back to solo, and `o` twice reads Solo again.
+ * reload reads Team and offers Back to solo, and `o` twice reads Solo again. Under the offers it lists the two sets
+ * (M55), what solo leaves off and what team turns on, as Settings › Sharing does.
  */
+
+/** The rows the offers come before: the sets, which follow them on every home. */
+const offersOf = (seen: Seen) => keysOf(seen).filter(key => !key.startsWith('set:'))
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-sharing-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -36,8 +40,12 @@ const drive = (size: { readonly columns: number; readonly rows: number }) =>
     yield* term.type('/sharing')
     yield* frameMatching(frames, seen => seen.text.includes('/sharing') && seen.model.focus === 'composer', 'the slash row')
     yield* term.press('return')
-    const opened = yield* frameMatching(frames, seen => inScreen(seen) && keysOf(seen).length === 3, 'the solo rows')
-    assert.deepStrictEqual(keysOf(opened), ['state', 'share', 'team'])
+    const opened = yield* frameMatching(frames, seen => inScreen(seen) && labelOf(seen, 'state') === '○ Solo', 'the solo rows')
+    assert.deepStrictEqual(offersOf(opened), ['state', 'share', 'team'])
+    // The sets from the real `sharing.status`: solo leaves every people plugin off, team turns on its own, minus sign-in.
+    assert.includeMembers(keysOf(opened), ['set:solo:members', 'set:solo:share-links', 'set:solo:team', 'set:team:members', 'set:team:multiplayer'])
+    assert.notInclude(keysOf(opened), 'set:team:web-auth')
+    assert.include(opened.text, 'solo leaves it off')
     assert.include(opened.text, '○ Solo')
     assert.include(opened.text, 'Share with a team')
     yield* snapshot('solo', opened)
@@ -50,10 +58,13 @@ const drive = (size: { readonly columns: number; readonly rows: number }) =>
     yield* frameMatching(frames, seen => inScreen(seen) && armed(seen, 't'), 'the armed team profile')
     yield* term.type('t')
     const team = yield* frameMatching(frames, seen => inScreen(seen) && labelOf(seen, 'state') === '● Team', 'the team home')
-    assert.deepStrictEqual(keysOf(team), ['state', 'solo'], 'a team home with nothing held offers back to solo')
+    assert.deepStrictEqual(offersOf(team), ['state', 'solo'], 'a team home with nothing held offers back to solo')
+    assert.include(keysOf(team), 'set:team:presence', 'a team home lists the sets too')
     yield* snapshot('team', team)
 
-    // Back to solo, where the reload left the cursor: `o` twice unloads the people plugins and the screen reads Solo again.
+    // Back to solo, one row up from where the reload left the cursor (the row Share with a team had is now the first set
+    // row): `o` twice unloads the people plugins and the screen reads Solo again.
+    yield* term.press('up')
     yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === 'solo', 'Back to solo picked')
     yield* term.type('o')
     yield* frameMatching(frames, seen => inScreen(seen) && armed(seen, 'o'), 'the armed back to solo')

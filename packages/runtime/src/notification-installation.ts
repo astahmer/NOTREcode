@@ -1,7 +1,7 @@
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import { inAppChannel, NotificationInstallation } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Option, Schema } from 'effect'
-import type { BuiltinPlugin } from './builtins.ts'
+import { type BuiltinPlugin, enabledBuiltinIds } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
 
 /**
@@ -64,8 +64,13 @@ const installedChannels = (config: NotrecodeConfig): ReadonlyArray<string> => {
   return [...(desktop ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), ...(inbox?.email === undefined ? [] : ['email']), inAppChannel]
 }
 
-/** The writers whose `@name` mentions reach the inbox: the comments plugin's `comments.add`, when this build ships it. */
-const mentionWriters = async () => {
+/**
+ * The writers whose `@name` mentions reach the inbox: the comments plugin's `comments.add`, when this build ships it and
+ * the configuration loads it. Off (a solo home), its module is never imported, so a solo boot evaluates no comments code
+ * (M55); the inbox reads this again at every generation's setup, against the configuration that generation is built for.
+ */
+const mentionWriters = async (enabled: ReadonlySet<string>) => {
+  if (!enabled.has('comments')) return []
   const comments = await importIfInstalled(() => import('@notrecode/comments/mentions'))
   return comments === undefined ? [] : [comments.commentMentions]
 }
@@ -76,13 +81,22 @@ export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinP
   return [...(await producedNotificationKinds()), ...declared.flat()]
 }
 
-/** What the inbox and the router read about notifications from this runtime, against the configuration as it is now. */
+/**
+ * What the inbox and the router read about notifications from this runtime, against the configuration as it is now. A
+ * people built-in the configuration leaves off (D95) declares no kind and observes no mention: its notification module
+ * is imported only once sharing loads it, so a solo boot evaluates none of it (M55). Every other entry declares its
+ * kinds whether it is on or not, as before.
+ */
 export const notificationInstallationLayer = (options: {
   readonly currentConfig: Effect.Effect<NotrecodeConfig>
   readonly catalog: ReadonlyArray<BuiltinPlugin>
-}) =>
-  Layer.succeed(NotificationInstallation, {
-    kinds: Effect.promise(() => installedNotificationKinds(options.catalog)),
+}) => {
+  const enabled = Effect.map(options.currentConfig, config => enabledBuiltinIds({ builtins: options.catalog, config }))
+  return Layer.succeed(NotificationInstallation, {
+    kinds: Effect.flatMap(enabled, on =>
+      Effect.promise(() => installedNotificationKinds(options.catalog.filter(entry => entry.people !== true || on.has(entry.id)))),
+    ),
     channels: Effect.map(options.currentConfig, installedChannels),
-    mentionObservers: Effect.promise(mentionWriters),
+    mentionObservers: Effect.flatMap(enabled, on => Effect.promise(() => mentionWriters(on))),
   })
+}

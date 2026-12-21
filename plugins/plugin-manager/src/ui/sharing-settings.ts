@@ -8,7 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
-import { sharingStart, sharingStatus, SharingStatus, sharingStop } from '../contracts.ts'
+import { type SharingSet, sharingStart, sharingStatus, SharingStatus, sharingStop } from '../contracts.ts'
 
 /**
  * Settings › People & sharing › Sharing (multiplayer M36): whether this installation is solo or shared, in the one
@@ -17,6 +17,8 @@ import { sharingStart, sharingStatus, SharingStatus, sharingStop } from '../cont
  * write; the thread header's Share and the palette's "Share this thread" then open the real Share. Turn on for a team
  * (M42) writes the `team` profile with it. A shared home offers the way back, Switch back to solo (`sharing.stop`), and
  * while something is still shared with someone it lists each thing instead, the same list the server refuses with.
+ * Both homes list each mode's own set (M55), the one `notre sharing status` prints, so what solo leaves off and what team
+ * turns on is read here rather than guessed, with each switch the person wrote themselves marked: neither mode overrides it.
  */
 
 export const SharingSettingsMessage = UiSchema.TaggedEnum({
@@ -91,7 +93,52 @@ const styles = {
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg' }),
   description: css.class({ fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
+  sets: css.class({ display: 'flex', flexDirection: 'column', gap: 1, marginTop: 1 }),
+  set: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  setTitle: css.class({ margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted' }),
+  setList: css.class({ display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
+  setPlugin: css.class({ fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
 }
+
+const setTitles = { solo: 'Solo leaves off', team: 'Team turns on' } as const
+
+/** What a person's own switch keeps, said where the mode would otherwise have decided. */
+const yoursNote = { on: ', stays on: you switched it on', off: ', stays off: you switched it off' } as const
+
+/**
+ * Each mode's set, declared once in the runtime (`profileSets`, D136): solo leaves the people plugins off, team turns its
+ * list on. A plugin the person switched themselves carries `data-yours` and says which way it stays.
+ */
+const profileSetsView = (h: Html.H<typeof SharingSettingsMessage.Type>, sets: ReadonlyArray<SharingSet>) =>
+  sets.length === 0
+    ? []
+    : h.div
+        .class(styles.sets)
+        .attr('data-sharing-settings', 'sets')
+        .children(
+          ...sets.map(set =>
+            h.div
+              .key(set.profile)
+              .class(styles.set)
+              .attr('data-sharing-set', set.profile)
+              .children(
+                h.p.class(styles.setTitle).attr('id', `sharing-set-${set.profile}`).children(setTitles[set.profile]),
+                h.ul
+                  .class(styles.setList)
+                  .attr('aria-labelledby', `sharing-set-${set.profile}`)
+                  .children(
+                    ...set.plugins.map(plugin =>
+                      h.li
+                        .key(plugin.id)
+                        .class(styles.setPlugin)
+                        .attr('data-plugin', plugin.id)
+                        .attr('data-yours', plugin.yours)
+                        .children(plugin.yours === undefined ? plugin.name : `${plugin.name}${yoursNote[plugin.yours]}`),
+                    ),
+                  ),
+              ),
+          ),
+        )
 
 const Model = Schema.Struct({
   /** `null` until the first read answers: nothing claims solo or shared before the server says. */
@@ -123,7 +170,7 @@ const backToSolo = (h: Html.H<typeof SharingSettingsMessage.Type>, status: Shari
       : h.p
           .class(settingsNote)
           .attr('data-sharing-settings', 'solo-note')
-          .children('Back to solo unloads members, invitations, comments, presence and multiplayer. Threads, runs and accounts stay.'),
+          .children('Back to solo turns off what sharing turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.'),
     h.div.class(classes(styles.actions, phoneTargets)).children(
       Button(h, { props: { type: 'button', disabled: held || busy !== '' }, onPress: SharingSettingsMessage.ClickedStop() })
         .attr('data-sharing-settings', 'stop')
@@ -178,7 +225,7 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
               h.p
                 .class(settingsNote)
                 .children(
-                  'Nothing is shared until you invite someone. For a team, the team profile also turns on sign-in, presence and multiplayer. Switch back to solo here while nothing is shared.',
+                  'Nothing is shared until you invite someone. For a team, the team profile also turns on presence and multiplayer. Switch back to solo here while nothing is shared.',
                 ),
               h.div.class(classes(styles.actions, phoneTargets)).children(
                 Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: SharingSettingsMessage.ClickedStart() })
@@ -200,6 +247,7 @@ export const sharingSettingsComponent = Html.component({ name: 'SharingSettings'
               ...backToSolo(h, status, model.busy),
             ]
           : [],
+        status === null ? [] : profileSetsView(h, status.sets ?? []),
         model.error === '' ? [] : h.p.class(inlineError).attr('role', 'alert').attr('data-sharing-settings', 'error').children(model.error),
       )
   },

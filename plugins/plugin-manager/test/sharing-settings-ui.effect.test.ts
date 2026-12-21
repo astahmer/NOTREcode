@@ -98,7 +98,7 @@ describe('Settings › Sharing', () => {
       const s = yield* HtmlScene.make(sharingSettingsComponent, {})
       s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: team }))
         .expect(part('solo-note'))
-        .toHaveText('Back to solo unloads members, invitations, comments, presence and multiplayer. Threads, runs and accounts stay.')
+        .toHaveText('Back to solo turns off what sharing turned on. A plugin you switched on yourself stays on, and threads, runs and accounts stay.')
         .click(part('stop'))
         .expectExact(SwitchToSolo.make())
         .expect(part('stop'))
@@ -153,6 +153,41 @@ describe('Settings › Sharing', () => {
         .toBeAbsent()
         .expect(part('adds'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('each mode lists its set, and a switch the person wrote themselves is marked as staying the way they left it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(sharingSettingsComponent, {})
+      const sets: SharingStatus['sets'] = [
+        {
+          profile: 'solo',
+          plugins: [
+            { id: 'members', name: 'Members' },
+            { id: 'comments', name: 'Comments', yours: 'on' },
+          ],
+        },
+        {
+          profile: 'team',
+          plugins: [
+            { id: 'multiplayer', name: 'Multiplayer' },
+            { id: 'presence', name: 'Presence', yours: 'off' },
+          ],
+        },
+      ]
+      s.resolve(LoadSharing, SharingSettingsMessage.Loaded({ status: { ...team, sets } }))
+        .expect(Locator.inside(Locator.attr('data-sharing-set', 'solo'), Locator.tag('li')))
+        .toHaveCount(2)
+        .expect(Locator.attr('id', 'sharing-set-solo'))
+        .toHaveText('Solo leaves off')
+        .expect(Locator.inside(Locator.attr('data-sharing-set', 'solo'), Locator.attr('data-yours', 'on')))
+        .toHaveText('Comments, stays on: you switched it on')
+        .expect(Locator.attr('id', 'sharing-set-team'))
+        .toHaveText('Team turns on')
+        .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-yours', 'off')))
+        .toHaveText('Presence, stays off: you switched it off')
+        .expect(Locator.inside(Locator.attr('data-sharing-set', 'team'), Locator.attr('data-plugin', 'multiplayer')))
+        .toHaveText('Multiplayer')
     }),
   )
 

@@ -1,5 +1,15 @@
 import { Schema } from 'effect'
-import { ApprovalPolicy } from './contracts.ts'
+
+/**
+ * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
+ * D48). The sharer (the thread's creator, or the installation owner) keeps full access, as locally. `everyone` (default,
+ * D39: approval required for everyone but the owner): every other person's turn asks; `by-role`: a turn asks unless its
+ * person holds `approve` on the thread, since they could approve it themselves; `nobody`: every turn runs as the
+ * sharer's would.
+ */
+export const ApprovalPolicy = Schema.Literals(['everyone', 'by-role', 'nobody'])
+export type ApprovalPolicy = typeof ApprovalPolicy.Type
+export const defaultApprovalPolicy: ApprovalPolicy = 'everyone'
 
 /** `plugins.builtin.members.config`: decoded once at boot, read by `makeMembersPlugin`. */
 export const MembersOptions = Schema.Struct({

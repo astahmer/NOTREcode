@@ -204,19 +204,19 @@ describe('Settings › Members shows an organization’s projects, roles and ope
     { name: 'viewer', builtin: true, operations: ['threads.get', 'threads.list', 'messages.list', 'runs.get', 'runs.list'] },
     { name: 'reviewer', builtin: false, operations: ['reviews.*', 'threads.get'] },
   ]
-  const invitation = (id: string, extra: Partial<{ acceptedBy: string; revokedAt: number }> = {}) => ({
+  const invitation = (id: string, extra: Partial<{ acceptedBy: string; revokedAt: number; expiresAt: number }> = {}) => ({
     id,
     org: 'acme',
     role: 'reviewer',
     project: null,
     createdBy: 'root',
     createdAt: 10,
-    expiresAt: 4_000_000_000_000,
+    expiresAt: extra.expiresAt ?? 4_000_000_000_000,
     acceptedBy: extra.acceptedBy ?? null,
     acceptedAt: extra.acceptedBy === undefined ? null : 11,
     revokedAt: extra.revokedAt ?? null,
   })
-  const acmeLoaded = (input: { projects: ReadonlyArray<string>; invitations?: ReadonlyArray<ReturnType<typeof invitation>> }) =>
+  const acmeLoaded = (input: { projects: ReadonlyArray<string>; invitations?: ReadonlyArray<ReturnType<typeof invitation>>; now?: number }) =>
     MembersMessage.Loaded({
       enforced: true,
       orgs: [acme],
@@ -224,7 +224,7 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       members: [],
       roles,
       projects: [...input.projects],
-      ...(input.invitations === undefined ? {} : { invitations: [...input.invitations] }),
+      ...(input.invitations === undefined ? {} : { invitations: [...input.invitations], now: input.now ?? 1_000 }),
     })
 
   it.effect('scene: lists the projects, adds one and takes one out', () =>
@@ -303,6 +303,30 @@ describe('Settings › Members shows an organization’s projects, roles and ope
       s.resolve(LoadMembers, acmeLoaded({ projects: [], invitations: [invitation('inv_open', { revokedAt: 13 })] }))
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-invitations', '0')).toHaveText(/No open invitation/)
+    }),
+  )
+
+  // M55: the server refuses an expired invitation on accept, so listing it as open promised a door that no longer opens.
+  // The model has no clock: the island stamps when it read the invitations and the filter compares with that.
+  it.effect('scene: an expired invitation is not open, and it no longer keeps its role from being deleted', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(
+        LoadMembers,
+        acmeLoaded({ projects: [], now: 5_000, invitations: [invitation('inv_live', { expiresAt: 9_000 }), invitation('inv_old', { expiresAt: 4_000 })] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-invitations', '1')).toHaveText(/Open invitations/)
+      s.expect(Locator.attr('data-members-invitation', 'inv_live')).toExist()
+      s.expect(Locator.attr('data-members-invitation', 'inv_old')).toBeAbsent()
+      s.expect(Locator.attr('aria-label', 'Delete role reviewer')).toBeDisabled()
+
+      // Read again once its expiry passed, the last one is closed too, and the role it promised may go.
+      const later = yield* HtmlScene.make(MembersNoDeps, {})
+      later.resolve(LoadMembers, acmeLoaded({ projects: [], now: 10_000, invitations: [invitation('inv_live', { expiresAt: 9_000 })] }))
+      later.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      later.expect(Locator.attr('data-members-invitations', '0')).toHaveText(/No open invitation/)
+      later.expect(Locator.attr('aria-label', 'Delete role reviewer')).toBeDisabled(false)
     }),
   )
 
