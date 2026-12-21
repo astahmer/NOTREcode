@@ -13,7 +13,8 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
-import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import type { Profile } from '../src/contracts.ts'
 import { LoadMe, LoadPeople, ProfileMessage, ProfileSettingsNoDeps, ReadPicture, SaveNickname, SaveProfile } from '../src/ui/profile.ts'
 
@@ -185,9 +186,11 @@ const framework = Layer.mergeAll(
 // M37: a picture saved here shows at once in every card and panel already open on this page (a comment's author, a team
 // member), without reopening them: a save tells `ProfilePictures` to read again, a refused one does not.
 describe('a saved profile refreshes the faces already drawn', () => {
-  it.live('Save reads every open face again; a refused save reads nothing', () =>
+  it.effect('Save reads every open face again; a refused save reads nothing', () =>
     Effect.gen(function* () {
       const asked: Array<string> = []
+      // One element per answer the open watch draws: what the scene waits on, instead of polling the asks.
+      const drawn = yield* Queue.unbounded<void>()
       let refuse = false
       const client = KernelClient.of({
         participant: { id: 'local', kind: 'human' },
@@ -196,7 +199,7 @@ describe('a saved profile refreshes the faces already drawn', () => {
           if (operation.id === 'participants.set')
             return refuse
               ? Effect.fail(new OperationDenied({ operationId: operation.id, by: 'guard', reason: 'not allowed' }))
-              : Effect.succeed({ ...me, ...(input as object) } as never)
+              : Effect.succeed({ ...me, ...input } as never)
           return Effect.die(`unexpected ${operation.id}`)
         },
         invokeById: operation => {
@@ -212,23 +215,27 @@ describe('a saved profile refreshes the faces already drawn', () => {
         backlog: Effect.succeed({ streams: 0, queued: 0 }),
       })
       const resolves = () => asked.filter(operation => operation === 'participants.resolve').length
-      const until = (count: number) => Effect.sleep('5 millis').pipe(Effect.repeat({ until: () => resolves() >= count }), Effect.timeout('2 seconds'))
+      // The watch settles a burst of saves into one read: the test clock moves past that window, once per step, until
+      // the next answer is drawn.
+      const settled = TestClock.adjust('200 millis')
+      const nextDrawn = settled.pipe(Effect.andThen(Queue.poll(drawn)), Effect.repeat({ until: Option.isSome }))
       yield* ProfilePictures.watch([{ id: 'local', installation: null }], pictures => pictures).stream.pipe(
-        Stream.runDrain,
+        Stream.runForEach(() => Queue.offer(drawn, undefined)),
         Effect.provideService(KernelClient, client),
         Effect.forkScoped,
       )
-      yield* until(1)
+      yield* Queue.take(drawn)
+      assert.strictEqual(resolves(), 1)
       const save = yield* SaveProfile.pipe(Effect.provide(SaveProfile.layer), Effect.provideService(KernelClient, client))
 
       refuse = true
       yield* save({ change: { name: 'Alex' } })
-      yield* Effect.sleep('200 millis')
+      yield* settled
       assert.strictEqual(resolves(), 1, 'a refused save changed nothing, so nothing is read again')
 
       refuse = false
       yield* save({ change: { name: 'Alex' } })
-      yield* until(2)
+      yield* nextDrawn
       assert.strictEqual(resolves(), 2)
     }).pipe(Effect.scoped, Effect.provide(framework)),
   )

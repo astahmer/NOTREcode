@@ -290,6 +290,7 @@ describe('participant profiles', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel([makeParticipantsPlugin()])
           const resolved = yield* kernel.invoke(participantsResolve, { ids: ['agent:coder'] })
+
           return resolved.profiles[0]?.agent?.identity ?? ''
         }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       const home = yield* fs.makeTempDirectoryScoped()
