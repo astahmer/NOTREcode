@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { vi } from 'vitest'
 import { Host, type HostShape } from '@notrecode/host'
 import { Deferred, Duration, Effect, Fiber, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -109,6 +110,39 @@ describe('a stopping `notre serve` exits within its grace', () => {
 
       assert.deepStrictEqual(yield* Ref.get(seen.signals), [])
       assert.deepStrictEqual(yield* Ref.get(seen.lines), [])
+    }),
+  )
+
+  // 2026-12-21: a serve the CLI test harness ran inside a vitest worker SIGKILLed the whole vitest run 30 s after its
+  // clean stop. The process outlives the server there by design; only a server that owns its process may end it. The
+  // timer it sets is a host `setTimeout` outside every fiber, so vitest's fake timers stand in for the wall clock.
+  const afterCleanStop = (owns: boolean) =>
+    Effect.gen(function* () {
+      const seen = yield* recorder
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      yield* ServeExit.bounded({
+        grace,
+        report: seen.report,
+        serving: exit => Effect.scoped(exit.arm(Effect.succeed(['run-e']))),
+      }).pipe(Effect.provideService(Host, seen.host), Effect.provideService(ServeExit.ownsProcess, owns))
+      vi.advanceTimersByTime(Duration.toMillis(grace))
+      vi.useRealTimers()
+      return yield* Ref.get(seen.signals).pipe(
+        Effect.repeat({ until: signals => signals.length > 0 || !owns, times: 100 }),
+        Effect.andThen(Ref.get(seen.signals)),
+      )
+    }).pipe(Effect.ensuring(Effect.sync(() => vi.useRealTimers())))
+
+  it.live('never signals the process a server shares with its host after a clean stop', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* afterCleanStop(false), [])
+    }),
+  )
+
+  it.live('still ends its own process when something keeps it alive after a clean stop', () =>
+    Effect.gen(function* () {
+      const seen = yield* afterCleanStop(true)
+      assert.deepStrictEqual(seen, [{ pid: seen[0]?.pid ?? -1, signal: 'SIGKILL' }])
     }),
   )
 })

@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { Config, Duration, Effect, Fiber, Option, Ref } from 'effect'
+import { Config, Context, Duration, Effect, Fiber, Option, Ref } from 'effect'
 
 /** What a stopping server hands its exit guard: the runs it still holds, read only if the guard fires. */
 export interface ServeExitArm {
@@ -15,9 +15,14 @@ export interface ServeExitArm {
  * grace it writes one line naming the runs still held, then sends this process SIGKILL; the next server resumes those
  * runs from the journal. A teardown that ends trades it for an unreferenced timer: a clean exit is never held up by it,
  * and a process a fiber outside the teardown keeps alive still ends (2026-12-20: pid 28064 wrote "stopped" and lived 6
- * hours on its delegation follower's retry loop, the guard disarmed by the teardown that had ended).
+ * hours on its delegation follower's retry loop, the guard disarmed by the teardown that had ended). That timer is set
+ * only where the server owns its process (`ownsProcess`): a server run inside another process (the CLI test harness in a
+ * vitest worker, an embedding host) leaves that process alone once its teardown ends.
  */
 export class ServeExit {
+  /** Whether this process ends with the server: only `start.ts`, the `notre` process itself, says so. */
+  static readonly ownsProcess = Context.Reference<boolean>('notrecode/cli/ServeExitOwnsProcess', { defaultValue: () => false })
+
   /** How long a stopping server may take to end: `NOTRECODE_SERVE_EXIT_GRACE_MS`, else 30 s. */
   static readonly grace = Config.option(Config.Int('NOTRECODE_SERVE_EXIT_GRACE_MS')).pipe(
     Effect.orElseSucceed(() => Option.none<number>()),
@@ -31,6 +36,7 @@ export class ServeExit {
   }): Effect.Effect<A, E, R> =>
     Effect.gen(function* () {
       const host = yield* Host
+      const ownsProcess = yield* ServeExit.ownsProcess
       const armed = yield* Ref.make(Option.none<{ readonly held: Effect.Effect<ReadonlyArray<string>>; readonly guard: Fiber.Fiber<void> }>())
       const force = (held: Effect.Effect<ReadonlyArray<string>>) =>
         Effect.gen(function* () {
@@ -63,8 +69,10 @@ export class ServeExit {
           onSome: guard =>
             Effect.andThen(
               Fiber.interrupt(guard.guard),
-              // oxlint-disable-next-line notrecode/no-unscoped-timer -- it outlives every scope on purpose, and unref'd it never holds a clean exit
-              Effect.sync(() => setTimeout(() => Effect.runFork(force(guard.held)), Duration.toMillis(options.grace)).unref()),
+              ownsProcess
+                ? // oxlint-disable-next-line notrecode/no-unscoped-timer -- it outlives every scope on purpose, and unref'd it never holds a clean exit
+                  Effect.sync(() => setTimeout(() => Effect.runFork(force(guard.held)), Duration.toMillis(options.grace)).unref())
+                : Effect.void,
             ),
         }),
       )

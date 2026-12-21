@@ -22,7 +22,7 @@ const program = Effect.gen(function* () {
           yield* Console.log('stopped')
         }),
       ),
-  })
+  }).pipe(Effect.provideService(ServeExit.ownsProcess, true))
 })
 
 Effect.runFork(program)

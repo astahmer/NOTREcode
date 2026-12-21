@@ -11,6 +11,7 @@ import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import { BuildLease } from './build-lease.ts'
 import { runMain } from './cli.ts'
+import { ServeExit } from './serve-exit.ts'
 import { errorCodes } from './errors.ts'
 import { stdioOutput } from './output.ts'
 
@@ -84,7 +85,11 @@ const main = Effect.fn('cli main')(function* (onBootFailure: (error: unknown) =>
   const host = yield* Host
   const booted = yield* Effect.exit(BootTrace.phase('cli boot', boot))
   if (Exit.isFailure(booted)) return onBootFailure(Cause.squash(booted.cause))
-  const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(Effect.forkChild)
+  // This process ends with its command, so a `notre serve` here may end it (`ServeExit.ownsProcess`).
+  const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(
+    Effect.provideService(ServeExit.ownsProcess, true),
+    Effect.forkChild,
+  )
   // A process still running after a rebuild keeps importing its own build's chunks; the lease keeps them on disk.
   yield* BuildLease.hold({ build: globalThis.NOTRE_BUILD_ID, moduleUrl: import.meta.url, after: '10 seconds' }).pipe(Effect.forkScoped)
   // A service stop reaches the command as an interrupt either way; `stopsOnSignal` then reports it as success.
