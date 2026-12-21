@@ -90,11 +90,11 @@ const slackOptions = (slack: FakeSlack) => ({
 })
 
 /** The hub: it receives Slack's deliveries and serves the relay on a loopback port, as `/chat-bridge/relay` does. */
-const hubServer = (slack: FakeSlack, scope: Scope.Scope, presenceMs: number) =>
+const hubServer = (slack: FakeSlack, scope: Scope.Scope, presenceMs: number, failoverMs = 0) =>
   Effect.gen(function* () {
     const adapter = yield* slackAdapter({
       ...slackOptions(slack),
-      hub: { sql: database(), server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs, tickMs: 25 },
+      hub: { sql: database(), server: { id: 'hub', priority: 0 }, token: Redacted.make(relayToken), presenceMs, tickMs: 25, failoverMs },
     }).pipe(Effect.provide(FetchHttpClient.layer))
     const hub = adapter.hub
     if (hub === undefined) return yield* Effect.die('a routed Slack server serves the relay')
@@ -262,6 +262,32 @@ describe('Slack routed across servers (M66)', () => {
         assert.strictEqual((yield* back.bridge.nextMessage).text, 'hello?')
         const lines = slack.messages.filter(message => message.bot_id !== undefined && message.text.includes('waiting'))
         assert.strictEqual(lines.length, 1, 'one waiting line per outage')
+      }),
+    ),
+  )
+
+  it.live('a conversation whose server stays offline past routedFailoverMs moves to an available one, saying so', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const slack = yield* fakeSlack
+        const hub = yield* hubServer(slack, yield* Effect.scope, 300, 400)
+        const first = yield* Scope.make()
+        yield* peerServer(slack, hub.relayUrl, first)
+        yield* peerOnline(hub.relayUrl, true)
+        yield* Scope.close(first, Exit.void)
+        yield* peerOnline(hub.relayUrl, false)
+
+        yield* deliver(hub.adapter, yield* reply(slack, peerMirror, 'U0ADA', 'anyone?'))
+        assert.include((yield* slack.nextPost).text, 'waiting')
+        const moved = yield* hub.bridge.nextMessage
+        assert.deepStrictEqual([moved.place, moved.text], [peerMirror, 'anyone?'], 'the waiting message reaches the server it moved to')
+        assert.strictEqual(moved.moved?.url, `https://slack.com/app_redirect?channel=${fakeChannel}`, 'flagged moved, with where its history is')
+        const said = yield* slack.nextPost
+        assert.strictEqual(said.thread_ts, peerMirror.split('/')[1])
+        assert.include(said.text, 'moved to another NOTREcode server')
+
+        yield* deliver(hub.adapter, yield* reply(slack, peerMirror, 'U0ADA', 'still there?'))
+        assert.strictEqual((yield* hub.bridge.nextMessage).text, 'still there?', 'the next message goes to the new server')
       }),
     ),
   )
