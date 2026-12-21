@@ -22,7 +22,7 @@ import {
   type RelayEvent,
   type RelayRequest,
   type WatchedPlace,
-} from '@notrecode/chat-discord/relay-wire'
+} from '@notrecode/chat-relay/relay-wire'
 
 /** The Durable Object's callbacks are sync: they read Effect's default clock, the one `Clock.currentTimeMillis` yields. */
 const currentTimeMillis = (): number => Clock.Clock.defaultValue().currentTimeMillisUnsafe()

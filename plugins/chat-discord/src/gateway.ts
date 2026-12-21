@@ -1,6 +1,6 @@
 import { Duration, Effect, Fiber, Redacted, Ref, Schedule, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from './message.ts'
+import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-relay/discord-message'
 
 /** Discord's Gateway address, version 10 with JSON frames. */
 export const gatewayUrl = 'wss://gateway.discord.gg/?v=10&encoding=json'

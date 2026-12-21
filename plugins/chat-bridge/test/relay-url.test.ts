@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
+import { plainHttpRelayProblem } from '@notrecode/chat-relay/relay-url'
 import { Schema } from 'effect'
-import { ChatBridgeConfig, plainHttpRelayProblem } from '../src/config.ts'
+import { ChatBridgeConfig } from '../src/config.ts'
 
 /**
  * Multiplayer M66 (VISION §6 item 34): the relay token is a bearer token every pull carries, so a relay or hub address

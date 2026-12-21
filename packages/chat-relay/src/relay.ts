@@ -1,8 +1,18 @@
-import { type ChatHandlers, type ChatRelayStatus, plainHttpRelayProblem } from '@notrecode/chat-bridge/contracts'
 import { Clock, Duration, Effect, Match, Queue, Redacted, Schedule, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
-import { decodeRelayEvents, decodeRelayFrame, encodeRelayRequest, type RelayEvent, type RelayEvents, type RelayRequest } from './relay-wire.ts'
+import { plainHttpRelayProblem } from './relay-url.ts'
+import {
+  decodeRelayEvents,
+  decodeRelayFrame,
+  encodeRelayRequest,
+  type RelayChannelCommand,
+  type RelayCommand,
+  type RelayEvent,
+  type RelayEvents,
+  type RelayInbound,
+  type RelayRequest,
+} from './relay-wire.ts'
 
 /** The relay socket or HTTP pull broke after it worked; the next session reconnects and the object replays what was not acked. */
 // audit-justified error-hint: a reconnect signal runRelay retries on; it never reaches a person, RelayRefused does
@@ -73,8 +83,38 @@ interface RelayListenerOptions {
   readonly server?: RoutedIdentity
 }
 
-/** What a relay listener hands its events to: the bridge's handlers for one platform. */
-export type RelayHandlers = Pick<ChatHandlers, 'message' | 'command' | 'press' | 'channelCommand'>
+/**
+ * What a relay listener hands its events to: the bridge's handlers for one platform (`message`, `command`, `press` and
+ * `channelCommand` of `ChatHandlers` in `@notrecode/chat-bridge/contracts`), as the wire carries them, so a library
+ * needs no plugin to name them.
+ */
+export interface RelayHandlers {
+  readonly message: (message: RelayInbound) => Effect.Effect<void>
+  readonly command: (
+    command: RelayCommand,
+  ) => Effect.Effect<{ readonly _tag: 'Reply'; readonly text: string } | { readonly _tag: 'Choices'; readonly choices: ReadonlyArray<string> }>
+  readonly press: (press: RelayPress) => Effect.Effect<{ readonly _tag: 'Reply' | 'Update'; readonly text: string }>
+  readonly channelCommand?: (command: RelayChannelCommand) => Effect.Effect<string>
+}
+
+/** A button press as a handler reads it (`ChatPress`): the pressed button's id, who pressed it and where. */
+interface RelayPress {
+  readonly id: string
+  readonly button: string
+  readonly place: string
+  readonly authorId: string
+  readonly moved?: boolean
+}
+
+/** The relay as `chatBridge.status` reports it (`ChatRelayStatus`): its servers, places and pending events, or the problem reading it. */
+interface RelayStatus {
+  readonly url: string
+  readonly servers: number
+  readonly places: number
+  readonly pending: number
+  readonly problem: string | null
+  readonly hint: string | null
+}
 
 /** Who a routed server is to the relay: a stable id and its priority for new posts, higher first. */
 export interface RoutedIdentity {
@@ -278,7 +318,7 @@ const decodeRelayStatus = Schema.decodeUnknownEffect(
 /** `GET /relay/status`, as the object answers it to the relay token: never fails, a problem carries its repair. */
 const relayStatus = Effect.fn('chat-bridge relay status read')(function* (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) {
   const url = options.url.replace(/\/$/u, '')
-  const unread = (problem: string, hint: string): ChatRelayStatus => ({ url, servers: 0, places: 0, pending: 0, problem, hint })
+  const unread = (problem: string, hint: string): RelayStatus => ({ url, servers: 0, places: 0, pending: 0, problem, hint })
   const refused = plainHttp(url)
   if (refused !== undefined) return unread(refused.message, refused.hint)
   const response = yield* (yield* HttpClient.HttpClient)
@@ -309,7 +349,7 @@ const relayStatus = Effect.fn('chat-bridge relay status read')(function* (option
     pending: read.value.pending,
     problem: null,
     hint: null,
-  } satisfies ChatRelayStatus
+  } satisfies RelayStatus
 })
 
 /** The owner's server side of the Cloudflare relay: the resident listener, the socket it dials, and what the object reports. */

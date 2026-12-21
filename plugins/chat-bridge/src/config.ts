@@ -3,9 +3,6 @@ import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-refer
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
-/** Why a relay address may not carry the relay token, for the built-in that loads the bridge (M66). */
-export { plainHttpRelayProblem } from './relay-url.ts'
-
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
 ).annotate({ format: secretReferenceFormat, [settingKindKey]: 'secret' })

@@ -1,6 +1,6 @@
 import { Effect, Option, Queue } from 'effect'
 import { Socket } from 'effect/socket'
-import { decodeRelayRequest, type RelayEvent, type RelayRequest } from '../src/relay-wire.ts'
+import { decodeRelayRequest, type RelayEvent, type RelayRequest } from '@notrecode/chat-relay/relay-wire'
 
 type ObjectFrame = { readonly _tag: 'Frame'; readonly json: string } | { readonly _tag: 'Close'; readonly code: number }
 

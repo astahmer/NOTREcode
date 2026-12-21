@@ -5,19 +5,11 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./message": "./src/message.ts",
-    "./relay": "./src/relay.ts",
-    "./relay-peer": "./src/relay-peer.ts",
-    "./relay-serve": "./src/relay-serve.ts",
-    "./relay-wire": "./src/relay-wire.ts",
-    "./routed-hub": "./src/routed-hub.ts",
-    "./router": "./src/router.ts",
-    "./signature": "./src/signature.ts"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@notrecode/chat-bridge": "workspace:*",
-    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/chat-relay": "workspace:*",
     "effect": "catalog:"
   }
 }

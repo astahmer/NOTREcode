@@ -23,6 +23,7 @@ const RelayInbound = Schema.Struct({
    */
   moved: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
 })
+export type RelayInbound = typeof RelayInbound.Type
 
 /** A slash command sent in a watched place: `ChatCommand` with `kind: 'run'` (autocomplete is answered in the object). */
 export const RelayCommand = Schema.Struct({
@@ -35,6 +36,7 @@ export const RelayCommand = Schema.Struct({
   /** Sent in a conversation failover handed to this server (M50): optional and extra, as on a message. */
   moved: Schema.optionalKey(Schema.Boolean),
 })
+export type RelayCommand = typeof RelayCommand.Type
 
 /** A button press on a bot message: its `custom_id`, who pressed it and where. */
 export const RelayComponent = Schema.Struct({
@@ -59,6 +61,7 @@ const RelayChannelCommand = Schema.Struct({
   authorId: Schema.String,
   authorName: Schema.String,
 })
+export type RelayChannelCommand = typeof RelayChannelCommand.Type
 
 /** The chat platforms a relay carries. */
 export const RelayPlatform = Schema.Literals(['discord', 'slack'])

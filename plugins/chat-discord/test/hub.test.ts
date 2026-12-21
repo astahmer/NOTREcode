@@ -4,7 +4,7 @@ import { openSyncSqlite } from '@notrecode/storage/sync-sqlite'
 import { Effect, Option, Queue, Redacted, Schedule, Schema, Scope } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'
-import type { RelayRequest } from '../src/relay-wire.ts'
+import type { RelayRequest } from '@notrecode/chat-relay/relay-wire'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
 import { type Call, fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 

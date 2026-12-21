@@ -1,0 +1,12 @@
+{
+  "name": "@notrecode/chat-relay-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@notrecode/chat-relay": "workspace:*",
+    "effect": "catalog:"
+  }
+}

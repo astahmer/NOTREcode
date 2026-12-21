@@ -16,7 +16,7 @@ The chat bridge's Discord side without a Gateway socket ([decision and cost tabl
    `Hello` with the relay token) pushes each event as the alarm queues it; `GET /relay/events` + `POST /relay` is the
    HTTP pull for hosts that cannot hold a socket. Events are acked after the server handled them and replayed otherwise.
 
-The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@notrecode/chat-discord/relay`) feeds
+The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@notrecode/chat-relay/relay`) feeds
 the same handlers the Gateway listener feeds.
 
 ## Layout
@@ -25,19 +25,19 @@ the same handlers the Gateway listener feeds.
 src/worker.ts        Worker entry: /health, /discord/interactions (signature gate), /relay/* (bearer gate) → the object
 src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm poller, relay socket and HTTP routes
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
-src/router.ts        re-exports @notrecode/chat-discord/router: several servers on one bot (D117, proposed), shared with the Gateway hub (M60)
+src/router.ts        re-exports @notrecode/chat-relay/router: several servers on one bot (D117, proposed), shared with the Gateway hub (M60)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
 alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (secrets from the environment)
 wrangler.jsonc       the local workerd config the system test runs (no secrets)
 ```
 
-The relay protocol (`@notrecode/chat-discord/relay-wire`) and the server side that dials the object
-(`@notrecode/chat-discord/relay`) live in chat-discord: the Worker already depends on it, and the server's listener is
-chat-discord's.
+The relay protocol (`@notrecode/chat-relay/relay-wire`) and the server side that dials the object
+(`@notrecode/chat-relay/relay`) live in the `packages/chat-relay` library: the Worker, the Discord listener and the
+Slack listener share them, and none of them reaches into another's plugin.
 
 Without the Worker (M60, D146 proposed): a server with `chat-bridge.transport gateway` and `routing routed` holds the
-bot's Gateway and routes for the others with the same router (`plugins/chat-discord/src/routed-hub.ts`, which also routes Slack when the installation bridges both, M70). The others set
+bot's Gateway and routes for the others with the same router (`packages/chat-relay/src/routed-hub.ts`, which also routes Slack when the installation bridges both, M70). The others set
 `transport relay`, `routing routed` and `relayUrl http://<that server>/chat-bridge/relay`, with the same
 `secret:CHAT_BRIDGE_RELAY_TOKEN`; they pull over HTTP, since that server serves no relay socket.
 

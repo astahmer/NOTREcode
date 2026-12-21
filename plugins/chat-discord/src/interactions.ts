@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServerResponse } from 'effect/http'
-import { verifyInteractionSignature } from './signature.ts'
+import { verifyInteractionSignature } from '@notrecode/chat-relay/discord-signature'
 
 /**
  * `POST /chat/discord/interactions` for `notre serve`: Discord's HTTP interaction endpoint. Every request carries an

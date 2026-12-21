@@ -1,6 +1,6 @@
 import { Duration, Effect, Match, Option, Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
-import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from './message.ts'
+import { DiscordAuthor, DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-relay/discord-message'
 
 /** Discord's REST root; a test points the client at its own loopback fixture instead. */
 export const discordApi = 'https://discord.com/api/v10'

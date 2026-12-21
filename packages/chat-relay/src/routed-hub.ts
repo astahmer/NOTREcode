@@ -1,5 +1,5 @@
-import type { ChatHandlers, ChatInbound } from '@notrecode/chat-bridge/contracts'
 import { Clock, Duration, Effect, Match, Queue, Ref, Semaphore } from 'effect'
+import type { RelayHandlers } from './relay.ts'
 import { type HubOptions, pullPresenceMs, RelayRoute } from './relay-serve.ts'
 import { decodeRelayEvent, encodeRelayEvent, handedOver, placeOfEvent, type RelayEvent, type RelayPlatform, type WatchedPlace } from './relay-wire.ts'
 import { Router } from './router.ts'
@@ -49,8 +49,19 @@ export interface HubPlatform {
 
 /** One platform's listener while it listens: its bridge's handlers, for this server's own events, and its own places. */
 export interface HubListener {
-  readonly handlers: ChatHandlers
+  readonly handlers: RelayHandlers
   readonly places: Effect.Effect<ReadonlyArray<WatchedPlace>>
+}
+
+/** A person's message as the platform's listener decoded it (`ChatInbound`): what the hub routes and the event carries. */
+interface HubInbound {
+  readonly id: string
+  readonly place: string
+  readonly guild: string
+  readonly authorId: string
+  readonly authorName: string
+  readonly authorAvatar?: string | undefined
+  readonly text: string
 }
 
 /** An interaction acknowledged here that another server answers: where its answer goes, while the platform still takes it. */
@@ -131,7 +142,7 @@ export const makeRoutedHub = Effect.fn('chat-bridge hub make')(function* (input:
     })
 
   /** One held event of this server's own, handled as a peer handles it, then answered if it was an interaction. */
-  const handleOwn = (handlers: ChatHandlers, event: RelayEvent) =>
+  const handleOwn = (handlers: RelayHandlers, event: RelayEvent) =>
     Match.valueTags(event, {
       Message: each => handlers.message(each.message),
       Command: each =>
@@ -237,7 +248,7 @@ export const makeRoutedHub = Effect.fn('chat-bridge hub make')(function* (input:
      * A person's message: handled here when this server owns its place or nobody routed watches it, otherwise held for
      * its server, with the waiting line once per outage when that server is offline.
      */
-    message: (platform: RelayPlatform, inbound: ChatInbound, local: (inbound: ChatInbound) => Effect.Effect<void>) =>
+    message: <Inbound extends HubInbound>(platform: RelayPlatform, inbound: Inbound, local: (inbound: Inbound) => Effect.Effect<void>) =>
       Effect.gen(function* () {
         const at = yield* now
         const available = yield* online(at)
