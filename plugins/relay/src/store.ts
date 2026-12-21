@@ -199,6 +199,7 @@ const AskDbRow = Schema.Struct({
 })
 const decodeAsks = Schema.decodeUnknownEffect(Schema.Array(AskDbRow))
 const decodeOpeners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ opened_by: Schema.String })))
+const decodeAskIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
 /** A pending request past its five minutes reads as expired, whether or not a sweep wrote it yet. */
 const askOf = (row: typeof AskDbRow.Type, now: number): AskRow => ({
@@ -755,7 +756,9 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
 
   /**
    * Parks one phone's request, or says why not: `closed` when the thread takes no requests (or does not exist: the store
-   * cannot tell, and the phone must not either), `busy` when this phone already waits on it, the thread holds
+   * cannot tell, and the phone must not either), `known` when the phone's key is already one of this installation's live
+   * relay devices (M63, D153: the per-phone limit counts devices, which only the installation mints, not keys, which any
+   * page mints; and approving it again would replace that device), `busy` when this phone already waits on it, the thread holds
    * `maxAsksPerThread` waiting phones, the installation `maxAsks`, or the thread took `maxAsksStartedPerThread` requests
    * within the last request lifetime. With the request, who opened the thread.
    */
@@ -774,6 +777,8 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs}`
         const opener = (yield* sql`SELECT opened_by FROM relay_ask_threads WHERE thread = ${options.thread}`.pipe(Effect.flatMap(decodeOpeners)))[0]
         if (opener === undefined) return { _tag: 'Closed' } as const
+        const known = yield* sql`SELECT id FROM relay_devices WHERE did = ${options.did} AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})`
+        if (known.length > 0) return { _tag: 'Known' } as const
         const pending = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending'`.pipe(Effect.flatMap(decodeAsks))
         const onThread = pending.filter(row => row.thread === options.thread)
         if (onThread.some(row => row.did === options.did) || onThread.length >= maxAsksPerThread || pending.length >= maxAsks) return { _tag: 'Busy' } as const
@@ -809,6 +814,14 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
         ).pipe(Effect.flatMap(decodeAsks)),
       ).pipe(Effect.map(rows => rows.map(row => askOf(row, now)))),
     )
+
+  /**
+   * M63 (D153): the requests still marked waiting when a serve starts. No phone can be behind them (its channel ended
+   * with the process that held it), so they end as expired; the ids come back so their inbox rows close too.
+   */
+  const expireWaitingAsks = run(sql`UPDATE relay_asks SET status = 'expired' WHERE status = 'pending' RETURNING id`.pipe(Effect.flatMap(decodeAskIds))).pipe(
+    Effect.map(rows => rows.map(row => row.id)),
+  )
 
   /** Ends a request that is still waiting: turned down, out of time, or its phone hung up. The row it ends as, if any. */
   const endAsk = (id: string, status: 'refused' | 'expired' | 'gone') =>
@@ -907,6 +920,7 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
   return {
     setAskThread,
     askOpener,
+    expireWaitingAsks,
     createAsk,
     ask,
     pendingAsks,

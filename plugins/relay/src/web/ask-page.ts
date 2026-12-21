@@ -32,7 +32,7 @@ type AskedRole = typeof AskedRole.Type
 const Phase = Schema.Literals(['ready', 'asking', 'waiting', 'approved', 'refused', 'failed'])
 
 /** Why a request ended without getting in, read off the host's own words (`askRefusals`); `other` for any it may add. */
-const Refusal = Schema.Literals(['denied', 'expired', 'closed', 'busy', 'other', ''])
+const Refusal = Schema.Literals(['denied', 'expired', 'closed', 'busy', 'stopped', 'already', 'other', ''])
 type Refusal = typeof Refusal.Type
 
 const Model = Schema.Struct({
@@ -71,13 +71,19 @@ const refusalOf = (reason: string): Refusal =>
         ? 'closed'
         : reason === askRefusals.busy
           ? 'busy'
-          : 'other'
+          : reason === askRefusals.stopped
+            ? 'stopped'
+            : reason === askRefusals.already
+              ? 'already'
+              : 'other'
 
 const refusalHeadings: Record<Refusal, string> = {
   denied: 'Not let in',
   expired: 'Nobody answered',
   closed: 'This link takes no requests',
   busy: 'Too many requests',
+  stopped: 'Request ended',
+  already: 'Already let in',
   other: 'Not let in',
   '': 'Not let in',
 }
@@ -104,6 +110,9 @@ export class AskForThread extends Command.Service<AskForThread>()('relay/AskForT
         link: args.link,
         role: args.role,
         name: args.name,
+        // M63 (D153): a phone already let in to this installation asks with the key it holds, so the installation counts
+        // it as the device it is and answers "already let in" instead of raising a second request for a fresh key.
+        device: Pairing.keptKey(args.link.installation),
         onCode: code => Effect.sync(() => Queue.offerUnsafe(queue, AskMessage.Shown({ code }))),
       }).pipe(
         Effect.tap(credentials => Effect.sync(() => Pairing.remember(credentials))),
@@ -300,11 +309,17 @@ export const AskNoDeps = AskDef.make({
               ? h.section.class(styles.section).children(
                   h.h2.class(styles.heading).children(refusalHeadings[model.refusal]),
                   h.p.attrs({ id: 'ask-refused', role: 'alert' }).class(inlineError).children(model.error),
-                  model.refusal !== 'closed' &&
-                    Button(h, { props: { type: 'button' }, onPress: AskMessage.AskedAgain() })
-                      .attr('id', 'ask-again')
-                      .class(buttonClasses.primary)
-                      .children('Ask again'),
+                  // M63: a phone already let in has nothing to ask; it opens the app with the access it holds.
+                  model.refusal === 'already'
+                    ? Button(h, { props: { type: 'button' }, onPress: AskMessage.Opened() })
+                        .attr('id', 'ask-open')
+                        .class(buttonClasses.primary)
+                        .children('Open the app')
+                    : model.refusal !== 'closed' &&
+                        Button(h, { props: { type: 'button' }, onPress: AskMessage.AskedAgain() })
+                          .attr('id', 'ask-again')
+                          .class(buttonClasses.primary)
+                          .children('Ask again'),
                 )
               : h.form
                   .class(styles.form)

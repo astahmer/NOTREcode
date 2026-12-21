@@ -243,8 +243,17 @@ const decodeRelayAsks = Schema.decodeUnknownOption(RelayAsks)
 type RelayAsk = (typeof RelayAsks.Type.asks)[number]
 const decodeAskThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String, open: Schema.Boolean, link: Schema.NullOr(Schema.String) }))
 const decodeAskDecided = Schema.decodeUnknownOption(Schema.Struct({ ask: Schema.NullOr(Schema.Struct({ id: Schema.String })) }))
+const decodeOpened = Schema.decodeUnknownOption(
+  Schema.Struct({ opened: Schema.optionalKey(Schema.Array(Schema.Struct({ thread: Schema.String, link: Schema.String }))) }),
+)
+const decodeManagers = Schema.decodeUnknownOption(Schema.Struct({ managers: Schema.Array(Schema.String) }))
+/** The event id one manager's copy of a phone's request rides under; the source key (dedupe) stays shared, so one resolve closes all. */
+const askEventOf = (id: string, participant: string, step: 'asked' | 'answered') => `${inviteJoinDedupeKey(id)}:${step}:${participant}`.slice(0, 200)
 /** The verb a phone's request names, as the sign-in page's request reads ("asks to view"). */
 const askVerbOf = (role: 'viewer' | 'commenter') => (role === 'viewer' ? 'view' : 'comment on')
+/** A thread as a phone's request names it: a notification title holds 200 characters, so a long title gives way, the two words never do. */
+const askThreadLabel = (thread: string, title: string | null) =>
+  title === null ? `thread ${thread}` : `“${title.length > 100 ? `${title.slice(0, 99)}…` : title}”`
 /** How Share and the inbox name a phone asking through the relay: no browser summary exists for it. */
 const askDeviceOf = (ask: RelayAsk) => `Phone · relay · asks to ${ask.role === 'viewer' ? 'view' : 'comment'}`
 /**
@@ -1039,8 +1048,18 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             { concurrency: 4 },
           )
 
-          return { thread: thread ?? null, invites, ...((yield* phonesHere) ? { phones: true } : {}) }
+          if (!(yield* phonesHere)) return { thread: thread ?? null, invites }
+          const askLink = thread === undefined ? undefined : yield* openAskLink(thread)
+          return { thread: thread ?? null, invites, phones: true, ...(askLink === undefined ? {} : { askLink }) }
         })
+
+      /** M63: the link phones ask on while this thread is open to requests, for Share's open state after a reload. */
+      const openAskLink = (thread: string) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('devices.asks', { threads: [thread] })).pipe(
+          Effect.map(output => Option.getOrUndefined(Option.flatMap(decodeOpened(output), found => Option.fromNullishOr(found.opened?.[0]?.link)))),
+          // A relay that cannot say leaves the row closed, which Open again answers with the same link.
+          Effect.orElseSucceed(() => undefined),
+        )
 
       /**
        * D133: whether Invite a phone can work here, read in-process so the sheet needs no admin call: the relay is loaded
@@ -1312,9 +1331,15 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         )
 
       /** Closes the sharer's notification once the browser is decided, wherever it was decided. */
-      const closeJoin = (id: string, at: number) =>
+      const closeJoin = (id: string, at: number, sourceRevision?: number) =>
         asProducer(
-          NotificationKinds.resolve({ kind: inviteJoinRequestKind, dedupeKey: inviteJoinDedupeKey(id), resolution: 'resolved', resolvedAt: at }),
+          NotificationKinds.resolve({
+            kind: inviteJoinRequestKind,
+            dedupeKey: inviteJoinDedupeKey(id),
+            resolution: 'resolved',
+            resolvedAt: at,
+            ...(sourceRevision === undefined ? {} : { sourceRevision }),
+          }),
           id,
         ).pipe(
           Effect.flatMap(receipt =>
@@ -1357,6 +1382,57 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
+       * Who hears of a phone asking for a thread (M63, D152): everyone who may manage it, so the request does not wait on
+       * the one person who opened the thread while another manager is at their screen. Without membership's answer (an
+       * older members plugin, a read that failed) it is the opener alone, as M58 raised it.
+       */
+      const askManagers = (thread: string, openedBy: string) =>
+        Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('threads.managers', { thread })).pipe(
+          Effect.map(output => Option.match(decodeManagers(output), { onNone: () => [openedBy], onSome: found => found.managers })),
+          Effect.orElseSucceed(() => [openedBy]),
+          Effect.map(managers => [...new Set([openedBy, ...managers])].filter(id => !isGuestSubject(id))),
+        )
+
+      /**
+       * D152: whoever answers a phone's request, the copies every other manager holds close with it and say who answered,
+       * so nobody approves a phone that was already turned away or wonders whether anyone looked. The rows are rewritten
+       * first, at a revision above the request's, already expired so nothing rings again, then closed at that revision.
+       */
+      const answered = (ask: RelayAsk, verdict: 'approved' | 'denied', at: number) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const decider = invocation.participant.id
+          const name = (yield* namesOf([decider]).pipe(Effect.orElseSucceed(() => new Map<string, string>()))).get(decider) ?? decider
+          // The one answering manages the thread, so they read its title as every other manager does.
+          const thread = askThreadLabel(ask.thread, yield* titleAs(decider, ask.thread, ask.id))
+          const verb = askVerbOf(ask.role)
+          const managers = yield* askManagers(ask.thread, decider)
+          yield* Effect.forEach(
+            managers,
+            participant =>
+              asProducer(
+                NotificationKinds.publish({
+                  kind: inviteJoinRequestKind,
+                  payload: { name: ask.name, matchCode: ask.code, device: 'Phone · relay', thread: ask.thread },
+                  audience: { _tag: 'Participant', participant },
+                  eventId: askEventOf(ask.id, participant, 'answered'),
+                  dedupeKey: inviteJoinDedupeKey(ask.id),
+                  sourceRevision: 1,
+                  subject: { kind: inviteJoinRequestKind.id, id: ask.id, label: ask.code },
+                  title: `${ask.name} asked to ${verb} ${thread} · ${ask.code} · ${verdict} by ${name}`.slice(0, 200),
+                  body: `${ask.name} asked from a phone to ${verb} ${thread}, showing ${ask.code}. ${name} ${verdict} it${verdict === 'approved' ? '; the phone reads the thread now' : ''}.`,
+                  actions: [],
+                  occurredAt: at,
+                  expiresAt: at,
+                }),
+                ask.id,
+              ).pipe(Effect.catchCause(cause => Effect.logDebug('invites: who answered a phone was not written to every row', { cause: String(cause) }))),
+            { discard: true },
+          )
+          yield* closeJoin(ask.id, at, 1)
+        })
+
+      /**
        * M58: the same decision for a phone asking through the relay, matched by its request id (Share's button and the
        * inbox's) or its two words as typed. Approving admits it as the one guest of a new invitation to that thread for the
        * role it asked (as the sign-in page's request is, D92), then binds the phone to that guest; denying turns it down.
@@ -1373,7 +1449,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             storage(`the phone asking with ${ask.code} was not ${input.decision === 'approve' ? 'let in' : 'turned away'}: ${messageOf(error)}`)
           if (input.decision === 'deny') {
             yield* kernel.invokeEncoded('devices.askDecide', { _tag: 'Deny', id: ask.id }).pipe(Effect.mapError(relayFailed))
-            yield* closeJoin(ask.id, at)
+            yield* answered(ask, 'denied', at)
             return { invite: '', thread: ask.thread, matchCode: ask.code, decision: input.decision }
           }
           const expiresAt = at + askGuestDays * 86_400_000
@@ -1399,7 +1475,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             yield* closeJoin(ask.id, at)
             return yield* notWaiting(input.code)
           }
-          yield* closeJoin(ask.id, at)
+          yield* answered(ask, 'approved', at)
 
           return { invite: admitted.invite, thread: ask.thread, matchCode: ask.code, decision: input.decision }
         })
@@ -1451,35 +1527,37 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             Effect.provideService(CallerGrant, undefined),
           )
           const at = yield* now
-          const title = yield* titleAs(input.openedBy, input.thread, input.id)
-          // A notification title holds 200 characters: a long thread title gives way, the two words never do.
-          const thread = title === null ? `thread ${input.thread}` : `“${title.length > 100 ? `${title.slice(0, 99)}…` : title}”`
+          const thread = askThreadLabel(input.thread, yield* titleAs(input.openedBy, input.thread, input.id))
           const verb = askVerbOf(input.role)
           const decideBy = `Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`.`
-          const receipt = yield* asProducer(
-            NotificationKinds.publish({
-              kind: inviteJoinRequestKind,
-              payload: { name: input.name, matchCode: input.matchCode, device: 'Phone · relay', thread: input.thread },
-              audience: { _tag: 'Participant', participant: input.openedBy },
-              eventId: inviteJoinDedupeKey(input.id),
-              dedupeKey: inviteJoinDedupeKey(input.id),
-              subject: { kind: inviteJoinRequestKind.id, id: input.id, label: input.matchCode },
-              title: `${input.name} asks to ${verb} ${thread} · ${input.matchCode}`,
-              body: `${input.name} opened the thread’s phone link and asks to ${verb} ${thread}. Check the phone shows ${input.matchCode}. ${decideBy} The request expires in five minutes.`,
-              actions: inviteJoinActions,
-              occurredAt: at,
-              expiresAt: input.expiresAt,
-            }),
-            input.id,
+          // D152: one copy per manager under one source key, so whoever answers closes every copy with one resolve.
+          const managers = yield* askManagers(input.thread, input.openedBy)
+          const receipts = yield* Effect.forEach(managers, participant =>
+            asProducer(
+              NotificationKinds.publish({
+                kind: inviteJoinRequestKind,
+                payload: { name: input.name, matchCode: input.matchCode, device: 'Phone · relay', thread: input.thread },
+                audience: { _tag: 'Participant', participant },
+                // The opener's copy keeps the id M58 gave it, so a request raised before this change is still the same event.
+                eventId: participant === input.openedBy ? inviteJoinDedupeKey(input.id) : askEventOf(input.id, participant, 'asked'),
+                dedupeKey: inviteJoinDedupeKey(input.id),
+                subject: { kind: inviteJoinRequestKind.id, id: input.id, label: input.matchCode },
+                title: `${input.name} asks to ${verb} ${thread} · ${input.matchCode}`,
+                body: `${input.name} opened the thread’s phone link and asks to ${verb} ${thread}. Check the phone shows ${input.matchCode}. ${decideBy} The request expires in five minutes.`,
+                actions: inviteJoinActions,
+                occurredAt: at,
+                expiresAt: input.expiresAt,
+              }),
+              input.id,
+            ),
           )
-          if (receipt._tag === 'Failed') {
-            yield* Effect.logDebug('invites: the asking phone was not raised; it still shows in Share and `notre invites pending`', {
-              message: receipt.message,
+          const failed = receipts.flatMap(receipt => (receipt._tag === 'Failed' ? [receipt.message] : []))
+          if (failed.length > 0)
+            yield* Effect.logDebug('invites: the asking phone was not raised to every manager; it still shows in Share and `notre invites pending`', {
+              message: failed.join('; '),
             })
-            return { notified: false }
-          }
 
-          return { notified: true }
+          return { notified: failed.length < receipts.length }
         })
 
       /** D122: which guest a phone paired from this invitation speaks for, checked as `devices.pair { invite }` asks. */

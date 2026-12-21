@@ -220,6 +220,55 @@
           "test": "runs the handshake, the match code and encrypted records over a carrier pair"
         }
       ]
+    },
+    {
+      "id": "ask-for-a-thread",
+      "title": "A phone asks for a thread through its relay link",
+      "summary": "A phone that opens a thread's relay link asks to view or comment and shows two words; the request is raised in the inbox of every person who may manage the thread, and the first answer closes it for all of them, the row naming who approved or turned it down. A request a server left waiting when it went down is expired at the next start and its rows close; a server that stops under a waiting phone tells it the request ended. A phone already let in counts as that relay device: asking again is refused as already let in and offers to open the app, so its access stays as it was (multiplayer M58, M63, D152, D153).",
+      "surfaces": ["server"],
+      "operations": ["devices.askThread", "devices.asks", "devices.askDecide"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/relay-ask.test.ts",
+          "test": "a request is raised to every person who may manage the thread, and an answer closes it for all of them with who answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/relay-ask.test.ts",
+          "test": "a server that stops under a waiting phone tells it so, and leaves nothing waiting"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/relay-ask.test.ts",
+          "test": "a request left waiting by a server that went down without stopping is ended when it starts again, and its row closes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/relay-ask.test.ts",
+          "test": "a phone already let in counts as that relay device: asking again raises nothing and leaves its access as it was"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/relay/test/ask-page.effect.test.ts",
+          "test": "a request the installation dropped by stopping reads as ended, and asking again is one tap (M63)"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/relay/test/ask-page.effect.test.ts",
+          "test": "a phone already let in is told so and opens the app, with no second request to send (M63)"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/relay/artifacts/relay-desktop-02-ask-every-manager.png",
+          "phone": "plugins/relay/artifacts/relay-phone-04-ask-already.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/relay/artifacts/relay-desktop-03-ask-answered.png",
+          "phone": "plugins/relay/artifacts/relay-phone-05-ask-ended.png"
+        }
+      ]
     }
   ]
 }

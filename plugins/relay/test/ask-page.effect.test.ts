@@ -98,6 +98,38 @@ describe('asking for a thread from its relay link', () => {
     }),
   )
 
+  it.effect('a request the installation dropped by stopping reads as ended, and asking again is one tap (M63)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AskNoDeps, link)
+      s.type(name, 'Gus')
+      s.click(submit)
+      s.expectExact(AskForThread.make({ link, role: 'viewer', name: 'Gus' }))
+      s.next(AskForThread, AskMessage.Shown({ code: 'amber-otter' }))
+      s.resolve(AskForThread, AskMessage.Refused({ reason: askRefusals.stopped }))
+      s.expect(page).toHaveAttribute('data-refusal', 'stopped')
+      s.expect(HtmlLocator.role('heading', { name: 'Request ended' })).toExist()
+      s.expect(HtmlLocator.role('alert')).toHaveText(askRefusals.stopped)
+      s.click(Locator.attr('id', 'ask-again'))
+      s.expect(page).toHaveAttribute('data-phase', 'ready')
+    }),
+  )
+
+  it.effect('a phone already let in is told so and opens the app, with no second request to send (M63)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AskNoDeps, link)
+      s.type(name, 'Hal')
+      s.click(submit)
+      s.expectExact(AskForThread.make({ link, role: 'viewer', name: 'Hal' }))
+      s.resolve(AskForThread, AskMessage.Refused({ reason: askRefusals.already }))
+      s.expect(page).toHaveAttribute('data-refusal', 'already')
+      s.expect(HtmlLocator.role('heading', { name: 'Already let in' })).toExist()
+      s.expect(Locator.attr('id', 'ask-again')).toBeAbsent()
+      s.click(Locator.attr('id', 'ask-open'))
+      s.expectExact(OpenThread.make({ thread: link.thread }))
+      s.resolve(OpenThread, AskMessage.Left())
+    }),
+  )
+
   it.effect('a relay that cannot be reached is a plain error, not a refusal', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AskNoDeps, link)

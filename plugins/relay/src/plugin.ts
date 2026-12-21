@@ -603,6 +603,8 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             }
             // From the first look at serve start (every expired phone once), then only phones that ran out since.
             yield* sweepExpiredGuests.pipe(Effect.repeat(Schedule.spaced(options.guestPushSweep ?? Duration.hours(1))), Effect.forkScoped)
+            const doorForAsks = askDoor(kernel)
+            yield* expireLeftAsks(doorForAsks)
             const hostOptions = {
               relay,
               identity,
@@ -628,7 +630,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                     : Effect.void,
                 ),
               connected: recordPath,
-              asks: askDoor(kernel),
+              asks: doorForAsks,
             }
             // Beside the relay, while this stream runs: each registered carrier listens and serves its peers the same way.
             const reaches = yield* listenDirect({ ...hostOptions, kernel, rendezvous: address.rendezvous, carriers: yield* currentCarriers }).pipe(
@@ -704,6 +706,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             const parked = yield* store.createAsk({ ...ask, ttlMs: askTtlMs }).pipe(withCrypto)
             if (parked._tag === 'Closed') return { _tag: 'Refused', reason: askRefusals.closed } as const
             if (parked._tag === 'Busy') return { _tag: 'Refused', reason: askRefusals.busy } as const
+            if (parked._tag === 'Known') return { _tag: 'Refused', reason: askRefusals.already } as const
             const told = yield* kernel
               .invokeEncoded('invites.relayAsked', {
                 id: parked.ask.id,
@@ -732,6 +735,24 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             Effect.catchCause(cause => Effect.logDebug('relay: the row for an ended phone request stays until it expires', { cause: String(cause) })),
           ),
       })
+
+      /** No secret and no door: a thread's ask link only says where to ask. The thread is sent inside the channel, never to the hub. */
+      const askLinkOf = (appUrl: string, relay: string, thread: string) =>
+        ThreadLinks.format(appUrl, { relay, rendezvous: address.rendezvous, installation: identity.did, thread })
+
+      /**
+       * M63 (D153): requests a server left waiting when it went down without stopping (a crash, a kill) end once, at the
+       * first serve of this process, before its host takes any phone: their phones' channels died with that process, so
+       * nobody could be let in by them, and their sharers' rows would otherwise wait out the five minutes. A server that
+       * stops ends its own (the host's interrupt); this is for the one that could not.
+       */
+      const askSweepDone = yield* Ref.make(false)
+      const expireLeftAsks = (door: { readonly ended: (id: string) => Effect.Effect<void> }) =>
+        Effect.gen(function* () {
+          if (yield* Ref.getAndSet(askSweepDone, true)) return
+          const left = yield* store.expireWaitingAsks
+          yield* Effect.forEach(left, door.ended, { discard: true })
+        }).pipe(Effect.catchCause(cause => Effect.logDebug('relay: requests left waiting stay until they expire', { cause: String(cause) })))
 
       /** The instant up to which expired guest phones were already forgotten; 0 at process start, so each serve looks once. */
       const sweptUntil = yield* Ref.make(0)
@@ -781,14 +802,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               if (options.url === undefined) return yield* notConfigured('url')
               if (options.appUrl === undefined) return yield* notConfigured('appUrl')
               yield* store.setAskThread(input)
-              // No secret and no door: the link only says where to ask. The thread is sent inside the channel, never to the hub.
-              const link = ThreadLinks.format(options.appUrl, {
-                relay: options.url,
-                rendezvous: address.rendezvous,
-                installation: identity.did,
-                thread: input.thread,
-              })
-              return { thread: input.thread, open: true, link }
+              return { thread: input.thread, open: true, link: askLinkOf(options.appUrl, options.url, input.thread) }
             }),
         }),
         contribute(devicesAsks).impl({
@@ -800,7 +814,12 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                 const one = yield* store.ask(input.id)
                 return { asks: one === undefined ? [] : [askView(one)] }
               }
-              return { asks: (yield* store.pendingAsks(input.threads)).map(askView) }
+              const asks = (yield* store.pendingAsks(input.threads)).map(askView)
+              const appUrl = options.appUrl
+              const url = options.url
+              if (input.threads === undefined || appUrl === undefined || url === undefined) return { asks }
+              const opened = yield* Effect.filter(input.threads, thread => Effect.map(store.askOpener(thread), opener => opener !== undefined))
+              return { asks, opened: opened.map(thread => ({ thread, link: askLinkOf(appUrl, url, thread) })) }
             }),
         }),
         contribute(devicesAskDecide).impl({
