@@ -234,6 +234,12 @@ const AuthorsPage = Schema.Struct({
   next: Schema.NullOr(Schema.Number),
 })
 const decodeAuthorsPage = Schema.decodeUnknownOption(AuthorsPage)
+/** The people a thread's comments name (`comments.list`): each author and whoever resolved a discussion, by id alone. */
+const CommentPeople = Schema.Struct({ comments: Schema.Array(Schema.Struct({ author: PersonRef, resolvedBy: Schema.NullOr(PersonRef) })) })
+const decodeCommentPeople = Schema.decodeUnknownOption(CommentPeople)
+/** Who is on a thread now (`presence.list`): a heartbeat lease, an open view or a run, by participant id alone. */
+const PresentPeople = Schema.Struct({ watchers: Schema.Array(Schema.Struct({ participant: Schema.String })) })
+const decodePresentPeople = Schema.decodeUnknownOption(PresentPeople)
 
 /** The ids a `participants.*` call names, read loosely: the guard sits on another plugin's operations by id. */
 const ProfileIds = Schema.Struct({ ids: Schema.Array(Schema.String) })
@@ -256,6 +262,12 @@ const profileKey = (id: string) => /^(agent:[^@]+)@/u.exec(id)?.[1] ?? id
 const neutralName = 'Someone'
 /** How many messages the guard reads, at most, to find a file in a guest's thread (20 pages of 500); past that it refuses. */
 const carriedPages = 20
+/**
+ * How long a profile id a guest asked for and that its threads did not name stays answered neutral without reading the
+ * threads again (M49): a page asks for its authors on every render, and an id outside the guest's threads would
+ * otherwise read every comment, presence lease and message page each time. A grant or membership still applies at once.
+ */
+const absentMillis = 10_000
 
 const unavailable = (what: string) =>
   new MembersFailure({
@@ -625,8 +637,10 @@ export const makeAccess = (options: AccessOptions) => {
       return Verdict.deny(decision.reason)
     }).pipe(Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a file to the wrong person. ${error.hint}`))))
 
-  /** `<thread> <participant>` pairs a message of that thread was found to name: a thread's authors only grow. */
+  /** `<thread> <participant>` pairs a message or a comment of that thread was found to name: a thread's authors only grow. */
   const authored = new Map<string, true>()
+  /** `<guest> <participant>` → until when that id, found in none of the guest's threads, skips the costly lookups (M49). */
+  const absent = new Map<string, number>()
 
   /**
    * Multiplayer M43: the ids among `ids` a guest may read the profile of. A guest sees the people of the threads its
@@ -634,6 +648,10 @@ export const makeAccess = (options: AccessOptions) => {
    * (other guests of its invitation, an organization's members), a member whose role reads it, and anyone a message
    * there was written by or for. Paging the messages is the costly part, so it runs only for ids still unknown after the
    * rest, stops once every id is found, and remembers what it found.
+   *
+   * M49: whoever commented there, resolved a discussion there, or is there now (a presence lease, an open view) is one of
+   * its people too: the guest's page shows them. Those lookups and the paging are skipped, for `absentMillis`, for an id
+   * they already failed to find; each one is best effort, so a thread without comments or presence finds nobody there.
    */
   const guestSees = (options_: { readonly snapshot: Snapshot; readonly invocation: Invocation; readonly ids: ReadonlyArray<string> }) =>
     Effect.gen(function* () {
@@ -673,10 +691,34 @@ export const makeAccess = (options: AccessOptions) => {
             seen.add(id)
         }
       }
+      const now = yield* Clock.currentTimeMillis
+      const absentKey = (id: string) => `${subject} ${id}`
+      const looked = new Set(missing().filter(id => (absent.get(absentKey(id)) ?? 0) <= now))
+      const unfound = () => missing().filter(id => looked.has(id))
       const kernel = yield* Kernel
+      const people = <A>(operation: string, thread: string, decode: (output: unknown) => Option.Option<A>) =>
+        kernel.invokeEncoded(operation, { thread }).pipe(
+          asLookup,
+          Effect.map(output => Option.getOrUndefined(decode(output))),
+          Effect.orElseSucceed(() => undefined),
+        )
+      for (const thread of readable) {
+        if (unfound().length === 0) break
+        const comments = yield* people('comments.list', thread, decodeCommentPeople)
+        for (const comment of comments?.comments ?? [])
+          for (const person of [comment.author, comment.resolvedBy]) {
+            if (person === null) continue
+            remember(authored, `${thread} ${person.id}`, true)
+            if (wanted.has(person.id)) seen.add(person.id)
+          }
+        if (unfound().length === 0) break
+        // Who is there now is not remembered: a lease ends, and the person with it.
+        const present = yield* people('presence.list', thread, decodePresentPeople)
+        for (const watcher of present?.watchers ?? []) if (wanted.has(watcher.participant)) seen.add(watcher.participant)
+      }
       for (const thread of readable) {
         let cursor: number | null = null
-        for (let page = 0; page < carriedPages && missing().length > 0; page++) {
+        for (let page = 0; page < carriedPages && unfound().length > 0; page++) {
           const input: Record<string, unknown> = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
           const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
             asLookup,
@@ -694,6 +736,7 @@ export const makeAccess = (options: AccessOptions) => {
           cursor = decoded.next
         }
       }
+      for (const id of unfound()) remember(absent, absentKey(id), now + absentMillis)
       return (id: string) => id === subject || seen.has(profileKey(id))
     })
 
