@@ -151,3 +151,45 @@ describe('StartedBy.keeps', () => {
     assert.isTrue(StartedBy.keeps({ ...local, installation: 'did:key:z6MkSelf' }, [{ id: 'alice' }], frame))
   })
 })
+
+// `@me` names the caller (M77 follow-up): `notre threads list --started-by '["@me"]'` and the page's Me send it as is, and
+// the server reads it as the calling participant with its installation, once, before any plugin narrows by it.
+describe('startedBy @me (multiplayer M77)', () => {
+  it.effect('reads as the caller on list, search and counts: a peer’s alice is their own me', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      for (const [title, by] of [
+        ['mine one', alice],
+        ['mine two', alice],
+        ['bob one', bob],
+        ['peer mine', peerAlice],
+      ] as const) {
+        const thread = yield* create(kernel, title, by)
+        yield* send(kernel, thread.id, `mine: ${title}`, by)
+      }
+      const listed = (as: Invocation) => Effect.map(kernel.invoke(threadsList, { startedBy: ['@me'] }).pipe(withInvocation(as)), titles)
+      const found = (as: Invocation) =>
+        Effect.map(kernel.invoke(threadsSearch, { query: 'mine', startedBy: ['@me'] }).pipe(withInvocation(as)), output =>
+          output.hits.map(hit => hit.thread.title).sort(),
+        )
+      const counted = (as: Invocation) => Effect.map(kernel.invoke(threadsCounts, { startedBy: ['@me'] }).pipe(withInvocation(as)), counts => counts.all)
+
+      assert.deepStrictEqual(yield* listed(alice), ['mine one', 'mine two'])
+      assert.deepStrictEqual(yield* listed(peerAlice), ['peer mine'], 'the peer’s alice is herself, not the local one')
+      assert.deepStrictEqual(yield* listed(bob), ['bob one'])
+      assert.deepStrictEqual(yield* found(alice), ['mine one', 'mine two'])
+      assert.deepStrictEqual(yield* found(peerAlice), ['peer mine'])
+      assert.deepStrictEqual([yield* counted(alice), yield* counted(bob)], [2, 1])
+      assert.deepStrictEqual(
+        titles(yield* kernel.invoke(threadsList, { startedBy: ['@me', { id: 'bob' }] }).pipe(withInvocation(alice))),
+        ['bob one', 'mine one', 'mine two'],
+        'me beside a named creator',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it('keeps nothing for an @me no caller resolved', () => {
+    assert.isFalse(StartedBy.keeps({ id: '@me', kind: 'human', installation: null }, ['@me']))
+    assert.isTrue(StartedBy.keeps({ id: 'alice', kind: 'human', installation: null }, ['@me', { id: 'alice' }]))
+  })
+})

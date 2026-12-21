@@ -40,16 +40,13 @@ describe('the thread list Started by (multiplayer M77)', () => {
     assert.deepStrictEqual(ListScope.creators('@me|alice@did:key:z6MkPeer|@me'), ['@me', 'alice@did:key:z6MkPeer'])
   })
 
-  it('asks threads.list for the refs it names, Me as the reader here, and for every creator when none is picked', () => {
-    assert.isUndefined(ListScope.startedBy('', 'josselin'))
-    assert.deepStrictEqual(ListScope.startedBy('@me|mcp:claude-code|alice@did:key:z6MkPeer', 'josselin'), [
-      { id: 'josselin', installation: null },
+  it('asks threads.list for the refs it names, Me as @me for the server to read as its caller, and every creator when none is picked', () => {
+    assert.isUndefined(ListScope.startedBy(''))
+    assert.deepStrictEqual(ListScope.startedBy('@me|mcp:claude-code|alice@did:key:z6MkPeer'), [
+      '@me',
       { id: 'mcp:claude-code', installation: null },
       { id: 'alice', installation: 'did:key:z6MkPeer' },
     ])
-    assert.deepStrictEqual(ListScope.startedBy('@me', 'josselin'), ListScope.startedBy('josselin', 'josselin'), 'Me and my own id read the same')
-    assert.deepStrictEqual(ListScope.startedBy('@me|josselin', 'josselin'), [{ id: 'josselin', installation: null }])
-    assert.deepStrictEqual(ListScope.startedBy('@me', undefined), [], 'a page that does not know its reader keeps no thread for Me')
   })
 
   it('keeps the picks in the address, and an address written before reads every creator', () => {

@@ -72,6 +72,7 @@ import {
   ThreadsStorageFailure,
   type ReadError,
   StartedBy,
+  type StartedByCreator,
   type StartedByRef,
 } from './contracts.ts'
 import { threadsArchiveMessages } from './message-archive-contracts.ts'
@@ -128,6 +129,21 @@ const sectionCounts = Effect.fn('threads count sections')(function* (input: {
 
   return { sections: ThreadSections.count({ facts: read.facts, open: input.open }), activeSubagents: ThreadSections.activeSubagents(read.facts) }
 })
+
+/**
+ * `startedBy` with `@me` read as the caller (multiplayer M77), once, in the threads plugin's prepare: every plugin that
+ * narrows by it after (the agent loop's counts, shared rows, paired servers) reads the same named creators.
+ */
+const resolveStartedByMe = Effect.fn('threads started-by resolve me')(function* <I extends { readonly startedBy?: ReadonlyArray<StartedByCreator> }>(input: I) {
+  const caller = (yield* CurrentInvocation).participant
+
+  // A prepare hands the operation its whole input back: only `@me` changes, into the caller.
+  return input.startedBy === undefined || !input.startedBy.includes(StartedBy.me) ? input : { ...input, startedBy: StartedBy.resolved(input.startedBy, caller) }
+})
+
+/** The creators the store narrows by: `@me` is resolved before it reaches here, and one that is not names nobody. */
+const storedStartedBy = (startedBy: ReadonlyArray<StartedByCreator> | undefined): ReadonlyArray<StartedByRef> | undefined =>
+  startedBy === undefined ? undefined : StartedBy.refs(startedBy)
 
 /**
  * What reads or changes the thread's folder: its file and shell tools, and `workspace.root` itself, which the prompt's
@@ -600,6 +616,9 @@ export const makePortableThreadsPlugin = (
               return { facts }
             }),
         }),
+        contribute(threadsList).prepare({ name: 'started-by-me', map: resolveStartedByMe }),
+        contribute(threadsSearch).prepare({ name: 'started-by-me', map: resolveStartedByMe }),
+        contribute(threadsCounts).prepare({ name: 'started-by-me', map: resolveStartedByMe }),
         contribute(threadsCounts).impl({
           name: 'sqlite',
           strength: 'default',
@@ -611,7 +630,7 @@ export const makePortableThreadsPlugin = (
                 participant: invocation.participant.id,
                 project: input.project ?? null,
                 settledBefore: now - settleMillis,
-                startedBy: input.startedBy,
+                startedBy: storedStartedBy(input.startedBy),
               })
 
               return {
@@ -619,7 +638,7 @@ export const makePortableThreadsPlugin = (
                 working: 0,
                 attention: 0,
                 settleAfter: settleMillis,
-                ...(yield* sectionCounts({ project: input.project, open: input.open ?? [], startedBy: input.startedBy })),
+                ...(yield* sectionCounts({ project: input.project, open: input.open ?? [], startedBy: storedStartedBy(input.startedBy) })),
               }
             }),
         }),
@@ -676,7 +695,7 @@ export const makePortableThreadsPlugin = (
                 project: input.project ?? null,
                 settledBefore: now - settleMillis,
                 now,
-                startedBy: input.startedBy,
+                startedBy: storedStartedBy(input.startedBy),
               })
 
               return { facts: rows.map(row => ({ ...row, state: 'idle' as const, waitingOn: '' })) }
@@ -791,7 +810,7 @@ export const makePortableThreadsPlugin = (
                 includeArchived: input.includeArchived,
                 parent: input.parent,
                 roots: input.roots,
-                startedBy: input.startedBy,
+                startedBy: storedStartedBy(input.startedBy),
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })
@@ -822,7 +841,7 @@ export const makePortableThreadsPlugin = (
               const terms = ThreadSearch.queryTerms(input.query)
               if (terms.length === 0) return withNamed([])
               // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
-              const scope = { project: input.project, includeArchived: input.includeArchived, startedBy: input.startedBy }
+              const scope = { project: input.project, includeArchived: input.includeArchived, startedBy: storedStartedBy(input.startedBy) }
               if (!store.fullTextSearch) {
                 const rows = yield* store.searchLike({ terms, ...scope })
                 return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))

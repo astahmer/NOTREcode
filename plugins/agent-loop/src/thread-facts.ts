@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList, runsWatchLifecycle } from '@notrecode/runs/contracts'
-import { messagesList, StartedBy, type StartedByRef, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, StartedBy, type StartedByCreator, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Effect, Stream } from 'effect'
@@ -241,7 +241,7 @@ const threadFactsContribution = whenLoaded(
 /** What `threads.counts` counts in: a project and the creators (multiplayer M77), each every one when absent. */
 interface CountScope {
   readonly project?: string | undefined
-  readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+  readonly startedBy?: ReadonlyArray<StartedByCreator> | undefined
 }
 
 /** Of these threads, the ones in `scope`'s project and started by its creators, as `threads.list` keeps them. */

@@ -16,7 +16,7 @@ import {
   messagesSend,
   messagesWatch,
   StartedBy,
-  type StartedByRef,
+  type StartedByCreator,
   Thread,
   type ThreadExport,
   threadExportFormat,
@@ -562,7 +562,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
        * The shared rows `startedBy` keeps (multiplayer M77): it names creators as this installation does, a shared row as
        * its owner does, so the owner's own people are the owner's installation and ours read as this one.
        */
-      const startedByShared = (threads: ReadonlyArray<Thread>, startedBy: ReadonlyArray<StartedByRef> | undefined) =>
+      const startedByShared = (threads: ReadonlyArray<Thread>, startedBy: ReadonlyArray<StartedByCreator> | undefined) =>
         startedBy === undefined
           ? threads
           : threads.filter(thread => {
@@ -572,7 +572,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
 
       const remoteSearchHits = (
         participant: Participant,
-        input: { readonly query: string; readonly includeArchived: boolean; readonly startedBy: ReadonlyArray<StartedByRef> | undefined },
+        input: { readonly query: string; readonly includeArchived: boolean; readonly startedBy: ReadonlyArray<StartedByCreator> | undefined },
       ): Effect.Effect<ReadonlyArray<ThreadSearchHit>, never, Kernel> =>
         Effect.gen(function* () {
           const kernel = yield* Kernel

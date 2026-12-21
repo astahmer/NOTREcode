@@ -8,6 +8,7 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, MenuTrigger } from '@effect/ui-kit'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import {
+  type StartedByCreator,
   Thread,
   ThreadSearchHit,
   ThreadsEvent,
@@ -47,18 +48,7 @@ import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import {
-  type CreatorRef,
-  ListScope,
-  ListUrl,
-  type ListUrlState,
-  ListViews,
-  RememberListViews,
-  SavedView,
-  ThreadSort,
-  ThreadFilter,
-  ThreadGroup,
-} from './list-url.ts'
+import { ListScope, ListUrl, type ListUrlState, ListViews, RememberListViews, SavedView, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
 import { ProjectMark } from './project-mark.ts'
@@ -611,7 +601,7 @@ interface ListInput {
   includeArchived?: boolean
   project?: string
   projects?: ReadonlyArray<string>
-  startedBy?: ReadonlyArray<CreatorRef>
+  startedBy?: ReadonlyArray<StartedByCreator>
   parent?: string
   roots?: boolean
 }
@@ -625,7 +615,7 @@ const listInput = (options: {
   readonly includeArchived?: boolean | undefined
   readonly project?: string | undefined
   readonly projects?: ReadonlyArray<string> | undefined
-  readonly startedBy?: ReadonlyArray<CreatorRef> | undefined
+  readonly startedBy?: ReadonlyArray<StartedByCreator> | undefined
 }): ListInput => {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
@@ -682,21 +672,19 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly by?: string
         readonly refresh?: boolean
       }) =>
-        client
-          .invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '', client.participant.id) }))
-          .pipe(
-            Effect.map(page =>
-              ThreadListMessage.ReceivedPage({
-                threads: page.threads,
-                next: page.next,
-                append,
-                empty: page.empty,
-                refresh: refresh === true,
-                ...(page.since === undefined ? {} : { since: page.since }),
-              }),
-            ),
-            Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
-          )
+        client.invoke(threadsList, listInput({ cursor, includeArchived, project, projects, startedBy: ListScope.startedBy(by ?? '') })).pipe(
+          Effect.map(page =>
+            ThreadListMessage.ReceivedPage({
+              threads: page.threads,
+              next: page.next,
+              append,
+              empty: page.empty,
+              refresh: refresh === true,
+              ...(page.since === undefined ? {} : { since: page.since }),
+            }),
+          ),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
     }),
   )
 }

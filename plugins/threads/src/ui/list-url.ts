@@ -2,6 +2,7 @@ import { Command, Component } from '@effect/ui'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Queue, Schema, Stream } from 'effect'
+import { StartedBy, type StartedByCreator } from '../contracts.ts'
 
 /**
  * The views that follow the list's state (the list, and what other plugins draw beside it): a pick in one writes the
@@ -61,9 +62,9 @@ const refOf = (key: string): CreatorRef => {
 export class ListScope {
   /**
    * The creator `p.threads.by` names for whoever reads the list (multiplayer M77): a saved "Mine" or a link to it lists
-   * each reader's own threads. It never reaches the server, which is sent the reader's own ref instead.
+   * each reader's own threads. The server reads the same word as its caller (`StartedBy.me`).
    */
-  static readonly me = '@me'
+  static readonly me = StartedBy.me
 
   /** The Show states ticked, in the menu's order; none shows every unarchived thread. */
   static states(filter: string): ReadonlyArray<ThreadFilter> {
@@ -107,16 +108,13 @@ export class ListScope {
   }
 
   /**
-   * `threads.list`'s `startedBy` for `by`, `undefined` with none picked: Me is the reader here (`viewer`), dropped when
-   * the page does not know who reads it, so a Me alone keeps no thread rather than every one.
+   * The `startedBy` of `threads.list`, `threads.search` and `threads.counts` for `by`, `undefined` with none picked. Me
+   * goes as `@me`: the server reads it as whoever calls, so the page need not know its reader to ask for their threads.
    */
-  static startedBy(by: string, viewer: string | undefined): ReadonlyArray<CreatorRef> | undefined {
+  static startedBy(by: string): ReadonlyArray<StartedByCreator> | undefined {
     const creators = ListScope.creators(by)
     if (creators.length === 0) return undefined
-    const keys = creators.flatMap(key =>
-      key !== ListScope.me ? [key] : viewer === undefined ? [] : [ListScope.creatorKey({ id: viewer, installation: null })],
-    )
-    return [...new Set(keys)].map(refOf)
+    return creators.map(key => (key === ListScope.me ? ListScope.me : refOf(key)))
   }
 
   /** Whether the list asks `threads.list` for archived threads: Archived is ticked. */

@@ -49,28 +49,47 @@ const localizedInstallation = (createdBy: ParticipantRef, frame: StartedByFrame 
   return createdBy.installation === frame.self ? null : createdBy.installation
 }
 
+/** The caller, in a `startedBy` list: what a person means by "threads I started", on the page and on the command line. */
+const me = '@me'
+
+/** One `startedBy` entry: a creator, or `@me` for the caller, which the threads plugin resolves before anything reads it. */
+export const StartedByCreator = Schema.Union([StartedByRef, Schema.Literal(me)])
+export type StartedByCreator = typeof StartedByCreator.Type
+
+/** The named creators of a `startedBy` list; an `@me` left unresolved (no caller read it) names nobody. */
+const startedByRefs = (startedBy: ReadonlyArray<StartedByCreator>): ReadonlyArray<StartedByRef> => startedBy.flatMap(entry => (entry === me ? [] : [entry]))
+
+/** `startedBy` with `@me` read as the caller: its id and installation, `null` for one of this installation's. */
+const startedByResolved = (
+  startedBy: ReadonlyArray<StartedByCreator>,
+  caller: { readonly id: string; readonly installation?: string | undefined },
+): ReadonlyArray<StartedByRef> => startedBy.map(entry => (entry === me ? { id: caller.id, installation: caller.installation ?? null } : entry))
+
 /**
  * Whether `threads.list`'s `startedBy` keeps a row that `createdBy` started (multiplayer M77): the same id and the same
  * installation, an absent one meaning this installation. Undefined keeps every row; `[]` keeps none. The store applies
  * the same rule in SQL; this one narrows the rows paired servers and shares add to a page.
  */
-const startedByKeeps = (createdBy: ParticipantRef, startedBy: ReadonlyArray<StartedByRef> | undefined, frame?: StartedByFrame): boolean => {
+const startedByKeeps = (createdBy: ParticipantRef, startedBy: ReadonlyArray<StartedByCreator> | undefined, frame?: StartedByFrame): boolean => {
   if (startedBy === undefined) return true
   const installation = localizedInstallation(createdBy, frame)
-  return startedBy.some(ref => ref.id === createdBy.id && (ref.installation ?? null) === installation)
+  return startedByRefs(startedBy).some(ref => ref.id === createdBy.id && (ref.installation ?? null) === installation)
 }
 
 export class StartedBy {
+  static readonly me = me
   static readonly keeps = startedByKeeps
+  static readonly refs = startedByRefs
+  static readonly resolved = startedByResolved
 }
 
 /**
  * The `startedBy` field `threads.list`, `threads.search` and `threads.counts` share (multiplayer M77): one rule for which
  * creators a list, its search and its counts read.
  */
-export const StartedByInput = Schema.Array(StartedByRef).check(Schema.isMaxLength(100)).annotate({
+export const StartedByInput = Schema.Array(StartedByCreator).check(Schema.isMaxLength(100)).annotate({
   description:
-    'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one. `[]` keeps none; omit for every creator.',
+    'Only the threads one of these participants started (`createdBy`): each an id and its installation, `null` or absent for this one, or `"@me"` for the caller. `[]` keeps none; omit for every creator.',
 })
 
 const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))

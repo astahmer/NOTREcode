@@ -66,7 +66,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       const paged = input.cursor === undefined ? first : { ...first, cursor: input.cursor }
       const archived = input.includeArchived === undefined ? paged : { ...paged, includeArchived: input.includeArchived }
       // The owner's own machine names its creators as this one does: it narrows its page itself, so its rows fill it (M77).
-      const forwarded = input.startedBy === undefined ? archived : { ...archived, startedBy: input.startedBy.map(ref => ({ ...ref })) }
+      const forwarded = input.startedBy === undefined ? archived : { ...archived, startedBy: StartedBy.refs(input.startedBy) }
       const answer = yield* client.invokeById(threadsList.id, forwarded, { readOnly: true })
       const page = yield* decodeList(answer)
       // The project is that machine's folder: nothing here can open it, so the row carries none.
