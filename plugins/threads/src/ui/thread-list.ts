@@ -4503,13 +4503,17 @@ const makeThreadList = (compact: boolean) =>
           { value: 'settled', label: 'Settled', count: null },
           { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
         ]
-        // What the rows are ordered by; the arrow beside it says which way.
+        const offersCreators = Object.keys(model.creatorsSeen).length > 1 || pickedCreators.length > 0
+        // What the rows are ordered by; the arrow beside it says which way. Who started it only where Started by is
+        // offered, or while the address orders or groups by it, so a solo list's Display stays as it was (M77).
         const sorts = [
           { value: 'recent', label: 'Last activity' },
           { value: 'title', label: 'Title' },
-          { value: 'creator', label: 'Who started it' },
+          ...(offersCreators || model.sort === 'creator' ? [{ value: 'creator', label: 'Who started it' }] : []),
         ] as const
-        const groups = (['state', 'project', 'host', 'creator', 'none'] as const).map(value => ({ value, label: groupWords[value] }))
+        const groups = (['state', 'project', 'host', 'creator', 'none'] as const)
+          .filter(value => value !== 'creator' || offersCreators || model.group === 'creator')
+          .map(value => ({ value, label: groupWords[value] }))
         // Started by (multiplayer M77): Me, then each other creator the rows read so far named, people before agents and
         // clients. Only on a list more than one creator started, or once one is picked, so a solo list never shows it.
         const me = Option.map(viewer.participant, id => ListScope.creatorKey({ id, installation: null }))
@@ -4526,7 +4530,6 @@ const makeThreadList = (compact: boolean) =>
           ...(Option.isSome(me) || pickedCreators.includes(ListScope.me) ? [{ value: `by:${ListScope.me}`, label: 'Me' }] : []),
           ...others.map(each => ({ value: `by:${each.key}`, label: each.label })),
         ]
-        const offersCreators = Object.keys(model.creatorsSeen).length > 1 || pickedCreators.length > 0
         // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
         // Under a bubble list, the View menu offers its projects only (VP12), besides All and No project.
         const choices = model.layoutProjects ?? model.projects

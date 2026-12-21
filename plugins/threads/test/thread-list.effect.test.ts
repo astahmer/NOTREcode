@@ -685,12 +685,24 @@ describe('the thread list Started by (multiplayer M77)', () => {
   const inView = (value: string) => Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', value))
   const asReader = Effect.ensuring(Effect.sync(() => void (viewer.participant = Option.none())))
 
-  it.effect('scene: a list one person started alone offers no Started by', () =>
+  it.effect('scene: a list one person started alone offers no Started by, nor the order or grouping by who started it', () =>
     Effect.gen(function* () {
+      const inDisplay = (value: string) => Locator.inside(Locator.attr('id', 'thread-display-menu'), Locator.attr('data-list-option', value))
       const solo = yield* loadedScene([thread('a', 2), thread('b', 1)])
       solo.expect(inView('view:by')).toBeAbsent()
+      solo.expect(inDisplay('sort:creator')).toBeAbsent()
+      solo.expect(inDisplay('group:creator')).toBeAbsent()
+      solo.expect(inDisplay('sort:title')).toExist()
+      solo.expect(inDisplay('group:host')).toExist()
       const shared = yield* loadedScene([thread('a', 2), startedBy('b', 1, anthony)])
       shared.expect(inView('view:by')).toExist()
+      shared.expect(inDisplay('sort:creator')).toExist()
+      shared.expect(inDisplay('group:creator')).toExist()
+      // An address that orders and groups by who started it keeps both choices drawn, so they read back as picked.
+      globalThis.history.replaceState(null, '', '/?p.threads.sort=creator&p.threads.group=creator')
+      const linked = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      linked.expect(inDisplay('sort:creator')).toExist()
+      linked.expect(inDisplay('group:creator')).toExist()
     }),
   )
 
