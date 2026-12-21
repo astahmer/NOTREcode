@@ -19,8 +19,14 @@ export const ChatBridgeConfig = Schema.Struct({
   platform: Schema.optionalKey(
     Schema.Literals(['discord', 'slack']).annotate({
       description:
-        'The chat platform mirrors open on: `discord` (a thread in chat-bridge.discordChannel) or `slack` (a thread under a post in chat-bridge.slackChannel, heard through the Events API at /chat-bridge/events/slack). One platform per installation; proposed (D140).',
+        'The chat platform mirrors open on: `discord` (a thread in chat-bridge.discordChannel) or `slack` (a thread under a post in chat-bridge.slackChannel, heard through the Events API at /chat-bridge/events/slack). One platform unless chat-bridge.platforms lists both; proposed (D140).',
       default: 'discord',
+    }),
+  ),
+  platforms: Schema.optionalKey(
+    Schema.NonEmptyArray(Schema.Literals(['discord', 'slack'])).annotate({
+      description:
+        'Bridge several platforms at once, e.g. `["discord","slack"]`: each mirror and listed channel keeps its own platform, and a bind opens on the first one listed unless it names another. Overrides chat-bridge.platform; proposed (D145).',
     }),
   ),
   slackToken: Schema.optionalKey(
@@ -131,4 +137,4 @@ export const unconfiguredHint =
 
 /** What `chatBridge.status` and `chatBridge.bind` say on Slack until the channel is set (M57). */
 export const slackUnconfiguredHint =
-  'Set the Slack channel: `notre config set chat-bridge.slackChannel <channel id>`, then `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`, and point the Slack app’s Event Subscriptions Request URL at https://<this server>/chat-bridge/events/slack.'
+  'Set the Slack channel: `notre config set chat-bridge.slackChannel <channel id>`, then `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`, and point the Slack app’s Event Subscriptions Request URL at https://<this server>/chat-bridge/events/slack; for its Approve and Deny buttons and `/notre`, point Interactivity and the slash command at the same URL.'

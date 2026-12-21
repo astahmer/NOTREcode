@@ -22,8 +22,13 @@ const maxBody = ByteSize.bytes(1_048_576)
  */
 const pushPlatforms: ReadonlySet<string> = new Set(['slack'])
 
-/** The one setting the route reads from `plugins.builtin.chat-bridge.config`: anything unreadable is Discord's default. */
-const decodePlatform = Schema.decodeUnknownOption(Schema.Struct({ platform: Schema.optionalKey(Schema.String) }))
+/**
+ * The settings the route reads from `plugins.builtin.chat-bridge.config`: the platform, or the platforms bridged
+ * together (M59), which win. Anything unreadable is Discord's default.
+ */
+const decodePlatform = Schema.decodeUnknownOption(
+  Schema.Struct({ platform: Schema.optionalKey(Schema.String), platforms: Schema.optionalKey(Schema.Array(Schema.String)) }),
+)
 
 /** The platform named in the path, or undefined when the path is not one (a malformed escape included). */
 const platformIn = (path: string) => {
@@ -37,13 +42,15 @@ const platformIn = (path: string) => {
 
 /**
  * `POST <prefix><platform>` (M57, D140 PROPOSED): a chat platform that pushes its events over HTTP (Slack's Events API)
- * delivers them here; the bridge's adapter verifies and answers them. Served only while the bridge is on and its
- * platform pushes events; a bridge that is not loaded answers 404 with the repair.
+ * delivers them here, and its buttons and slash commands too (M59); the bridge's adapter verifies and answers them.
+ * Served only while the bridge is on and one of its platforms pushes events; a bridge that is not loaded answers 404
+ * with the repair.
  */
 export const httpMount: HttpMount = context => {
   if (context.entry?.enabled !== true) return Effect.succeed(undefined)
-  const configured = Option.getOrUndefined(decodePlatform(context.entry.config ?? {}))?.platform ?? 'discord'
-  if (!pushPlatforms.has(configured)) return Effect.succeed(undefined)
+  const config = Option.getOrUndefined(decodePlatform(context.entry.config ?? {}))
+  const configured = config?.platforms ?? [config?.platform ?? 'discord']
+  if (!configured.some(platform => pushPlatforms.has(platform))) return Effect.succeed(undefined)
   return Effect.succeed({
     prefix: context.prefix,
     app: Effect.gen(function* () {

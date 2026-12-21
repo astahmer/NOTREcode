@@ -149,14 +149,23 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
   return {
     /** The bot's own identity and workspace: `auth.test`. */
     authTest: get('auth.test', {}, 'check the Slack bot token', AuthTest),
-    /** One message, in a thread when `threadTs` is set; links and media never unfurl, so a mirrored line stays one line. */
-    postMessage: (input: { readonly channel: string; readonly text: string; readonly threadTs?: string | undefined }) =>
+    /**
+     * One message, in a thread when `threadTs` is set; links and media never unfurl, so a mirrored line stays one line.
+     * `blocks` (M59) lays it out with buttons; `text` stays its fallback.
+     */
+    postMessage: (input: {
+      readonly channel: string
+      readonly text: string
+      readonly threadTs?: string | undefined
+      readonly blocks?: ReadonlyArray<unknown> | undefined
+    }) =>
       call(
         HttpClientRequest.post('/chat.postMessage').pipe(
           HttpClientRequest.bodyJsonUnsafe({
             channel: input.channel,
             text: input.text,
             ...(input.threadTs === undefined ? {} : { thread_ts: input.threadTs }),
+            ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
             unfurl_links: false,
             unfurl_media: false,
           }),
@@ -235,6 +244,28 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
       channels => channels.filter(channel => channel.is_member !== false),
     ),
   }
+})
+
+/**
+ * Answer an interaction at the `response_url` Slack handed with it (M59): an ephemeral line to whoever pressed or typed,
+ * or the pressed message rewritten for everyone. The URL is its own credential, so the bot token never goes with it.
+ */
+export const respondToSlack = Effect.fn('slack respond')(function* (responseUrl: string, body: Readonly<Record<string, unknown>>) {
+  const http = yield* HttpClient.HttpClient
+  const response = yield* http
+    .execute(HttpClientRequest.post(responseUrl).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
+    .pipe(
+      Effect.mapError(
+        error =>
+          new SlackRequestFailed({ message: `answer in Slack: Slack could not be reached (${error._tag})`, hint: hintOf('unreachable'), code: 'unreachable' }),
+      ),
+    )
+  if (response.status >= 300)
+    return yield* new SlackRequestFailed({
+      message: `answer in Slack: Slack answered ${response.status}`,
+      hint: 'An answer must come within 30 minutes of the press; press again.',
+      code: `http_${response.status}`,
+    })
 })
 
 export type SlackWebApi = Effect.Success<ReturnType<typeof makeSlackWebApi>>

@@ -223,6 +223,8 @@ export interface SessionOptions {
   readonly adapter?: ChatAdapter
   /** The platform the recording adapter says it is (default `discord`), for an installation that switched (M57). */
   readonly platform?: string
+  /** Platforms bridged beside the first one on the same installation (M59): Slack's adapter beside the recording Discord. */
+  readonly alongside?: ReadonlyArray<ChatAdapter>
   /** A home another session already used, so a second process sees the first one's database; scratch by default. */
   readonly home?: string
 }
@@ -277,6 +279,7 @@ export const session = <A, E>(
         ...(options.plugins ?? []),
         chatBridgePlugin({
           adapter: options.adapter ?? chat.adapter,
+          ...(options.alongside === undefined ? {} : { alongside: options.alongside }),
           prompters: options.prompters ?? 'owner',
           promptChannels: options.promptChannels ?? 'all',
           profile: options.profile === null ? undefined : (options.profile ?? 'default'),

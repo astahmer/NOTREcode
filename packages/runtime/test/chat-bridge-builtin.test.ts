@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { chatBridgeStatus } from '@notrecode/chat-bridge/contracts'
+import { chatBridgeEvents, chatBridgeStatus } from '@notrecode/chat-bridge/contracts'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, Layer, Redacted } from 'effect'
@@ -75,6 +75,76 @@ describe('the chat bridge built-in on Slack', () => {
       assert.strictEqual(status.connection.state, 'unconfigured')
       assert.include(status.connection.problem ?? '', 'SLACK_BOT_TOKEN')
       assert.include(status.connection.hint ?? '', 'restart `notre serve`')
+    }).pipe(Effect.provide(platform)),
+  )
+})
+
+/**
+ * Multiplayer M59 (D145 PROPOSED): `chat-bridge.platforms` lists Discord and Slack, so one installation bridges both.
+ * Each platform's connection is its own: one that is set up works while the other says what it lacks, under its name.
+ */
+describe('the chat bridge built-in on Discord and Slack together', () => {
+  it.live('reports both connections, each with its own repair', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: {
+          builtin: {
+            'secret-stores': { config: { writeTo: 'file' } },
+            // Closed local ports: nothing here may reach Discord or Slack.
+            'chat-bridge': {
+              enabled: true,
+              config: {
+                platforms: ['discord', 'slack'],
+                discordGuild: '123456789012345678',
+                discordChannel: '1578827168488628244',
+                discordApi: 'http://127.0.0.1:9',
+                slackChannel: 'C0NOTRE',
+                slackApi: 'http://127.0.0.1:9',
+              },
+            },
+          },
+        },
+      })
+      const profile: ProfileOptions = { project: dirs.project, pluginLoad: 'off' }
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.flatMap(Kernel, kernel => kernel.invoke(secretsSet, { value: Redacted.make('bot-token-not-real'), alias: 'DISCORD_BOT_TOKEN' })),
+      })
+      const status = yield* session({ home: dirs.home, profile, use: Effect.flatMap(Kernel, kernel => kernel.invoke(chatBridgeStatus, {})) })
+      assert.strictEqual(status.connection.platform, 'discord', 'the first one listed is the default')
+      const [discord, slack] = status.connections ?? []
+      assert.deepStrictEqual([discord?.platform, discord?.problem], ['discord', null])
+      assert.deepStrictEqual([slack?.platform, slack?.state], ['slack', 'unconfigured'])
+      assert.include(slack?.problem ?? '', 'SLACK_BOT_TOKEN')
+      // The route is served for Slack; a delivery named Discord is told Discord pushes nothing there.
+      const discordDelivery = yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.flatMap(Kernel, kernel => kernel.invoke(chatBridgeEvents, { platform: 'discord', headers: {}, body: '{}' })),
+      })
+      assert.deepStrictEqual([discordDelivery.status, discordDelivery.body], [404, 'Discord is not delivered over HTTP to this server'])
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('names the platform whose place is not set', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {
+        plugins: {
+          builtin: { 'chat-bridge': { enabled: true, config: { platforms: ['slack', 'discord'], slackChannel: 'C0NOTRE', slackApi: 'http://127.0.0.1:9' } } },
+        },
+      })
+      const profile: ProfileOptions = { project: dirs.project, pluginLoad: 'off' }
+      const status = yield* session({ home: dirs.home, profile, use: Effect.flatMap(Kernel, kernel => kernel.invoke(chatBridgeStatus, {})) })
+      assert.deepStrictEqual(
+        status.connections?.map(each => [each.platform, each.problem]),
+        [
+          ['slack', 'secret:SLACK_BOT_TOKEN is not set'],
+          ['discord', 'no Discord server and channel are set'],
+        ],
+      )
     }).pipe(Effect.provide(platform)),
   )
 })

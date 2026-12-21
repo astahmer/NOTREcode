@@ -84,8 +84,8 @@ export interface ChatInbound {
 }
 
 /**
- * One HTTP delivery a platform pushed to this server (Slack's Events API, M57): the raw body, because its signature
- * covers the exact bytes, and the headers, lower-cased.
+ * One HTTP delivery a platform pushed to this server (Slack's Events API, M57; its button presses and slash commands on
+ * the same Request URL, M59): the raw body, because its signature covers the exact bytes, and the headers, lower-cased.
  */
 export interface ChatDelivery {
   readonly headers: Readonly<Record<string, string>>
@@ -135,8 +135,31 @@ export interface ChatPress {
   readonly button: string
   readonly place: string
   readonly authorId: string
+  /**
+   * How the bridge names whoever pressed when it says who answered (M59): Slack has no silent mention, so its adapter
+   * hands the person's display name. Absent, the bridge uses `ChatAdapter.mention`, as Discord does.
+   */
+  readonly authorName?: string | undefined
   /** Pressed in a conversation failover just handed to this server (M50, D127 PROPOSED), before it adopted it. */
   readonly moved?: boolean
+}
+
+/** A channel-level command (M59): Slack's `/notre bridge|status|profile`, typed in a channel, never inside a thread. */
+export const chatChannelCommandNames = ['bridge', 'status', 'profile'] as const
+export type ChatChannelCommandName = (typeof chatChannelCommandNames)[number]
+
+/**
+ * A slash command typed in a channel rather than in a mirrored thread (multiplayer M59, D144 PROPOSED): Slack never says
+ * which thread a slash command was typed in, so its commands act on the channel. `value` is the rest of the line.
+ */
+export interface ChatChannelCommand {
+  readonly id: string
+  readonly name: ChatChannelCommandName
+  readonly value: string
+  readonly channel: string
+  readonly guild: string
+  readonly authorId: string
+  readonly authorName: string
 }
 
 /**
@@ -169,6 +192,11 @@ export interface ChatHandlers {
   readonly message: (message: ChatInbound) => Effect.Effect<void>
   readonly command: (command: ChatCommand) => Effect.Effect<ChatCommandAnswer>
   readonly press: (press: ChatPress) => Effect.Effect<ChatPressAnswer>
+  /**
+   * A channel-level command (M59): the line its author alone reads back. Optional, so a listener whose platform has no
+   * such commands (Discord's are per thread) and a bridge built before it leave it out.
+   */
+  readonly channelCommand?: (command: ChatChannelCommand) => Effect.Effect<string>
 }
 
 /**
@@ -287,6 +315,11 @@ export const chatBridgeBind = defineOperation({
       Schema.NonEmptyString.annotate({ description: 'The Discord channel id to open it in; defaults to chat-bridge.discordChannel.' }),
     ),
     guild: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'That channel’s Discord server id; defaults to chat-bridge.discordGuild.' })),
+    platform: Schema.optionalKey(
+      Schema.Literals(['discord', 'slack']).annotate({
+        description: 'Which platform to mirror on when chat-bridge.platforms runs both; defaults to the first one listed.',
+      }),
+    ),
   }),
   output: Schema.Struct({ binding: ChatBinding, created: Schema.Boolean }),
   error: errors,
@@ -391,6 +424,8 @@ export const chatBridgeStatus = defineOperation({
   input: Schema.Struct({}),
   output: Schema.Struct({
     connection: ChatConnection,
+    /** Every platform's connection, the first one first, when chat-bridge.platforms runs more than one (M59). */
+    connections: Schema.optionalKey(Schema.Array(ChatConnection)),
     bindings: Schema.Int,
     pauses: Schema.Array(ChatPause),
     relay: Schema.NullOr(ChatRelayStatus),
@@ -452,6 +487,11 @@ export const ChatChannel = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   /** True for `chat-bridge.discordChannel`: it is removed in the configuration, not here. */
   configured: Schema.Boolean,
+  /**
+   * The platform the channel is on (M59), recorded when it was added; absent for a channel added before both platforms
+   * could run together, whose id then says which (numeric is Discord's, `C…` Slack's).
+   */
+  platform: Schema.optionalKey(Schema.String),
   addedBy: Schema.NullOr(Schema.String),
   addedAt: Schema.NullOr(Schema.Int),
 })
@@ -683,7 +723,7 @@ export const chatBridgeEvents = defineOperation({
   id: 'chatBridge.events',
   kind: 'mutation',
   description:
-    'Internal: one HTTP delivery a chat platform pushed to `POST /chat-bridge/events/<platform>` (Slack’s Events API). Its signature is checked with the platform’s signing secret before anything is read; a message in a mirrored thread is then handled like one read from Discord. Runs only when the platform delivered.',
+    'Internal: one HTTP delivery a chat platform pushed to `POST /chat-bridge/events/<platform>` (Slack’s Events API, and its button presses and slash commands). Its signature is checked with the platform’s signing secret before anything is read; a message in a mirrored thread is then handled like one read from Discord, a press like a Discord button and a command answered privately. Runs only when the platform delivered.',
   input: Schema.Struct({
     platform: Schema.NonEmptyString,
     headers: Schema.Record(Schema.String, Schema.String),

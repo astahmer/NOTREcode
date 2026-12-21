@@ -45,6 +45,9 @@ describe('the chat-bridge events route (M57)', () => {
       assert.isUndefined(yield* routeFor({ enabled: true }), 'Discord, the default platform, is read over its Gateway')
       assert.isUndefined(yield* routeFor({ enabled: true, config: { platform: 'discord' } }), 'Discord named')
       assert.strictEqual((yield* routeFor(slackOn))?.prefix, prefix)
+      // M59 (D145): Discord and Slack bridged together still need Slack's route; the list wins over `platform`.
+      assert.strictEqual((yield* routeFor({ enabled: true, config: { platforms: ['discord', 'slack'] } }))?.prefix, prefix)
+      assert.isUndefined(yield* routeFor({ enabled: true, config: { platform: 'slack', platforms: ['discord'] } }), 'the list names Discord alone')
     }).pipe(Effect.scoped),
   )
 

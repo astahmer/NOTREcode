@@ -42,6 +42,7 @@ import {
   chatBridgeRoute,
   type ChatPause,
   type ChatCommand,
+  type ChatChannelCommand,
   chatBridgeServe,
   type ChatInbound,
   chatInboundExtension,
@@ -62,6 +63,12 @@ import { chatBridgeSettingsSection } from './ui-metadata.ts'
 export interface ChatBridgeOptions {
   /** The platform mirrors open on; `unconfiguredAdapter` when the installation named none. */
   readonly adapter: ChatAdapter
+  /**
+   * Further platforms bridged at the same time (multiplayer M59, D145 PROPOSED): `chat-bridge.platforms` lists Discord
+   * and Slack together. Each binding and listed channel says its platform, so each listener reads and answers only its
+   * own; `adapter` stays the default a bind opens on. Empty, the bridge is exactly the one-platform bridge it was.
+   */
+  readonly alongside?: ReadonlyArray<ChatAdapter>
   /**
    * Who may start a turn from a mirrored thread and set its route (`chat-bridge.prompters`): `owner` (default, the
    * accounts that own the bot), `all`, or a list of chat user ids. Anyone else's message stays a plain message.
@@ -164,7 +171,14 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'chat-bridge', migrations })
       const sql = yield* SqlClient.SqlClient
-      const store = makeBridgeStore(sql, options.adapter.platform)
+      const adapter = options.adapter
+      // One adapter per platform: a second one for a platform already bridged would answer everything twice.
+      const adapters = [adapter, ...(options.alongside ?? [])].filter((each, index, all) => all.findIndex(other => other.platform === each.platform) === index)
+      const together = adapters.length > 1
+      const store = makeBridgeStore(
+        sql,
+        adapters.map(each => each.platform),
+      )
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const intake = yield* Semaphore.make(1)
@@ -178,32 +192,51 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const refusalEveryMs = Duration.toMillis(Duration.fromInputUnsafe(options.refusalEvery ?? '1 hour'))
       const pictures = new GuestPictures(Duration.toMillis(Duration.fromInputUnsafe(options.pictureRetry ?? '1 minute')))
       const handle = yield* KernelHandle
-      const adapter = options.adapter
       const where = platformName(adapter.platform)
+      /** The platforms bridged, in words: one platform's name, or both joined, for what speaks of all of them. */
+      const everywhere = adapters.map(each => platformName(each.platform)).join(' and ')
+      /** The adapter a mirror or channel on `platform` posts through; the first one for anything else. */
+      const adapterOf = (platform: string | undefined) => adapters.find(each => each.platform === platform) ?? adapter
+      const whereOf = (platform: string) => platformName(adapterOf(platform).platform)
+      /** Whether a binding is this listener's to read and answer: with one platform, every binding the store reads is. */
+      const mine = (on: ChatAdapter) => (binding: { readonly platform: string }) => !together || binding.platform === on.platform
+      /**
+       * The platform a listed channel is on: the one recorded when it was added. A row written while one platform ran
+       * alone may carry none (before M59, or the configured channel's first settings change), and listing the other
+       * platform first must not hand it to the wrong listener: its id says whose it is, Discord's being numeric
+       * snowflakes and Slack's starting with a letter (C…, G…). Anything else is the first configured platform's.
+       */
+      const platformOfChannel = (channel: { readonly channel: string; readonly platform?: string | undefined }) => {
+        if (channel.platform !== undefined) return channel.platform
+        const byId = /^\d+$/u.test(channel.channel) ? 'discord' : /^[CGD][A-Z0-9]+$/u.test(channel.channel) ? 'slack' : undefined
+        return adapters.some(each => each.platform === byId) ? (byId ?? adapter.platform) : adapter.platform
+      }
+      const onPlatform = (on: ChatAdapter) => (channel: { readonly channel: string; readonly platform?: string | undefined }) =>
+        !together || platformOfChannel(channel) === on.platform
       const prompters = options.prompters ?? 'owner'
       const promptChannels = options.promptChannels ?? 'all'
       const offersEnabled = options.catchUp !== 'off'
       const defaultProfile = options.profile ?? discordReplyProfile.id
-      /** Whether this author may start a turn, or set the route, in this channel. */
-      const mayPrompt = (authorId: string, channel: string) =>
+      /** Whether this author, on `on`'s platform, may start a turn, or set the route, in this channel. */
+      const mayPrompt = (authorId: string, channel: string, on: ChatAdapter = adapter) =>
         Effect.gen(function* () {
           if (promptChannels !== 'all' && !promptChannels.includes(channel)) return false
           if (prompters === 'all') return true
-          if (prompters === 'owner') return (yield* adapter.owners).includes(authorId)
+          if (prompters === 'owner') return (yield* on.owners).includes(authorId)
 
           return prompters.includes(authorId)
         })
 
       /** Whose messages start a turn, in words, and the repair when `owner` resolves to nobody. */
       const prompting = Effect.gen(function* () {
-        if (prompters === 'all') return { who: `everyone in the bridged ${where} channels`, hint: null }
+        if (prompters === 'all') return { who: `everyone in the bridged ${everywhere} channels`, hint: null }
         if (prompters !== 'owner')
-          return { who: `${prompters.length} listed ${where} account${prompters.length === 1 ? '' : 's'} (chat-bridge.prompters)`, hint: null }
-        const owners = yield* adapter.owners
+          return { who: `${prompters.length} listed ${everywhere} account${prompters.length === 1 ? '' : 's'} (chat-bridge.prompters)`, hint: null }
+        const owners = (yield* Effect.forEach(adapters, each => each.owners)).flat()
 
         if (owners.length > 0) return { who: `the ${where} bot’s owner${owners.length > 1 ? ` (${owners.length} team members)` : ''}`, hint: null }
         // Slack never tells a bot token who installed the app (M57), so `owner` there always needs the person's own id.
-        if (adapter.platform === 'slack')
+        if (adapters.every(each => each.platform === 'slack'))
           return {
             who: 'nobody yet',
             hint: 'chat-bridge.prompters is `owner`, but Slack does not tell a bot who owns it, so no message starts a turn. Name yourself: open your Slack profile, choose ⋯ then Copy member ID, and run `notre config set chat-bridge.prompters \'["<your member id>"]\'`.',
@@ -243,7 +276,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.forEach(
           bindings,
           binding =>
-            adapter
+            adapterOf(binding.platform)
               .post({ place: binding.place, text })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`a pause line was not posted: ${error.message}`))),
           { discard: true },
@@ -305,7 +338,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             yield* store.settleOutbox({ messageId: entry.messageId, at: now })
             return true
           }
-          const posted = yield* adapter.post({ place: entry.place, text: entry.text }).pipe(Effect.result)
+          const on = adapterOf(current.platform)
+          const posted = yield* on.post({ place: entry.place, text: entry.text }).pipe(Effect.result)
           if (posted._tag === 'Success') {
             yield* store.settleOutbox({ messageId: entry.messageId, at: now })
             return true
@@ -313,15 +347,19 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const attempts = entry.attempts + 1
           if (attempts >= maxMirrorAttempts) {
             yield* store.settleOutbox({ messageId: entry.messageId, at: now })
-            yield* Effect.logWarning(`a message was not mirrored to ${where} after ${attempts} attempts; it stays in notrecode only: ${posted.failure.message}`)
+            yield* Effect.logWarning(
+              `a message was not mirrored to ${whereOf(on.platform)} after ${attempts} attempts; it stays in notrecode only: ${posted.failure.message}`,
+            )
             return true
           }
           const wait = retryDelay(attempts)
           yield* store.retryOutbox({ messageId: entry.messageId, attempts, nextAt: now + wait })
-          yield* Effect.logWarning(`a message was not mirrored to ${where} (attempt ${attempts}); it is retried in ${wait}ms: ${posted.failure.message}`)
+          yield* Effect.logWarning(
+            `a message was not mirrored to ${whereOf(on.platform)} (attempt ${attempts}); it is retried in ${wait}ms: ${posted.failure.message}`,
+          )
 
           return false
-        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`a queued message was not mirrored to ${where}: ${Cause.pretty(cause)}`), true)))
+        }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`a queued message was not mirrored to ${everywhere}: ${Cause.pretty(cause)}`), true)))
       const relayOutgoing = Effect.gen(function* () {
         while (true) {
           const pending = yield* store.pendingOutbox(25)
@@ -371,28 +409,31 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                       yield* Queue.offer(outbound, undefined)
                     }),
               ),
-              Effect.catchCause(cause => Effect.logWarning(`a message was not queued for ${where}: ${Cause.pretty(cause)}`)),
+              Effect.catchCause(cause => Effect.logWarning(`a message was not queued for ${everywhere}: ${Cause.pretty(cause)}`)),
               Effect.asVoid,
             )
           },
         }),
       )
 
-      /** Open a chat thread for a notrecode thread, record the mirror and post its header. */
-      const openMirror = (input: {
-        readonly thread: string
-        readonly title: string
-        readonly name: string
-        readonly createdBy: string
-        readonly channel?: string | undefined
-        readonly guild?: string | undefined
-        readonly fromMessage?: string | undefined
-      }) =>
+      /** Open a chat thread on `on`'s platform for a notrecode thread, record the mirror and post its header. */
+      const openMirror = (
+        on: ChatAdapter,
+        input: {
+          readonly thread: string
+          readonly title: string
+          readonly name: string
+          readonly createdBy: string
+          readonly channel?: string | undefined
+          readonly guild?: string | undefined
+          readonly fromMessage?: string | undefined
+        },
+      ) =>
         Effect.gen(function* () {
-          const opened = yield* adapter.openThread({ name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage })
+          const opened = yield* on.openThread({ name: input.name, channel: input.channel, guild: input.guild, fromMessage: input.fromMessage })
           const binding: ChatBinding = {
             thread: input.thread,
-            platform: adapter.platform,
+            platform: on.platform,
             place: opened.place,
             channel: opened.channel,
             guild: opened.guild,
@@ -405,8 +446,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }
           yield* store.insert(binding)
           // Who may start the agent is said once per channel: on every mirror it is noise in a busy channel.
-          const first = yield* store.claim(`intro:${adapter.platform}:${binding.channel}`, binding.createdAt)
-          yield* adapter.post({
+          const first = yield* store.claim(`intro:${on.platform}:${binding.channel}`, binding.createdAt)
+          yield* on.post({
             place: binding.place,
             text: first
               ? `Mirroring the NOTREcode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`
@@ -416,9 +457,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           return binding
         })
 
-      /** The channels the bridge listens in: the configured one first (its row once someone set it up), then every added one. */
+      /**
+       * The channels the bridge listens in: each platform's configured one first (its row once someone set it up), then
+       * every added one. With both platforms bridged (M59) a configured channel that has no row yet says its platform.
+       */
       const listChannels = Effect.gen(function* () {
-        const connection = yield* adapter.connection
+        const connections = yield* Effect.forEach(adapters, each => Effect.map(each.connection, connection => ({ platform: each.platform, connection })))
+        const configuredIds = new Set(connections.flatMap(each => (each.connection.channel === null ? [] : [each.connection.channel])))
         const rows = yield* store.channels
 
         const withFlag = (row: StoredChannel): ChatChannel => ({
@@ -429,50 +474,56 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           profile: row.profile,
           mode: row.mode,
           project: row.project,
-          configured: row.channel === connection.channel,
+          configured: configuredIds.has(row.channel),
+          ...(row.platform === undefined ? {} : { platform: row.platform }),
           addedBy: row.addedBy,
           addedAt: row.addedAt,
         })
         const listed = rows.map(withFlag)
-        const configured = listed.find(each => each.configured)
-        const rest = listed.filter(each => !each.configured)
-        if (configured !== undefined) return [configured, ...rest]
-        if (connection.channel === null) return rest
-        const fallback: ChatChannel = {
-          channel: connection.channel,
-          guild: connection.guild ?? '',
-          name: connection.channel,
-          guildName: connection.guild ?? '',
-          profile: null,
-          mode: 'threads',
-          project: null,
-          configured: true,
-          addedBy: null,
-          addedAt: null,
-        }
-        return [fallback, ...rest]
+        const configured = connections.flatMap(({ platform, connection }): ReadonlyArray<ChatChannel> => {
+          if (connection.channel === null) return []
+          const row = listed.find(each => each.channel === connection.channel)
+          if (row !== undefined) return [row]
+          return [
+            {
+              channel: connection.channel,
+              guild: connection.guild ?? '',
+              name: connection.channel,
+              guildName: connection.guild ?? '',
+              profile: null,
+              mode: 'threads',
+              project: null,
+              configured: true,
+              ...(together ? { platform } : {}),
+              addedBy: null,
+              addedAt: null,
+            },
+          ]
+        })
+        return [...configured, ...listed.filter(each => !each.configured)]
       })
       const channelNamed = (channel: string) => Effect.map(listChannels, channels => channels.find(each => each.channel === channel))
 
-      /** The channels a top-level post may open a mirror in: every listed one, and every channel a mirror lives in. */
-      const boundChannels = Effect.gen(function* () {
-        const channels = new Set((yield* store.all).map(binding => binding.channel))
-        for (const listed of yield* listChannels) channels.add(listed.channel)
+      /** The channels a top-level post on `on` may open a mirror in: every listed one, and every channel a mirror lives in. */
+      const boundChannels = (on: ChatAdapter) =>
+        Effect.gen(function* () {
+          const channels = new Set((yield* store.all).filter(mine(on)).map(binding => binding.channel))
+          for (const listed of (yield* listChannels).filter(onPlatform(on))) channels.add(listed.channel)
 
-        return channels
-      })
+          return channels
+        })
 
       /**
        * A top-level post in a bound channel from someone allowed to prompt there: a new notrecode thread on this server, its
        * chat thread started from that post. Anything else at the top level is not the bridge's.
        */
-      const mirrorFromPost = (inbound: ChatInbound, text: string) =>
+      const mirrorFromPost = (on: ChatAdapter, inbound: ChatInbound, text: string) =>
         Effect.gen(function* () {
-          if (!(yield* boundChannels).has(inbound.place)) return undefined
+          if (!(yield* boundChannels(on)).has(inbound.place)) return undefined
           // A paused channel opens no mirror: opening one is an answer.
           if (yield* isPaused({ thread: '', channel: inbound.place })) return undefined
-          if (!(yield* mayPrompt(inbound.authorId, inbound.place))) return undefined
-          if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
+          if (!(yield* mayPrompt(inbound.authorId, inbound.place, on))) return undefined
+          if (!(yield* store.claim(`in:${on.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
           const kernel = yield* handle.ready
           const title = (text.split('\n')[0] ?? text).slice(0, 80)
           const channel = yield* channelNamed(inbound.place)
@@ -488,8 +539,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ? { _tag: 'None' }
               : recordIn === null || !recordIn.startsWith('/')
                 ? { _tag: 'NoProject' }
-                : { _tag: 'Tracked', links: yield* trackLinks({ thread: thread.id, project: recordIn, links, postedBy: inbound.authorName }) }
-          const binding = yield* openMirror({
+                : {
+                    _tag: 'Tracked',
+                    links: yield* trackLinks({ thread: thread.id, project: recordIn, links, postedBy: inbound.authorName, platform: whereOf(on.platform) }),
+                  }
+          const binding = yield* openMirror(on, {
             thread: thread.id,
             title,
             name: title,
@@ -508,13 +562,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        * listens in on that chat server (its profile and pause apply). Nothing opens on the platform: the conversation goes
        * on where people already are, and the relay's own line there said it moved. Whether a turn runs is `record`'s call.
        */
-      const adoptMoved = (inbound: ChatInbound, text: string) =>
+      const adoptMoved = (on: ChatAdapter, inbound: ChatInbound, text: string) =>
         Effect.gen(function* () {
           const moved = inbound.moved
           if (moved === undefined) return undefined
-          const channel = (yield* listChannels).find(listed => listed.guild === inbound.guild)
+          const channel = (yield* listChannels).filter(onPlatform(on)).find(listed => listed.guild === inbound.guild)
           if (channel === undefined) return undefined
-          if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
+          if (!(yield* store.claim(`in:${on.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
           const kernel = yield* handle.ready
           const title = (text.split('\n')[0] ?? text).slice(0, 80)
           const thread = yield* kernel
@@ -522,7 +576,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             .pipe(withInvocation({ participant: bridgeParticipant, scope: {}, correlationId: `chat:${inbound.id}` }))
           const binding: ChatBinding = {
             thread: thread.id,
-            platform: adapter.platform,
+            platform: on.platform,
             place: inbound.place,
             channel: channel.channel,
             guild: inbound.guild,
@@ -535,7 +589,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           }
           yield* store.insert(binding)
           // A polling listener republishes its watch list: the conversation is listed as this server's own from now on.
-          yield* adapter.admitGuild(inbound.guild)
+          yield* on.admitGuild(inbound.guild)
           const tracked: Tracking = { _tag: 'None' }
 
           return { binding, tracked }
@@ -569,7 +623,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         })
 
       /** One `○ idea` entry per link, stored and written before any agent sees them. */
-      const trackLinks = (input: { readonly thread: string; readonly project: string; readonly links: ReadonlyArray<string>; readonly postedBy: string }) =>
+      const trackLinks = (input: {
+        readonly thread: string
+        readonly project: string
+        readonly links: ReadonlyArray<string>
+        readonly postedBy: string
+        readonly platform: string
+      }) =>
         Effect.gen(function* () {
           const postedAt = yield* Clock.currentTimeMillis
           const day = new Date(postedAt).toISOString().slice(0, 10)
@@ -580,7 +640,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 project: input.project,
                 url,
                 thread: input.thread,
-                platform: where,
+                platform: input.platform,
                 postedBy: input.postedBy,
                 postedAt,
                 status: 'idea',
@@ -613,12 +673,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         })
 
       /** The typed part a relayed chat post carries, so the thread knows who wrote it where and the mirror skips it. */
-      const inboundPart = (inbound: ChatInbound) =>
+      const inboundPart = (inbound: ChatInbound, platform: string) =>
         ({
           _tag: 'Extension',
           kind: chatInboundExtension,
           data: {
-            platform: adapter.platform,
+            platform,
             place: inbound.place,
             messageId: inbound.id,
             authorId: inbound.authorId,
@@ -656,13 +716,15 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         readonly key: string
         readonly subject: string
         readonly owner: Invocation
+        readonly on: ChatAdapter
       }) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
+          const fetch = input.on.avatar
           const avatar =
-            adapter.avatar === undefined
+            fetch === undefined
               ? undefined
-              : yield* adapter.avatar({ user: input.user, key: input.picture }).pipe(
+              : yield* fetch({ user: input.user, key: input.picture }).pipe(
                   Effect.map(bytes => (bytes === undefined ? undefined : ChatGuests.avatarOf(bytes))),
                   Effect.orElseSucceed(() => undefined),
                 )
@@ -673,11 +735,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             ))
-          if (pictured) yield* store.updateGuest({ thread: input.thread, platform: adapter.platform, user: input.user, avatar: input.picture })
+          if (pictured) yield* store.updateGuest({ thread: input.thread, platform: input.on.platform, user: input.user, avatar: input.picture })
 
           return pictured
         }).pipe(
-          Effect.catch(error => Effect.as(Effect.logWarning(`a ${where} guest’s picture was not saved: ${error.message}`), false)),
+          Effect.catch(error => Effect.as(Effect.logWarning(`a ${whereOf(input.on.platform)} guest’s picture was not saved: ${error.message}`), false)),
           Effect.flatMap(pictured =>
             Effect.flatMap(Clock.currentTimeMillis, now => Effect.sync(() => (pictured ? pictures.succeeded(input.key) : pictures.failed(input.key, now)))),
           ),
@@ -704,7 +766,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
           const thread = input.binding.thread
-          const added = input.claimed === true || (yield* store.claim(`in:${adapter.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
+          // The guest is on the platform the mirror is: their claim, subject and picture are that platform's.
+          const on = adapterOf(input.binding.platform)
+          const added = input.claimed === true || (yield* store.claim(`in:${on.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
           const advance = input.advance ? store.seen(input.binding, input.inbound.id) : Effect.void
           if (!added) return yield* Effect.as(advance, undefined)
           const owner: Invocation = {
@@ -716,17 +780,17 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             Effect.gen(function* () {
               yield* advance
               const at = yield* Clock.currentTimeMillis
-              const refusedKey = `${thread}\u0000${adapter.platform}\u0000${input.inbound.authorId}\u0000${why}`
+              const refusedKey = `${thread}\u0000${on.platform}\u0000${input.inbound.authorId}\u0000${why}`
               const last = refusedAt.get(refusedKey)
               if (last !== undefined && at - last < refusalEveryMs) return undefined
               for (const [key, told] of refusedAt) if (at - told >= refusalEveryMs) refusedAt.delete(key)
               refusedAt.set(refusedKey, at)
-              yield* adapter.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore)
+              yield* on.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore)
               return undefined
             })
-          const subject = ChatGuests.subject(adapter.platform, input.inbound.authorId)
+          const subject = ChatGuests.subject(on.platform, input.inbound.authorId)
           if (subject === undefined) return yield* refuse('this chat account has no id a share can name')
-          const admitted = yield* store.admitted({ thread, platform: adapter.platform, user: input.inbound.authorId })
+          const admitted = yield* store.admitted({ thread, platform: on.platform, user: input.inbound.authorId })
           const before = admitted === undefined ? undefined : ChatGuests.rightsOf(admitted.rights)
           if (admitted === undefined) {
             const shared = yield* kernel
@@ -735,7 +799,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (shared._tag === 'Failure') return yield* refuse('the owner’s share did not go through')
             yield* store.admit({
               thread,
-              platform: adapter.platform,
+              platform: on.platform,
               user: input.inbound.authorId,
               // The name the profile holds, stored only once `participants.setFor` took it: empty until then, so a
               // failed first try is tried again on the next post.
@@ -754,13 +818,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             )
-            if (named) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
+            if (named) yield* store.updateGuest({ thread, platform: on.platform, user: input.inbound.authorId, name })
           }
           const picture = input.inbound.authorAvatar
-          if (picture !== undefined && picture !== '' && picture !== admitted?.avatar && adapter.avatar !== undefined) {
-            const key = GuestPictures.key(adapter.platform, input.inbound.authorId, picture)
+          if (picture !== undefined && picture !== '' && picture !== admitted?.avatar && on.avatar !== undefined) {
+            const key = GuestPictures.key(on.platform, input.inbound.authorId, picture)
             if (pictures.claim(key, yield* Clock.currentTimeMillis))
-              yield* wearPicture({ thread, user: input.inbound.authorId, picture, key, subject, owner }).pipe(Effect.forkIn(pluginScope))
+              yield* wearPicture({ thread, user: input.inbound.authorId, picture, key, subject, owner, on }).pipe(Effect.forkIn(pluginScope))
           }
           // The thread's setting now, read at each post, not the one they were admitted with (M50): a guest demoted to
           // comment queues again once the setting goes back to queue. Their share follows the setting while it still
@@ -780,7 +844,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 .invokeEncoded(ChatGuests.shareOperation, { thread, with: subject, rights: ChatGuests.grantOf(input.guests.rights) })
                 .pipe(withInvocation(owner), Effect.result)
               if (reshared._tag === 'Failure') return false
-              yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, rights: input.guests.rights })
+              yield* store.updateGuest({ thread, platform: on.platform, user: input.inbound.authorId, rights: input.guests.rights })
               return true
             }))
           const rights = followed ? input.guests.rights : ChatGuests.narrower(before ?? input.guests.rights, input.guests.rights)
@@ -799,7 +863,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const sent = yield* kernel
             .invoke(messagesSend, {
               thread,
-              parts: [{ _tag: 'Text', text: `${input.inbound.authorName} (${where}): ${input.text}` }, inboundPart(input.inbound)],
+              parts: [{ _tag: 'Text', text: `${input.inbound.authorName} (${whereOf(on.platform)}): ${input.text}` }, inboundPart(input.inbound, on.platform)],
             })
             .pipe(withInvocation(as), Effect.result)
           if (sent._tag === 'Failure') return yield* refuse(ChatGuests.revoked)
@@ -822,17 +886,18 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.gen(function* () {
           const text = input.inbound.text.trim()
           if (text === '' || input.inbound.guild !== input.binding.guild) return undefined
-          const allowed = yield* mayPrompt(input.inbound.authorId, input.binding.channel)
+          const on = adapterOf(input.binding.platform)
+          const allowed = yield* mayPrompt(input.inbound.authorId, input.binding.channel, on)
           const guests = allowed ? undefined : yield* guestsOf(input.binding.thread)
           if (guests !== undefined) return yield* recordGuest({ ...input, text, guests })
           const kernel = yield* handle.ready
           return yield* Effect.gen(function* () {
-            const added = input.claimed === true || (yield* store.claim(`in:${adapter.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
+            const added = input.claimed === true || (yield* store.claim(`in:${on.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
             if (added) {
               yield* kernel
                 .invoke(messagesSend, {
                   thread: input.binding.thread,
-                  parts: [{ _tag: 'Text', text: `${input.inbound.authorName} (${where}): ${text}` }, inboundPart(input.inbound)],
+                  parts: [{ _tag: 'Text', text: `${input.inbound.authorName} (${whereOf(on.platform)}): ${text}` }, inboundPart(input.inbound, on.platform)],
                 })
                 .pipe(withInvocation(invocationFor(input.binding, input.inbound.id)))
               if (input.deferred && allowed && offersEnabled) yield* store.addToOffer(input.binding.thread, input.inbound.id)
@@ -844,22 +909,25 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         })
 
       const recover = (binding: ChatBinding) =>
-        adapter.history({ place: binding.place, guild: binding.guild, after: binding.lastSeen ?? binding.place }).pipe(
-          Stream.runForEach(inbound => record({ binding, inbound, deferred: true, advance: true })),
-          Effect.tap(() => Effect.sync(() => historyGaps.delete(binding.place))),
-          Effect.catch(error => {
-            historyGaps.add(binding.place)
-            return Effect.logWarning('Discord history was not fully recovered', {
-              thread: binding.thread,
-              error: error._tag,
-              hint: 'Check the bot’s Read Message History permission; reconnect or resume to retry.',
-            })
-          }),
-        )
-      const recoverAll = () =>
-        Effect.flatMap(store.all, bindings => Effect.forEach(bindings, binding => recover(binding).pipe(intake.withPermit), { discard: true })).pipe(
-          Effect.catch(error => Effect.logWarning(error.message)),
-        )
+        adapterOf(binding.platform)
+          .history({ place: binding.place, guild: binding.guild, after: binding.lastSeen ?? binding.place })
+          .pipe(
+            Stream.runForEach(inbound => record({ binding, inbound, deferred: true, advance: true })),
+            Effect.tap(() => Effect.sync(() => historyGaps.delete(binding.place))),
+            Effect.catch(error => {
+              historyGaps.add(binding.place)
+              return Effect.logWarning(`${whereOf(binding.platform)} history was not fully recovered`, {
+                thread: binding.thread,
+                error: error._tag,
+                hint: 'Check the bot’s Read Message History permission; reconnect or resume to retry.',
+              })
+            }),
+          )
+      /** Every mirror `on` listens for, read after its last seen message once that listener is ready. */
+      const recoverAll = (on: ChatAdapter) =>
+        Effect.flatMap(store.all, bindings =>
+          Effect.forEach(bindings.filter(mine(on)), binding => recover(binding).pipe(intake.withPermit), { discard: true }),
+        ).pipe(Effect.catch(error => Effect.logWarning(error.message)))
 
       /**
        * The conversations a routed relay's failover handed to another server while this one was away (M50, D127
@@ -867,13 +935,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        * nothing is answered beside the new owner, and the next watch list leaves it out. The notrecode thread stays, its
        * history intact; binding it again is the owner's choice. A place this server does not mirror is ignored.
        */
-      const movedAway = (places: ReadonlyArray<string>) =>
+      const movedAway = (on: ChatAdapter, places: ReadonlyArray<string>) =>
         Effect.forEach(
           places,
           place =>
             Effect.gen(function* () {
               const binding = yield* store.byPlace(place)
-              if (binding === undefined) return
+              if (binding === undefined || !mine(on)(binding)) return
               yield* store.remove(binding.thread)
               historyGaps.delete(place)
               yield* Effect.logWarning('a mirrored conversation moved to another NOTREcode server while this one was away', {
@@ -888,30 +956,33 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           { discard: true },
         )
 
-      /** Each mirror after its last seen message, and each listened channel: what a polling listener reads. */
-      const watchedPlaces = Effect.gen(function* () {
-        const mirrors = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => ({
-          place: binding.place,
-          guild: binding.guild,
-          after: binding.lastSeen ?? binding.place,
-          kind: 'mirror' as const,
-        }))
-        const channels = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => ({
-          place: channel.channel,
-          guild: channel.guild,
-          kind: 'channel' as const,
-        }))
+      /** Each of `on`'s mirrors after its last seen message, and each of its listened channels: what a polling listener reads. */
+      const watchedPlaces = (on: ChatAdapter) =>
+        Effect.gen(function* () {
+          const mirrors = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).filter(mine(on)).map(binding => ({
+            place: binding.place,
+            guild: binding.guild,
+            after: binding.lastSeen ?? binding.place,
+            kind: 'mirror' as const,
+          }))
+          const channels = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).filter(onPlatform(on)).map(channel => ({
+            place: channel.channel,
+            guild: channel.guild,
+            kind: 'channel' as const,
+          }))
 
-        return [...mirrors, ...channels]
-      })
+          return [...mirrors, ...channels]
+        })
 
-      const relayIn = (inbound: ChatInbound) =>
+      const relayIn = (on: ChatAdapter, inbound: ChatInbound) =>
         Effect.gen(function* () {
           const started = yield* Effect.gen(function* () {
-            const mirrored = yield* store.byPlace(inbound.place)
+            const found = yield* store.byPlace(inbound.place)
+            // Another platform's mirror is never this listener's, whatever its place is called.
+            const mirrored = found !== undefined && mine(on)(found) ? found : undefined
             const text = inbound.text.trim()
             if (text === '') return undefined
-            const opened = mirrored === undefined ? ((yield* adoptMoved(inbound, text)) ?? (yield* mirrorFromPost(inbound, text))) : undefined
+            const opened = mirrored === undefined ? ((yield* adoptMoved(on, inbound, text)) ?? (yield* mirrorFromPost(on, inbound, text))) : undefined
             const target = mirrored ?? opened?.binding
             if (target === undefined) return undefined
             const deferred = (yield* isPaused(target)) || historyGaps.has(target.place)
@@ -924,7 +995,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             }).pipe(Effect.tapError(() => Effect.sync(() => historyGaps.add(target.place))))
             const tracked = opened?.tracked
             if (tracked?._tag === 'NoProject') {
-              yield* adapter.post({
+              yield* on.post({
                 place: target.place,
                 text: `No repository to record these links in: set one with \`notre chat-bridge channels set --channel ${target.channel} --project <path>\`, then post them again.`,
               })
@@ -949,12 +1020,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           yield* runTurn(binding, { wait: true }).pipe(
             withInvocation(started.runAs),
             Effect.flatMap(ended => rested(binding, ended)),
-            Effect.catch(error =>
-              adapter.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore),
-            ),
+            Effect.catch(error => on.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore)),
             Effect.forkIn(pluginScope),
           )
-        }).pipe(Effect.catch(error => Effect.logWarning(`a ${where} message was not added to its thread`, { error: error._tag })))
+        }).pipe(Effect.catch(error => Effect.logWarning(`a ${whereOf(on.platform)} message was not added to its thread`, { error: error._tag })))
 
       /** A parked run's pending wait: its key, the sentence that says what it asks, and the digest of the call it asks for. */
       const pendingOf = (runId: string) =>
@@ -976,12 +1045,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        */
       const rested = (binding: ChatBinding, ended: { readonly runId: string; readonly state: string }) =>
         Effect.gen(function* () {
-          if (ended.state === 'failed') return yield* adapter.post({ place: binding.place, text: failedNote(ended.runId) })
+          const on = adapterOf(binding.platform)
+          if (ended.state === 'failed') return yield* on.post({ place: binding.place, text: failedNote(ended.runId) })
           if (ended.state !== 'waitingApproval') return
           const pending = yield* pendingOf(ended.runId)
           if (pending.key !== null && pending.digest !== null)
             yield* store.recordApproval(ended.runId, pending.key, pending.digest, yield* Clock.currentTimeMillis)
-          yield* adapter.post({ place: binding.place, text: approvalNote(ended.runId, pending.reason), buttons: approvalButtons(ended.runId, pending.key) })
+          yield* on.post({ place: binding.place, text: approvalNote(ended.runId, pending.reason), buttons: approvalButtons(ended.runId, pending.key) })
         }).pipe(Effect.ignore)
 
       /** After a click resumed a run, the mirror hears where it rests next: the next approval gets its own buttons. */
@@ -1003,20 +1073,21 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        * is a person's decision, and a listed person's click is one); `runs.approve` / `runs.reject` run as that person, so
        * the run records who answered. The message then reads who did, for everyone, and loses its buttons.
        */
-      const answerPress = (press: ChatPress) =>
+      const answerPress = (on: ChatAdapter, press: ChatPress) =>
         Effect.gen(function* () {
           const asked = approvalPress.exec(press.button)
           if (asked === null) return reply('This button is not one this NOTREcode server posted.')
           const runId = asked[1] ?? ''
           const answer = asked[2] === 'deny' ? 'deny' : 'approve'
           const approval = asked[3]
-          const binding = yield* store.byPlace(press.place)
+          const found = yield* store.byPlace(press.place)
+          const binding = found !== undefined && mine(on)(found) ? found : undefined
           if (binding === undefined && press.moved === true)
             return reply(
               'This button was posted by the NOTREcode server that held this conversation before it moved here; that server is offline, so nothing changed. Ask again in a message.',
             )
           if (binding === undefined) return reply('This thread is not mirrored from notrecode.')
-          if (!(yield* mayPrompt(press.authorId, binding.channel)))
+          if (!(yield* mayPrompt(press.authorId, binding.channel, on)))
             return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its approvals. Nothing changed.')
           const pending = yield* pendingOf(runId)
           if (pending.state !== 'waitingApproval' || (approval !== undefined && pending.key !== approval))
@@ -1028,11 +1099,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               : ((yield* store.approvalDigest(runId, approval).pipe(Effect.orElseSucceed(() => undefined))) ?? pending.digest)
           const kernel = yield* handle.ready
           const person: Invocation = {
-            participant: { id: `chat:${adapter.platform}:${press.authorId}`, kind: 'human' },
+            participant: { id: `chat:${on.platform}:${press.authorId}`, kind: 'human' },
             scope: { thread: binding.thread },
             correlationId: `chat:${press.id}`,
           }
-          const reason = `Denied in ${where}`
+          const reason = `Denied in ${whereOf(on.platform)}`
           const request = shownDigest === null ? {} : { request: shownDigest }
           const answered =
             answer === 'approve'
@@ -1042,13 +1113,15 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return { _tag: 'Update', text: 'This approval was already answered; `notre runs show` has the outcome.' } as const
           yield* followResumed(binding, runId, answered.decision.at)
 
-          const verdict = answer === 'approve' ? `✅ Approved by ${adapter.mention(press.authorId)}` : `❌ Denied by ${adapter.mention(press.authorId)}`
+          // Slack has no silent mention, so its adapter hands the person's name (M59); Discord's mention notifies nobody.
+          const who = press.authorName ?? on.mention(press.authorId)
+          const verdict = answer === 'approve' ? `✅ Approved by ${who}` : `❌ Denied by ${who}`
           return { _tag: 'Update', text: [verdict, ...quoted(pending.reason)].join('\n') } as const
         }).pipe(
           Effect.catch(error => Effect.succeed(reply(`That did not work: ${'hint' in error ? error.hint : error._tag}`))),
           Effect.catchCause(cause =>
             Effect.as(
-              Effect.logWarning(`a ${where} button press failed: ${Cause.pretty(cause)}`),
+              Effect.logWarning(`a ${whereOf(on.platform)} button press failed: ${Cause.pretty(cause)}`),
               reply('That did not work; `notre chat-bridge status` says why.'),
             ),
           ),
@@ -1098,21 +1171,22 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const fieldOf = { model: 'model', effort: 'effort', profile: 'agent' } as const
 
       /** A slash command: only someone allowed to prompt sets the route; anyone sees the choices while typing. */
-      const answerCommand = (command: ChatCommand) =>
+      const answerCommand = (on: ChatAdapter, command: ChatCommand) =>
         Effect.gen(function* () {
           if (command.kind === 'suggest') {
             const choices = (yield* routeChoices)[command.name]
             const typed = command.value.toLowerCase()
             return { _tag: 'Choices', choices: choices.filter(choice => choice.toLowerCase().includes(typed)).slice(0, maxChoices) } as const
           }
-          const binding = yield* store.byPlace(command.place)
+          const found = yield* store.byPlace(command.place)
+          const binding = found !== undefined && mine(on)(found) ? found : undefined
           if (binding === undefined && command.moved === true)
             return {
               _tag: 'Reply',
               text: 'This conversation just moved to this NOTREcode server from one that stayed offline. Post a message here first so this server takes it up, then run the command again.',
             } as const
           if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from notrecode.' } as const
-          if (!(yield* mayPrompt(command.authorId, binding.channel)))
+          if (!(yield* mayPrompt(command.authorId, binding.channel, on)))
             return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const
           const changed = yield* changeRoute({ thread: binding.thread, [fieldOf[command.name]]: command.value })
           const set =
@@ -1126,7 +1200,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         }).pipe(
           Effect.catchTag('ChatBridgeRefused', error => Effect.succeed({ _tag: 'Reply', text: `${error.message}. ${error.hint}` } as const)),
           Effect.catchCause(cause =>
-            Effect.as(Effect.logWarning(`a ${where} command failed: ${Cause.pretty(cause)}`), {
+            Effect.as(Effect.logWarning(`a ${whereOf(on.platform)} command failed: ${Cause.pretty(cause)}`), {
               _tag: 'Reply',
               text: 'That did not work; `notre chat-bridge status` says why.',
             } as const),
@@ -1145,12 +1219,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               })
             const guild = input.guild ?? binding.guild
             if (input.confirm !== true || (input.channel === binding.channel && guild === binding.guild)) return { binding, moved: false }
-            const opened = yield* adapter.openThread({ name: binding.name, channel: input.channel, guild })
+            const on = adapterOf(binding.platform)
+            const opened = yield* on.openThread({ name: binding.name, channel: input.channel, guild })
             yield* store.move({ thread: binding.thread, place: opened.place, channel: opened.channel, guild: opened.guild, url: opened.url })
-            yield* adapter
+            yield* on
               .post({ place: binding.place, text: `This mirror moved to ${opened.url}; this thread keeps its history.` })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the move pointer was not posted: ${error.message}`)))
-            yield* adapter.post({ place: opened.place, text: `Mirroring the NOTREcode thread “${binding.name}” here now (moved from ${binding.url}).` })
+            yield* on.post({ place: opened.place, text: `Mirroring the NOTREcode thread “${binding.name}” here now (moved from ${binding.url}).` })
 
             return { binding: { ...binding, place: opened.place, channel: opened.channel, guild: opened.guild, url: opened.url }, moved: true }
           }),
@@ -1165,12 +1240,18 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'chat-bridge',
         run: input =>
           Effect.gen(function* () {
+            const on = input.platform === undefined ? adapter : adapters.find(each => each.platform === input.platform)
+            if (on === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `this server bridges ${everywhere}, not ${platformName(input.platform ?? '')}`,
+                hint: 'List both in chat-bridge.platforms to mirror on either, or leave --platform out.',
+              })
             const existing = yield* store.byThread(input.thread)
             if (existing !== undefined) return { binding: existing, created: false }
             const kernel = yield* handle.ready
             const thread = yield* kernel.invoke(threadsGet, { thread: input.thread })
             const name = input.name ?? thread.title
-            const binding = yield* openMirror({
+            const binding = yield* openMirror(on, {
               thread: thread.id,
               title: thread.title,
               name,
@@ -1204,7 +1285,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const binding = yield* store.byThread(input.thread)
             if (binding === undefined || input.confirm !== true) return { binding: binding ?? null, removed: false }
             yield* store.remove(input.thread)
-            yield* adapter
+            yield* adapterOf(binding.platform)
               .post({ place: binding.place, text: 'This thread is no longer mirrored from NOTREcode; its history stays here.' })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the closing line was not posted: ${error.message}`)))
 
@@ -1216,11 +1297,18 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'chat-bridge',
         run: () =>
           Effect.gen(function* () {
+            // Together, a platform that is not set up yet still answers under its own name, beside the one that is.
+            const connections = yield* Effect.forEach(adapters, each =>
+              Effect.map(each.connection, connection => (together && connection.platform === 'none' ? { ...connection, platform: each.platform } : connection)),
+            )
+            // The relay is Discord's; whichever platform is first, its status is the one a relay reports.
+            const relays = yield* Effect.forEach(adapters, each => each.relay)
             return {
-              connection: yield* adapter.connection,
+              connection: connections[0] ?? (yield* adapter.connection),
+              ...(together ? { connections } : {}),
               bindings: (yield* store.all).length,
               pauses: yield* pausesNow,
-              relay: yield* adapter.relay,
+              relay: relays.find(relay => relay !== null) ?? null,
               prompting: yield* prompting,
             }
           }),
@@ -1386,14 +1474,18 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const demote = (thread: string) =>
         Effect.gen(function* () {
           const kernel = yield* handle.ready
-          const queued = (yield* store.admittedOn({ thread, platform: adapter.platform })).filter(row => row.rights === 'queue')
+          const queued = (yield* Effect.forEach(adapters, on =>
+            Effect.map(store.admittedOn({ thread, platform: on.platform }), rows => rows.map(row => ({ ...row, platform: on.platform }))),
+          ))
+            .flat()
+            .filter(row => row.rights === 'queue')
           if (queued.length === 0) return
           const access = yield* kernel.invokeEncoded(ChatGuests.accessOperation, { thread }).pipe(
             Effect.map(ChatGuests.accessOf),
             Effect.orElseSucceed(() => undefined),
           )
           for (const row of queued) {
-            const subject = ChatGuests.subject(adapter.platform, row.user)
+            const subject = ChatGuests.subject(row.platform, row.user)
             const standing = access?.grants.find(grant => grant.participant === subject)
             if (subject !== undefined && standing !== undefined && standing.rights.includes('queue'))
               yield* kernel.invokeEncoded(ChatGuests.shareOperation, { thread, with: subject, rights: ChatGuests.grantOf('comment') }).pipe(
@@ -1405,7 +1497,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                     }),
                 ),
               )
-            yield* store.updateGuest({ thread, platform: adapter.platform, user: row.user, rights: 'comment' })
+            yield* store.updateGuest({ thread, platform: row.platform, user: row.user, rights: 'comment' })
           }
         })
 
@@ -1416,7 +1508,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const binding = yield* store.byThread(input.thread)
             if (binding === undefined)
               return yield* new ChatBridgeRefused({
-                message: `thread ${input.thread} is not mirrored to ${where}`,
+                message: `thread ${input.thread} is not mirrored to ${everywhere}`,
                 hint: `Mirror it first with \`notre chat-bridge bind --thread ${input.thread}\`.`,
               })
             const kernel = yield* handle.ready
@@ -1426,13 +1518,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             )
             if (!confined && input.rights !== 'off')
               return yield* new ChatBridgeRefused({
-                message: `${where} guests need sharing on: nothing here would hold them to this one thread`,
+                message: `${whereOf(binding.platform)} guests need sharing on: nothing here would hold them to this one thread`,
                 hint: 'Turn sharing on with `notre sharing start`, then let guests in again.',
               })
             // With sharing off nobody can be admitted, so turning guests off stays open to whoever passed the guard.
             if (confined && !(yield* mayFlipGuests(input.thread)))
               return yield* new ChatBridgeRefused({
-                message: `only the owner of this installation, or under an organization whoever may share thread ${input.thread}, changes its ${where} guests`,
+                message: `only the owner of this installation, or under an organization whoever may share thread ${input.thread}, changes its ${whereOf(binding.platform)} guests`,
                 hint: 'Ask the installation owner, or the thread’s creator or an organization admin, to change it from the thread’s card.',
               })
             const by = (yield* CurrentInvocation).participant.id
@@ -1447,10 +1539,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         name: 'chat-bridge',
         run: input =>
           Effect.gen(function* () {
-            if (input.confirm !== true) return { connection: yield* adapter.connection, taken: false, previous: null }
-            const taken = yield* adapter.takeover
+            // The single-listener lock is Discord's (Slack pushes to one Request URL), so takeover moves Discord's listener.
+            const holder = adapters.find(each => each.platform === 'discord') ?? adapter
+            if (input.confirm !== true) return { connection: yield* holder.connection, taken: false, previous: null }
+            const taken = yield* holder.takeover
 
-            return { connection: yield* adapter.connection, taken: true, previous: taken.previous }
+            return { connection: yield* holder.connection, taken: true, previous: taken.previous }
           }),
       })
 
@@ -1541,12 +1635,28 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
 
       const channelsList = contribute(chatBridgeChannelsList).impl({ name: 'chat-bridge', run: () => Effect.map(listChannels, channels => ({ channels })) })
 
+      /**
+       * Every channel a bot can view and post in, each with its platform. With both platforms bridged (M59) one platform
+       * that cannot answer leaves the other's channels listed; only when none answers is it an error.
+       */
+      const visibleChannels = Effect.gen(function* () {
+        if (!together) return (yield* adapter.channels).map(each => ({ ...each, platform: adapter.platform }))
+        const read = yield* Effect.forEach(adapters, on =>
+          Effect.result(Effect.map(on.channels, channels => channels.map(each => ({ ...each, platform: on.platform })))),
+        )
+        const seen = read.flatMap(each => (each._tag === 'Success' ? each.success : []))
+        const failed = read.find(each => each._tag === 'Failure')
+        if (seen.length === 0 && failed?._tag === 'Failure') return yield* Effect.fail(failed.failure)
+
+        return seen
+      })
+
       const channelsAvailable = contribute(chatBridgeChannelsAvailable).impl({
         name: 'chat-bridge',
         run: () =>
           Effect.gen(function* () {
             const listed = new Set((yield* listChannels).map(each => each.channel))
-            const visible = yield* adapter.channels
+            const visible = yield* visibleChannels
 
             return {
               channels: visible.map(each => ({
@@ -1566,7 +1676,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           Effect.gen(function* () {
             const profileRefusal = yield* refusedProfile(input.profile)
             if (profileRefusal !== undefined) return yield* profileRefusal
-            const visible = yield* adapter.channels
+            const visible = yield* visibleChannels
             const unknown = input.channels.filter(id => !visible.some(each => each.channel === id))
             if (unknown.length > 0)
               return yield* new ChatBridgeRefused({
@@ -1585,11 +1695,14 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 profile: input.profile === undefined || input.profile === '' ? null : input.profile,
                 mode: input.mode ?? 'threads',
                 project: null,
+                // Recorded so each listener, with both platforms bridged, is handed only its own channels (M59).
+                platform: each.platform,
                 addedBy,
                 addedAt,
               })),
             )
-            yield* Effect.forEach(new Set(picked.map(each => each.guild)), adapter.admitGuild, { discard: true })
+            const guilds = new Map(picked.map(each => [`${each.platform}\u0000${each.guild}`, each] as const))
+            yield* Effect.forEach(guilds.values(), each => adapterOf(each.platform).admitGuild(each.guild), { discard: true })
 
             return { channels: yield* listChannels, added }
           }),
@@ -1646,6 +1759,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               mode: input.mode ?? current.mode,
               project: cleared(input.project, current.project),
               configured: current.configured,
+              ...(current.platform === undefined ? {} : { platform: current.platform }),
               addedBy: current.addedBy,
               addedAt: current.addedAt,
             }
@@ -1796,23 +1910,111 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         ],
       })
 
+      /**
+       * A channel-level command (multiplayer M59, D144 PROPOSED): Slack's `/notre bridge|status|profile`, typed in a
+       * channel because Slack never says which thread a slash command came from. Its line is read by its author alone.
+       * `bridge` opens a new notrecode thread mirrored into a new thread here and starts no turn — never an existing
+       * thread, so nobody publishes one from chat — and `profile <id>` sets the channel's profile: both need someone
+       * allowed to prompt in that channel, as a thread's route does. `status` and `profile` alone answer anyone there.
+       */
+      const answerChannelCommand = (on: ChatAdapter, command: ChatChannelCommand) =>
+        Effect.gen(function* () {
+          const listed = (yield* listChannels).filter(onPlatform(on)).find(each => each.channel === command.channel)
+          const mirrors = (yield* store.all).filter(binding => mine(on)(binding) && binding.channel === command.channel)
+          const paused = (yield* pausesNow).find(pause => ChatPauses.covers(pause, { thread: '', channel: command.channel }))
+          const allowed = yield* mayPrompt(command.authorId, command.channel, on)
+          const notListening = `The bridge does not listen in this channel; add it on the NOTREcode server with \`notre chat-bridge channels add --channels ${command.channel}\`.`
+          const refused = (what: string) => `Only the people this installation lets prompt here (\`chat-bridge.prompters\`) ${what}. Nothing changed.`
+          if (command.name === 'status') {
+            const connection = yield* on.connection
+            const who = (yield* prompting).who
+            return [
+              listed === undefined && mirrors.length === 0
+                ? notListening
+                : `The bridge listens in this channel${connection.bot === null ? '' : ` as ${connection.bot}`} (${connection.state}).`,
+              `Mirrors in this channel: ${mirrors.length}.`,
+              `Turns start from ${who}. ${allowed ? 'You may start a turn here.' : 'You may not start a turn here.'}`,
+              `New threads here run as the agent profile ${listed?.profile ?? defaultProfile}.`,
+              ...(paused === undefined
+                ? []
+                : [paused.until === null ? 'Paused here until someone resumes it.' : `Paused here until ${new Date(paused.until).toISOString()}.`]),
+            ].join('\n')
+          }
+          if (listed === undefined && (command.name === 'profile' || mirrors.length === 0)) return notListening
+          if (command.name === 'profile') {
+            if (listed === undefined) return notListening
+            if (command.value === '') return `New threads in this channel run as the agent profile ${listed.profile ?? defaultProfile}.`
+            if (!allowed) return refused('set this channel’s agent profile')
+            const refusal = yield* refusedProfile(command.value)
+            if (refusal !== undefined) return `${refusal.message}. ${refusal.hint}`
+            yield* store.putChannel({
+              channel: listed.channel,
+              guild: listed.guild,
+              name: listed.name,
+              guildName: listed.guildName,
+              profile: command.value,
+              mode: listed.mode,
+              project: listed.project,
+              platform: listed.platform ?? on.platform,
+              addedBy: listed.addedBy,
+              addedAt: listed.addedAt,
+            })
+            return `New threads in this channel run as ${command.value} from now on.`
+          }
+          if (!allowed) return refused('open a mirror from here')
+          if (paused !== undefined) return 'The bridge is paused in this channel, so it opens no mirror; ask again once it resumes.'
+          const title = (command.value === '' ? `From ${whereOf(on.platform)}, by ${command.authorName}` : command.value).slice(0, 80)
+          const kernel = yield* handle.ready
+          const project = listed?.project ?? null
+          const thread = yield* kernel
+            .invoke(threadsCreate, project === null ? { title } : { title, project })
+            .pipe(withInvocation({ participant: bridgeParticipant, scope: {}, correlationId: `chat:${command.id}` }))
+          const binding = yield* openMirror(on, {
+            thread: thread.id,
+            title,
+            name: title,
+            createdBy: bridgeParticipant.id,
+            channel: command.channel,
+            guild: command.guild,
+          })
+
+          return `Opened “${title}”: ${binding.url}\nWhat is said there is added to the NOTREcode thread; a turn starts when someone allowed to prompt writes.`
+        }).pipe(
+          Effect.catch(error => Effect.succeed(`That did not work: ${'hint' in error ? error.hint : error._tag}`)),
+          Effect.catchCause(cause =>
+            Effect.as(
+              Effect.logWarning(`a ${whereOf(on.platform)} channel command failed: ${Cause.pretty(cause)}`),
+              'That did not work; `notre chat-bridge status` says why.',
+            ),
+          ),
+        )
+
       const serve = contribute(chatBridgeServe).impl({
         name: 'chat-bridge',
         run: () =>
           Stream.unwrap(
             Effect.gen(function* () {
-              const mirrored = (yield* store.all.pipe(Effect.orElseSucceed(() => []))).map(binding => binding.guild)
-              const listed = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => channel.guild)
-              const guilds = [...new Set([...mirrored, ...listed])]
-              yield* adapter.listen({
-                guilds,
-                places: watchedPlaces,
-                ready: recoverAll,
-                movedAway,
-                message: relayIn,
-                command: answerCommand,
-                press: answerPress,
-              })
+              const bindings = yield* store.all.pipe(Effect.orElseSucceed(() => []))
+              const channels = yield* store.channels.pipe(Effect.orElseSucceed(() => []))
+              // One listener per platform, each handed only its own servers, mirrors and channels (M59, D145).
+              yield* Effect.forEach(
+                adapters,
+                on => {
+                  const mirrored = bindings.filter(mine(on)).map(binding => binding.guild)
+                  const listed = channels.filter(onPlatform(on)).map(channel => channel.guild)
+                  return on.listen({
+                    guilds: [...new Set([...mirrored, ...listed])],
+                    places: watchedPlaces(on),
+                    ready: () => recoverAll(on),
+                    movedAway: places => movedAway(on, places),
+                    message: inbound => relayIn(on, inbound),
+                    command: command => answerCommand(on, command),
+                    press: press => answerPress(on, press),
+                    channelCommand: command => answerChannelCommand(on, command),
+                  })
+                },
+                { discard: true },
+              )
               yield* Effect.forkScoped(pauseTimer)
 
               return Stream.concat(Stream.fromEffect(adapter.connection), Stream.never)
@@ -1828,11 +2030,15 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const events = contribute(chatBridgeEvents).impl({
         name: 'chat-bridge',
         run: input => {
-          const receive = adapter.receive
-          if (input.platform !== adapter.platform || receive === undefined)
+          const bridged = adapters.find(each => each.platform === input.platform)
+          const receive = bridged?.receive
+          if (receive === undefined)
             return Effect.succeed({
               status: 404,
-              body: `this server bridges ${where}, not ${input.platform}`,
+              body:
+                bridged === undefined || !together
+                  ? `this server bridges ${everywhere}, not ${input.platform}`
+                  : `${platformName(input.platform)} is not delivered over HTTP to this server`,
               contentType: 'text/plain' as const,
             })
           const headers: Record<string, string> = {}
@@ -1849,7 +2055,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             plugin: 'chat-bridge',
             slot: 'thread.composer.dock',
             id: 'chat-bridge.thread-card',
-            title: adapter.platform === 'slack' ? 'Slack bridge' : 'Discord bridge',
+            title: together ? 'Chat bridge' : adapter.platform === 'slack' ? 'Slack bridge' : 'Discord bridge',
             source: { _tag: 'Island', module: '@notrecode/chat-bridge/ui/thread-card' },
           },
           chatBridgeSettingsSection,
