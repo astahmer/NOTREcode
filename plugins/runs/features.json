@@ -88,6 +88,11 @@
           "kind": "screenshot",
           "desktop": "plugins/runs/artifacts/desktop-03-approval.png",
           "phone": "plugins/runs/artifacts/phone-03-approval.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/replay-approvals.test.ts",
+          "test": "a run of the thread that waited for an approval is a marker, open until the person decided"
         }
       ]
     },

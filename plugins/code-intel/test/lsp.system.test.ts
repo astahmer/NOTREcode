@@ -118,7 +118,16 @@ describe('LSP client over stdio', () => {
       environment: {},
       use: ({ client }) =>
         Effect.sync(() => {
-          assert.deepStrictEqual(client.features, { rename: true, prepareRename: false, codeActions: true, resolveCodeActions: true })
+          assert.deepStrictEqual(client.features, {
+            rename: true,
+            prepareRename: false,
+            codeActions: true,
+            resolveCodeActions: true,
+            definition: true,
+            references: true,
+            hover: true,
+            documentSymbol: true,
+          })
         }),
     }),
   )

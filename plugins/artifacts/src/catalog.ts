@@ -165,6 +165,13 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       Effect.mapError(storageFailure),
     ),
 
+  ids: () =>
+    sql`SELECT id AS artifact_id FROM artifacts`.pipe(
+      Effect.flatMap(decodeIds),
+      Effect.map(rows => rows.map(row => row.artifact_id)),
+      Effect.mapError(storageFailure),
+    ),
+
   totalBytes: () =>
     sql`SELECT SUM(size) AS total FROM artifacts`.pipe(
       Effect.flatMap(decodeTotal),

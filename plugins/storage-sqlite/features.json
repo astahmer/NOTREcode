@@ -41,7 +41,7 @@
         {
           "kind": "unit",
           "file": "plugins/storage-sqlite/test/storage.test.ts",
-          "test": "a failing migration rolls back with everything before it in the same run"
+          "test": "a failing migration rolls back alone: the ones before it stay applied and recorded"
         },
         {
           "kind": "unit",

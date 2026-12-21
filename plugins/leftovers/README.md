@@ -113,6 +113,7 @@ Design and slices: [research/thread-cleanup-2026-12-20.md](../../research/thread
 | `autoScanIntervalMinutes` | `60`                                                                                                | How long a scan stays fresh with auto-scan on, and the sweep period                                   |
 | `autoReap`                | `false`                                                                                             | Remove removable workspaces, and the scratch homes and artifacts of long-archived threads, on a timer |
 | `autoReapAfterDays`       | `7`                                                                                                 | With `autoReap` on, how many days after its thread's archive a scratch home or artifact goes          |
+| `branchBudget`            | `50`                                                                                                | How many branches a remote the ledger names may hold before `leftovers.list` warns                    |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only. With `autoReap` on, a sweep every `autoScanIntervalMinutes` takes the receipt a person's removal takes and removes what it says would go, through each owner's own reap and as the `automation:leftovers-reap` participant:
 

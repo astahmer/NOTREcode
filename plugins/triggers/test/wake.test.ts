@@ -6,7 +6,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
-import { modelsPlugin, scriptedModels } from '@notrecode/models'
+import { modelProviderPlugins, modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { runsGet, runsStart } from '@notrecode/runs'
@@ -14,8 +14,9 @@ import { runKind } from '@notrecode/runs/authoring'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { FetchHttpClient } from 'effect/http'
 import { TestClock } from 'effect/testing'
-import { expandWake, type Fire, triggersFire, triggersList, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
+import { expandWake, type Fire, triggersFire, triggersList, triggersPlugin, triggersRun, triggersUpdate, wakeMe } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -48,7 +49,12 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
       description: 'Scripted models.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [modelsPlugin(), scriptedModels({ turns: Array.from({ length: 10 }, () => echo) })],
+      // Anthropic is loaded with no account: a model of it is one nothing here can serve.
+      plugins: () => [
+        modelsPlugin(),
+        scriptedModels({ turns: Array.from({ length: 10 }, () => echo) }),
+        ...modelProviderPlugins({}, FetchHttpClient.layer).filter(plugin => plugin.id === 'models-anthropic'),
+      ],
     }),
     builtin({
       id: 'agent-loop',
@@ -438,6 +444,37 @@ describe('wake', () => {
             .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.', model: 'anthropic/claude-opus-5-5' })
             .pipe(withInvocation(cli))
           assert.deepInclude(woken.trigger.action, { _tag: 'Wake', model: 'fixture/claude-opus-5-5' })
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake or trigger update naming a model no account here serves is refused with the fix, and one an account serves is kept', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'no anthropic account' })
+          const unserved = { threadId: thread.id, on: 'timer', target: '30m', message: 'Check it.', model: 'anthropic/claude-opus-5-5' } as const
+          const refused = yield* Effect.flip(kernel.invoke(wakeMe, unserved))
+          assert.strictEqual(refused._tag, 'InvalidTrigger')
+          assert.include(refused.message, 'no anthropic account here can serve anthropic/claude-opus-5-5')
+          assert.include(refused.hint, 'ANTHROPIC_API_KEY')
+          assert.deepStrictEqual(yield* kernel.invoke(triggersList, {}), [], 'a refused wake stores no trigger')
+
+          const kept = yield* kernel.invoke(wakeMe, { ...unserved, model: 'scripted/default' })
+          assert.deepInclude(kept.trigger.action, { _tag: 'Wake', model: 'scripted/default' })
+          const update = {
+            id: kept.trigger.id,
+            action: { _tag: 'Wake', threadId: thread.id, message: 'Check it.', model: 'anthropic/claude-opus-5-5' },
+          } as const
+          const updateRefused = yield* Effect.flip(kernel.invoke(triggersUpdate, update))
+          assert.include(updateRefused.message, 'no anthropic account here can serve')
+          const [stored] = yield* kernel.invoke(triggersList, {})
+          assert.deepInclude(stored?.action, { model: 'scripted/default' }, 'a refused update leaves the trigger as it was')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

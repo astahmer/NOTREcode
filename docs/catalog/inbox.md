@@ -1,7 +1,7 @@
 ---
 readme: plugins/inbox/README.md
 screenshots: plugins/inbox/artifacts/notifications-desktop-01-badge.png, plugins/inbox/artifacts/notifications-desktop-02-read.png, plugins/inbox/artifacts/notifications-phone-01-badge.png
-recordings: apps/cli/artifacts/health-inbox.txt
+recordings: plugins/inbox/artifacts/health-inbox.txt
 ---
 
 One attention inbox per person: approvals waiting on you, failed and finished runs, mentions and notifications, derived from real events so it never polls.

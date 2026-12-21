@@ -69,7 +69,6 @@
     "plugins/integration-queue/test/cache-consult.test.ts → ../../../tooling/cache/store.ts",
     "plugins/integration-queue/test/gate-consults-cache.test.ts → ../../../tooling/cache/store.ts",
     "plugins/plugin-manager/test/provider-template.test.ts → ../../../packages/agent-runtime-contracts/src/testing.ts",
-    "plugins/web-auth/test/guests.test.ts → ../../../packages/runtime/src/exposure.ts",
     "tooling/agents-md/agents-md.ts → ../../plugins/workstream/src/markdown.ts",
     "tooling/burst/manifest.ts → ../../packages/task-graph/src/claims.ts",
     "tooling/cache/cache.ts → ../../plugins/project-checks/src/test-select.ts",

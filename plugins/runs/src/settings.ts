@@ -17,6 +17,10 @@ export const RunsConfig = Schema.Struct({
   maxRedrives: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
     description: 'How many restarts may redrive one run before recovery fails it with the command that starts it again by hand. Default 3.',
   }),
+  maxRunningTurns: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })))).annotate({
+    description:
+      "How many agent turns (runs `agent.run` starts, delegated ones included) this machine drives at once. A turn over it stays queued, 'waiting for a run slot', and starts when one frees, oldest first. Unset or null: no cap.",
+  }),
   stallWatchdog: Schema.optionalKey(
     Schema.Struct({
       afterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 60 }))),
@@ -92,6 +96,7 @@ export const runsOptionsOf = (config: RunsConfig) => ({
   requireBackup: true,
   ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
   ...(config.maxRedrives === undefined ? {} : { maxRedrives: config.maxRedrives }),
+  ...(config.maxRunningTurns == null ? {} : { maxRunningTurns: config.maxRunningTurns }),
   ...(config.stallWatchdog === undefined ? {} : { stallAfterMillis: (config.stallWatchdog.afterMinutes ?? 30) * 60_000 }),
   ...(config.hungCallMinutes === undefined ? {} : { hungCallAfterMillis: config.hungCallMinutes * 60_000 }),
 })

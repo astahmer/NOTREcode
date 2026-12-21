@@ -12,7 +12,7 @@ import { Schema } from 'effect'
 /** An operation input with writable members, so a builder adds a key only when its flag was given. */
 export type Writable<T> = { -readonly [K in keyof T]: T[K] }
 
-export const SourceType = Schema.String.check(Schema.isPattern(/^[a-z][\w.-]*$/)).annotate({
+const SourceType = Schema.String.check(Schema.isPattern(/^[a-z][\w.-]*$/)).annotate({
   description: 'A registered source type (triggers.sources): timer, cron, event, run, thread, process, operation, tests, webhook, poll, script, github.pr, …',
 })
 
@@ -27,11 +27,11 @@ export type TriggerSource = typeof TriggerSource.Type
  * One test on the event; `path` reads a dotted path of `{ key, subject, summary, data }` (`data.state`, `summary`). The
  * clause language is the kernel's, shared with plan steps and guards.
  */
-export const Condition = Clauses.Condition
-export type Condition = typeof Condition.Type
+const Condition = Clauses.Condition
+type Condition = typeof Condition.Type
 
-export const AnyOf = Clauses.AnyOf
-export type AnyOf = typeof AnyOf.Type
+const AnyOf = Clauses.AnyOf
+type AnyOf = typeof AnyOf.Type
 
 /** One entry of `where`: a condition, an `any` group, or an `each`/`count` over a list. Every entry must hold. */
 export const WhereClause = Clauses.Clause
@@ -168,7 +168,7 @@ export const SourceEvent = Schema.Struct({
 export type SourceEvent = typeof SourceEvent.Type
 
 /** `firing`: the action is running (it holds the dedup key until it settles). `skipped`: a guard on `triggers.admit` refused the fire (a budget). */
-export const fireOutcomes = ['firing', 'fired', 'failed', 'deduped', 'rateLimited', 'loop', 'rejected', 'dryRun', 'skipped'] as const
+const fireOutcomes = ['firing', 'fired', 'failed', 'deduped', 'rateLimited', 'loop', 'rejected', 'dryRun', 'skipped'] as const
 export const FireOutcome = Schema.Literals(fireOutcomes)
 export type FireOutcome = typeof FireOutcome.Type
 
@@ -189,8 +189,8 @@ export const Fire = Schema.Struct({
 })
 export type Fire = typeof Fire.Type
 
-export const SourceInfo = Schema.Struct({ type: Schema.String, description: Schema.String, config: Schema.Json })
-export type SourceInfo = typeof SourceInfo.Type
+const SourceInfo = Schema.Struct({ type: Schema.String, description: Schema.String, config: Schema.Json })
+type SourceInfo = typeof SourceInfo.Type
 
 export class TriggerNotFound extends Schema.TaggedError<TriggerNotFound>()('TriggerNotFound', { id: Schema.String, hint: Schema.String }) {}
 
@@ -411,7 +411,7 @@ export const triggersAdmit = defineOperation({
   output: Schema.Struct({}),
 })
 
-export const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook', 'landing'] as const
+const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook', 'landing'] as const
 export const WakeSource = Schema.Literals(wakeSources)
 export type WakeSource = typeof WakeSource.Type
 

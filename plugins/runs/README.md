@@ -194,6 +194,12 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     the background never counts, and one with its own time limit (`timeoutMillis`: a `timeout` field or a coreutils
     `timeout 3500 …` command, read by agent-runtimes) counts only once that limit passed
     (`test/hung-call-watchdog.test.ts`).
+20. **Running agent turns are capped per process.** `plugins.builtin.runs.config.maxRunningTurns` (unset: no cap) bounds
+    how many runs of a kind `agent.run` starts (native and CLI turns, delegated ones included) this process drives at
+    once. A turn over it stays `queued` with the reason `waiting for a run slot` (`runs.get`, `runs.list`) and starts when
+    a slot frees, oldest first; a cancel settles a waiting turn at once. Other kinds never wait. The slots live beside the
+    run locks, so a config apply keeps them. Resumes after a park and boot recovery are not gated. Tests:
+    `test/turn-slots.test.ts`.
 
 Tests: `test/sagas.test.ts`: saga newest first and once, retry refused after it, a crash mid-saga continued at boot
 (the journaled undo is not re-run), cancel of a parked run compensates, the default `compensateOn` keeps failures

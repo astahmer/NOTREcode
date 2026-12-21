@@ -66,7 +66,7 @@ const packagesUnder = Effect.fn('packages under')(function* (files: ReadonlyArra
 /**
  * Everything the repository classifies: every `{ _tag: 'Tool' | 'Internal' | 'View', operation }` exposure entry, and the
  * identifiers inside `exposeTools(...)` calls (entries built by mapping over operation constants), in the source of
- * every plugin, package and app. The transport audiences (each operation's `exposure`, expanded by `packages/runtime/src/exposure.ts`) are not exposure: it says
+ * every plugin, package and app. The transport audiences (each operation's `exposure`, expanded by `packages/runtime-contracts/src/exposure-groups.ts`) are not exposure: it says
  * which client may call what, not which channels offer it.
  */
 const exposureIndex = Effect.fn('exposure index')(function* (repoRoot: string) {

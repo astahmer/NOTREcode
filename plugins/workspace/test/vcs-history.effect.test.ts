@@ -6,6 +6,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { toasts } from '@notrecode/web-plugin/toast'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import type { MenuItem } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
@@ -465,6 +467,47 @@ describe('VCS graph on Effect UI', () => {
       s.send(VcsHistoryMessage.SubmittedDraft())
       assert.strictEqual(s.model.notice, 'Name the bookmark first.')
     }),
+  )
+
+  it.effect(
+    "story: a plugin's revision entries follow the row menu's own, filled with the commit, the repository and the trunk, and run its page command",
+    () =>
+      Effect.gen(function* () {
+        const viewer = (id: string, input: MenuItem['input']): MenuItem => ({
+          _tag: 'MenuItem',
+          plugin: 'code-viewer',
+          id,
+          menu: 'revision',
+          title: id,
+          command: 'page.codeviewer.open',
+          input,
+        })
+        pageMenuItems.provide(() => [
+          viewer('open-revision', { source: { _tag: 'Revision', root: '{root}', revision: '{revision}' } }),
+          viewer('open-range', { source: { _tag: 'Range', root: '{root}', from: '{trunk}', to: '{revision}' } }),
+        ])
+        const s = yield* Story.make(VcsHistoryNoDeps, {})
+        s.resolve(ReadOpening, opening())
+          .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+          .emitted(IslandEvents.TitleChanged({ title: '' }))
+          .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
+        const jj = logOf('jj')
+        const merge = jj.revisions.find(entry => entry.changeId === 'mmmmmmmm')
+        const trunk = jj.revisions.find(entry => entry.changeId === 'kkkkkkkk')
+        assert.deepStrictEqual(merge === undefined ? [] : VcsRowMenu.added(jj, merge).map(entry => entry.input), [
+          { source: { _tag: 'Range', root, from: 'c-main', to: 'c-merge' } },
+          { source: { _tag: 'Revision', root, revision: 'c-merge' } },
+        ])
+        // On the trunk itself "changes since trunk" would be empty, so only the revision is offered.
+        assert.deepStrictEqual(trunk === undefined ? [] : VcsRowMenu.added(jj, trunk).map(entry => entry.value), ['plugin:code-viewer/open-revision'])
+        s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 0, y: 0 }))
+          .send(VcsHistoryMessage.PickedRowAction({ action: 'plugin:code-viewer/open-revision' }))
+          .emitted(IslandEvents.RunCommand({ command: 'codeviewer.open', input: { source: { _tag: 'Revision', root, revision: 'c-merge' } } }))
+        assert.isNull(s.model.rowMenu)
+        // Git's uncommitted row names no commit: no plugin entry.
+        const git = logOf('git')
+        assert.deepStrictEqual(merge === undefined ? [] : VcsRowMenu.added(git, { ...merge, changeId: '@', commitId: '@' }), [])
+      }).pipe(Effect.ensuring(Effect.sync(() => pageMenuItems.provide(() => [])))),
   )
 
   it.effect('story: Rebase branch onto… takes the next row pressed, then asks under it; Abandon… asks under its row', () =>

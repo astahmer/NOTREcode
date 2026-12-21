@@ -1,4 +1,4 @@
-import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
+import { connect, Disconnected, ProtocolError, type TransportClient, Unauthenticated } from '@notrecode/transport/client'
 import { syncProbe } from '@notrecode/transport/sync-snapshot'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -6,7 +6,7 @@ import { followReads } from '@notrecode/web-plugin/followed-reads'
 import { cacheAnswerStore } from './answer-store.ts'
 import { webClients } from './web-clients.gen.ts'
 import { followSettingReads } from './web-settings.ts'
-import { Array, type Effect as EffectType, Effect, Layer, type Option, Predicate, Stream } from 'effect'
+import { Array, type Effect as EffectType, Effect, Layer, Option, Predicate, Stream } from 'effect'
 
 export { KernelClient } from '@notrecode/web-plugin/client'
 
@@ -59,6 +59,39 @@ const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
   stream: (operation, input, options) =>
     client.stream(operation, input, options).pipe(Stream.catchIf(contractDrift, () => Stream.fromEffectDrain(offerReload).pipe(Stream.concat(Stream.never)))),
 })
+
+const connectionFailure = (error: unknown) =>
+  error instanceof Unauthenticated || error instanceof Disconnected || (error instanceof ProtocolError && error.kind !== 'contract')
+
+/**
+ * A client that gave up (`closed`) fails every open watch and every later call with its one terminal reason (owner
+ * 2026-12-20: the thread list, the pinned row, Automations, processes, the queue and the composer each drew "the session
+ * ended"). The shell's connection card already says it once, with the reload; so a read or a watch holds what it drew,
+ * and only a write the person sends fails with the reason. The same failure on a live connection is the call's own and
+ * goes through: the status settles on `closed` only after a terminal end.
+ */
+export const holdingEndedReads = (client: TransportClient): TransportClient => {
+  const ended = client.status.pipe(
+    Stream.filter(status => status !== 'reconnecting'),
+    Stream.runHead,
+    Effect.map(status => Option.getOrUndefined(status) === 'closed'),
+  )
+  const holdOnEnd = <E>(error: E): Effect.Effect<never, E> => Effect.flatMap(ended, gone => (gone ? Effect.never : Effect.fail(error)))
+
+  return {
+    ...client,
+    invoke: (operation, input, options) =>
+      operation.kind === 'query'
+        ? client.invoke(operation, input, options).pipe(Effect.catchIf(connectionFailure, holdOnEnd))
+        : client.invoke(operation, input, options),
+    invokeById: (operation, input, options) =>
+      options?.readOnly === true
+        ? client.invokeById(operation, input, options).pipe(Effect.catchIf(connectionFailure, holdOnEnd))
+        : client.invokeById(operation, input, options),
+    stream: (operation, input, options) =>
+      client.stream(operation, input, options).pipe(Stream.catchIf(connectionFailure, error => Stream.fromEffect(holdOnEnd(error)))),
+  }
+}
 
 /**
  * The plugins' catalogs, which only a new kernel generation changes: each island reads them from one answer.
@@ -117,7 +150,7 @@ export const kernelClientLayer = (options: {
       return { ...kept, forget: kept.forget === undefined ? answers.clear : Effect.andThen(kept.forget, answers.clear) }
     }).pipe(
       Effect.provide(answers.layer),
-      Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
+      Effect.flatMap(client => followReads(holdingDriftedWatches(holdingEndedReads(client)))),
       Effect.tap(followSettingReads),
       Effect.map(KernelClient.of),
     ),

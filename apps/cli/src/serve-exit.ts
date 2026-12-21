@@ -1,5 +1,13 @@
 import { Host } from '@notrecode/host'
-import { Config, Duration, Effect, Fiber, Option, Ref } from 'effect'
+import { Config, Context, Duration, Effect, Fiber, Option, Ref } from 'effect'
+
+/**
+ * Whether the command running here owns its process: the `notre` binary a service manager stops does, and so does a
+ * test's spawned child, while an in-process host (a unit test driving the CLI through `runCliIn`, a worker thread) only
+ * hosts the command and outlives it. The post-teardown force may only end a process it owns: a clean teardown in a
+ * hosted process would otherwise SIGKILL the host it runs in. Absent means owned.
+ */
+export class ProcessOwnership extends Context.Service<ProcessOwnership, { readonly owned: boolean }>()('notrecode/cli/ProcessOwnership') {}
 
 /** What a stopping server hands its exit guard: the runs it still holds, read only if the guard fires. */
 export interface ServeExitArm {
@@ -31,6 +39,7 @@ export class ServeExit {
   }): Effect.Effect<A, E, R> =>
     Effect.gen(function* () {
       const host = yield* Host
+      const owned = Option.match(yield* Effect.serviceOption(ProcessOwnership), { onNone: () => true, onSome: owner => owner.owned })
       const armed = yield* Ref.make(Option.none<{ readonly held: Effect.Effect<ReadonlyArray<string>>; readonly guard: Fiber.Fiber<void> }>())
       const force = (held: Effect.Effect<ReadonlyArray<string>>) =>
         Effect.gen(function* () {
@@ -61,11 +70,13 @@ export class ServeExit {
         Option.match({
           onNone: () => Effect.void,
           onSome: guard =>
-            Effect.andThen(
-              Fiber.interrupt(guard.guard),
-              // oxlint-disable-next-line notrecode/no-unscoped-timer -- it outlives every scope on purpose, and unref'd it never holds a clean exit
-              Effect.sync(() => setTimeout(() => Effect.runFork(force(guard.held)), Duration.toMillis(options.grace)).unref()),
-            ),
+            owned
+              ? Effect.andThen(
+                  Fiber.interrupt(guard.guard),
+                  // oxlint-disable-next-line notrecode/no-unscoped-timer -- it outlives every scope on purpose, and unref'd it never holds a clean exit
+                  Effect.sync(() => setTimeout(() => Effect.runFork(force(guard.held)), Duration.toMillis(options.grace)).unref()),
+                )
+              : Fiber.interrupt(guard.guard),
         }),
       )
 

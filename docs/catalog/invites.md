@@ -1,6 +1,6 @@
 ---
 readme: plugins/invites/README.md
-recordings: apps/cli/artifacts/invites-session.txt
+recordings: plugins/invites/artifacts/invites-session.txt
 ---
 
 Invite people into one thread with a browser link: one person (a single use) or anyone with the link (at most ten live sign-ins), as a viewer who reads or a member who also sends and steers. The invited person opens the link, signs in without an account, lands on that thread, and appears in presence and the co-edited composer. `invites.list` says who joined, and a revoke takes the access away before it ends anything else.

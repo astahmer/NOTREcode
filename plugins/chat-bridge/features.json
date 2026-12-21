@@ -1,0 +1,145 @@
+{
+  "plugin": "chat-bridge",
+  "features": [
+    {
+      "id": "mirror-thread",
+      "title": "A NOTREcode thread is mirrored into a Discord thread, and the mirror can be ended",
+      "summary": "`chatBridge.bind` opens one chat thread per NOTREcode thread, named as asked, and binding again returns the same one; `chatBridge.bindings` lists each mirror with its chat thread link. `chatBridge.unbind` only previews without `confirm`, then ends the mirror and keeps the chat thread's history; `chatBridge.status` stops counting it.",
+      "surfaces": ["server"],
+      "operations": ["chatBridge.bind", "chatBridge.bindings", "chatBridge.unbind", "chatBridge.status"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/bridge.test.ts",
+          "test": "opens one chat thread per notrecode thread, named as asked, and binding again returns the same one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/bridge.test.ts",
+          "test": "previews an unbind without confirm, ends the mirror with it, and keeps the chat thread"
+        }
+      ]
+    },
+    {
+      "id": "move-mirror",
+      "title": "A mirror goes into any channel and server, and moves to another one",
+      "summary": "`chatBridge.bind` mirrors into the channel and server it names, the configured ones by default. `chatBridge.move` only previews without `confirm`, then opens a thread in the new channel, leaves a pointer in the old one and listens in the new one only.",
+      "surfaces": ["server"],
+      "operations": ["chatBridge.bind", "chatBridge.move"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/channels.test.ts",
+          "test": "binds each thread into the channel and server it names, the configured ones by default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/channels.test.ts",
+          "test": "moves a mirror to another channel only with confirm, leaves a pointer in the old thread, and listens in the new one only"
+        }
+      ]
+    },
+    {
+      "id": "listened-channels",
+      "title": "The bridge listens in the channels a person adds, each with its own profile",
+      "summary": "`chatBridge.channels.available` reads the channels the bot can see; `chatBridge.channels.add` adds several at once and refuses the others with the repair; `chatBridge.channels.remove` removes only with `confirm`; `chatBridge.channels.list` shows them. `chatBridge.channels.set` gives a channel its profile, so a post there opens a mirror whose turns run on it until `/profile` (`chatBridge.route`) picks another.",
+      "surfaces": ["server"],
+      "operations": [
+        "chatBridge.channels.list",
+        "chatBridge.channels.available",
+        "chatBridge.channels.add",
+        "chatBridge.channels.remove",
+        "chatBridge.channels.set",
+        "chatBridge.route"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/channels-list.test.ts",
+          "test": "adds channels the bot can see, several at once, refuses others with the repair, and removes them only with confirm"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/channels-list.test.ts",
+          "test": "a post in an added channel opens a mirror whose turns run on that channel’s profile until /profile picks another"
+        }
+      ]
+    },
+    {
+      "id": "pause-answers",
+      "title": "The bridge's answers pause for a thread, a channel or everything",
+      "summary": "`chatBridge.pause` on a thread keeps recording its messages but starts no turn and posts nothing until `chatBridge.resume`; a pause on a channel or on everything works the same, a pause for a while ends on its own, and `chatBridge.status` says what is paused. A bad request names the repair.",
+      "surfaces": ["server"],
+      "operations": ["chatBridge.pause", "chatBridge.resume", "chatBridge.status"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/pause.test.ts",
+          "test": "pauses one thread: its messages are still recorded but start no turn and nothing is posted, until it is resumed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/pause.test.ts",
+          "test": "pauses a channel or everything; a pause for a while ends on its own; a bad request names the repair"
+        }
+      ]
+    },
+    {
+      "id": "discord-catch-up",
+      "title": "Messages missed while paused or away become one catch-up offer",
+      "summary": "`chatBridge.thread` reads a mirror's pause and its pending catch-up offer: the missed messages in order and exactly one turn for allowed authors. `chatBridge.catchUp` runs that turn or dismisses it without running, and the listener resumes from its stored cursor when it returns.",
+      "surfaces": ["server"],
+      "operations": ["chatBridge.thread", "chatBridge.catchUp"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/catch-up.test.ts",
+          "test": "records missed messages in order and offers exactly one turn for allowed authors"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/catch-up.test.ts",
+          "test": "starts from the stored cursor when the listener returns; dismiss does not start a turn"
+        }
+      ]
+    },
+    {
+      "id": "links-channel",
+      "title": "A links channel tracks every posted link, and the agent records a verdict on each",
+      "summary": "In a links-mode channel, each link of an allowed post becomes an entry in the project that `chatBridge.links.list` shows. The agent records a verdict on each with `chatBridge.links.verdict`, also a no; entries stay pending when it records nothing, and a verdict on an entry the thread did not track is refused.",
+      "surfaces": ["server", "agent"],
+      "operations": ["chatBridge.links.list", "chatBridge.links.verdict"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/links.test.ts",
+          "test": "tracks every link of an allowed post as an entry in the project, and the agent records a verdict on each, also a no"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/links.test.ts",
+          "test": "keeps the pending entries when the agent records nothing, and refuses a verdict on an entry the thread did not track"
+        }
+      ]
+    },
+    {
+      "id": "takeover",
+      "title": "A person moves the bot's listener to this server",
+      "summary": "Only one server per bot listens. `chatBridge.takeover` only previews without `confirm`, then takes the bot over and names the server that held it. An agent is refused: moving the bot belongs to a person.",
+      "surfaces": ["server"],
+      "operations": ["chatBridge.takeover"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/takeover.test.ts",
+          "test": "previews without confirm, takes the bot over with it, and names the server that held it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chat-bridge/test/takeover.test.ts",
+          "test": "refuses an agent: moving the bot belongs to a person"
+        }
+      ]
+    }
+  ]
+}

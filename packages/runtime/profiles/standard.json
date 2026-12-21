@@ -75,6 +75,9 @@
         "reviews": {
           "source": "notrecode:standard"
         },
+        "code-viewer": {
+          "source": "notrecode:standard"
+        },
         "relay": {
           "source": "notrecode:standard"
         },

@@ -1,4 +1,3 @@
-import { css } from '@notrecode/design/css'
 import { Effect } from 'effect'
 import type { HighlighterCore, LanguageRegistration } from 'shiki/core'
 
@@ -9,7 +8,8 @@ import type { HighlighterCore, LanguageRegistration } from 'shiki/core'
  * Nothing here is in the page's entry chunk: shiki and every grammar arrive through dynamic imports.
  *
  * The colours are the page's own tokens, not a theme's: shiki's CSS-variables theme names each token's role
- * (`var(--shiki-token-keyword)`), and each role maps to one class below, so light, dark and every built-in theme follow.
+ * (`var(--shiki-token-keyword)`), and each role maps to one class in `highlight-tones.ts`, so light, dark and every built-in
+ * theme follow. This module defines no styles, so the highlighter's worker loads it without the page's stylesheet.
  * Tokens become elements in the caller's view, never HTML.
  */
 
@@ -118,21 +118,6 @@ export interface Token {
   readonly tone: Tone | null
 }
 
-/**
- * GitHub's code palette, read from the page's tokens: keywords in the danger ink (GitHub's red), strings in the accent
- * ink (its navy), functions violet, constants azure, parameters amber, comments and punctuation muted.
- */
-const toneClasses = {
-  keyword: css.class({ color: 'danger-ink' }),
-  string: css.class({ color: 'accent-ink' }),
-  comment: css.class({ color: 'fg-subtle' }),
-  constant: css.class({ color: 'agent-1' }),
-  function: css.class({ color: 'agent-4' }),
-  parameter: css.class({ color: 'warning-ink' }),
-  punctuation: css.class({ color: 'fg-muted' }),
-  link: css.class({ color: 'accent-ink', textDecoration: 'underline' }),
-} satisfies Readonly<Record<Tone, string>>
-
 const toneByVariable: ReadonlyMap<string, Tone> = new Map([
   ['var(--shiki-token-keyword)', 'keyword'],
   ['var(--shiki-token-string)', 'string'],
@@ -175,12 +160,13 @@ const tokensOf = async (code: string, language: string): Promise<ReadonlyArray<R
 
 /**
  * `code` as lines of tokens in `language` (a fence's name or a file path), or null when it stays plain: a language this
- * list has no grammar for, code over `highlightLimits`, or a grammar or chunk that failed to load.
+ * list has no grammar for, code over `highlightLimits` (`maxBytes`, the code viewer's setting, replaces both caps), or a grammar or
+ * chunk that failed to load.
  */
-const lines = Effect.fn('code highlight')(function* (input: { readonly code: string; readonly language: string }) {
+const lines = Effect.fn('code highlight')(function* (input: { readonly code: string; readonly language: string; readonly maxBytes?: number }) {
   const language = languageOf(input.language)
-  if (language === undefined || input.code.length > highlightLimits.bytes) return null
-  if (input.code.split('\n', highlightLimits.lines + 2).length > highlightLimits.lines + 1) return null
+  if (language === undefined || input.code.length > (input.maxBytes ?? highlightLimits.bytes)) return null
+  if (input.maxBytes === undefined && input.code.split('\n', highlightLimits.lines + 2).length > highlightLimits.lines + 1) return null
   const tokens = yield* Effect.tryPromise(() => tokensOf(input.code, language)).pipe(Effect.orElseSucceed(() => []))
 
   return tokens.length === 0 ? null : tokens
@@ -224,6 +210,5 @@ export class Highlight {
   static readonly tones = Tones
   static readonly languageOf = languageOf
   static readonly lines = lines
-  static readonly toneClasses = toneClasses
   static readonly splitPieces = splitPieces
 }

@@ -31,8 +31,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/settings/settings-desktop-01-general.png",
-          "phone": "apps/web/artifacts/settings/settings-phone-01-list.png"
+          "desktop": "plugins/config/artifacts/settings/settings-desktop-01-general.png",
+          "phone": "plugins/config/artifacts/settings/settings-phone-01-list.png"
         }
       ]
     },
@@ -55,8 +55,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/config-desktop-01-general.png",
-          "phone": "apps/web/artifacts/config-phone-01-general.png"
+          "desktop": "plugins/config/artifacts/config-desktop-01-general.png",
+          "phone": "plugins/config/artifacts/config-phone-01-general.png"
         }
       ]
     },
@@ -101,8 +101,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/config-desktop-02-modified.png",
-          "phone": "apps/web/artifacts/config-phone-02-modified.png"
+          "desktop": "plugins/config/artifacts/config-desktop-02-modified.png",
+          "phone": "plugins/config/artifacts/config-phone-02-modified.png"
         }
       ]
     },
@@ -141,17 +141,17 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/config-session.txt"
+          "recording": "plugins/config/artifacts/config-session.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portable-desktop-02-exported.png",
-          "phone": "apps/web/artifacts/portable-phone-02-exported.png"
+          "desktop": "plugins/config/artifacts/portable-desktop-02-exported.png",
+          "phone": "plugins/config/artifacts/portable-phone-02-exported.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/portable-desktop-03-preview.png",
-          "phone": "apps/web/artifacts/portable-phone-03-preview.png"
+          "desktop": "plugins/config/artifacts/portable-desktop-03-preview.png",
+          "phone": "plugins/config/artifacts/portable-phone-03-preview.png"
         }
       ]
     },
@@ -179,7 +179,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/config-live.txt"
+          "recording": "plugins/config/artifacts/config-live.txt"
         }
       ]
     },
@@ -211,7 +211,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/profiles-session.txt"
+          "recording": "plugins/config/artifacts/profiles-session.txt"
         },
         {
           "kind": "system",
@@ -225,7 +225,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/profile-switch-live.txt"
+          "recording": "plugins/config/artifacts/profile-switch-live.txt"
         }
       ]
     },
@@ -238,7 +238,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/config-history.txt"]
+          "recordings": ["plugins/config/artifacts/config-history.txt"]
         }
       },
       "operations": ["config.history", "config.revert", "config.undo"],
@@ -260,17 +260,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/config-history.system.test.ts",
+          "file": "plugins/config/test/config-history.system.test.ts",
           "test": "every change has its key, before and after and who; Revert is a new change and the history keeps both"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/config-history.txt"
+          "recording": "plugins/config/artifacts/config-history.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r66-memory/history-desktop-02-reverted.png",
-          "phone": "apps/web/artifacts/r66-memory/history-phone-01-list.png"
+          "desktop": "plugins/config/artifacts/r66-memory/history-desktop-02-reverted.png",
+          "phone": "plugins/config/artifacts/r66-memory/history-phone-01-list.png"
         }
       ]
     }

@@ -2,6 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@notrecode/web-plugin'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
@@ -203,6 +204,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   OpenedRowMenu: { changeId: Schema.String, x: Schema.Number, y: Schema.Number },
   ClosedRowMenu: {},
   PickedRowAction: { action: Schema.String },
+  /** A plugin's entry on a revision (`MenuItem` on `revision`, "Open in viewer"), picked from the row menu or the details. */
+  PickedRevisionEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   /** The inline Describe…, Set bookmark… (git: Set branch…) and Set tag… forms under a row. */
   TypedDraft: { text: Schema.String },
   SubmittedDraft: {},
@@ -1084,6 +1087,14 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
                 .attr('aria-pressed', String(whole !== undefined))
                 .class(buttonClasses.secondarySm)
                 .children('Full diff'),
+              // The plugins' revision entries as buttons too: a phone has no right click.
+              ...(model.log === null ? [] : revisionEntries(model.log, revision)).map(entry =>
+                Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.PickedRevisionEntry(pageMenuItems.runArgs(entry)) })
+                  .key(entry.value)
+                  .attr('data-vcs-entry', entry.value)
+                  .class(buttonClasses.secondarySm)
+                  .children(entry.label),
+              ),
             ),
             h.div.class(styles.filesHead).children(
               h.span.class(styles.filesTitle).children('Changed files'),
@@ -1276,16 +1287,34 @@ const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<Readonly
   ]
 }
 
+/**
+ * What a plugin's revision entry is filled from: the commit, the repository, and the trunk's commit when the history
+ * lists the trunk and it is another revision (so "changes since trunk" is never empty). git's uncommitted row has no
+ * commit to name, so it offers none.
+ */
+const revisionFacts = (log: Log, revision: VcsRevision) => {
+  const trunkId = ['trunk', 'trunk-remote'].flatMap(id => log.landmarks.filter(landmark => landmark.id === id && landmark.changeId !== null))[0]?.changeId
+  const trunk = log.revisions.find(each => each.changeId === trunkId)?.commitId ?? ''
+  return { revision: revision.commitId, root: log.root, trunk: trunk === revision.commitId ? '' : trunk }
+}
+
+/** The plugins' entries on a revision (VS Code's `scm/history/item/context`), after the history's own. */
+const revisionEntries = (log: Log, revision: VcsRevision) =>
+  log.vcs === 'git' && revision.changeId === uncommittedId ? [] : pageMenuItems.entries({ menu: 'revision', facts: revisionFacts(log, revision) })
+
 /** The row menu's entries as data: what a right click on a revision offers, per tool. */
 export class VcsRowMenu {
   static readonly entries = rowMenuEntries
+  static readonly added = revisionEntries
 }
 
 const rowMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const open = model.rowMenu
   const log = model.log
   const revision = open === null ? undefined : log?.revisions.find(each => each.changeId === open.changeId)
-  const groups = log === null || revision === undefined ? [] : rowMenuEntries(log, revision)
+  const added = log === null || revision === undefined ? [] : revisionEntries(log, revision)
+  const own = log === null || revision === undefined ? [] : rowMenuEntries(log, revision)
+  const groups = added.length === 0 ? own : [...own, added.map(entry => ({ value: entry.value, label: entry.label, disabled: false }))]
   return Menu(h, {
     key: 'vcs-row-menu',
     props: {
@@ -1988,8 +2017,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const closed = $.evolve({ rowMenu: null })
       const revision = log?.revisions.find(each => each.changeId === changeId)
       if (log === null || revision === undefined) return closed
+      const added = revisionEntries(log, revision).find(entry => entry.value === action)
+      if (added !== undefined) return closed.emit(IslandEvents.RunCommand(pageMenuItems.runArgs(added)))
       return rowAction(closed, log.root, revision, action)
     },
+    PickedRevisionEntry: ($, { command, input }) => $.evolve({}).emit(IslandEvents.RunCommand({ command, input })),
     TypedDraft: ($, { text }) => ($.model.draft === null ? $.evolve({}) : $.evolve({ draft: { ...$.model.draft, text } })),
     CancelledDraft: $ => $.evolve({ draft: null }),
     SubmittedDraft: $ => {

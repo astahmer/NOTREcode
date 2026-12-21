@@ -53,6 +53,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         '(when loaded) finalize ui-agent-loop-timeline',
         '(when loaded) finalize ui-agent-loop-composer',
         '(when loaded) finalize ui-agent-loop-status',
+        '(when loaded) finalize ui-agent-loop-run-control',
         'questions.ask impl sqlite strength=default',
         'questions.answer impl sqlite strength=default',
         'questions.proposeAnswer impl sqlite strength=default',

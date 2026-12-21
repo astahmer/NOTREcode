@@ -149,6 +149,11 @@
           "kind": "unit",
           "file": "plugins/triggers/test/activity.test.ts",
           "test": "since drops a fire older than the window"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/triggers/test/triggers-ui.effect.test.ts",
+          "test": "scene: a row opens that trigger’s history, and a fire names its outcome and why it fired"
         }
       ]
     },

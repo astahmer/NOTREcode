@@ -588,7 +588,21 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return result
   })
 
-  const status = Effect.fn('accounts status')(function* (id: string) {
+  /**
+   * When each account's status was last read in this process: a read may keep the recorded reading with its own older
+   * time (a turn's verdict, a Copilot record naming nobody), and the next read still waits a status TTL.
+   */
+  const statusReadAt = new Map<string, number>()
+
+  const status = (id: string) =>
+    Effect.flatMap(Clock.currentTimeMillis, startedAt =>
+      Effect.ensuring(
+        readStatus(id),
+        Effect.sync(() => statusReadAt.set(id, startedAt)),
+      ),
+    )
+
+  const readStatus = Effect.fn('accounts status')(function* (id: string) {
     const stored = yield* require(id)
     const account = stored.account
     const checkedAt = yield* Clock.currentTimeMillis
@@ -1352,7 +1366,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
     const statusTtl =
       keyed && (state.auth?.state === 'authenticated' || state.auth?.state === 'unverified') ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
-    const statusDueAt = awaitingSignIn.has(stored.account.id) || state.auth === null ? 0 : state.auth.checkedAt + statusTtl
+    const statusDueAt =
+      awaitingSignIn.has(stored.account.id) || state.auth === null ? 0 : Math.max(state.auth.checkedAt, statusReadAt.get(stored.account.id) ?? 0) + statusTtl
     const statusDue = statusDueAt <= now
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)

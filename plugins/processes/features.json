@@ -127,8 +127,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/stack-banners/desktop-02-open.png",
-          "phone": "apps/web/artifacts/stack-banners/phone-01-folded.png"
+          "desktop": "plugins/processes/artifacts/stack-banners/desktop-02-open.png",
+          "phone": "plugins/processes/artifacts/stack-banners/phone-01-folded.png"
         }
       ]
     },

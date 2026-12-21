@@ -55,7 +55,7 @@ itself keeps at most 64 KiB of output. A blob checkpoint has no patch: its file 
 
 The CLI is generated from the contract: `notre checkpoints diff <thread> --since-message <message>`, or
 `--since-turn <run>`, adds `--max-bytes` and `--json`. The recorded session is
-[checkpoints-diff.txt](../../apps/cli/artifacts/checkpoints-diff.txt).
+[checkpoints-diff.txt](../../plugins/checkpoints/artifacts/checkpoints-diff.txt).
 
 ## Use
 
@@ -179,7 +179,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   patch section), and one `checkpoints.rewind { files }` restores all three (`restored`/`removed` per repository).
 - `apps/cli/test/checkpoints.system.test.ts` — the generated `notre checkpoints diff` over two real scripted turns in a
   real JJ project (`NOTRECODE_SCREENSHOTS=1` records
-  [checkpoints-diff.txt](../../apps/cli/artifacts/checkpoints-diff.txt)): `--since-message` and `--since-turn` show the
+  [checkpoints-diff.txt](../../plugins/checkpoints/artifacts/checkpoints-diff.txt)): `--since-message` and `--since-turn` show the
   second turn's `+1`/`-1` patch, and the first message reaches back to the first turn.
 
 ## Open

@@ -9,6 +9,8 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { human } from '@notrecode/kernel-test/invocation'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, FileSystem, Path } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -324,6 +326,28 @@ describe('Landing queue on Effect UI', () => {
         .expect(Locator.inside(Locator.attr('data-queue-section', 'waiting'), Locator.attr('data-queue-entry', queuedAgain.id)))
         .toExist()
     }),
+  )
+
+  it.effect("scene: each entry offers the plugins' entries on its thread, run on that thread", () =>
+    Effect.gen(function* () {
+      pageMenuItems.provide(() => [
+        {
+          _tag: 'MenuItem',
+          plugin: 'code-viewer',
+          id: 'open-change-set',
+          menu: 'thread.row',
+          title: 'Open changes in viewer',
+          command: 'page.codeviewer.open',
+          input: { source: { _tag: 'ChangeSet', thread: '{threadId}' } },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
+      const s = yield* opened(three)
+      s.expect(inEntry(blamed.id, Locator.attr('data-queue-entry-action', 'plugin:code-viewer/open-change-set')))
+        .toHaveText('Open changes in viewer')
+        .click(inEntry(blamed.id, Locator.attr('data-queue-entry-action', 'plugin:code-viewer/open-change-set')))
+        .emitted(IslandEvents.RunCommand({ command: 'codeviewer.open', input: { source: { _tag: 'ChangeSet', thread: blamed.thread } } }))
+    }).pipe(Effect.scoped),
   )
 
   it.effect('scene: an entry the watch sends lands in the list without a reload, and never twice', () =>

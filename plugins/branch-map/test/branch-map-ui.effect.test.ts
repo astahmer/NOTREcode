@@ -5,6 +5,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, Schema } from 'effect'
 import { BranchMapSnapshot } from '../src/contracts.ts'
 import { branchMapPanel } from '../src/ui-metadata.ts'
@@ -165,6 +166,37 @@ describe('the Branch map panel', () => {
         .click(Locator.attr('data-branch-map-open', 'th_kq'))
         .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'th_kq', title: 'Palette scope chip' } }))
     }),
+  )
+
+  it.effect("scene: the drawer offers the plugins' revision entries on the branch's tip, filled with its repository and trunk", () =>
+    Effect.gen(function* () {
+      pageMenuItems.provide(() => [
+        {
+          _tag: 'MenuItem',
+          plugin: 'code-viewer',
+          id: 'open-range',
+          menu: 'revision',
+          title: 'Open changes since trunk in viewer',
+          command: 'page.codeviewer.open',
+          input: { source: { _tag: 'Range', root: '{root}', from: '{trunk}', to: '{revision}' } },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
+      const tip = morning.branches.find(branch => branch.id === 'kq')?.revisions[0]?.commitId ?? ''
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-entry', 'plugin:code-viewer/open-range'))
+        .toHaveText('Open changes since trunk in viewer')
+        .click(Locator.attr('data-branch-map-entry', 'plugin:code-viewer/open-range'))
+        .emitted(
+          IslandEvents.RunCommand({
+            command: 'codeviewer.open',
+            input: { source: { _tag: 'Range', root: morning.root, from: morning.trunk, to: tip } },
+          }),
+        )
+    }).pipe(Effect.scoped),
   )
 
   it.effect('scene: the drawer names the thread on its own line, so Open thread stays one short button at any width', () =>

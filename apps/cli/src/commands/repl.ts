@@ -131,9 +131,8 @@ export const inProcessRepl = Effect.gen(function* () {
               // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `notre --help` see it.
               const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
               yield* Effect.forkScoped(exposedManifest.follow(kernel))
-              // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
-              const { TriggersRuntime } = yield* Effect.promise(() => import('@notrecode/runtime'))
-              if (TriggersRuntime.supervise(bootedRuntime.config)) yield* Effect.forkScoped(superviseTriggers(kernel))
+              // Triggers fire while the REPL is open (`triggers.supervise`); one supervisor per process.
+              yield* Effect.forkScoped(superviseTriggers(kernel))
               const services = { kernel, runtime: bootedRuntime, project: bootedProject }
               yield* Deferred.succeed(booted, replCallsOf(kernel))
               yield* Deferred.succeed(shared, { services, context })

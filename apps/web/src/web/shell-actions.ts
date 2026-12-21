@@ -2,11 +2,12 @@ import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from 
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
+import { Intent } from '@notrecode/web-plugin/client'
 import { GroupAction, LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
 import type { UiSnapshot } from '@notrecode/ui-control'
-import { Array, JsonSchema, Option, Record, Result, Schema, SchemaRepresentation, type Types } from 'effect'
+import { Array, JsonSchema, Option, Record, Result, Schema, SchemaRepresentation, Struct, type Types } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
@@ -619,14 +620,18 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
  * of it): the VCS graph's rail tab already shows the focused thread, so the thread header's icon, the Changes card and an
  * agent naming that thread show it instead of adding a second VCS graph beside it. One pinned to that thread counts too.
  * A place the person picked (`chosen`, the places chevron) only reuses a panel already there: the rail tab stays in the
- * rail and the pick opens one where it asked. An open on another thread opens its own.
+ * rail and the pick opens one where it asked. An open on another thread opens its own. An open naming no thread (the
+ * code viewer's way back to VCS) means "that view", so it returns to the one already open rather than piling up copies.
  */
 const panelShowingFocusedThread = (model: ShellModel, kind: PanelOpening, params: JsonObject, chosen: PanelPlacement | undefined): Panel | undefined => {
   if (!FollowsFocus.kind(kind)) return undefined
   const threadId = params['threadId']
-  if (typeof threadId !== 'string' || threadId === '' || threadId !== focusedThreadId(model)) return undefined
+  const anyThread = threadId === undefined
+  if (!anyThread && (typeof threadId !== 'string' || threadId === '' || threadId !== focusedThreadId(model))) return undefined
   const layout = model.panels.layout
-  const showing = Object.values(layout.panels).filter(panel => panel.kind === kind.id && (panel.params['threadId'] === threadId || FollowsFocus.panel(panel)))
+  const showing = Object.values(layout.panels).filter(
+    panel => panel.kind === kind.id && (anyThread || panel.params['threadId'] === threadId || FollowsFocus.panel(panel)),
+  )
   const there = chosen === undefined ? showing : showing.filter(panel => PanelPlacesStore.placeOf(layout, panel.id) === chosen)
   return there.find(panel => panel.id === model.currentPanel) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
 }
@@ -913,14 +918,20 @@ const inputSchemaOf = (document: JsonObject) =>
   )
 
 const inputField = /^\{input\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
+const runFact = /^\{run\.([A-Za-z]+)\}$/u
+
+type TemplateValues = { readonly threadId: string; readonly input: JsonObject; readonly run: Record.ReadonlyRecord<string, string> }
 
 /**
- * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), an object whose values
- * are filled the same way (`target: { thread: '{threadId}' }`), or itself.
+ * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), `{run.<fact>}` (absent
+ * when the run has no such fact, as an approval with no request digest), an object whose values are filled the same way
+ * (`target: { thread: '{threadId}' }`), or itself.
  */
-const filledValue = (value: Schema.Json, values: { readonly threadId: string; readonly input: JsonObject }): Option.Option<Schema.Json> => {
+const filledValue = (value: Schema.Json, values: TemplateValues): Option.Option<Schema.Json> => {
   if (value === '{threadId}') return Option.some(values.threadId)
   if (isJsonObject(value)) return Option.some(filled(value, values))
+  const fact = typeof value === 'string' ? runFact.exec(value)?.[1] : undefined
+  if (fact !== undefined) return Option.fromUndefinedOr(values.run[fact])
   const field = typeof value === 'string' ? inputField.exec(value)?.[1] : undefined
   if (field === undefined) return Option.some(value)
   const given = values.input[field]
@@ -928,15 +939,41 @@ const filledValue = (value: Schema.Json, values: { readonly threadId: string; re
 }
 
 /** A run's input or params with its placeholders filled: what `ComposerCommand.run` does for `{threadId}`, plus the command's own input. */
-const filled = (template: JsonObject, values: { readonly threadId: string; readonly input: JsonObject }): JsonObject =>
-  Record.getSomes(Record.map(template, value => filledValue(value, values)))
+const filled = (template: JsonObject, values: TemplateValues): JsonObject => Record.getSomes(Record.map(template, value => filledValue(value, values)))
 
 const actsOnThread = PanelActions.actsOnThread
+
+/**
+ * The `{run.*}` facts of the focused thread's run in the state the command's `when` answers, or why it is not in it.
+ * `{run.intent}` names the press by verb, run and approval, as the run card's buttons do, so a retried press is one write.
+ */
+const runFactsOf = (call: ActionCall, command: PageCommand): Record.ReadonlyRecord<string, string> | string => {
+  if (command.when === undefined) return {}
+  const thread = currentThread(call.model)
+  if (typeof thread === 'string') return thread
+  const runId = thread.runControl.runId
+  const verb = (command.run._tag === 'Operation' ? command.run.operation : command.id).split('.').at(-1) ?? command.id
+  if (command.when === 'running')
+    return thread.threadView.busy && runId !== '' ? { id: runId, intent: Intent.of(verb, runId) } : 'The focused thread runs no turn.'
+  const pending = thread.runControl.pendingApproval
+  if (pending === null || runId === '') return "The focused thread's run waits on no approval."
+  const digest = pending.request?.digest
+  return { id: runId, approval: pending.key, intent: Intent.of(verb, runId, pending.key), ...(digest === undefined ? {} : { request: digest }) }
+}
+
+/** Whether the palette's query finds the focused thread's run in the state a command's `when` answers. */
+const runStateHolds = (command: PageCommand, query: PaletteQuery): boolean => {
+  if (command.when === 'approval') return query.pendingApproval !== null
+  if (command.when === 'running') return query.busy && query.runId !== ''
+  return true
+}
 
 const runContributed = (call: ActionCall, command: PageCommand, input: JsonObject): ReadonlyArray<ShellMessage> | string => {
   const threadId = focusedThreadId(call.model)
   if (actsOnThread(command) && threadId === '') return `${command.title} acts on a thread: focus a thread tab first (page.thread.open).`
-  const values = { threadId, input }
+  const facts = runFactsOf(call, command)
+  if (typeof facts === 'string') return facts
+  const values = { threadId, input, run: facts }
   const run = command.run
   if (run._tag === 'Operation')
     return [call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), ...correlation(call) } })]
@@ -979,7 +1016,7 @@ const queriedRows = (command: PageCommand, rows: NonNullable<PageCommand['rows']
       .split(/[^a-z0-9]+/u)
       .some(part => part !== '' && keywords.some(word => word.startsWith(part)))
   return {
-    read: query => (wanted(query) ? { operation: rows.operation, input: filled(rows.input, { threadId: query.threadId, input: {} }) } : undefined),
+    read: query => (wanted(query) ? { operation: rows.operation, input: filled(rows.input, { threadId: query.threadId, input: {}, run: {} }) } : undefined),
     listed: (query, answer) => (answer === undefined || !wanted(query) ? [] : entriesOf(rows, answer)),
   }
 }
@@ -1005,6 +1042,18 @@ const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'cli
   string
 >
 
+/** The list a run-control command answers from and empties: the pending approvals, or the running turns. */
+const runListOf = { approval: WebItems.approvals, running: WebItems.runs } as const
+
+/** The state a contributed command moves: a run-control command's own list, else what its run reaches. */
+const affectsOf = (command: PageCommand) => (command.when === undefined ? affectedBy[command.run._tag] : WebPaths.items(runListOf[command.when]))
+
+/** Where the controller finds a contributed command's state: the run list for run control, a focused thread for one acting on it. */
+const whenOf = (command: PageCommand) => {
+  if (command.when !== undefined) return WebWhen.listed(runListOf[command.when])
+  return actsOnThread(command) ? WebWhen.focused : undefined
+}
+
 /**
  * A plugin's `PageCommand` as a shell action: `page.<plugin>.<name>` with its own input Schema, authority, palette rows
  * and run, so the palette lists it, a WebMCP tool exists for an `any` command, and the controller runs it as it runs the
@@ -1025,11 +1074,11 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
           readOnly: command.readOnly ?? false,
           destructive: command.destructive ?? false,
           webmcpLocal: command.authority === 'any',
-          affects: [affectedBy[command.run._tag]],
-          when: actsOnThread(command) ? WebWhen.focused : undefined,
+          affects: [affectsOf(command)],
+          when: whenOf(command),
           run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
           palette: query =>
-            actsOnThread(command) && query.threadId === ''
+            (actsOnThread(command) && query.threadId === '') || !runStateHolds(command, query)
               ? []
               : (command.palette ?? []).map((row, index) => ({
                   key: String(index),
@@ -1228,82 +1277,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => (pluginOff(webmcp, call.model) ? refusal(webmcp) : [call.m.WebMcpPairRequested()]),
     palette: query =>
       pluginOff(webmcp, query) ? [] : [{ label: 'Pair WebMCP', icon: 'qr', keywords: 'agent driver browser tools pairing', input: empty, onQuery: true }],
-  }),
-  action({
-    name: 'approval.approve',
-    affects: [WebPaths.items(WebItems.approvals)],
-    when: WebWhen.listed(WebItems.approvals),
-    title: 'Approve the pending tool call',
-    description: "Approves the tool call the focused thread's run waits on, as its Approve button does. Run only when the user asked.",
-    input: noInput,
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      const pending = thread.runControl.pendingApproval
-      if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
-      return [
-        call.m.PaletteRan({
-          action: {
-            _tag: 'Approve',
-            runId: thread.runControl.runId,
-            approval: pending.key,
-            request: pending.request?.digest ?? null,
-            ...correlation(call),
-          },
-        }),
-      ]
-    },
-    palette: query =>
-      query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', icon: 'check', keywords: 'allow accept', input: empty, contextual: true }],
-  }),
-  action({
-    name: 'approval.remember',
-    affects: [WebPaths.items(WebItems.approvals)],
-    when: WebWhen.listed(WebItems.approvals),
-    title: 'Allow the pending tool for this thread',
-    description:
-      "Approves the tool call the focused thread's run waits on and lets the same tool run unasked in this thread for the rest of your turns, as its Allow for this thread button does. Run only when the user asked.",
-    input: noInput,
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      const pending = thread.runControl.pendingApproval
-      if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
-      return [
-        call.m.PaletteRan({
-          action: {
-            _tag: 'Approve',
-            runId: thread.runControl.runId,
-            approval: pending.key,
-            request: pending.request?.digest ?? null,
-            remember: 'thread',
-            ...correlation(call),
-          },
-        }),
-      ]
-    },
-    palette: query =>
-      query.pendingApproval === null
-        ? []
-        : [{ label: 'Allow pending tool for this thread', icon: 'shield', keywords: 'approve always remember', input: empty, contextual: true }],
-  }),
-  action({
-    name: 'approval.reject',
-    affects: [WebPaths.items(WebItems.approvals)],
-    when: WebWhen.listed(WebItems.approvals),
-    title: 'Reject the pending tool call',
-    description:
-      "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the user asked.",
-    input: noInput,
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      const pending = thread.runControl.pendingApproval
-      if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
-      return [call.m.PaletteRan({ action: { _tag: 'Reject', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
-    },
-    palette: query =>
-      query.pendingApproval === null ? [] : [{ label: 'Reject pending tool call', icon: 'close', keywords: 'deny decline', input: empty, contextual: true }],
   }),
   action({
     name: 'composer.type',
@@ -1648,7 +1621,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
-      if (thread.threadView.busy) return 'A turn is running: attach once it finishes, or interrupt it (page.run.interrupt).'
+      if (thread.threadView.busy) return 'A turn is running: attach once it finishes, or interrupt it (page.agentloop.interrupt).'
       const files: Array<File> = []
       for (const file of call.input.files) {
         if ((file.text === undefined) === (file.base64 === undefined)) return `${file.name}: give either text or base64 content.`
@@ -2126,22 +2099,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
-    name: 'run.interrupt',
-    affects: [WebPaths.items(WebItems.runs)],
-    when: WebWhen.listed(WebItems.runs),
-    title: 'Interrupt the turn',
-    description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",
-    input: noInput,
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      if (!thread.threadView.busy || thread.runControl.runId === '') return 'The focused thread runs no turn.'
-      return [call.m.PaletteRan({ action: { _tag: 'Interrupt', runId: thread.runControl.runId, ...correlation(call) } })]
-    },
-    palette: query =>
-      query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', icon: 'stop', keywords: 'stop cancel', input: empty, contextual: true }] : [],
-  }),
-  action({
     name: 'run.forcestop',
     affects: [WebPaths.items(WebItems.runs)],
     when: WebWhen.listed(WebItems.runs),
@@ -2155,7 +2112,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (typeof thread === 'string') return thread
       const stopping = thread.threadView.stopping
       if (!thread.threadView.busy || stopping === null || !stopping.force || stopping.runId !== thread.threadView.runId)
-        return 'The focused thread has no turn that ran on past Stop: page.run.interrupt stops it first.'
+        return 'The focused thread has no turn that ran on past Stop: page.agentloop.interrupt stops it first.'
       return toThreadView(call, [ThreadViewMessage.ForceStop()])
     },
   }),
@@ -3346,13 +3303,26 @@ const ownNames: ReadonlySet<string> = new Set(ownActions.map(each => each.name))
  * contribute (`PageCommand` in `ui.contributions`, read from the registry each call, so a plugin turned on or off adds or
  * drops its commands without a reload). The palette lists them and the WebMCP bridge registers them, so both start here.
  */
-export const pageActions = (): ReadonlyArray<ShellAction> => [
-  ...ownActions,
-  ...registry.pageCommands().flatMap(command => {
+export const pageActions = (): ReadonlyArray<ShellAction> => {
+  const contributed = registry.pageCommands().flatMap(command => {
     const built = contributedOf(command)
-    return built === undefined || ownNames.has(built.name) ? [] : [built]
-  }),
-]
+    return built === undefined || ownNames.has(built.name) ? [] : [{ command, built }]
+  })
+  const taken = new Set([...ownNames, ...contributed.map(each => each.built.name)])
+  return [...ownActions, ...contributed.map(each => each.built), ...contributed.flatMap(each => aliasesOf({ ...each, taken }))]
+}
+
+/**
+ * A moved command's old ids (`PageCommand.aliases`) as the same action under each old name, so WebMCP tools, layout
+ * buttons and shortcuts that name them keep running it; the palette lists it once, under its own id.
+ */
+const aliasesOf = (moved: { readonly command: PageCommand; readonly built: ShellAction; readonly taken: Set<string> }): ReadonlyArray<ShellAction> =>
+  (moved.command.aliases ?? []).flatMap(alias => {
+    const name = alias.slice('page.'.length)
+    if (moved.taken.has(name)) return []
+    moved.taken.add(name)
+    return [{ ...Struct.omit(moved.built, ['rows']), name, palette: () => [], paletteless: `the palette lists it as ${moved.command.id}` }]
+  })
 
 /** What the actions' chunk hands the palette, the shell and the WebMCP glue: the actions as they stand when asked. */
 export type PageActions = typeof pageActions

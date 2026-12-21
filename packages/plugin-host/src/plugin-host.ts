@@ -53,6 +53,13 @@ export interface PluginHostOptions {
    * rejects is never read, hashed, watched or created. Default: every source is trusted. A failure counts as untrusted.
    */
   readonly sourceTrust?: (source: PluginSource) => Effect.Effect<boolean, unknown>
+  /** Runs after `plugins.revert` served an older version, with the plugins it changed; a failure is logged, never the revert's. */
+  readonly afterRevert?: (result: { readonly _tag: string; readonly plugins?: ReadonlyArray<string> | undefined }) => Effect.Effect<void, unknown>
+  /**
+   * Asked before a plugin file is imported: a returned reason refuses it (recorded as rejected in the history, nothing of
+   * it runs); `undefined` admits it. A failure counts as a refusal. Default: every file is admitted.
+   */
+  readonly admit?: (file: string) => Effect.Effect<string | undefined, unknown>
   /** How long a module's `check` export may run before the version is kept out. Default 10 seconds. */
   readonly checkTimeout?: Duration.Input
   /** Coalesces the several events one editor save fires. Default 30 millis. */
@@ -548,6 +555,10 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   const importModule = (key: string, hash: string, identity: string) =>
     Effect.gen(function* () {
       const file = Option.getOrThrow(history.fileOf(key))
+      if (options.admit !== undefined) {
+        const refusal = yield* options.admit(file).pipe(Effect.catchCause(cause => Effect.succeed(`${key} was not checked: ${Cause.pretty(cause)}`)))
+        if (refusal !== undefined) return yield* new PluginLoadFailed({ reason: refusal })
+      }
       /**
        * `imports: 'closure'` goes through the source directory's Vite graph, which can drop a helper a plugin imports;
        * otherwise a fresh URL per attempt, since Node caches modules by URL and this host caches them by content.
@@ -1107,6 +1118,11 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         SchemaError: error => Effect.fail(new RevertUnavailable({ id: input.to, reason: `history is unreadable: ${error.message}` })),
       }),
       Effect.flatMap(publish),
+      Effect.tap(result =>
+        Effect.catchCause(options.afterRevert?.(result) ?? Effect.void, cause =>
+          Effect.logWarning(`plugins.revert: the follow-up failed: ${Cause.pretty(cause)}`),
+        ),
+      ),
       Effect.withSpan('plugins revert', { attributes: { to: input.to, restoreFiles: input.restoreFiles } }),
     )
 

@@ -48,6 +48,10 @@ export const Annotation = Schema.Struct({
   endLine: Schema.Int,
   /** `old` for lines the thread's change removed (numbered in the base), `new` otherwise. */
   side: Schema.Literals(['new', 'old']),
+  /** The revision the line was commented on (a jj change id, or a git commit id); `''` when the caller named none. */
+  revision: Schema.String,
+  /** The hash of the commented line's text (`anchor.ts`), so a reader finds the line again after a rewrite; `''` for a passage of the thread. */
+  lineHash: Schema.String,
   /** Epoch milliseconds. */
   createdAt: Schema.Number,
 })
@@ -120,6 +124,11 @@ export const annotationsAdd = defineOperation({
     endLine: Schema.optionalKey(Line.annotate({ description: 'The last quoted line of `path`; omit for one line.' })),
     side: Schema.optionalKey(
       Schema.Literals(['new', 'old']).annotate({ description: '`old` for lines the thread’s change removed, numbered in the base; default `new`.' }),
+    ),
+    revision: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description: 'The revision `path` was read at: a jj change id (it survives a rewrite) or a git commit id. A reader re-anchors the comment from it.',
+      }),
     ),
     idempotencyKey: Schema.optionalKey(
       Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{8,64}$/u)).annotate({

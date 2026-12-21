@@ -24,11 +24,6 @@
           "test": "a browser signs in from a login link and a remote `threads new` appears live, labelled, at 1280 and 390 px"
         },
         {
-          "kind": "unit",
-          "file": "plugins/threads/test/thread-list-helpers.test.ts",
-          "test": "names who started a thread when that is not the viewer, and nothing for the viewer itself"
-        },
-        {
           "kind": "screenshot",
           "desktop": "plugins/web-app/artifacts/served-desktop-01-login.png",
           "phone": "plugins/web-app/artifacts/served-phone-01-login.png"
@@ -52,11 +47,6 @@
           "kind": "system",
           "file": "plugins/web-app/test/triggers-settings.system.test.ts",
           "test": "two triggers are listed, the fired one opens its history, and one is disabled through its confirm at 1280 and 390 px"
-        },
-        {
-          "kind": "scene",
-          "file": "plugins/triggers/test/triggers-ui.effect.test.ts",
-          "test": "scene: a row opens that trigger’s history, and a fire names its outcome and why it fired"
         },
         {
           "kind": "screenshot",
@@ -107,36 +97,6 @@
       "operations": [],
       "proof": [
         {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "draws settled calls side by side as one closed group keyed by its first call, and a lone call as its row"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "keeps a call waiting on a person out of the group, which it ends"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "takes a running call into its burst, so the burst is one row from its first call to its last"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "opens on its own key, and stays open while a call in it is open"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/timeline.effect.test.ts",
-          "test": "reads \"Ran 2 commands, read 1 file\" with its failed count, and its head asks to open it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/timeline.effect.test.ts",
-          "test": "open, one line per call in mono with its state; a line reveals its call, which then draws its whole row there"
-        },
-        {
           "kind": "system",
           "file": "plugins/web-app/test/timeline-groups.system.test.ts",
           "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"1 subagent reported back\""
@@ -150,11 +110,6 @@
           "kind": "screenshot",
           "desktop": "plugins/web-app/artifacts/timeline-groups/desktop-03-revealed.png",
           "phone": "plugins/web-app/artifacts/timeline-groups/phone-03-revealed.png"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/timeline.test.ts",
-          "test": "takes the thoughts before and between its calls into the group, in order, and leaves a trailing thought its row"
         },
         {
           "kind": "system",
@@ -175,11 +130,6 @@
       "surfaces": ["web"],
       "operations": [],
       "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/models/test/picker.effect.test.ts",
-          "test": "the arrows move through the available rows, Enter picks the highlighted one, Escape closes"
-        },
         {
           "kind": "system",
           "file": "plugins/web-app/test/composer-popover.system.test.ts",
@@ -208,11 +158,6 @@
           "kind": "system",
           "file": "plugins/web-app/test/server-start.system.test.ts",
           "test": "starts a thread in a new workspace there, runs it and links to it signed in"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/models/test/thread-view-part.test.ts",
-          "test": "the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves"
         },
         {
           "kind": "screenshot",

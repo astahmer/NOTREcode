@@ -12,20 +12,13 @@ import { distributionProfile, invalidConfig, type NotrecodeConfig } from './conf
 import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import type { ServerConnections } from '@notrecode/server-clients'
 import type { Secrets } from './secrets.ts'
-import { TriggersRuntime } from './triggers-builtin.ts'
-import { reviewsBuiltin } from './reviews-builtin.ts'
-import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
 import { doctorBuiltin } from './doctor-builtin.ts'
-import { secretsBuiltin } from './secrets-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
 import { UsageSettings } from '@notrecode/observability/settings'
-import { portalsBuiltin } from './portals-builtin.ts'
-import { shareLinksBuiltin } from './share-links-builtin.ts'
-import { teamBuiltin } from './team-builtin.ts'
 import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
 import type { SharingHold, SharingState } from './sharing.ts'
@@ -37,7 +30,6 @@ import { webAuthBuiltin } from './web-auth-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
-import { startersBuiltin } from './starters-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -222,28 +214,16 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
   tracingBuiltin(),
   healthBuiltin(),
-  ...TriggersRuntime.builtins(),
-  reviewsBuiltin(),
-  relayBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
   backlogBuiltin(),
   // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
   cacheBuiltin(),
   // After threads: it stores messages.send attachments in a prepare step.
   artifactsBuiltin(),
-  // Off by default: publishing a thread through /share/<token> is an opt-in; the route itself is always mounted.
-  shareLinksBuiltin(),
-  // Off by default: it opens a listener and forwards a local server, so a portal exists only when someone asks for one.
-  portalsBuiltin(),
-  // Off by default: a roster makes this installation visible to teammates, and a commit trailer writes its owner key
-  // into a git history that may be pushed. Its `team.commitTrailers` setting is switchable per installation, project and
-  // thread, and shows in `notre config` / Settings exactly like any built-in's config field.
-  teamBuiltin(),
   // Off by default: when on it holds a resident Discord Gateway connection under the installation's bot token.
   chatBridgeBuiltin(),
   backupBuiltin(),
   doctorBuiltin(),
-  secretsBuiltin(),
   // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
   draftsBuiltin(),
   builtin(uiHostBuiltin),
@@ -254,7 +234,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   webAuthBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
-  startersBuiltin(),
 ]
 
 /**

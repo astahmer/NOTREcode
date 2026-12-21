@@ -5,6 +5,7 @@ import { Effect } from 'effect'
 import {
   ForkSource,
   messagesList,
+  threadsAdopt,
   threadsArchive,
   threadsExport,
   threadsFork,
@@ -221,5 +222,44 @@ describe('threads.export and threads.import', () => {
         'an imported archived thread stays hidden from the default list',
       )
     }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('threads.adopt', () => {
+  it.live('adopts an exported thread with the same thread id, message ids and seq; a thread already here is refused', () =>
+    Effect.gen(function* () {
+      // The source installation: its own database, where the thread already exists.
+      const document = yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([threadsPlugin])
+        const source = yield* createThread(kernel, { title: 'Moving', project: 'web' })
+        yield* send(kernel, source.id, 'first message')
+        yield* send(kernel, source.id, 'second message')
+        const document = yield* kernel.invoke(threadsExport, { threadId: source.id })
+        const refused = yield* Effect.flip(kernel.invoke(threadsAdopt, { document }))
+        assert.strictEqual(refused._tag, 'ThreadAlreadyExists')
+        assert.deepStrictEqual(seqsOf((yield* kernel.invoke(threadsExport, { threadId: source.id })).messages), [1, 2], 'a refused adopt changes nothing')
+
+        return document
+      }).pipe(Effect.provide(database))
+
+      // The new host: a fresh database.
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([threadsPlugin])
+        const adopted = yield* kernel.invoke(threadsAdopt, { document })
+        assert.deepStrictEqual(adopted, document.thread, 'the thread keeps its id, lineage and timestamps')
+
+        const copy = yield* kernel.invoke(threadsExport, { threadId: document.thread.id })
+        assert.deepStrictEqual(idsOf(copy.messages), idsOf(document.messages), 'message ids are kept')
+        assert.deepStrictEqual(seqsOf(copy.messages), [1, 2], 'seq is kept')
+        assert.deepStrictEqual(copy.messages, document.messages)
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(threadsSearch, { query: 'second message' })).hits.map(hit => hit.thread.id),
+          [document.thread.id],
+          'adopted messages are searchable',
+        )
+
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsAdopt, { document })))._tag, 'ThreadAlreadyExists', 'adopting twice is refused')
+      }).pipe(Effect.provide(database))
+    }),
   )
 })

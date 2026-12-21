@@ -10,14 +10,18 @@ machinery to any caller.
 
 ### Operations (`@notrecode/code-intel`)
 
-| Operation            | Kind     | What it does                                                                                                                                                                                                                                        |
-| -------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `code.diagnostics`   | query    | Language-server diagnostics for workspace files: starts the matching server lazily, opens the files, changes nothing and waits a bounded time per file. Sorted errors first, capped; `unchecked` says which files no server answered for and why.   |
-| `code.symbols`       | query    | Workspace symbol search through the server (`workspace/symbol`): `{ name, kind, file, line, col, container }`, 1-based, capped. `servers` names the servers asked; `note` explains an empty result (usually no server for the configured language). |
-| `code.renamePreview` | query    | `textDocument/rename` for the symbol at a 1-based line/col (UTF-16 `col`), answered as a per-file diff with an `editHash` and `refused` instead of writing. Changes nothing.                                                                        |
-| `code.rename`        | mutation | Applies the previewed rename through `fs.applyPatch`, passing the preview's `editHash`; a drifted workspace is refused as `stale`, a deletion needs `allowDelete: true`.                                                                            |
-| `code.actions`       | query    | `textDocument/codeAction` for a position (or a selection), optionally filtered by `only` kinds, each action with its preview or the reason it cannot run. Changes nothing.                                                                          |
-| `code.applyAction`   | mutation | Applies one listed action by `title` through `fs.applyPatch`, with that action's `editHash`; same refusals as `code.rename`.                                                                                                                        |
+| Operation            | Kind     | What it does                                                                                                                                                                                                                                              |
+| -------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code.diagnostics`   | query    | Language-server diagnostics for workspace files: starts the matching server lazily, opens the files, changes nothing and waits a bounded time per file. Sorted errors first, capped; `unchecked` says which files no server answered for and why.         |
+| `code.symbols`       | query    | Workspace symbol search through the server (`workspace/symbol`): `{ name, kind, file, line, col, container }`, 1-based, capped. `servers` names the servers asked; `note` explains an empty result (usually no server for the configured language).       |
+| `code.renamePreview` | query    | `textDocument/rename` for the symbol at a 1-based line/col (UTF-16 `col`), answered as a per-file diff with an `editHash` and `refused` instead of writing. Changes nothing.                                                                              |
+| `code.rename`        | mutation | Applies the previewed rename through `fs.applyPatch`, passing the preview's `editHash`; a drifted workspace is refused as `stale`, a deletion needs `allowDelete: true`.                                                                                  |
+| `code.actions`       | query    | `textDocument/codeAction` for a position (or a selection), optionally filtered by `only` kinds, each action with its preview or the reason it cannot run. Changes nothing.                                                                                |
+| `code.applyAction`   | mutation | Applies one listed action by `title` through `fs.applyPatch`, with that action's `editHash`; same refusals as `code.rename`.                                                                                                                              |
+| `code.definition`    | query    | `textDocument/definition` for a 1-based line/col in one side of a source (`source`, `side`, repository-relative `path`), run in the `vcs.snapshot` folder of that commit: `locations`, each relative to the repository or absolute with `external: true`. |
+| `code.references`    | query    | `textDocument/references` at the same position: `files` grouped per file (the asked file first) with a one-line `preview` per reference, `total`, and `truncated` past `limit` (500).                                                                     |
+| `code.hover`         | query    | `textDocument/hover` as one Markdown text and its 1-based `range`; null when the server has nothing to say.                                                                                                                                               |
+| `code.outline`       | query    | `textDocument/documentSymbol` for one file as a symbol tree (`name`, `kind`, `detail`, `line`, `col`, `endLine`, `children`); a flat server answer is nested by range.                                                                                    |
 
 ### Plugin
 
@@ -110,6 +114,47 @@ codeIntelPlugin({
 - `diagnostics.timeoutMs` also bounds the diagnostics a `code.actions` call pulls for quickfix context, and
   `refactorTimeoutMs` (10 s) bounds one rename, code-action or resolve request.
 - `diffLines` (200) caps each file's diff in a preview; the rest is cut with `… N more lines`.
+
+## Navigation at a commit
+
+`code.definition`, `code.references`, `code.hover` and `code.outline` read code as a commit holds it, not only the live
+workspace, so the code viewer can navigate a pull request's head or a change's base. Every call:
+
+1. Invokes `vcs.snapshot` with `{ source, side, owner: { thread, by: 'code-intel' } }`; the answer names the folder,
+   its `commitId`, whether it is the `live` clean checkout, whether its dependency folders differ (`partial`) and
+   whether its code is `trusted`. No `vcs.snapshot` operation (the workspace plugin off) is a note, not a failure.
+2. Refuses to start a server on an untrusted head (a fork's pull request): the answer carries a note and the hint
+   `notre vcs source trust --source '<source>' --confirm`. A project the runtime's `trust.status` does not trust gets the
+   same treatment with `notre trust grant`; no `trust.status` operation trusts all, a failed read refuses.
+3. Opens the file in the server for its language inside the snapshot folder and asks one request, bounded by
+   `navigation.timeoutMs` (or the call's `timeoutMs`). A missing server, a server without the feature (no
+   `hoverProvider`, say) or a request that timed out is a `note` with a `hint`; only a source that does not resolve
+   fails, with `vcs.snapshot`'s typed error.
+4. Maps every uri back: inside the snapshot (and not under `node_modules`, `target` or `.venv`) it is a
+   repository-relative path, anything else an absolute path with `external: true`. Nothing is dropped.
+
+Each request leaves one span, `language-server definition|references|hover|outline`.
+
+Snapshot servers run in a second pool, separate from the live one the diagnostics and refactors use, so reading a
+review never stops the server a thread is editing with. A `live` snapshot reuses the live pool. The snapshot pool keeps
+at most `navigation.maxServers` (2) servers whose resident memory, children included, stays under
+`navigation.maxMemoryMb` (4096): before a start it stops servers while either cap is reached, the base sides (cold)
+first, then the least recently used head sides (warm). Memory is read through host-monitor's `host.processes`; without
+host-monitor only the count is capped. A server idle for `navigation.idleTimeoutMs` (10 min) stops, and the idle sweep
+also stops the servers of a snapshot folder that vanished.
+
+Snapshot ownership: code-intel holds its owner on an export only while one of its servers runs there. When the last
+server of a folder stops (evicted, idle, forgotten) it calls `vcs.snapshot.release` for that owner, and an answer that
+started no server releases it at once. When `vcs.snapshot.release` removes an export, an `observe` contribution stops
+the servers in it.
+
+```ts
+codeIntelPlugin({
+  navigation: { enabled: true, maxServers: 2, maxMemoryMb: 4_096, idleTimeoutMs: 600_000, timeoutMs: 5_000 },
+})
+```
+
+`navigation.enabled: false` answers every navigation call with a note and exports nothing.
 
 ## Rename and code actions
 
@@ -215,6 +260,12 @@ const applied = await kernel.invoke(codeRename, {
   back as a diagnostic. Skips when the binary is absent.
 - `test/tsrs-refactor.system.test.ts`: optional, real `tsrs --lsp`: a rename across three files, including one the
   client never opened, and `source.organizeImports` listed and applied. Skips when the binary is absent.
+- `test/navigation.test.ts`: the navigation decoders (`Location`, `Location[]`, `LocationLink`; every hover shape;
+  nested `DocumentSymbol` vs flat `SymbolInformation`), uri → path with `external`, reference grouping and the limit,
+  and the snapshot pool's eviction choice under the count and memory caps.
+- `test/navigation.system.test.ts`: the four operations against the fake server in a stand-in `vcs.snapshot` folder,
+  each naming its commit and `partial`; an untrusted snapshot starts no server; a server without hover answers with a
+  note; a snapshot server never stops the live one; a released export stops its server.
 - `test/typescript-server.system.test.ts`: optional, real `typescript-language-server`; skips when not installed.
 
 ## Open

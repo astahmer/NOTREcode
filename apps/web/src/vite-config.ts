@@ -302,6 +302,12 @@ const pageDependencies = [
   'effect/socket',
   'effect/sql',
   '@notrecode/diagrams > pele/lazy',
+  // The code viewer's CodeMirror modules, loaded only when a viewer panel mounts (`plugins/code-viewer/src/ui/cm-view.ts`).
+  '@notrecode/code-viewer > @codemirror/language',
+  '@notrecode/code-viewer > @codemirror/merge',
+  '@notrecode/code-viewer > @codemirror/search',
+  '@notrecode/code-viewer > @codemirror/state',
+  '@notrecode/code-viewer > @codemirror/view',
   // The one syntax highlighter (`highlight.ts`): shiki's core, its engine and each grammar, all loaded on first use.
   '@notrecode/web-plugin > shiki/core',
   '@notrecode/web-plugin > shiki/engine/javascript',

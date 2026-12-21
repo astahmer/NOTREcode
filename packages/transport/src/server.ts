@@ -117,6 +117,13 @@ const incompatibleCloseCode = 4426
 /** Close code sent when the server's owner ends the connection (`ConnectionRegistry.disconnect`). */
 const disconnectedCloseCode = 4408
 
+/**
+ * Close code for a socket that sent no Hello before `helloTimeout`. No `Rejected` goes first: a late Hello says nothing
+ * about the token (a frozen browser tab completes its handshake but runs no script), so the client sees a drop and dials
+ * again instead of ending as refused.
+ */
+const helloTimeoutCloseCode = 4400
+
 interface Dispatch {
   readonly kernel: KernelShape
   readonly exposure: Exposure
@@ -407,7 +414,7 @@ const cursorRejected = (operationId: string) =>
     hint: `Subscribe to ${operationId} without a cursor.`,
   })
 
-const helloTimedOut = new Unauthenticated({ reason: 'no Hello frame in time; send Hello { token } as the first frame' })
+const helloTimedOut = 'no Hello frame in time; send Hello { token } as the first frame'
 
 const readHello = (
   frame: ClientFrame | undefined,
@@ -568,24 +575,25 @@ const serveConnection = (options: {
       writer.write(text).pipe(Effect.catchTag('SocketError', error => Effect.logDebug('frame dropped on a closed connection', error.reason._tag)))
     const send = (frame: ServerFrame) => sendText(encodeServerFrame(frame))
 
-    const opening = yield* pull.pipe(
-      Effect.timeoutOrElse({ duration: options.helloTimeout, orElse: () => Effect.fail(helloTimedOut) }),
-      Effect.flatMap(([first, ...rest]) =>
-        decodeClientFrame(first).pipe(
-          Effect.mapError(error => new Unauthenticated({ reason: `undecodable first frame: ${error.message}` })),
-          Effect.flatMap(readHello),
-          Effect.flatMap(hello =>
-            Effect.map(options.authenticate.authenticate(hello.token), authenticated => ({
-              authenticated,
-              token: hello.token,
-              rest,
-              client: hello.protocol,
-              info: hello.client,
-              contractsEtag: Option.getOrUndefined(conditionalFields(first))?.contractsEtag,
-              version: negotiate(options.protocol, hello.protocol),
-            })),
-          ),
-        ),
+    const firstFrames = yield* pull.pipe(Effect.timeoutOption(options.helloTimeout))
+    if (Option.isNone(firstFrames)) {
+      yield* writer.write(new Socket.CloseEvent(helloTimeoutCloseCode, helloTimedOut))
+      return
+    }
+    const [first, ...rest] = firstFrames.value
+    const opening = yield* decodeClientFrame(first).pipe(
+      Effect.mapError(error => new Unauthenticated({ reason: `undecodable first frame: ${error.message}` })),
+      Effect.flatMap(readHello),
+      Effect.flatMap(hello =>
+        Effect.map(options.authenticate.authenticate(hello.token), authenticated => ({
+          authenticated,
+          token: hello.token,
+          rest,
+          client: hello.protocol,
+          info: hello.client,
+          contractsEtag: Option.getOrUndefined(conditionalFields(first))?.contractsEtag,
+          version: negotiate(options.protocol, hello.protocol),
+        })),
       ),
       Effect.catchTag('Unauthenticated', error =>
         send({ _tag: 'Rejected', reason: error.reason }).pipe(

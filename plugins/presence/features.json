@@ -131,6 +131,7 @@
       "id": "follow",
       "title": "Follow a person or an agent from their avatar; the person followed is told",
       "summary": "The header shows people as circles with initials and agents as squares with their status (running, waiting for approval). The avatars and their +N are one button that opens the list; a row of it follows: a person's thread and scroll, or an agent's live work, each tool call it makes opened where it works. The page wears a frame in their colour with Following and Stop; Escape, Stop, pressing the row again or any own input ends it. The person followed reads \"Bea is following you\" beside the avatars.",
+      "tags": ["shell"],
       "surfaces": ["agent"],
       "operations": ["presence.watch"],
       "proof": [
@@ -166,8 +167,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/multiplayer-desktop-02-following.png",
-          "phone": "apps/web/artifacts/multiplayer-phone-02-following.png"
+          "desktop": "plugins/presence/artifacts/multiplayer-desktop-02-following.png",
+          "phone": "plugins/presence/artifacts/multiplayer-phone-02-following.png"
         }
       ]
     },

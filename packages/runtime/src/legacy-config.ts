@@ -96,11 +96,26 @@ const dockerAsMicrovm: Rename = (entry, builtin) => {
   return [['compute-microvm', present({ enabled: entry['enabled'], config: moved })]]
 }
 
+/** Built-ins whose id changed and nothing else, by their former id. */
+const formerIds: ReadonlyMap<string, string> = new Map([['discovery', 'federation-discovery']])
+
 /** Built-in entries whose id changed, and what each one becomes under its current id. */
 const renamedEntries: ReadonlyMap<string, Rename> = new Map<string, Rename>([
-  ['discovery', entry => [['federation-discovery', entry]]],
+  ...[...formerIds].map(([former, current]): readonly [string, Rename] => [former, entry => [[current, entry]]]),
   ['compute-docker', dockerAsMicrovm],
 ])
+
+const currentId = (id: string): string => formerIds.get(id) ?? id
+
+/**
+ * Settings keyed by built-in id, each under its current id: what a profile, a project file or a preset saved before a
+ * rename still means. Read only, never written back; an entry already under the current id wins over its former one.
+ */
+const currentIds = <A>(byId: { readonly [id: string]: A }): { readonly [id: string]: A } =>
+  Record.mapKeys(
+    Record.filter(byId, (_, id) => currentId(id) === id || !(currentId(id) in byId)),
+    currentId,
+  )
 
 /** `merged` with `entry` at `id`, where a value already set there wins. */
 const mergeEntry = (merged: JsonObject, [id, entry]: readonly [string, JsonObject]): JsonObject => {
@@ -145,4 +160,5 @@ const migrate = (document: JsonObject): Migrated => {
 /** Settings written under a retired layout or a built-in's former id, read the way they are kept now. */
 export class LegacyConfig {
   static readonly migrate = migrate
+  static readonly currentIds = currentIds
 }

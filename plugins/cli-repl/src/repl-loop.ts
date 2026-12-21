@@ -8,6 +8,7 @@ import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { modelsList } from '@notrecode/models/contracts'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
 import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
@@ -285,12 +286,14 @@ export const statusLines = (info: StatusInfo, session: StatusSession): ReadonlyA
 const triggersRunId = 'triggers.run'
 
 /**
- * The trigger supervisor (`plugins.builtin.triggers.config.supervise`): one per process, streaming every fire while the
- * REPL is open, and nothing when this installation has no `triggers.run`. "What keeps running while the prompt is up"
- * is the loop's question, so it lives with the loop.
+ * The trigger supervisor: one per process, streaming every fire while the REPL is open, and nothing when this
+ * installation has no `triggers.run` or `triggers.supervise` is off. "What keeps running while the prompt is up" is the
+ * loop's question, so it lives with the loop.
  */
-export const superviseTriggers = Effect.fn('repl triggers supervise')(function* (kernel: Pick<KernelShape, 'operations' | 'streamEncoded'>) {
+export const superviseTriggers = Effect.fn('repl triggers supervise')(function* (kernel: Pick<KernelShape, 'invoke' | 'operations' | 'streamEncoded'>) {
   if (!(yield* kernel.operations).some(operation => operation.id === triggersRunId)) return
+  const setting = yield* kernel.invoke(configResolve, { key: 'triggers.supervise' }).pipe(Effect.option)
+  if (Option.exists(setting, resolved => resolved.value === false)) return
   yield* kernel.streamEncoded(triggersRunId, {}).pipe(
     Stream.runDrain,
     Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; notre triggers run restarts it', cause)),

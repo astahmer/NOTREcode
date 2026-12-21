@@ -79,6 +79,7 @@ import {
   RuntimeProfile,
   runtimePaths,
 } from './config.ts'
+import { makeLockAdmit } from './content-hash.ts'
 import { ConfigStores } from './config-store.ts'
 import { declaringEntries, installedNotificationKinds, makePluginFileKinds, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
@@ -635,6 +636,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           // Plugins written in other languages (stdio, WASM, Lua): their files hold data only, this loader runs them confined.
           const { makeLanguageHost } = yield* Effect.promise(() => import('@notrecode/language-host'))
           const languages = yield* makeLanguageHost({ allowUnenforced: config.plugins.isolationNetwork.allowUnenforced })
+          const admitLocked = makeLockAdmit(config.home)
           const hostOptions: PluginHostOptions = {
             kernel: shape,
             base,
@@ -657,6 +659,19 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             prepareSource: preparePluginApiSource,
             // A plugin file's `notificationKinds`, read as a built-in entry's are, for the inbox and Notification rules.
             declarations: pluginFileKinds.declarations,
+            // An installed plugin loads only while its files hash to the integrity its lock entry pins.
+            // The plugin manager (when loaded) puts a reverted version's lock entry back; without it there is no lock to follow.
+            afterRevert: result =>
+              Effect.flatMap(Ref.get(kernelRef), kernel =>
+                Option.match(kernel, {
+                  onNone: () => Effect.void,
+                  onSome: shape =>
+                    Effect.flatMap(Effect.option(shape.operation('plugins.followRevert')), followRevert =>
+                      Option.isSome(followRevert) ? Effect.asVoid(shape.invoke(followRevert.value as never, result as never)) : Effect.void,
+                    ),
+                }),
+              ),
+            admit: file => admitLocked(file).pipe(Effect.provideContext(platform), Effect.provide(Digest.layerWebCrypto)),
           }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(

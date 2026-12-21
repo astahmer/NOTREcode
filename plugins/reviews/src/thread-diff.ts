@@ -20,16 +20,16 @@ const ThreadDiffStats = Schema.Struct({
 const ThreadDiffRepo = Schema.Struct({ name: Schema.String, base: Schema.String })
 
 /**
- * One file of a thread's change set, with what a reviewer's Viewed mark needs: `fingerprint` names this version of the
- * file's change, and `viewed` is true while the mark was set on this same version. A later edit of the file is a new
- * fingerprint, so it reads as not viewed again (GitHub's Viewed checkbox; dshfiles `diff-viewed`).
+ * One file of a thread's change set, with what a reviewer's Viewed mark needs: `hunkHash` is the hash of the file's
+ * hunks, and `viewed` is true while the mark was set on this same hash. A later change of the file's diff is a new
+ * hash, so it reads as not viewed again (GitHub's Viewed checkbox; dshfiles `diff-viewed`).
  */
-export const ThreadDiffFile = Schema.Struct({
+const ThreadDiffFile = Schema.Struct({
   ...DiffFile.fields,
-  fingerprint: Schema.String,
+  hunkHash: Schema.String,
   viewed: Schema.Boolean,
 })
-export type ThreadDiffFile = typeof ThreadDiffFile.Type
+type ThreadDiffFile = typeof ThreadDiffFile.Type
 
 /** A thread's whole change set against the base its workspace branched from, grouped by file. */
 export const ThreadDiff = Schema.Struct({
@@ -68,7 +68,7 @@ export const reviewsThreadDiff = defineOperation({
 })
 
 /** One file's Viewed mark as stored: the version of its change it was set on. */
-export const ViewedMark = Schema.Struct({ path: Schema.String, fingerprint: Schema.String, viewed: Schema.Boolean })
+export const ViewedMark = Schema.Struct({ path: Schema.String, hunkHash: Schema.String, viewed: Schema.Boolean })
 export type ViewedMark = typeof ViewedMark.Type
 
 export const reviewsMarkViewed = defineOperation({
@@ -76,13 +76,13 @@ export const reviewsMarkViewed = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) for the version `reviews.threadDiff` showed: each file's `fingerprint`. A file the agent changes again reads as not viewed. Runs only when the user asked.",
+    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) keyed by the hash of each file's hunks as `reviews.threadDiff` showed them (`hunkHash`). A file the agent changes again reads as not viewed. Runs only when the user asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose changes are reviewed.' }),
     files: Schema.Array(
       Schema.Struct({
         path: Schema.NonEmptyString.annotate({ description: 'The file path as `reviews.threadDiff` lists it.' }),
-        fingerprint: Schema.NonEmptyString.annotate({ description: "The file's `fingerprint` from `reviews.threadDiff`: the version being marked." }),
+        hunkHash: Schema.NonEmptyString.annotate({ description: "The file's `hunkHash` from `reviews.threadDiff`: the hash of the hunks being marked." }),
       }),
     )
       .check(Schema.isMinLength(1), Schema.isMaxLength(5_000))

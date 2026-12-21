@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { approveCommand, interruptCommand, rejectCommand, rememberCommand } from '@notrecode/agent-loop/ui-metadata'
 import { profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { profileSection } from '@notrecode/participants/ui-metadata'
 import type { PaletteScope } from '@notrecode/runtime-contracts/ui'
@@ -64,7 +65,14 @@ const addToBacklogCommand = {
 }
 
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
-const rowsOf = (input: Omit<Parameters<typeof PaletteRows.rows>[0], 'actions'>) => PaletteRows.rows({ ...input, actions: shellActions })
+// The run's decisions are agent-loop's page commands, registered on every page that runs it.
+for (const command of [approveCommand, rememberCommand, rejectCommand, interruptCommand]) pageRegistry.registerPageCommand(command)
+
+const rowsOf = (input: Omit<Parameters<typeof PaletteRows.rows>[0], 'actions'>) =>
+  PaletteRows.rows({
+    ...input,
+    actions: [...shellActions, ...pageActions().filter(action => action.name.startsWith('agentloop.'))],
+  })
 
 /** A command whose label only starts the word a thread's title names: the loose hit a title keeps its place above. */
 const plannerCommand = {
@@ -88,10 +96,10 @@ describe('command palette rows', () => {
       [
         // At rest the scopes' recent rows lead under Recent, then every verb under Commands (council 2026-12-14).
         ['Recent', 'scope:threads.threads:t2'],
-        ['This thread', 'action:approval.approve'],
-        ['This thread', 'action:approval.remember'],
-        ['This thread', 'action:approval.reject'],
-        ['This thread', 'action:run.interrupt'],
+        ['This thread', 'action:agentloop.approve:0'],
+        ['This thread', 'action:agentloop.remember:0'],
+        ['This thread', 'action:agentloop.reject:0'],
+        ['This thread', 'action:agentloop.interrupt:0'],
         ['Actions', 'action:thread.new'],
         ['Actions', 'action:picker.open'],
         ['Actions', 'action:settings.open'],
@@ -298,11 +306,11 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: '', context: { ...context, busy: false, pendingApproval: null } })
     assert.notInclude(
       rows.map(row => row.key),
-      'action:approval.approve',
+      'action:agentloop.approve:0',
     )
     assert.notInclude(
       rows.map(row => row.key),
-      'action:run.interrupt',
+      'action:agentloop.interrupt:0',
     )
   })
 
@@ -316,7 +324,7 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: 'stop', context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      ['action:run.interrupt'],
+      ['action:agentloop.interrupt:0'],
     )
     // A query names whole words (or their start): "sett" no longer lists "Replay this thread" for the letters it scatters.
     const settings = rowsOf({ query: 'sett', context })
@@ -472,7 +480,7 @@ describe('command palette rows', () => {
     assert.strictEqual(byId[0]?.key, 'scope:threads.threads:approve')
     assert.include(
       byId.map(row => row.key),
-      'action:approval.approve',
+      'action:agentloop.approve:0',
     )
     // The Messages tab reads the same search: its hit for the named thread would open it twice.
     const messagesScope: PaletteScope = { ...threadsScope, id: 'threads.messages', title: 'Messages', prefix: 'm', rank: 20 }
@@ -524,12 +532,12 @@ describe('command palette rows', () => {
       'the tab at rest lists its recent rows, no command',
     )
     const commands = rowsOf({ query: 'stop', scoped, scope: commandsOnly, context }).map(row => row.key)
-    assert.deepStrictEqual(commands, ['action:run.interrupt'])
+    assert.deepStrictEqual(commands, ['action:agentloop.interrupt:0'])
     assert.deepStrictEqual(
       rowsOf({ query: '', scoped: { scopes: [], rows: {} }, scope: threadsScope.id, context })
         .map(row => row.key)
         .slice(0, 1),
-      ['action:approval.approve'],
+      ['action:agentloop.approve:0'],
       'a tab whose plugin is off is no tab: Everything lists',
     )
   })

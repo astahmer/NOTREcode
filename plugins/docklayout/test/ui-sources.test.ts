@@ -522,8 +522,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
         entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } }],
         invoke: () => Effect.die('unused'),
         island: () => Promise.resolve({ component: Reader.pipe(ui.Component.provide([layer])), events: Events, urlParams }),
-        search: () =>
-          `?${PluginUrl.nameOf({ plugin: 'graph.island', name: 'tab' })}=history&${PluginUrl.nameOf({ plugin: 'graph.island', name: 'topic' })}=from-url`,
+        search: () => `?${PluginUrl.nameOf({ plugin: 'graph', name: 'tab' })}=history&${PluginUrl.nameOf({ plugin: 'graph', name: 'topic' })}=from-url`,
       })
       const layout = openEach([{ kind: 'graph.island', params: { topic: 'from-panel' } }])
       const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })

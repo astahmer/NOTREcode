@@ -41,8 +41,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-02-conversation.png",
-          "phone": "apps/web/artifacts/phone-02-conversation.png"
+          "desktop": "plugins/agent-loop/artifacts/desktop-02-conversation.png",
+          "phone": "plugins/agent-loop/artifacts/phone-02-conversation.png"
         }
       ]
     },
@@ -76,17 +76,17 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/repl-steer.txt"
+          "recording": "plugins/agent-loop/artifacts/repl-steer.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-10-steer-queued.png",
-          "phone": "apps/web/artifacts/phone-10-steer-queued.png"
+          "desktop": "plugins/agent-loop/artifacts/desktop-10-steer-queued.png",
+          "phone": "plugins/agent-loop/artifacts/phone-10-steer-queued.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-11-steer-applied.png",
-          "phone": "apps/web/artifacts/phone-11-steer-applied.png"
+          "desktop": "plugins/agent-loop/artifacts/desktop-11-steer-applied.png",
+          "phone": "plugins/agent-loop/artifacts/phone-11-steer-applied.png"
         }
       ]
     },
@@ -278,11 +278,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/questions-list.txt"
+          "recording": "plugins/agent-loop/artifacts/questions-list.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/questions-ask-expired.txt"
+          "recording": "plugins/agent-loop/artifacts/questions-ask-expired.txt"
         }
       ]
     },
@@ -346,7 +346,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/turns-summary.txt"
+          "recording": "plugins/agent-loop/artifacts/turns-summary.txt"
         }
       ]
     },
@@ -411,6 +411,25 @@
           "kind": "screenshot",
           "desktop": "plugins/agent-loop/artifacts/rate-limit-wait/wait-1280.png",
           "phone": "plugins/agent-loop/artifacts/rate-limit-wait/parked-390.png"
+        }
+      ]
+    },
+    {
+      "id": "model-changes",
+      "title": "A turn records each model pick and failover",
+      "summary": "The agent loop records the first model of a thread, a pick and an effort change as old → new with who chose, and a fallback chain answering on another model as a failover with its reason.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-visibility.test.ts",
+          "test": "records the first model, a pick and an effort change as old → new with who chose it, and threads.model lists them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-visibility.test.ts",
+          "test": "a fallback chain answering on another model records a failover with the reason, and the way back once the model answers again"
         }
       ]
     }

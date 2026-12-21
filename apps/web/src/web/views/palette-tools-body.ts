@@ -1,4 +1,3 @@
-import { agentInterrupt } from '@notrecode/agent-loop/contracts'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
@@ -6,8 +5,6 @@ import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Match, Option, Record, Schema } from 'effect'
-import { runsApprove, runsReject } from '@notrecode/runs/contracts'
-import { Intent } from '@notrecode/web-plugin/client'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
 import { SettingsGroups } from '../settings-groups.ts'
@@ -271,16 +268,6 @@ type PaletteAnswer =
 const answered = (state: string): PaletteAnswer => ({ _tag: 'State', state })
 const failed = (message: string): PaletteAnswer => ({ _tag: 'Failed', message })
 
-/** A lost answer names the winner instead of the run's state: the same line the card leaves (`run-control-part.ts`). */
-const answerState = (result: {
-  readonly recorded: boolean
-  readonly run: { readonly state: string }
-  readonly decision: { readonly kind: 'approve' | 'reject'; readonly by: string } | null
-}): string =>
-  result.recorded || result.decision === null
-    ? result.run.state
-    : `Already ${result.decision.kind === 'approve' ? 'approved' : 'rejected'} by ${result.decision.by}`
-
 /** A `Copy` page command's answer: its text onto the clipboard, or why nothing was copied. */
 const copied = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
   const text = PageCommandRuns.copiedTextOf(options.answer, options.field)
@@ -289,41 +276,14 @@ const copied = (options: { readonly answer: Schema.Json; readonly field: string;
   return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
 }
 
-/** A palette approval's `runs.approve` input: bound to the request the card showed (M6), remembered when asked (D49). */
-const approveInput = (request: Extract<PaletteAction, { readonly _tag: 'Approve' }>) => {
-  // The same approval answered twice (two presses, a retry) is one intent: the server records it once.
-  const idempotencyKey = Intent.of('approve', request.runId, request.approval)
-  const bound =
-    request.request === null
-      ? { runId: request.runId, approval: request.approval, idempotencyKey }
-      : { runId: request.runId, approval: request.approval, request: request.request, idempotencyKey }
-  return request.remember === undefined ? bound : { ...bound, remember: request.remember }
-}
-
 const notRunHere = () => Effect.succeed(failed('the palette asked for an action this page does not run'))
 
 /**
- * A palette approval, rejection, interrupt, budget resume or generated tool call, made once from the Model. It lives
+ * A palette page command's operation, budget resume or generated tool call, made once from the Model. It lives
  * with the palette's other calls, so the first load carries none of them; the shell turns the answer into its Messages.
  */
 const answer = (client: TransportClient, request: PaletteAction) =>
   Match.valueTags(request, {
-    Approve: request => Effect.map(client.invoke(runsApprove, approveInput(request), correlated(request)), result => answered(answerState(result))),
-    Reject: request =>
-      Effect.map(
-        client.invoke(
-          runsReject,
-          {
-            runId: request.runId,
-            approval: request.approval,
-            reason: 'rejected in the command palette',
-            idempotencyKey: Intent.of('reject', request.runId, request.approval),
-          },
-          correlated(request),
-        ),
-        result => answered(answerState(result)),
-      ),
-    Interrupt: request => Effect.map(client.invoke(agentInterrupt, { runId: request.runId }, correlated(request)), result => answered(result.state)),
     // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
     Operation: request => {
       const copy = request.copy

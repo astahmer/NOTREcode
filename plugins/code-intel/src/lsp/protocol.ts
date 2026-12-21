@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { Option, Predicate, Schema } from 'effect'
 
 type Json = typeof Schema.Json.Type
 
@@ -62,11 +62,138 @@ const nextHeaderStart = (buffer: Uint8Array, from: number): number => {
   return -1
 }
 
-const Position = Schema.Struct({ line: Schema.Int, character: Schema.Int })
-type Position = typeof Position.Type
+/** A 0-based LSP position; `character` counts UTF-16 units (the only encoding this client advertises). */
+export const Position = Schema.Struct({ line: Schema.Int, character: Schema.Int })
+export type Position = typeof Position.Type
 
-const Range = Schema.Struct({ start: Position, end: Position })
-type Range = typeof Range.Type
+export const Range = Schema.Struct({ start: Position, end: Position })
+export type Range = typeof Range.Type
+
+/** One place a navigation answer points at, whichever of the specification's shapes carried it. */
+export interface LspLocation {
+  readonly uri: string
+  readonly range: Range
+}
+
+const Location = Schema.Struct({ uri: Schema.String, range: Range })
+/** `LocationLink`: the target's whole range and the part to select (the symbol's name); the name is where a jump lands. */
+const LocationLink = Schema.Struct({
+  targetUri: Schema.String,
+  targetRange: Range,
+  targetSelectionRange: Range,
+  originSelectionRange: Schema.optionalKey(Range),
+})
+const decodeLocation = Schema.decodeUnknownOption(Location)
+const decodeLocations = Schema.decodeUnknownOption(Schema.Array(Schema.Union([Location, LocationLink])))
+
+/** `MarkupContent`, a bare `MarkedString` (a string or `{ language, value }`), or an array of `MarkedString`. */
+const MarkedString = Schema.Union([Schema.String, Schema.Struct({ language: Schema.String, value: Schema.String })])
+const MarkupContent = Schema.Struct({ kind: Schema.String, value: Schema.String })
+const Hover = Schema.Struct({
+  contents: Schema.Union([MarkupContent, MarkedString, Schema.Array(MarkedString)]),
+  range: Schema.optionalKey(Range),
+})
+const decodeHover = Schema.decodeUnknownOption(Hover)
+
+/** What `textDocument/hover` answered, as Markdown; null markdown when the server has nothing there. */
+export interface LspHover {
+  readonly markdown: string | null
+  readonly range: Range | null
+}
+
+interface DocumentSymbolShape {
+  readonly name: string
+  readonly detail?: string | undefined
+  readonly kind: number
+  readonly range: Range
+  readonly selectionRange: Range
+  readonly children?: ReadonlyArray<DocumentSymbolShape> | undefined
+}
+
+const DocumentSymbol: Schema.Codec<DocumentSymbolShape> = Schema.Struct({
+  name: Schema.String,
+  detail: Schema.optionalKey(Schema.String),
+  kind: Schema.Int,
+  range: Range,
+  selectionRange: Range,
+  children: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<DocumentSymbolShape> => DocumentSymbol))),
+})
+const SymbolInformation = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Int,
+  location: Location,
+  containerName: Schema.optionalKey(Schema.String),
+})
+const decodeDocumentSymbols = Schema.decodeUnknownOption(Schema.Array(DocumentSymbol))
+const decodeSymbolInformation = Schema.decodeUnknownOption(Schema.Array(SymbolInformation))
+
+/** One outline entry, still in LSP terms (0-based, numeric kind): `at` is where the name is, `range` the whole body. */
+export interface LspOutlineSymbol {
+  readonly name: string
+  readonly detail: string | null
+  readonly kind: number
+  readonly at: Position
+  readonly range: Range
+  readonly children: ReadonlyArray<LspOutlineSymbol>
+}
+
+const before = (left: Position, right: Position) => left.line < right.line || (left.line === right.line && left.character < right.character)
+const contains = (outer: Range, inner: Range) => !before(inner.start, outer.start) && !before(outer.end, inner.end)
+
+const fromDocumentSymbol = (symbol: DocumentSymbolShape): LspOutlineSymbol => ({
+  name: symbol.name,
+  detail: symbol.detail === undefined || symbol.detail === '' ? null : symbol.detail,
+  kind: symbol.kind,
+  at: symbol.selectionRange.start,
+  range: symbol.range,
+  children: (symbol.children ?? []).map(fromDocumentSymbol),
+})
+
+/**
+ * A flat `SymbolInformation[]` nested by range: a symbol goes under the innermost earlier one whose range contains it,
+ * so an old server's class still holds its methods the way a `DocumentSymbol` tree would.
+ */
+const nestFlat = (symbols: ReadonlyArray<typeof SymbolInformation.Type>): ReadonlyArray<LspOutlineSymbol> => {
+  interface Node {
+    readonly name: string
+    readonly detail: string | null
+    readonly kind: number
+    readonly at: Position
+    readonly range: Range
+    readonly children: Array<Node>
+  }
+  const sorted = [...symbols].sort(
+    (left, right) =>
+      left.location.range.start.line - right.location.range.start.line ||
+      left.location.range.start.character - right.location.range.start.character ||
+      // The wider range first, so a container precedes what starts at its first character.
+      right.location.range.end.line - left.location.range.end.line,
+  )
+  const roots: Array<Node> = []
+  const stack: Array<Node> = []
+  for (const symbol of sorted) {
+    const node: Node = { name: symbol.name, detail: null, kind: symbol.kind, at: symbol.location.range.start, range: symbol.location.range, children: [] }
+    while (stack.length > 0 && !contains(stack[stack.length - 1]?.range ?? node.range, node.range)) stack.pop()
+    const parent = stack[stack.length - 1]
+    if (parent === undefined) roots.push(node)
+    else parent.children.push(node)
+    stack.push(node)
+  }
+  return roots
+}
+
+const markedText = (marked: typeof MarkedString.Type): string => (Predicate.isString(marked) ? marked : `\`\`\`${marked.language}\n${marked.value}\n\`\`\``)
+
+/** A hover's contents as one Markdown text: a `MarkupContent` as it is, `MarkedString`s fenced and joined by blank lines. */
+const hoverText = (contents: (typeof Hover.Type)['contents']): string => {
+  if (Predicate.isString(contents)) return contents
+  if ('kind' in contents) return contents.value
+  if ('language' in contents) return markedText(contents)
+  return contents
+    .map(markedText)
+    .filter(part => part.trim() !== '')
+    .join('\n\n')
+}
 
 /** What `textDocument/prepareRename` answered for a caret: the symbol it found, nothing, or a shape this client skips. */
 export type PreparedRename =
@@ -149,6 +276,11 @@ const initializeParams = (input: { readonly processId: number; readonly rootUri:
       synchronization: { dynamicRegistration: false, didSave: false, willSave: false },
       publishDiagnostics: { relatedInformation: false, versionSupport: true },
       diagnostic: { dynamicRegistration: false, relatedDocumentSupport: true },
+      // Navigation: links carry the symbol's name range, hover answers Markdown first, the outline comes as a tree.
+      definition: { dynamicRegistration: false, linkSupport: true },
+      references: { dynamicRegistration: false },
+      hover: { dynamicRegistration: false, contentFormat: ['markdown', 'plaintext'] },
+      documentSymbol: { dynamicRegistration: false, hierarchicalDocumentSymbolSupport: true },
       // What makes a server answer `textDocument/prepareRename` at all: the request is only sent when it advertises this.
       rename: { dynamicRegistration: false, prepareSupport: true },
       codeAction: {
@@ -256,6 +388,41 @@ export class LspProtocol {
   static preparesRename(renameProvider: Json | undefined): boolean {
     const decoded = decodePrepareProvider(renameProvider ?? null)
     return Option.isSome(decoded) && decoded.value.prepareProvider === true
+  }
+
+  /**
+   * Reads a definition or references answer: null, one `Location`, `Location[]` or `LocationLink[]`. A link lands on
+   * its `targetSelectionRange` (the name), as editors jump. An unreadable answer is no location, never a failure.
+   */
+  // The answer comes off the wire as JSON the client already parsed; the schemas below are the parser from here on.
+  // oxlint-disable-next-line antislop/no-unknown-parameters
+  static locations(result: unknown): ReadonlyArray<LspLocation> {
+    if (result === null || result === undefined) return []
+    const single = decodeLocation(result)
+    if (Option.isSome(single)) return [single.value]
+    const many = decodeLocations(result)
+    if (Option.isNone(many)) return []
+    return many.value.map(entry => ('targetUri' in entry ? { uri: entry.targetUri, range: entry.targetSelectionRange } : entry))
+  }
+
+  /** Reads a hover answer as Markdown: `MarkupContent`, a `MarkedString` or an array of them; empty text is null. */
+  // oxlint-disable-next-line antislop/no-unknown-parameters
+  static hover(result: unknown): LspHover {
+    const decoded = decodeHover(result ?? null)
+    if (Option.isNone(decoded)) return { markdown: null, range: null }
+    const contents = decoded.value.contents
+    const text = hoverText(contents)
+    return { markdown: text.trim() === '' ? null : text, range: decoded.value.range ?? null }
+  }
+
+  /** Reads a `textDocument/documentSymbol` answer: a `DocumentSymbol` tree, or a flat `SymbolInformation[]` nested by range. */
+  // oxlint-disable-next-line antislop/no-unknown-parameters
+  static outline(result: unknown): ReadonlyArray<LspOutlineSymbol> {
+    if (result === null || result === undefined) return []
+    const tree = decodeDocumentSymbols(result)
+    if (Option.isSome(tree)) return tree.value.map(fromDocumentSymbol)
+    const flat = decodeSymbolInformation(result)
+    return Option.isSome(flat) ? nestFlat(flat.value) : []
   }
 
   static initializeParams(input: { readonly processId: number; readonly rootUri: string; readonly initializationOptions: Json }) {

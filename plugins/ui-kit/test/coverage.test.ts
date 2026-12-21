@@ -54,6 +54,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/theme-scene': 'theme pictures',
     '@notrecode/web-plugin/theme-scene-worker': 'theme pictures',
     '@notrecode/web-plugin/highlight': 'a tokenizer; drawn by the Markdown entry',
+    '@notrecode/web-plugin/highlight-tones': "the tokenizer's colours; drawn by the Markdown entry",
     '@notrecode/web-plugin/inline-refs': 'reference parsing; drawn by the Markdown entry',
     '@notrecode/web-plugin/operation-form': "a placeholder the page fills with an operation's form",
     '@notrecode/web-plugin/settings-form': "a placeholder the page fills with a plugin's settings",

@@ -37,4 +37,14 @@ describe('MenuItem', () => {
     assert.isTrue(decode({ ...addToBacklog, menu: 'file', input: { path: '{path}', threadId: '{threadId}' } })._tag === 'Success')
     assert.isTrue(decode({ ...addToBacklog, menu: 'tab', input: { panel: '{panel}', note: 'in {threadId}' } })._tag === 'Success')
   })
+
+  it('fills a revision row with its commit, repository and trunk, and a pull request row with its number and thread', () => {
+    const viewer = { ...addToBacklog, plugin: 'code-viewer', id: 'open', command: 'page.codeviewer.open' }
+    assert.isTrue(
+      decode({ ...viewer, menu: 'revision', input: { source: { _tag: 'Range', root: '{root}', from: '{trunk}', to: '{revision}' } } })._tag === 'Success',
+    )
+    assert.isTrue(decode({ ...viewer, menu: 'revision', input: { thread: '{threadId}' } })._tag === 'Failure', 'a revision row has no thread')
+    assert.isTrue(decode({ ...viewer, menu: 'pull-request', input: { number: '{number}', thread: '{threadId}' } })._tag === 'Success')
+    assert.isTrue(decode({ ...viewer, menu: 'pull-request', input: { path: '{path}' } })._tag === 'Failure', 'a pull request row has no path')
+  })
 })

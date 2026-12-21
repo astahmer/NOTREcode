@@ -10,6 +10,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
+import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { leftoverFailure, leftoversRelease, leftoversReleaseCheck, type OwnedRecord } from '@notrecode/leftovers/contracts'
@@ -347,7 +348,17 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const moved =
                 rest.length === 0 ||
                 (namespace !== undefined && !cli.runtimes.has(namespace) && (invocation.participant.kind === 'agent' || invocation.participant.kind === 'mcp'))
-              if (runtime !== undefined && moved) onRuntime.set(wake, { ...wake, model: `${runtime}/${id}` })
+              if (runtime !== undefined && moved) {
+                onRuntime.set(wake, { ...wake, model: `${runtime}/${id}` })
+                continue
+              }
+              if (wake.model.includes('{{')) continue
+              const unserved = yield* kernel.invoke(modelsUnserved, { model: wake.model }).pipe(Effect.orElseSucceed(() => null))
+              if (unserved !== null)
+                return yield* new InvalidTrigger({
+                  message: `${unserved.message}, so every fire of this wake would fail`,
+                  hint: runtime === undefined ? unserved.hint : `${unserved.hint} Or run it on the CLI serving the thread: \`${runtime}/${id}\`.`,
+                })
               continue
             }
             if (runtime !== undefined) {

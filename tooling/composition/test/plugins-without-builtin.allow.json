@@ -17,16 +17,9 @@
     "plugins/events-bus",
     "plugins/observability",
     "plugins/pairing",
-    "plugins/portals",
-    "plugins/relay",
-    "plugins/reviews",
-    "plugins/share-links",
-    "plugins/starters",
     "plugins/storage-libsql",
     "plugins/storage-sqlite",
-    "plugins/team",
     "plugins/toolchain",
-    "plugins/triggers",
     "plugins/web-app",
     "plugins/web-auth"
   ]

@@ -102,3 +102,38 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
 
   return { check, release }
 }
+
+/**
+ * Each remote a `remote-branch` record lives on whose branch count, as this machine last fetched it, is past the budget.
+ * Local tracking refs only: a list never touches the network, so the count is as fresh as the last fetch.
+ */
+export const remotesOverBudget = Effect.fn('leftovers branch budget')(function* (input: {
+  readonly spawner: Option.Option<Spawner>
+  readonly records: ReadonlyArray<OwnedRecord>
+  readonly budget: number
+}) {
+  if (Option.isNone(input.spawner)) return []
+  const spawner = input.spawner.value
+  const remotes = new Map<string, { readonly gitDir: string; readonly remote: string }>()
+  for (const record of input.records) {
+    if (record.kind !== 'remote-branch') continue
+    const verdict = targetOf(record)
+    if (verdict.target === null || verdict.target.remote === null) continue
+    const gitDir = verdict.target.repository
+    const remote = verdict.target.remote
+    remotes.set(`${gitDir}\u0000${remote}`, { gitDir, remote })
+  }
+  const counted = yield* Effect.forEach(
+    [...remotes.values()],
+    entry =>
+      Effect.map(git({ spawner, repository: entry.gitDir, args: ['for-each-ref', '--format=%(refname)', `refs/remotes/${entry.remote}/`] }), listed => ({
+        gitDir: entry.gitDir,
+        remote: entry.remote,
+        branches: listed.ok ? listed.text.split('\n').filter(name => name !== '' && name !== `refs/remotes/${entry.remote}/HEAD`).length : 0,
+        budget: input.budget,
+      })),
+    { concurrency: 4 },
+  )
+
+  return counted.filter(entry => entry.branches > entry.budget)
+})

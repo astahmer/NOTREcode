@@ -296,11 +296,6 @@
           "test": "a wildcard bind lists the tailnet address, and a Wi-Fi address only once its plain http is allowed"
         },
         {
-          "kind": "system",
-          "file": "plugins/plugin-manager/test/statusbar.system.test.ts",
-          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot"
-        },
-        {
           "kind": "screenshot",
           "desktop": "plugins/web-auth/artifacts/desktop-05-pair-phone.png",
           "phone": "plugins/web-auth/artifacts/phone-05-pair-phone.png"

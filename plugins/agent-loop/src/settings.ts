@@ -25,6 +25,11 @@ export const optionalDefaultTools = [
   'code.rename',
   'code.actions',
   'code.applyAction',
+  // Read-only navigation at any commit (`@notrecode/code-intel`), what the code viewer's go to definition reads.
+  'code.definition',
+  'code.references',
+  'code.hover',
+  'code.outline',
   'processes.start',
   'processes.list',
   'processes.logs',

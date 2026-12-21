@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./contracts/serving": "./src/serving-contracts.ts",
     "./routes-contracts": "./src/routes-contracts.ts",
     "./providers-contracts": "./src/providers-contracts.ts",
     "./scripted-file": "./src/scripted-file.ts",
@@ -34,7 +35,6 @@
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",
-    "@notrecode/threads": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

@@ -30,6 +30,7 @@ import { buttonClasses } from './button-classes.ts'
 import { DiffFence } from './diff-fence.ts'
 import { externalLink, linkNodes } from './link-nodes.ts'
 import { Highlight, type Token } from './highlight.ts'
+import { toneClasses } from './highlight-tones.ts'
 import { slotItems } from './slot-items.ts'
 
 /**
@@ -238,7 +239,7 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
 const tokenNode = (document: Document, token: Token): Node => {
   if (token.tone === null) return document.createTextNode(token.text)
   const span = document.createElement('span')
-  span.className = Highlight.toneClasses[token.tone]
+  span.className = toneClasses[token.tone]
   span.textContent = token.text
   return span
 }

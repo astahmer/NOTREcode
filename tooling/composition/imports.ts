@@ -43,6 +43,7 @@ const contractSubpaths: ReadonlySet<string> = new Set([
   'manifest',
   'cli-settings',
   'settings-contracts',
+  'vcs-source-contracts',
   'config',
 ])
 

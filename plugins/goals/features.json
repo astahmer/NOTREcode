@@ -100,6 +100,13 @@
       "title": "The thread's goal in the context column",
       "summary": "The Goal card (`goals.get`) folds to the goal's rounds and phase; a paused or blocked goal opens it with why it stopped, in the reason's own words, beside the objective and the evidence that proved it done.",
       "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["goals-card", "goals-card-phone"],
+          "screenshots": ["apps/web/artifacts/scene-goals-card-1280-dark.webp", "apps/web/artifacts/scene-goals-card-phone-390-dark.webp"],
+          "recordings": []
+        }
+      },
       "operations": ["goals.get"],
       "settings": [],
       "proof": [
@@ -112,6 +119,11 @@
           "kind": "unit",
           "file": "plugins/goals/test/context-card.test.ts",
           "test": "says why a stopped goal needs the person, in words, not the card title"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/goals/artifacts/scene-goals-card-1280-dark.webp",
+          "phone": "plugins/goals/artifacts/scene-goals-card-phone-390-dark.webp"
         }
       ]
     },

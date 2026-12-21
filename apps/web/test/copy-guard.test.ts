@@ -174,9 +174,9 @@ const copyRoots: ReadonlyArray<string> = [
   'src/web/views',
   'src/web/shell',
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1): still panes.
-  '../../plugins/activity/src/ui',
   '../../plugins/budgets/src/ui',
   '../../plugins/checkpoints/src/ui',
+  '../../plugins/code-viewer/src/ui',
   '../../plugins/config/src/ui',
   '../../plugins/instructions/src/ui',
   '../../plugins/invites/src/ui',

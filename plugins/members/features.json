@@ -168,6 +168,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/members.test.ts",
+          "test": "making a thread private removes it from other members’ live lists and refuses their reads"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/policy.test.ts",
           "test": "a project role overrides the organization role in that project only"
         },
@@ -402,6 +407,40 @@
           "kind": "unit",
           "file": "plugins/members/test/commenter.test.ts",
           "test": "`commenter` is a built-in role: added to an organization, threads.access reads exactly read and comment"
+        }
+      ]
+    },
+    {
+      "id": "comment-right",
+      "title": "Commenters comment, viewers only read",
+      "summary": "With the members plugin, comments.add and comments.resolve need the thread's comment right and the reads need read: a commenter invitation comments and resolves, a viewer reads the comments with canComment false and is refused writing, a guest of another invitation reads nothing.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["comments.add", "comments.resolve", "comments.list", "threads.access"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/comments.test.ts",
+          "test": "a commenter comments and resolves; a viewer reads the comments and is refused both"
+        }
+      ]
+    },
+    {
+      "id": "space-access",
+      "title": "Rights decided on the space's own scope",
+      "summary": "Members decides every spaces call on the thread, project or team the space belongs to: a project viewer reads a page but cannot edit it, and a guest reaches no space.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/spaces.test.ts",
+          "test": "(a) and (b): a project viewer reads a page, but appending to it or updating its draft is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/spaces.test.ts",
+          "test": "(e) a scope that cannot be resolved is refused, and nothing is written"
         }
       ]
     },

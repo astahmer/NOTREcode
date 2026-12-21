@@ -20,11 +20,6 @@
           "test": "an Enter typed before the list arrives opens the first match once it does"
         },
         {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/ui-panels.test.ts",
-          "test": "opens the panel a body asks for in its own place, and the body closes (a new tab launcher)"
-        },
-        {
           "kind": "screenshot",
           "desktop": "plugins/launcher/artifacts/tabs/desktop-tabs-01b-launcher.png",
           "phone": "plugins/launcher/artifacts/tabs/phone-tabs-01b-launcher.png"
@@ -53,11 +48,6 @@
           "kind": "unit",
           "file": "packages/runtime-contracts/test/panel-badge.test.ts",
           "test": "counts the whole number the field names, a list by its rows, and nothing for anything else"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/badges.test.ts",
-          "test": "draws the count on a rail item and a tab, 99+ past 99, in its tone, and nothing at 0"
         },
         {
           "kind": "unit",
@@ -141,28 +131,8 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/rail-polish.test.ts",
-          "test": "opens a second instance of a single-instance view where it drops and keeps the rail icon; opening the kind shows the first"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/rail-polish.test.ts",
-          "test": "shows a thread or a host-drawn single view instead of copying it, and page.layout.move copies without a pointer"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/rail-polish.test.ts",
-          "test": "a rail icon holds no remove control, so a click anywhere on it only shows its view"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/launcher/test/tab-menu-plugin-entries.effect.test.ts",
           "test": "Collapse folds its sidebar through page.sidebar.collapse; Hide from rail runs page.rail.hide"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/docklayout/test/rail-polish.test.ts",
-          "test": "a phone's rail sheet lists the rail's views, its folders as sections that open in place"
         },
         {
           "kind": "screenshot",

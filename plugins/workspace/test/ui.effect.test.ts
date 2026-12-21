@@ -8,6 +8,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { toolsCorePlugin } from '@notrecode/tools-core'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { workspacePlugin } from '../src/index.ts'
 import { type PullRequestSummary, threadPullRequestList } from '../src/pull-request-contracts.ts'
@@ -170,6 +172,28 @@ describe('Pull request panel on Effect UI', () => {
       s.expect(Locator.attr('data-pull-request-action', 'open')).toBeAbsent()
       s.expect(Locator.attr('data-pull-request-empty')).toBeAbsent()
     }).pipe(Effect.provide(services)),
+  )
+
+  it.effect("scene: a plugin's pull request entry is a button on each row, filled with the row's number and thread", () =>
+    Effect.gen(function* () {
+      pageMenuItems.provide(() => [
+        {
+          _tag: 'MenuItem',
+          plugin: 'code-viewer',
+          id: 'open-pull-request',
+          menu: 'pull-request',
+          title: 'Open in viewer',
+          command: 'page.codeviewer.open',
+          input: { sourceText: 'pr:{number};thread={threadId}' },
+        },
+      ])
+      const pullRequests = yield* recordedPullRequests
+      const s = yield* opened(loaded(pullRequests))
+      s.expect(Locator.attr('data-pull-request-entry', 'plugin:code-viewer/open-pull-request')).toHaveText('Open in viewer')
+      s.click(Locator.attr('data-pull-request-entry', 'plugin:code-viewer/open-pull-request')).emitted(
+        IslandEvents.RunCommand({ command: 'codeviewer.open', input: { sourceText: `pr:7;thread=${thread}` } }),
+      )
+    }).pipe(Effect.provide(services), Effect.ensuring(Effect.sync(() => pageMenuItems.provide(() => [])))),
   )
 
   it.effect('scene: with no pull request, the form asks for a title and body behind a confirmation that says who sees it', () =>

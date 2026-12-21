@@ -25,7 +25,7 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
                                            up → doctor → drive CLI and web → screenshots → down; the skill's own proof.
                                            With --url: doctor the remote installation, create a thread over HTTP, capture
                                            desktop + phone, archive it; nothing is started or torn down there
-  up [--evidence <dir>] [--turns <file>] [--owner <pid>] [--lease-minutes <n>] [--project <dir>]
+  up [--evidence <dir>] [--turns <file>] [--owner <pid>] [--lease-minutes <n>] [--project <dir>] [--host <address>]
                                            start one; prints its --dir and URL (state in <dir>/state.json, mode 600).
                                            Reaps abandoned instances first (see gc). The owner is --owner, else the nearest
                                            caller that is not a \`sh -c\` wrapper or a script runner (your agent or shell);
@@ -86,6 +86,7 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
 --pass-env NAME[,NAME…] on up also hands the server those variables from this shell (secret:ALIAS reads NOTRECODE_SECRET_ALIAS), e.g. a bot token for a live proof; values are never printed.
 --config key=value on up (repeatable) writes that setting into the scratch home with \`notre config set\` before the server boots, so a plugin configured at boot starts with it; an unknown key or an invalid value is refused before anything starts, and no value is printed.
 --project <dir> on up boots the server on that folder, so the project-scoped built-ins (file and shell tools, the Files panel) load; without it the instance has no project.
+--host <address> on up binds the instance there instead of 127.0.0.1, e.g. this machine's Tailscale IP (\`tailscale ip -4\`) so a phone or another computer on the tailnet opens it; the page carries its token, so never a public address.
 --url only drives a remote installation: it is refused by up, down, doctor, notre, map and processes, which own a local scratch instance.`
 
 const valued = new Set([
@@ -116,6 +117,7 @@ const valued = new Set([
   '--lease-minutes',
   '--tmp',
   '--project',
+  '--host',
   '--minutes',
   '--seconds',
   '--thread-tabs',

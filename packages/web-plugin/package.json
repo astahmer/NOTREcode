@@ -111,6 +111,8 @@
     "./markdown-blocks": "./src/markdown-blocks.ts",
     "./sandboxed-page": "./src/sandboxed-page.ts",
     "./highlight": "./src/highlight.ts",
+    "./highlight-tones": "./src/highlight-tones.ts",
+    "./code-view": "./src/code-view.ts",
     "./inline-refs": "./src/inline-refs.ts",
     "./link-nodes": "./src/link-nodes.ts",
     "./open-link": "./src/open-link.ts",
@@ -159,6 +161,11 @@
     "./vite-ui-source": "./src/vite-ui-source.ts"
   },
   "dependencies": {
+    "@codemirror/language": "6.13.1",
+    "@codemirror/merge": "6.13.0",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",

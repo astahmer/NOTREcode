@@ -25,8 +25,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/memory-01-empty-desktop.png",
-          "phone": "apps/web/artifacts/memory-01-empty-phone.png"
+          "desktop": "plugins/memory/artifacts/memory-01-empty-desktop.png",
+          "phone": "plugins/memory/artifacts/memory-01-empty-phone.png"
         }
       ]
     },
@@ -49,8 +49,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/memory-02-note-desktop.png",
-          "phone": "apps/web/artifacts/memory-02-note-phone.png"
+          "desktop": "plugins/memory/artifacts/memory-02-note-desktop.png",
+          "phone": "plugins/memory/artifacts/memory-02-note-phone.png"
         }
       ]
     },
@@ -133,7 +133,7 @@
       "title": "Review proposed memory changes before any is made",
       "summary": "Suggest clean-up (`memory.clean`) and agents' passes (`memory.propose`) store a proposal and change no note; the Memory panel’s Review tab shows each item as a removed and an added line with its reason, and Apply or Skip one item or all of them. Only a person applies; an item whose note changed since is left alone; dropped and replaced notes are archived, never deleted. `notre memory proposals`, `notre memory apply <proposal> --yes`.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["memory.propose", "memory.clean", "memory.proposals", "memory.apply", "memory.dismiss"],
+      "operations": ["memory.propose", "memory.clean", "memory.purify", "memory.pin", "memory.proposals", "memory.apply", "memory.dismiss"],
       "proof": [
         {
           "kind": "unit",
@@ -184,6 +184,25 @@
           "kind": "unit",
           "file": "plugins/memory/test/memory.test.ts",
           "test": "changes nothing without confirm and removes the note with it"
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "title": "Keep a content-free history of what happened to each note",
+      "summary": "Every note action writes an append-only row with the action, who did it, when, the proposal that applied it and the sha256 of its text at that moment; the text itself is never stored, `memory.history { id }` reads the rows newest first, and `memory.forget` erases them with the note.",
+      "surfaces": ["agent"],
+      "operations": ["memory.history"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/history.test.ts",
+          "test": "records a content-free row for every action, newest first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/history.test.ts",
+          "test": "forget erases the history with the note"
         }
       ]
     },

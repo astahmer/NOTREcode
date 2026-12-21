@@ -190,6 +190,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
       startLine: request.path === undefined ? 0 : (request.startLine ?? 1),
       endLine: request.path === undefined ? 0 : Math.max(request.startLine ?? 1, request.endLine ?? request.startLine ?? 1),
       side: request.path === undefined ? 'new' : (request.side ?? 'new'),
+      revision: request.path === undefined ? '' : (request.revision ?? ''),
       createdAt,
     })
     return yield* answer(owner)
@@ -287,6 +288,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
         startLine: quote.startLine ?? 0,
         endLine: quote.endLine ?? 0,
         side: quote.side ?? 'new',
+        revision: '',
         createdAt: createdAt++,
       })
     yield* answer(owner)

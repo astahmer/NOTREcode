@@ -132,21 +132,6 @@
       ]
     },
     {
-      "id": "comment-right",
-      "title": "Commenters comment, viewers only read",
-      "summary": "With the members plugin, comments.add and comments.resolve need the thread's comment right and the reads need read: a commenter invitation comments and resolves, a viewer reads the comments with canComment false and is refused writing, a guest of another invitation reads nothing.",
-      "surfaces": ["agent", "mcp"],
-      "operations": ["comments.add", "comments.resolve", "comments.list", "threads.access"],
-      "settings": [],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/members/test/comments.test.ts",
-          "test": "a commenter comments and resolves; a viewer reads the comments and is refused both"
-        }
-      ]
-    },
-    {
       "id": "mentions",
       "title": "A mention or a reply in a comment reaches that person's inbox",
       "summary": "The inbox records the mentions of each comment (comments.add, observed through the inbox's mentionObservers the runtime wires, so neither plugin imports the other): each participant the comment @mentions gets a mentioned row titled with the commenter's name; the commenter never gets one. A reply gives the discussion's first author and everyone who replied before (people only, once each, never a guest, who has no inbox) a replied row under its own Replies category; a person it also @mentions gets only the mention, and nobody who can no longer read the thread is told, by a reply or by a comment's mention. Both rows open the thread at the message or tool call the discussion hangs on.",

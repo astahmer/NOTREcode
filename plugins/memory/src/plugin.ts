@@ -5,12 +5,14 @@ import { entries as catalogRows } from './exposures.ts'
 import { memoryPanel } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { principalOf } from '@notrecode/kernel/delegation'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option } from 'effect'
+import { Clock, Context, Effect, Layer, Option } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
+import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
   type AnyNoteScope,
@@ -28,14 +30,18 @@ import {
   memoryDigest,
   memoryDismiss,
   memoryForget,
+  memoryHistory,
   memoryList,
   memoryNote,
+  memoryPin,
   memoryProposals,
   memoryPropose,
+  memoryPurify,
   memorySearch,
   memoryUnarchive,
   operations,
 } from './contracts.ts'
+import { Purify } from './purify.ts'
 import { cleanChanges } from './review.ts'
 import { redactText } from '@notrecode/runtime-contracts/text'
 import { MemoryScoring } from './scoring.ts'
@@ -50,6 +56,9 @@ const defaultLimit = 10
 const defaultListLimit = 50
 const defaultDigestLimit = 20
 const defaultDigestBytes = 1_200
+
+/** Who called: the participant id proposals record, or `unknown` when the invocation carries none. */
+const actorOf = (invocation: Invocation): string => (invocation.participant.id.length > 0 ? invocation.participant.id : 'unknown')
 
 /** Candidate depth: score recency and kind boosts over more rows than the caller asked for, never fewer than 50. */
 const candidateLimit = (limit: number): number => Math.max(50, limit * 5)
@@ -108,8 +117,16 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'memory', migrations })
       const fullTextSearch = options.search === 'like' ? false : yield* prepareFullTextSearch(sql)
-      const store = makeStore({ sql, fullTextSearch })
+      const providedDigest = yield* Effect.serviceOption(Digest.Digest)
+      const digest = Option.isSome(providedDigest) ? providedDigest.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+      const store = makeStore({
+        sql,
+        fullTextSearch,
+        sha256: text => digest.digestHex(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.orDie),
+      })
       const redactLiterals = options.redactLiterals ?? []
+      // Purify reads the repository with git; a host without a process runner keeps every other memory operation.
+      const spawner = Option.getOrUndefined(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner))
 
       /** Full-text retrieval order: BM25's ranked candidates, scored and cut to the caller's page. */
       const searchFullText = (
@@ -243,12 +260,19 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           return yield* store.insertProposal(proposal)
         })
 
+      /** The notes a pending proposal item already holds: a pass never proposes them twice. */
+      const busyNotes = Effect.map(
+        store.proposals({}),
+        open =>
+          new Set(open.flatMap(proposal => proposal.items.filter(item => item.state === 'pending').flatMap(item => item.before.map(before => before.id)))),
+      )
+
       /** What the archived note says about why: an archive's own reason, or what replaced it. */
       const reasonOf = (item: ProposalItem) =>
         item.action === 'archive' ? item.reason : `${{ rewrite: 'Rewritten', shorten: 'Shortened', merge: 'Merged' }[item.action]}: ${item.reason}`
 
       /** One picked item: stale when a note changed since; otherwise the new note is written and the old ones archived. */
-      const applyItem = (item: ProposalItem, now: number) =>
+      const applyItem = (item: ProposalItem, now: number, actor: string) =>
         Effect.gen(function* () {
           const current = new Map((yield* store.notesById(item.before.map(before => before.id))).map(note => [note.id, note] as const))
           const unchanged = item.before.every(before => {
@@ -258,7 +282,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           if (!unchanged) return { ...item, state: 'stale', decidedAt: now } satisfies ProposalItem
           const ids = item.before.map(before => before.id)
           if (item.action === 'archive' || item.text === null) {
-            yield* store.setArchived({ ids, at: now, reason: reasonOf(item) })
+            yield* store.setArchived({ ids, at: now, reason: reasonOf(item), actor })
             return { ...item, state: 'applied', decidedAt: now } satisfies ProposalItem
           }
           const sources = item.before.flatMap(before => {
@@ -268,8 +292,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           const [first] = sources
           if (first === undefined) return { ...item, state: 'stale', decidedAt: now } satisfies ProposalItem
           const redacted = redactText(item.text, redactLiterals)
-          const written = yield* store.insertNote(
-            {
+          const written = yield* store.insertNote({
+            note: {
               id: WallClock.randomId(),
               scope: first.scope,
               kind: first.kind,
@@ -280,9 +304,10 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               redactions: redacted.count,
               createdAt: now,
             },
-            ids,
-          )
-          yield* store.setArchived({ ids, at: now, reason: reasonOf(item) })
+            replaces: ids,
+            actor,
+          })
+          yield* store.setArchived({ ids, at: now, reason: reasonOf(item), actor })
 
           return { ...item, state: 'applied', result: written.id, decidedAt: now } satisfies ProposalItem
         })
@@ -331,8 +356,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 redactions: redacted.count + tags.count,
                 createdAt,
               }
-              const stored = yield* store.insertNote(
-                {
+              const stored = yield* store.insertNote({
+                note: {
                   id: note.id,
                   scope: note.scope,
                   kind: note.kind,
@@ -343,8 +368,9 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                   redactions: note.redactions,
                   createdAt: note.createdAt,
                 },
-                input.replaces ?? [],
-              )
+                replaces: input.replaces ?? [],
+                actor: actorOf(invocation),
+              })
               if ((options.supersedeAdvice ?? 'off') === 'off') return stored
               const kernel = yield* Kernel
               if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return stored
@@ -393,16 +419,45 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             }),
         }),
 
+        contribute(memoryHistory).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const entries = yield* store.history(input.id)
+              if (entries.length === 0) {
+                const [note] = yield* store.notesById([input.id])
+                if (note === undefined)
+                  return yield* Effect.fail(
+                    new MemoryNoteNotFound({ id: input.id, hint: 'check the id; `memory.list` and `memory.search` list existing notes' }),
+                  )
+              }
+
+              return { entries }
+            }),
+        }),
+
         contribute(memoryArchive).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input => Effect.flatMap(Clock.currentTimeMillis, at => store.setArchived({ ids: input.ids, at, reason: input.reason ?? null })),
+          run: input =>
+            Effect.gen(function* () {
+              const at = yield* Clock.currentTimeMillis
+              const actor = actorOf(yield* CurrentInvocation)
+
+              return yield* store.setArchived({ ids: input.ids, at, reason: input.reason ?? null, actor })
+            }),
         }),
 
         contribute(memoryUnarchive).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input => store.setArchived({ ids: input.ids, at: null, reason: null }),
+          run: input =>
+            Effect.gen(function* () {
+              const actor = actorOf(yield* CurrentInvocation)
+
+              return yield* store.setArchived({ ids: input.ids, at: null, reason: null, actor })
+            }),
         }),
 
         contribute(memoryPropose).impl({
@@ -417,13 +472,59 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const active = yield* store.listNotes({ status: 'active', project: input.project, limit: 500 })
-              const open = yield* store.proposals({})
-              const busy = new Set(
-                open.flatMap(proposal => proposal.items.filter(item => item.state === 'pending').flatMap(item => item.before.map(before => before.id))),
-              )
-              const changes = cleanChanges(active, busy)
+              const changes = cleanChanges(active, yield* busyNotes)
               if (changes.length === 0) return { proposal: null, hint: 'Nothing to clean: no replaced, repeated or overlong note outside an open proposal.' }
               const proposal = yield* storeProposal({ title: 'Clean up notes', source: 'clean', items: changes })
+
+              return {
+                proposal,
+                hint: `Review the ${changes.length} suggested change(s) in the Memory panel’s Review tab, or \`notre memory apply ${proposal.id} --yes\`.`,
+              }
+            }),
+        }),
+
+        contribute(memoryPin).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const actor = actorOf(yield* CurrentInvocation)
+
+              return yield* store.setPinned({ id: input.id, pinned: input.pinned, actor })
+            }),
+        }),
+
+        contribute(memoryPurify).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const project = input.project ?? (yield* CurrentInvocation).scope.project
+              if (project === undefined) return { proposal: null, hint: 'Nothing to check against: pass project, the repository folder.' }
+              if (spawner === undefined) return { proposal: null, hint: 'This host cannot run git, so purify cannot read the repository.' }
+              const root = Purify.repositoryOf(project)
+              const kinds = input.kinds ?? ['user', 'feedback']
+              const exclude = new Set(input.exclude ?? [])
+              const active = yield* store.listNotes({ status: 'active', scope: input.scope, limit: 500 })
+              const notes = active.filter(
+                note => (note.project === null || Purify.repositoryOf(note.project) === root) && kinds.includes(note.kind) && !exclude.has(note.id),
+              )
+              const texts = notes.map(note => note.text)
+              const state = yield* Purify.readRepository({
+                spawner,
+                root,
+                paths: [...new Set(texts.flatMap(text => Purify.namedPaths(text)))],
+                symbols: [...new Set(texts.flatMap(text => Purify.namedSymbols(text).map(symbol => symbol.name)))],
+                scripts: [...new Set(texts.flatMap(text => Purify.namedCommands(text)))],
+              })
+              if (Option.isNone(state)) return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.` }
+              const changes = Purify.changes({ notes, busy: yield* busyNotes, state: state.value })
+              if (changes.length === 0)
+                return {
+                  proposal: null,
+                  hint: `Nothing to purify: no unpinned note outside an open proposal names a path, symbol or script ${state.value.commit.slice(0, 12)} no longer has.`,
+                }
+              const proposal = yield* storeProposal({ title: 'Purify notes against the repository', source: 'purify', items: changes })
 
               return {
                 proposal,
@@ -450,7 +551,8 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               // Picked items win over `all`: the CLI's --yes sends the opt-in with every call, picks included.
               const picked = input.items
               if (picked === undefined && input.all !== true) return { proposal, preview: true, applied: 0, stale: 0 }
-              const principal = principalOf((yield* CurrentInvocation).participant)
+              const invocation = yield* CurrentInvocation
+              const principal = principalOf(invocation.participant)
               if (principal.kind !== 'human')
                 return yield* Effect.fail(
                   new MemoryApplyRefused({
@@ -459,12 +561,18 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                   }),
                 )
               const now = yield* Clock.currentTimeMillis
+              const actor = actorOf(invocation)
               const items = yield* Effect.forEach(proposal.items, item =>
-                item.state === 'pending' && (picked === undefined || picked.includes(item.id)) ? applyItem(item, now) : Effect.succeed(item),
+                item.state === 'pending' && (picked === undefined || picked.includes(item.id)) ? applyItem(item, now, actor) : Effect.succeed(item),
               )
               yield* store.updateItems(proposal.id, items)
 
               const changed = items.filter((item, index) => item !== proposal.items[index])
+              const appliedIds = changed
+                .filter(item => item.state === 'applied')
+                .flatMap(item => [...item.before.map(before => before.id), ...(item.result === null ? [] : [item.result])])
+              if (appliedIds.length > 0) yield* store.recordApply({ noteIds: appliedIds, proposalId: proposal.id, actor, at: now })
+
               return {
                 proposal: { ...proposal, items },
                 preview: false,

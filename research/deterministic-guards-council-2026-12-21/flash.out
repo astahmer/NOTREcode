@@ -1,0 +1,15 @@
+OUGABOUGA.
+
+**1. Q1 — triggers additions. Keep proposed.** Reconciler already IS trigger shape: sources, dedup, rate limit, history. New `reconcilers` plugin duplicates that engine and splits "why did it not act" across two history reads. Caveat: put `Condition` source + `ForEach`/`Decide` in reusable modules, not inline in triggers plugin, so runs/landing can use them.
+
+**2. Q2 — `delegation.fill`. Keep proposed.** Template arithmetic cannot be atomic with `backlog.start` claims, cannot read load at decision time, and races two fires. Clamp/`min` in a template is arithmetic in a string — untestable. Config stays declarative; numbers live in one operation. Don't generalize into a `dispatch` op yet — one consumer, no invariant.
+
+**3. Q3 — veto-only `Decide` step. Keep proposed, default off for R2.** Judge-in-condition is wrong: it makes condition evaluation non-deterministic, which breaks the S0 replay falsifier — you could not replay the overnight window if a model sat inside the condition. Also pollutes three-valued semantics. No-model-at-all is wrong for R2: clauses catch silence, but "hung vs long legit step" needs judgment. So: clauses decide, `Decide` vetoes, `unavailable → skip`. Optional, not mandatory.
+
+**4. Q4 — extract into guards. Keep proposed.** New shared package with two consumers is a boundary with no invariant. Leaving in plans makes guards depend on plans — wrong direction, plans is a consumer. Guards already owns decide-a-condition + memo + evidenceHash. Condition module must not import plans; if a third non-guards consumer appears later, promote then.
+
+**5. Q5 — biggest risk: the capacity read, not the primitive.** `runs.list states:[running,waiting]` counts turns parked on a human question or named wait as "active". Fill to 12 then over-dispatches against parked slots — same class of bug, opposite sign. Fix: fill counts only dispatchable turns (`pendingWait`/waiting-on-human excluded). Missing piece two: dead-man switch — `unknownAfter` covers a dead read, nothing covers a disabled or deleted trigger; add a heartbeat check ("R1 has not fired in 90 min" → mail owner).
+
+Slice order change: S0 → S4 → **R1 live on plain `timer` + `delegation.fill`** → S5/S6. R1 needs no `condition` source; install the band today, build the primitive after.
+
+overall 8/10

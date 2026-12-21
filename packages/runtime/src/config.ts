@@ -4,11 +4,13 @@ import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import standardProfile from '../profiles/standard.json' with { type: 'json' }
 import { ConfigStores } from './config-store.ts'
+import { LegacyConfig } from './legacy-config.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
@@ -438,8 +440,6 @@ export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidC
 export const invalidConfig = (options: { readonly file: string | null; readonly problem: string; readonly hint: string }) =>
   new InvalidConfig({ file: options.file, hint: options.hint, message: `${options.file ?? 'configuration'}: ${options.problem}. ${options.hint}` })
 
-/** Stands for the built-in default list in `server.expose`, so a config can add to it without copying it. */
-export const defaultExposure = '@default'
 const defaultPort = 7340
 
 /** The local-network settings with their defaults: off, and every IPv4 interface when on. */
@@ -510,8 +510,9 @@ export const mergeConfig = (options: {
   const dataDir = options.resolve(options.home, installation.dataDir ?? 'data')
   const root = options.project
   const perPlugin = (key: 'builtin' | 'installed') => {
-    const ids = new Set([...Object.keys(installation.plugins?.[key] ?? {}), ...Object.keys(project.plugins?.[key] ?? {})])
-    return Object.fromEntries([...ids].map(id => [id, { ...installation.plugins?.[key]?.[id], ...project.plugins?.[key]?.[id] }]))
+    const projectEntries = key === 'builtin' ? LegacyConfig.currentIds(project.plugins?.builtin ?? {}) : project.plugins?.installed
+    const ids = new Set([...Object.keys(installation.plugins?.[key] ?? {}), ...Object.keys(projectEntries ?? {})])
+    return Object.fromEntries([...ids].map(id => [id, { ...installation.plugins?.[key]?.[id], ...projectEntries?.[id] }]))
   }
   const installed = perPlugin('installed')
   const extra = (base: string, list: ReadonlyArray<string> | undefined) =>

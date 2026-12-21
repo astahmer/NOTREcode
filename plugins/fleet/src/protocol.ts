@@ -44,6 +44,9 @@ export const WorkerCapabilities = Schema.Struct({
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
+/** A count of `Output` frames a stream may still send. */
+const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
 const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
 
 /** One file a program changed: the content it left, or null when it deleted the path. */
@@ -243,6 +246,12 @@ export const CoordinatorMessage = Schema.Union([
   /** One program, no shell, inside a synced snapshot; its output comes back as `Output`/`StreamDone` frames. */
   Schema.TaggedStruct('RunStream', {
     requestId: Schema.String,
+    /**
+     * How many `Output` frames the worker may send before it waits for a `Credit`: at zero it stops reading the
+     * program's pipes, so a program that writes faster than its caller reads blocks on its pipe instead of growing the
+     * coordinator's memory. The one-off frames (`Collected`, `Changed`, `StreamDone`, `Failed`) take no credit.
+     */
+    credit: credits,
     snapshotId: Schema.String,
     binary: Schema.String,
     args: Schema.Array(Schema.String),
@@ -266,6 +275,8 @@ export const CoordinatorMessage = Schema.Union([
      */
     secrets: Schema.optionalKey(Schema.Array(Schema.Struct({ env: Schema.String, envelope: SealedEnvelope }))),
   }),
+  /** The consumer of a `RunStream` took `n` more `Output` frames: the worker may send that many more. */
+  Schema.TaggedStruct('Credit', { requestId: Schema.String, n: credits }),
   /** Interrupts a `RunStream` request; closing its scope kills the process group. */
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),
   /** Asks the worker to delete a materialized snapshot once no shard runs in it; sent when a `tests.run` ends. */

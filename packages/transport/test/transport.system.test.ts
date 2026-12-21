@@ -104,8 +104,12 @@ describe('transport over a loopback socket', () => {
         const early = yield* rawFirstFrame([encodeClientFrame({ _tag: 'Invoke', id: 'r1', operation: secretRead.id, input: {} })])
         assert.strictEqual(early.first._tag, 'Rejected')
         assert.deepInclude(early.closed, { _tag: 'SocketCloseError', code: 4401 })
-        const silent = yield* rawFirstFrame([])
-        assert.strictEqual(silent.first._tag, 'Rejected', 'a socket that never says Hello is closed after helloTimeout')
+        const silent = yield* Effect.gen(function* () {
+          const socket = yield* Socket.makeWebSocket(installation.server.wsUrl)
+          return yield* Effect.flip(Socket.readerString(socket).pipe(Effect.flatMap(pull => pull)))
+        }).pipe(Effect.scoped)
+        // A missed Hello deadline is a drop, not a refusal: no `Rejected`, so a client frozen past it dials again.
+        assert.deepInclude(silent.reason, { _tag: 'SocketCloseError', code: 4400 }, 'a socket that never says Hello is closed after helloTimeout')
         assert.strictEqual(yield* Ref.get(installation.secretReads), 0, 'the early Invoke never dispatched')
 
         const url = installation.server.url

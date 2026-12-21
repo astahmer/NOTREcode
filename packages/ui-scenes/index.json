@@ -8944,6 +8944,269 @@
     ]
   },
   {
+    "plugin": "code-viewer",
+    "file": "plugins/code-viewer/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "code-viewer-empty",
+        "label": "A viewer with no source yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "code-viewer-loading",
+        "label": "Reading the source",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "code-viewer-error",
+        "label": "The revision is not in the repository",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.resolveSource",
+            "reply": {
+              "ok": false,
+              "error": "VcsRevisionNotFound: no revision named feature-x"
+            }
+          }
+        ]
+      },
+      {
+        "id": "code-viewer-populated",
+        "label": "A change set of four files, one beside its base",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "vcs.resolveSource",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "source": {
+                  "_tag": "ChangeSet",
+                  "thread": "th_viewer"
+                },
+                "base": {
+                  "changeId": "kqmzvtpw",
+                  "commitId": "a1b2c3d4e5f6",
+                  "label": "main",
+                  "author": "Ada <ada@example.com>"
+                },
+                "head": {
+                  "changeId": "ozrwlnyu",
+                  "commitId": "f6e5d4c3b2a1",
+                  "label": "@",
+                  "author": "Ada <ada@example.com>"
+                },
+                "files": [
+                  {
+                    "path": "src/server.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "src/routes/health.ts",
+                    "status": "added",
+                    "additions": 14,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "src/legacy.ts",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 31,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "README.md",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false
+                  }
+                ],
+                "truncated": false,
+                "origin": "local",
+                "trusted": true,
+                "pullRequest": null
+              }
+            }
+          },
+          {
+            "operation": "vcs.file",
+            "input": {
+              "root": "/Users/me/dev/notrecode",
+              "revision": "a1b2c3d4e5f6",
+              "path": "src/server.ts"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "changeId": "a1b2c3d4e5f6",
+                "commitId": "a1b2c3d4e5f6",
+                "path": "src/server.ts",
+                "text": "import { serve } from './http.ts'\n\nexport const start = (port: number) => {\n  const server = serve({ port })\n  return server\n}\n",
+                "binary": false,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.file",
+            "input": {
+              "root": "/Users/me/dev/notrecode",
+              "revision": "f6e5d4c3b2a1",
+              "path": "src/server.ts"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "changeId": "f6e5d4c3b2a1",
+                "commitId": "f6e5d4c3b2a1",
+                "path": "src/server.ts",
+                "text": "import { serve } from './http.ts'\nimport { health } from './routes/health.ts'\n\nexport const start = (port: number) => {\n  const server = serve({ port, routes: [health] })\n  server.on('ready', () => console.info('listening', port))\n  return server\n}\n",
+                "binary": false,
+                "truncated": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "code-viewer-phone",
+        "label": "The viewer on a phone: unified, the tree a drawer",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "vcs.resolveSource",
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "source": {
+                  "_tag": "ChangeSet",
+                  "thread": "th_viewer"
+                },
+                "base": {
+                  "changeId": "kqmzvtpw",
+                  "commitId": "a1b2c3d4e5f6",
+                  "label": "main",
+                  "author": "Ada <ada@example.com>"
+                },
+                "head": {
+                  "changeId": "ozrwlnyu",
+                  "commitId": "f6e5d4c3b2a1",
+                  "label": "@",
+                  "author": "Ada <ada@example.com>"
+                },
+                "files": [
+                  {
+                    "path": "src/server.ts",
+                    "status": "modified",
+                    "additions": 6,
+                    "deletions": 2,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "src/routes/health.ts",
+                    "status": "added",
+                    "additions": 14,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "src/legacy.ts",
+                    "status": "deleted",
+                    "additions": 0,
+                    "deletions": 31,
+                    "oldPath": null,
+                    "binary": false
+                  },
+                  {
+                    "path": "README.md",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 0,
+                    "oldPath": null,
+                    "binary": false
+                  }
+                ],
+                "truncated": false,
+                "origin": "local",
+                "trusted": true,
+                "pullRequest": null
+              }
+            }
+          },
+          {
+            "operation": "vcs.file",
+            "input": {
+              "root": "/Users/me/dev/notrecode",
+              "revision": "a1b2c3d4e5f6",
+              "path": "src/server.ts"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "changeId": "a1b2c3d4e5f6",
+                "commitId": "a1b2c3d4e5f6",
+                "path": "src/server.ts",
+                "text": "import { serve } from './http.ts'\n\nexport const start = (port: number) => {\n  const server = serve({ port })\n  return server\n}\n",
+                "binary": false,
+                "truncated": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.file",
+            "input": {
+              "root": "/Users/me/dev/notrecode",
+              "revision": "f6e5d4c3b2a1",
+              "path": "src/server.ts"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "root": "/Users/me/dev/notrecode",
+                "vcs": "jj",
+                "changeId": "f6e5d4c3b2a1",
+                "commitId": "f6e5d4c3b2a1",
+                "path": "src/server.ts",
+                "text": "import { serve } from './http.ts'\nimport { health } from './routes/health.ts'\n\nexport const start = (port: number) => {\n  const server = serve({ port, routes: [health] })\n  server.on('ready', () => console.info('listening', port))\n  return server\n}\n",
+                "binary": false,
+                "truncated": false
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "comments",
     "file": "plugins/comments/ui/scenes.ts",
     "scenes": [
@@ -11994,6 +12257,163 @@
                 "threads": [],
                 "unavailable": []
               }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "goals",
+    "file": "plugins/goals/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "goals-card-empty",
+        "label": "A thread without a goal: the column draws no Goal card",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "goals-card-loading",
+        "label": "Reading the thread’s cards",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "goals-card-error",
+        "label": "Reading the thread’s cards failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": false,
+              "error": "UiFailure: reading the thread’s cards failed"
+            }
+          }
+        ]
+      },
+      {
+        "id": "goals-card",
+        "label": "A paused goal: the card opens on its objective, its rounds and why it stopped",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "goals.goal",
+                  "plugin": "goals",
+                  "title": "Goal",
+                  "icon": "target",
+                  "needs": "paused",
+                  "summary": "7/30 rounds · paused",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [
+                    {
+                      "label": "Objective",
+                      "value": "Ship expiring share links for drafts, with the share tests green",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
+                      "label": "Rounds",
+                      "value": "7 of 30",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
+                      "label": "Why it stopped",
+                      "value": "budget: the daily budget for this thread is spent",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    }
+                  ],
+                  "rows": [],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "goals-card-phone",
+        "label": "The same Goal card at 390 px",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "goals.goal",
+                  "plugin": "goals",
+                  "title": "Goal",
+                  "icon": "target",
+                  "needs": "paused",
+                  "summary": "7/30 rounds · paused",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [
+                    {
+                      "label": "Objective",
+                      "value": "Ship expiring share links for drafts, with the share tests green",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
+                      "label": "Rounds",
+                      "value": "7 of 30",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
+                      "label": "Why it stopped",
+                      "value": "budget: the daily budget for this thread is spent",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    }
+                  ],
+                  "rows": [],
+                  "actions": [],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
             }
           }
         ]

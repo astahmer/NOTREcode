@@ -5,7 +5,7 @@ import { makeSampler } from '@notrecode/host-monitor/sampler'
 import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { WorkerHold } from '@notrecode/keep-awake/worker-hold'
 import { makeMasker } from '@notrecode/secret-sharing/mask'
-import { Duration, Effect, Exit, FileSystem, Fiber, Match, Option, Path, Queue, Record, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Fiber, Latch, Match, Option, Path, Queue, Record, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest, KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -161,6 +161,30 @@ export interface WorkerOptions {
 
 const encodeOutbound = Schema.encodeSync(WorkerMessageJson)
 const decodeInbound = Schema.decodeUnknownExit(CoordinatorMessageJson)
+
+/** `Output` frames a stream may still send: `forward` takes one per frame and waits at zero, a `Credit` grants more. */
+interface CreditGate {
+  readonly grant: (n: number) => void
+  readonly take: Effect.Effect<void>
+}
+
+const makeCreditGate = (initial: number): CreditGate => {
+  let available = initial
+  const positive = Latch.makeUnsafe(initial > 0)
+  const take: Effect.Effect<void> = Effect.suspend(() => {
+    if (available === 0) return Effect.andThen(positive.await, take)
+    available -= 1
+    if (available === 0) positive.closeUnsafe()
+    return Effect.void
+  })
+  return {
+    grant: n => {
+      available += n
+      if (available > 0) positive.openUnsafe()
+    },
+    take,
+  }
+}
 
 const toWorkerError = (error: { readonly message: string }) => new WorkerError({ message: error.message })
 
@@ -578,6 +602,12 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     })
 
   /**
+   * The credit each running `RunStream` has left, by request id. A `Credit` only ever answers `Output` this worker sent,
+   * so its gate is registered before it can arrive; one for a stream that ended finds nothing and is dropped.
+   */
+  const credits = new Map<string, CreditGate>()
+
+  /**
    * One `RunStream` program in `ownDirectory`, the private copy of its snapshot: streams its output, then answers its
    * exit, or sends `Failed` and answers nothing. An opt-in `setup` program runs once in the same snapshot first, with the
    * same environment and timeout: a snapshot carries no `node_modules`, so a turn that needs its dependencies installs
@@ -613,9 +643,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       const secrets = opened.success
       const secretEnv = Record.fromEntries(secrets.map(each => [each.name, Redacted.make(each.value)]))
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const gate = makeCreditGate(message.credit)
+      credits.set(requestId, gate)
+      yield* Effect.addFinalizer(() => Effect.sync(() => credits.delete(requestId)))
       const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') => {
         const masker = makeMasker(secrets)
-        const emit = (text: string) => (text === '' ? Effect.void : send({ _tag: 'Output', requestId, stream: name, text }))
+        // Waiting for credit stops this stream's pull, so the pipe fills and the program blocks on its own write: the
+        // caller's pace reaches the program without this worker holding what it wrote.
+        const emit = (text: string) => (text === '' ? Effect.void : Effect.andThen(gate.take, send({ _tag: 'Output', requestId, stream: name, text })))
 
         return stream.pipe(
           Stream.decodeText(),
@@ -951,6 +986,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       Welcome: () => Effect.void,
       Denied: () => Effect.void,
       Cancel: () => Effect.void,
+      Credit: () => Effect.void,
       Release: message => requestCleanup(message.snapshotId),
       WorkspaceRelease: message => workspaces.release(message.workspaceId),
     })
@@ -985,29 +1021,34 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const serve = Queue.take(inbox).pipe(
     Effect.flatMap(message =>
-      message._tag === 'Cancel'
-        ? Effect.gen(function* () {
-            // The observer sees every frame the coordinator sends, a cancel included (a test's signal, a progress line).
-            if (options.onMessage !== undefined) yield* options.onMessage(message)
-            const fiber = running.get(message.requestId)
-            if (fiber === undefined) return
-            running.delete(message.requestId)
-            yield* Fiber.interrupt(fiber)
-          })
-        : Effect.gen(function* () {
-            const requestId = 'requestId' in message ? message.requestId : undefined
-            const fiber = yield* Effect.forkScoped(
-              handle(message).pipe(
-                Effect.catchTag('WorkspaceRefusal', replyRefusal(message)),
-                Effect.catch(replyFailure(message)),
-                Effect.ensuring(requestId === undefined ? Effect.void : Effect.sync(() => running.delete(requestId))),
-              ),
-            )
-            if (message._tag !== 'RunStream') return
-            running.set(message.requestId, fiber)
-            // A request that already failed (an escaping cwd) needs no cancel: do not keep its finished fiber around.
-            if (fiber.pollUnsafe() !== undefined) running.delete(message.requestId)
-          }),
+      message._tag === 'Credit'
+        ? Effect.andThen(
+            options.onMessage === undefined ? Effect.void : options.onMessage(message),
+            Effect.sync(() => credits.get(message.requestId)?.grant(message.n)),
+          )
+        : message._tag === 'Cancel'
+          ? Effect.gen(function* () {
+              // The observer sees every frame the coordinator sends, a cancel included (a test's signal, a progress line).
+              if (options.onMessage !== undefined) yield* options.onMessage(message)
+              const fiber = running.get(message.requestId)
+              if (fiber === undefined) return
+              running.delete(message.requestId)
+              yield* Fiber.interrupt(fiber)
+            })
+          : Effect.gen(function* () {
+              const requestId = 'requestId' in message ? message.requestId : undefined
+              const fiber = yield* Effect.forkScoped(
+                handle(message).pipe(
+                  Effect.catchTag('WorkspaceRefusal', replyRefusal(message)),
+                  Effect.catch(replyFailure(message)),
+                  Effect.ensuring(requestId === undefined ? Effect.void : Effect.sync(() => running.delete(requestId))),
+                ),
+              )
+              if (message._tag !== 'RunStream') return
+              running.set(message.requestId, fiber)
+              // A request that already failed (an escaping cwd) needs no cancel: do not keep its finished fiber around.
+              if (fiber.pollUnsafe() !== undefined) running.delete(message.requestId)
+            }),
     ),
     Effect.forever,
   )

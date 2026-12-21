@@ -57,7 +57,6 @@
     "apps/web/src/web/views/palette-component.ts": 1,
     "apps/web/src/web/views/palette-rows.ts": 2,
     "apps/web/src/web/views/palette-scopes.ts": 2,
-    "apps/web/src/web/views/palette-tools-body.ts": 2,
     "apps/web/src/web/web-settings.ts": 1
   }
 }

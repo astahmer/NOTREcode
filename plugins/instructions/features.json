@@ -30,8 +30,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/instructions-01-order-desktop.png",
-          "phone": "apps/web/artifacts/instructions-01-order-phone.png"
+          "desktop": "plugins/instructions/artifacts/instructions-01-order-desktop.png",
+          "phone": "plugins/instructions/artifacts/instructions-01-order-phone.png"
         }
       ]
     },

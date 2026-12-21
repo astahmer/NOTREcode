@@ -10,6 +10,11 @@ const DelegationConfig = Schema.Struct({
   maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
     description: 'Children one thread may have unreported at once. Default 8.',
   }),
+  /** Refuse `agent.delegate` while the host 1-minute load average is at or above this. Unset (default) is off. */
+  loadBelow: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description:
+      'Refuse `agent.delegate` while the host 1-minute load average is at or above this number, so a lead dispatching by hand obeys the same load gate as `delegation.fill`. Unset by default (off); an unreadable load never refuses.',
+  }),
   /** Tasks one agent.delegate call may start. Default 8; spend is limited by the budgets plugin. */
   maxTasksPerCall: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }))).annotate({
     description: 'Tasks one agent.delegate call may start, each its own subagent. Default 8; spend is limited by the budgets plugin.',

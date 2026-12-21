@@ -1,3 +1,4 @@
+import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -472,6 +473,33 @@ const drawn = {
           element,
           // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares a diff for.
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: reviewThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
+  // The Goal card is a `ContextCard`: the shell's context column draws it from `ui.contextCards`, as it draws every card.
+  goals: {
+    draw: ({ element, client, state }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('../src/web/views/context-column-component.ts'))
+        const phone = state === 'phone'
+        yield* mountIsland({
+          component: module.ContextColumn,
+          events: module.ContextColumnEvents,
+          props: {
+            panel: 'scene',
+            part: 'column',
+            threadId: sceneThread,
+            since: null,
+            open: true,
+            folds: {},
+            width: phone ? 390 : ContextColumnBounds.initial,
+            phone,
+            answering: false,
+            arrangement: { order: [], hidden: [] },
+          },
+          element,
+          layer: kernelLayer(client),
           onEvent: () => {},
         })
       }),

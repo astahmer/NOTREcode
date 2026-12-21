@@ -16,7 +16,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { inboxAct, InboxActions, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { unreadInbox } from './inbox-feed.ts'
+import { inboxSettled } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
@@ -63,6 +63,12 @@ export const InboxMessage = UiSchema.TaggedEnum({
   /** The pictures of the people the mention and reply rows name, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
   Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
+
+/** The open panel's cue to read its rows again. */
+export const panelChanges = inboxSettled.pipe(
+  Stream.map(() => InboxMessage.Changed()),
+  Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
+)
 
 export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: InboxFilter }, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -500,12 +506,7 @@ export const NotificationInboxNoDeps = Definition.make({
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   subscriptions: ({ model }) => [
-    Subscription.make('notification-inbox', 'unread', () =>
-      unreadInbox.pipe(
-        Stream.map(() => InboxMessage.Changed()),
-        Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
-      ),
-    ),
+    Subscription.make('notification-inbox', 'unread', () => panelChanges),
     // The writers' faces, read again when the rows name other people or a picture may have changed (M37).
     InboxRows.writersOf(model.items).length !== 0 && ProfilePictures.watch(InboxRows.writersOf(model.items), pictures => InboxMessage.Faces({ pictures })),
   ],

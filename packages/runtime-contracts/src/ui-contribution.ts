@@ -130,13 +130,41 @@ const MentionChip = Schema.Struct({
   ),
 })
 
+const PageCommandId = Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/))
+
+const RunControlWhen = Schema.Literals(['approval', 'running'])
+
+/** The `{run.*}` facts each `PageCommand.when` fills. */
+const runFacts = {
+  approval: ['id', 'intent', 'approval', 'request'],
+  running: ['id', 'intent'],
+} satisfies Record<typeof RunControlWhen.Type, ReadonlyArray<string>>
+
+/** Why a command's run names a `{run.*}` fact its `when` does not fill, or undefined when it names none it lacks. */
+const runFactsRefused = (command: {
+  readonly id: string
+  readonly when?: typeof RunControlWhen.Type
+  readonly run: typeof PageCommandRun.Type
+}): string | undefined => {
+  const template = command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input
+  const named = templateNames(template, /\{run\.([A-Za-z]+)\}/gu)
+  if (named.length === 0) return undefined
+  const when = command.when
+  if (when === undefined) return `${command.id} names {run.${named.join('}, {run.')}}: declare the run state it answers (when)`
+  const unknown = named.filter(name => !runFacts[when].includes(name))
+  return unknown.length === 0
+    ? undefined
+    : `${command.id} answers when: ${when}, which fills {run.${runFacts[when].join('}, {run.')}}, not {run.${unknown.join('}, {run.')}}`
+}
+
 /**
  * What a page command does: call an operation, open a panel, copy a text an operation answers (`Copy`: the query's
  * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does), or tell the page's own
  * islands (`PageEvent`: a `CustomEvent` named `event` on `document`, its `detail` the filled `input`; no server call, so
  * page-local state such as inspect mode flips at once even while the host is busy). A string value
- * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
- * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
+ * `{threadId}` in `input` or `params` is the focused thread's id, `{input.<field>}` is that field of the command's own
+ * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`, and `{run.<fact>}` is a
+ * fact of the focused thread's run (`PageCommand.when`).
  */
 const PageCommandRun = Schema.Union([
   Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
@@ -323,8 +351,8 @@ const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
 /**
  * One scheme of a theme: an opaque colour per dshfiles role (`plugin-ui/src/theme/theme-definition.ts` `ROLE_GUIDE`, so a
  * dshfiles theme ports as is; `@notrecode/design/theme` places them on the semantic colors and fits text to AA), and an
- * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export whose `decorate`
- * mounts the picture `name` names. `animation` says it animates and draws at most `fps` frames a second (its budget: the
+ * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export (or, with `path`, an
+ * installed plugin's prebuilt module) whose `decorate` mounts the picture `name` names. `animation` says it animates and draws at most `fps` frames a second (its budget: the
  * frame rate the person picks beside Motion caps it further); the page lets it move unless the person turned Motion off
  * or the system asks for reduced motion, and the decoration draws its still picture otherwise
  * (`docs/guide/animated-themes.md`).
@@ -355,7 +383,15 @@ const ThemeSchemeColors = Schema.Struct({
     danger: ThemeColor,
     info: ThemeColor,
   }),
-  decoration: Schema.optionalKey(Schema.Struct({ module: Schema.NonEmptyString, name: Schema.NonEmptyString, animation: Schema.optionalKey(ThemeAnimation) })),
+  decoration: Schema.optionalKey(
+    Schema.Struct({
+      module: Schema.NonEmptyString,
+      name: Schema.NonEmptyString,
+      /** An installed plugin's own decoration: the prebuilt ES module under its `ui/` folder (read with `ui.module`) when `module` is not one the page bundles. */
+      path: Schema.optionalKey(Schema.NonEmptyString),
+      animation: Schema.optionalKey(ThemeAnimation),
+    }),
+  ),
 })
 
 /**
@@ -395,21 +431,25 @@ export type PanelAction = typeof PanelAction.Type
 /**
  * The context menus a plugin adds entries to, each with the facts its input templates may name: a tab's (also the
  * thread's ⋯ in its header; `{threadId}` is empty on a tab that is not a thread), a thread list row's, a message's ⋯
- * (`{text}` its first 500 characters, `{title}` its first line cut to 120), and a changed or produced file's row.
+ * (`{text}` its first 500 characters, `{title}` its first line cut to 120), a changed or produced file's row, a
+ * revision of a repository's history (`{revision}` its commit, `{root}` the repository, `{trunk}` the trunk's commit when
+ * the history names one) and a pull request row (`{number}`, `{threadId}` the thread it belongs to).
  */
 export const menuFacts = {
   tab: ['panel', 'threadId'],
   'thread.row': ['threadId'],
   message: ['threadId', 'messageId', 'text', 'title'],
   file: ['path', 'threadId'],
+  revision: ['revision', 'root', 'trunk'],
+  'pull-request': ['number', 'threadId'],
 } as const satisfies Record<string, ReadonlyArray<string>>
 export type MenuName = keyof typeof menuFacts
 
 /** The `{name}` templates in a JSON value's strings, at any depth. */
-const templateNames = (value: Schema.Json): ReadonlyArray<string> => {
-  if (typeof value === 'string') return [...value.matchAll(/\{([A-Za-z]+)\}/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
-  if (Array.isArray(value)) return value.flatMap(templateNames)
-  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(templateNames) : []
+const templateNames = (value: Schema.Json, pattern: RegExp = /\{([A-Za-z]+)\}/gu): ReadonlyArray<string> => {
+  if (typeof value === 'string') return [...value.matchAll(pattern)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
+  if (Array.isArray(value)) return value.flatMap(each => templateNames(each, pattern))
+  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(each => templateNames(each, pattern)) : []
 }
 
 /**
@@ -421,7 +461,7 @@ const templateNames = (value: Schema.Json): ReadonlyArray<string> => {
 const MenuItem = Schema.TaggedStruct('MenuItem', {
   plugin: Schema.NonEmptyString,
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)),
-  menu: Schema.Literals(['tab', 'thread.row', 'message', 'file']),
+  menu: Schema.Literals(['tab', 'thread.row', 'message', 'file', 'revision', 'pull-request']),
   title: Schema.NonEmptyString,
   icon: Schema.optionalKey(Schema.String),
   group: Schema.optionalKey(Schema.Literals(['open', 'copy', 'move', 'plugin'])),
@@ -445,7 +485,8 @@ const pathOpenerFacts: ReadonlyArray<string> = ['path', 'line', 'threadId', 'rev
  * instead of a function): the page command it runs with `input`, whose `{path}`, `{line}` (a number, left out when the
  * link names none), `{threadId}` and `{revision}` (the commit an answer was written against, left out for a live link)
  * the page fills. Of the openers whose `extensions` (without the dot; none: any file)
- * claim the path, the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
+ * claim the path and whose `needs` (facts the link must carry, such as `revision` for a viewer of pinned code) it has,
+ * the highest `priority` (default 0) runs; with none the path stays code, as before any opener.
  */
 const PathOpener = Schema.TaggedStruct('PathOpener', {
   plugin: Schema.NonEmptyString,
@@ -455,6 +496,7 @@ const PathOpener = Schema.TaggedStruct('PathOpener', {
   input: JsonObject,
   extensions: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{1,16}$/u)))),
   priority: Schema.optionalKey(Schema.Number),
+  needs: Schema.optionalKey(Schema.Array(Schema.Literals(['path', 'line', 'threadId', 'revision']))),
 }).check(
   Schema.makeFilter(opener => {
     const unknown = templateNames(opener.input).filter(name => !pathOpenerFacts.includes(name))
@@ -1021,7 +1063,12 @@ export const UiContribution = Schema.Union([
   }),
   Schema.TaggedStruct('PageCommand', {
     plugin: Schema.NonEmptyString,
-    id: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
+    id: PageCommandId,
+    /**
+     * Ids that run it too, from before it moved into its plugin (`page.approval.approve`): keys, WebMCP tool names and
+     * links that name the old id keep working. An alias the page already answers is dropped.
+     */
+    aliases: Schema.optionalKey(Schema.Array(PageCommandId).check(Schema.isMaxLength(4))),
     title: Schema.NonEmptyString,
     description: Schema.NonEmptyString,
     /** The JSON Schema (draft 2020-12) of the command's input object. */
@@ -1031,6 +1078,13 @@ export const UiContribution = Schema.Union([
     destructive: Schema.optionalKey(Schema.Boolean),
     /** `true`: it acts on the focused thread; its rows are listed and it runs only while a thread tab is focused. */
     needsThread: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The state of the focused thread's run it answers: `approval` while the run waits on an approval, `running` while its
+     * turn runs. Its rows are listed and it runs only then, with `{run.id}` (the run) and `{run.intent}` (one id per
+     * command, run and approval, kept across presses) filled, and for `approval` `{run.approval}` (the approval's key) and
+     * `{run.request}` (the digest of the call the card shows, left out when it shows none). It acts on the focused thread.
+     */
+    when: Schema.optionalKey(RunControlWhen),
     /**
      * Default keys that run it with `{}` (opencode's `Command.bind`), in the shell's grammar: a chord holding `Mod` or
      * `Alt` (`Mod+Shift+D`, `Alt+1`), or a go-to sequence (`G B`: G, then B). The shell answers them after its own and
@@ -1050,6 +1104,7 @@ export const UiContribution = Schema.Union([
         ? undefined
         : `a page command of ${command.plugin} is named page.${pageCommandSegment(command.plugin)}.<name>`,
     ),
+    Schema.makeFilter(command => runFactsRefused(command)),
   ),
 ])
 export type UiContribution = typeof UiContribution.Type

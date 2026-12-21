@@ -17,15 +17,7 @@ export type PluginModules = {
   '@notrecode/drafts': typeof import('@notrecode/drafts')
   '@notrecode/mcp': typeof import('@notrecode/mcp')
   '@notrecode/observability': typeof import('@notrecode/observability')
-  '@notrecode/pairing': typeof import('@notrecode/pairing')
-  '@notrecode/portals': typeof import('@notrecode/portals')
-  '@notrecode/relay': typeof import('@notrecode/relay')
-  '@notrecode/reviews': typeof import('@notrecode/reviews')
-  '@notrecode/share-links': typeof import('@notrecode/share-links')
-  '@notrecode/starters': typeof import('@notrecode/starters')
-  '@notrecode/team': typeof import('@notrecode/team')
   '@notrecode/toolchain': typeof import('@notrecode/toolchain')
-  '@notrecode/triggers': typeof import('@notrecode/triggers')
   '@notrecode/web-app': typeof import('@notrecode/web-app')
   '@notrecode/web-auth': typeof import('@notrecode/web-auth')
 }
@@ -48,15 +40,7 @@ export const pluginLoaders: PluginLoaders = {
   '@notrecode/drafts': () => import('@notrecode/drafts'),
   '@notrecode/mcp': () => import('@notrecode/mcp'),
   '@notrecode/observability': () => import('@notrecode/observability'),
-  '@notrecode/pairing': () => import('@notrecode/pairing'),
-  '@notrecode/portals': () => import('@notrecode/portals'),
-  '@notrecode/relay': () => import('@notrecode/relay'),
-  '@notrecode/reviews': () => import('@notrecode/reviews'),
-  '@notrecode/share-links': () => import('@notrecode/share-links'),
-  '@notrecode/starters': () => import('@notrecode/starters'),
-  '@notrecode/team': () => import('@notrecode/team'),
   '@notrecode/toolchain': () => import('@notrecode/toolchain'),
-  '@notrecode/triggers': () => import('@notrecode/triggers'),
   '@notrecode/web-app': () => import('@notrecode/web-app'),
   '@notrecode/web-auth': () => import('@notrecode/web-auth'),
 }

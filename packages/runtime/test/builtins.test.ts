@@ -164,6 +164,7 @@ describe('built-in plugins', () => {
               'branch-map',
               'guards',
               'reviews',
+              'code-viewer',
               'agent-loop',
               'replay',
               'workflows',

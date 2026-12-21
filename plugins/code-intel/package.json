@@ -22,6 +22,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
@@ -43,7 +44,7 @@
         "path": [
           "code"
         ],
-        "summary": "Code intelligence: language-server diagnostics."
+        "summary": "Code intelligence: language-server diagnostics, refactors, and definition, references, hover and outline at any commit."
       }
     ]
   }

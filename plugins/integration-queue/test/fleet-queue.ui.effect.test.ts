@@ -2,6 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { panelIcons } from '@notrecode/web-plugin/panel'
 import { Effect } from 'effect'
 import type { IntegrationEntry, LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
@@ -572,6 +573,40 @@ describe('Fleet landing queue panel', () => {
         }),
       )
     }),
+  )
+
+  it.effect("scene: a line whose owner is a thread offers the plugins' thread entries, run on that thread", () =>
+    Effect.gen(function* () {
+      pageMenuItems.provide(() => [
+        {
+          _tag: 'MenuItem',
+          plugin: 'code-viewer',
+          id: 'open-change-set',
+          menu: 'thread.row',
+          title: 'Open changes in viewer',
+          command: 'page.codeviewer.open',
+          input: { source: { _tag: 'ChangeSet', thread: '{threadId}' } },
+        },
+      ])
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageMenuItems.provide(() => [])))
+      const owned = entry({ position: 1, id: '', bookmark: 'l-hot-default', status: 'queued', by: 'thread-edd97ec6' })
+      const person = entry({ position: 2, id: '', bookmark: 'l-lead-line', status: 'queued', by: 'lead' })
+      const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [owned, person], history: [], threads: null, now }))
+        .expectExact(LoadOwners.make({ refs: ['thread-edd97ec6'] }))
+        .resolve(
+          LoadOwners,
+          LandingFleetMessage.OwnersSeen({ owners: { 'thread-edd97ec6': { id: 'edd97ec6-9940-4ba2-ad0e-8db35b393750', title: 'Hot default' } } }),
+        )
+      // A person's line names no thread, so nothing a thread offers is drawn on it.
+      s.expect(Locator.inside(row('l-lead-line'), Locator.attr('data-fleet-entry'))).toBeAbsent()
+      s.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-entry', 'plugin:code-viewer/open-change-set'))).toHaveText(
+        'Open changes in viewer',
+      )
+      s.click(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-entry', 'plugin:code-viewer/open-change-set'))).emitted(
+        IslandEvents.RunCommand({ command: 'codeviewer.open', input: { source: { _tag: 'ChangeSet', thread: 'edd97ec6-9940-4ba2-ad0e-8db35b393750' } } }),
+      )
+    }).pipe(Effect.scoped),
   )
 
   it.effect('scene: Requeue a refused line, Drop a waiting one after asking, and the list reads again', () =>

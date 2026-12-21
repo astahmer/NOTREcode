@@ -54,7 +54,12 @@
           "file": "plugins/federation/test/security.test.ts",
           "test": "a correctly signed request from B is accepted with B participant provenance"
         },
-        { "kind": "cli", "recording": "plugins/federation/artifacts/federation-shares-list.txt" }
+        { "kind": "cli", "recording": "plugins/federation/artifacts/federation-shares-list.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/remote-ops.test.ts",
+          "test": "threads.model of a shared thread answers the model it runs on at the host, not the caller’s"
+        }
       ]
     },
     {

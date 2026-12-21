@@ -90,6 +90,10 @@ const adapters = [
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
   // The reclaim step's free-space check before it rewrites pages: `statfs` again, which Effect's `FileSystem` lacks.
   "plugins/runs/src/database-vacuum.ts: import('node:fs/promises",
+  // The keychain-write test's stand-in for `/usr/bin/security` is a node program the backend spawns: it keeps items in
+  // a JSON file beside itself, so `require('node:fs')` and `require('node:path')` are the child's imports, not this file's.
+  "plugins/secret-stores/test/keychain-write.test.ts: require('node:fs",
+  "plugins/secret-stores/test/keychain-write.test.ts: require('node:path",
   // The Claude live-capture PoC records the real CLI against a loopback HTTP model, in a hand-run script with no Effect
   // runtime: the captures it writes are the fixtures under plugins/agent-runtimes/test/fixtures/claude-live.
   "poc/claude-live-capture/capture.mjs: from 'node:http",

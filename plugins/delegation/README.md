@@ -97,5 +97,5 @@ steps follow; with the plugin's defaults (the setting off) no request names the 
    completes after the first report is not reported.
 3. Remote delegation (a child on another installation or worker) is not wired: `agent.run` is local.
 4. `injectSettled` is a plugin option only: the settings registry key `delegation.injectSettled` needs the field in the
-   runtime's `DelegationConfig` (`packages/runtime/src/triggers-builtin.ts`), which decides what
+   entry's `DelegationConfig` (`plugins/delegation/src/builtin.ts`), which decides what
    `plugins.builtin.delegation.config` accepts. Until then it is set where the plugin is constructed.

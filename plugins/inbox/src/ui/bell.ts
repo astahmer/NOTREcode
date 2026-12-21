@@ -10,8 +10,9 @@ import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
-import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
-import { inboxChanges, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
+import { inboxSettled } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
 
@@ -165,8 +166,7 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
 }
 
 /** Any burst of changes to the person's inbox, settled as the Notifications badge settles it: the pill and an open list read again, once. */
-export const bellChanges = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxChanges, {})))).pipe(
-  Stream.debounce(Duration.millis(150)),
+export const bellChanges = inboxSettled.pipe(
   Stream.map(() => BellMessage.Changed()),
   Stream.catchCause(() => Stream.empty),
 )

@@ -82,7 +82,7 @@ export const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerabl
 export type TeamVisibilityLevel = typeof TeamVisibilityLevel.Type
 
 /** One visibility row, as `team.visibility` answers it: the scope it names and the level it now carries. */
-export const TeamVisibilityRow = Schema.Struct({
+const TeamVisibilityRow = Schema.Struct({
   team: ResourceId,
   scope: Schema.Literals(['project', 'thread']),
   /** The local project path (`project`) or the local thread id (`thread`). */
@@ -90,7 +90,7 @@ export const TeamVisibilityRow = Schema.Struct({
   level: TeamVisibilityLevel,
   updatedAt: Schema.Int,
 })
-export type TeamVisibilityRow = typeof TeamVisibilityRow.Type
+type TeamVisibilityRow = typeof TeamVisibilityRow.Type
 
 /** One person of a roster and the installations they act through: two machines of one person are one entry. */
 export const TeamPerson = Schema.Struct({
@@ -134,7 +134,7 @@ export class TeamFailure extends Schema.TaggedError<TeamFailure>()('TeamFailure'
 }) {}
 
 /** The `notre://…/team/…?at=…` link a teammate pastes into `team.join`: the team, and where its owner answers. */
-export const TeamLinkView = Schema.Struct({
+const TeamLinkView = Schema.Struct({
   team: ResourceId,
   /**
    * `notre://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret: the team id is public to whoever may see the
@@ -143,7 +143,7 @@ export const TeamLinkView = Schema.Struct({
   link: Schema.String,
   url: Schema.String,
 })
-export type TeamLinkView = typeof TeamLinkView.Type
+type TeamLinkView = typeof TeamLinkView.Type
 
 const team = ResourceId.annotate({ description: 'The team id (`notre://…/team/…`), as team.list shows it.' })
 const member = Did.annotate({ description: "The member installation's did:key, as team.list shows it." })
@@ -435,7 +435,7 @@ export const teamFeed = defineOperation({
 })
 
 /** One row the last feed listed, as the federation cache holds it: the thread, its title and owner, and the run reported. */
-export const TeamRecentRow = Schema.Struct({
+const TeamRecentRow = Schema.Struct({
   team: Schema.String,
   thread: ResourceId,
   title: Schema.String,
@@ -446,12 +446,12 @@ export const TeamRecentRow = Schema.Struct({
 })
 
 /** What the last feed recorded: its rows, newest fetch first, and how old the oldest of them is. */
-export const TeamRecent = Schema.Struct({
+const TeamRecent = Schema.Struct({
   rows: Schema.Array(TeamRecentRow),
   /** The oldest fetch behind these rows: a reader knows how stale the stalest row is. Null when nothing was fetched yet. */
   fetchedAt: Schema.NullOr(Schema.Int),
 })
-export type TeamRecent = typeof TeamRecent.Type
+type TeamRecent = typeof TeamRecent.Type
 
 /**
  * The network half of `team.feed`, named: it re-reads a joined team's roster from its owner, asks every teammate for the

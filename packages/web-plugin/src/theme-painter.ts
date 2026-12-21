@@ -1,11 +1,13 @@
 import { ThemeColors } from '@notrecode/design/theme'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
+import { uiModule } from '@notrecode/runtime-contracts/ui'
 import { loadChunk } from './chunk-load.ts'
 import { KernelClient } from './client.ts'
 import { describeError } from './errors.ts'
 import { pageThemeDecorations, type ThemeDecorationsTable } from './page-sources.ts'
 import { isThemeDecoration } from './theme-decoration.ts'
 import { PageTheme, type WebTheme } from './theme.ts'
+import { toasts } from './toast.ts'
 import { Effect } from 'effect'
 
 /**
@@ -22,6 +24,34 @@ interface Shown {
 }
 
 type DecorationsTable = () => Promise<ThemeDecorationsTable>
+
+/** Base64 of a module's source (UTF-8), in slices so a large bundle does not overflow the argument list. */
+const toBase64 = (text: string) => {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
+  return btoa(binary)
+}
+
+/**
+ * An installed plugin's own decoration (themes-v2 T6): the prebuilt module under its `ui/` folder, read with `ui.module`
+ * and imported. A trusted `Module` source, like a plugin panel's: it runs in the page, so only an installed plugin gets here.
+ */
+const loadPluginDecoration = Effect.fn('theme decoration module read')(function* (plugin: string, path: string) {
+  const file = yield* KernelClient.use(client => client.invoke(uiModule, { plugin, path }))
+  return yield* Effect.tryPromise(
+    (): Promise<{ readonly default: unknown }> => import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(file.source)}`),
+  )
+})
+
+/** The theme whose notice the person has read: a repaint of the same trouble stays quiet, a paint that works clears it. */
+let told: string | undefined
+
+const tellOnce = (theme: string, message: string) => {
+  if (told === theme) return
+  told = theme
+  toasts.show({ message })
+}
 
 const hostId = 'notre-theme-decoration'
 let shown: Shown | undefined
@@ -50,7 +80,9 @@ const hide = () => {
  * whether a decoration is up.
  */
 const showDecoration = Effect.fn('theme decoration show')(function* (request: {
-  readonly decoration: { readonly module: string; readonly name: string } | undefined
+  readonly plugin: string
+  readonly title: string
+  readonly decoration: { readonly module: string; readonly name: string; readonly path?: string | undefined } | undefined
   readonly scheme: 'light' | 'dark'
   readonly moving: boolean
   readonly current: () => boolean
@@ -59,6 +91,7 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
 }) {
   const decoration = request.decoration
   if (decoration === undefined) {
+    told = undefined
     hide()
     return false
   }
@@ -67,7 +100,9 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
   const drawn = yield* Effect.gen(function* () {
     const themeDecorations = yield* loadChunk(request.decorations)
     const load = Object.entries(themeDecorations).find(([specifier]) => specifier === decoration.module)?.[1]
-    const module = load === undefined ? undefined : yield* loadChunk(load)
+    // The bundled table first (no fetch for first-party code), then the installed plugin's own module.
+    const module =
+      load !== undefined ? yield* loadChunk(load) : decoration.path === undefined ? undefined : yield* loadPluginDecoration(request.plugin, decoration.path)
     if (!request.current()) return shown !== undefined
     hide()
     if (module === undefined || !isThemeDecoration(module.default)) return false
@@ -77,13 +112,17 @@ const showDecoration = Effect.fn('theme decoration show')(function* (request: {
     )
 
     shown = { key, stop }
+    told = undefined
     document.documentElement.dataset['decorated'] = ''
     return true
   }).pipe(
     Effect.catch(error =>
       Effect.sync(() => {
         hide()
-        console.warn(`The "${decoration.name}" theme shows its colours without its picture: ${describeError(error)}`)
+        tellOnce(
+          request.title,
+          `The "${request.title}" theme shows its colours without its picture: ${describeError(error)} Pick another theme, or reinstall it with \`notre plugins update ${request.plugin}\`.`,
+        )
         return false
       }),
     ),
@@ -111,6 +150,14 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
   const entry = entries.find(found => found._tag === 'Theme' && found.id === theme.name)
   if (entry?._tag !== 'Theme') {
     hide()
+    // The default colours: the rules and the name the last paint left behind belong to a theme no plugin gives now.
+    PageTheme.writeCss('')
+    delete document.documentElement.dataset['theme']
+    if (!PageTheme.isBuiltIn(theme.name))
+      tellOnce(
+        theme.name,
+        `The "${theme.name}" theme is not available, so the page shows the default colours. Pick another theme, or turn on the plugin that gives it with \`notre plugins enable <plugin>\` (\`notre plugins list\` names them; \`notre plugins install <source>\` adds one).`,
+      )
     return false
   }
   const css = ThemeColors.css({ id: entry.id, light: entry.light?.colors, dark: entry.dark?.colors })
@@ -127,6 +174,8 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
   // The theme's own budget, which the person's pick beside Motion may lower, never raise.
   const budget = decoration?.animation?.fps ?? 0
   return yield* showDecoration({
+    plugin: entry.plugin,
+    title: entry.title,
     decoration,
     scheme,
     moving: budget > 0 && theme.motion !== false && !reducedMotion(),

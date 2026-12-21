@@ -21,13 +21,9 @@
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@notrecode/ui-scenes": "workspace:*",
-    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "secret-stores",

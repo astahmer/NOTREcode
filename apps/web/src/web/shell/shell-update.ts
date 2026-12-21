@@ -1506,9 +1506,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         }),
       Page: (action): ShellStep =>
         step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
-      Approve: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
-      Reject: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
-      Interrupt: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       PageEvent: (action): ShellStep => step({ ...model, palette: paletteInitial }, [DispatchPageEvent.make({ event: action.event, input: action.input })]),
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.

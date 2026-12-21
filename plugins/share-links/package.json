@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./config": "./src/config.ts",
     "./contracts": "./src/contracts.ts",
     "./http-mount": "./src/http-mount.ts",

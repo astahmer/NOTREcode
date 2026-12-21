@@ -7,6 +7,8 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
+import { leftoversPlugin } from '@notrecode/leftovers'
+import { leftoversList } from '@notrecode/leftovers/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -569,6 +571,7 @@ describe('landing writes', () => {
           exposureBase,
           uiHostPlugin(),
           runsPlugin(),
+          leftoversPlugin({ home: directory, kinds: ['owned'] }),
           integrationQueuePlugin({ paused: true, fleet: { queue: fleet.queue, ledger: fleet.ledger, repo: scratch.repo } }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
         const entries = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
@@ -581,11 +584,20 @@ describe('landing writes', () => {
         const again = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
         assert.strictEqual(again.entries.length, 23)
         // Overnight 2026-12-19: every agent's landing read `by=notrecode`, so a red could not be routed to the thread that queued it.
+        yield* scratch.pushClean('l-r122-owned')
         const owned = yield* kernel
           .invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r122-owned' })
           .pipe(withInvocation({ ...alice, scope: { thread: '6d23c4e1-aaaa-bbbb-cccc-000000000001' } }))
         assert.include(owned.warning ?? '', 'is linked to no work')
         assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r122-owned\tqueued\tby=thread-6d23c4e1-aaaa-bbbb-cccc-000000000001\n$/u)
+        // Origin kept ~300 lines: the pushed line is now the queuing thread's to clean up, at the commit origin holds.
+        const cleanup = yield* kernel.invoke(leftoversList, { thread: '6d23c4e1-aaaa-bbbb-cccc-000000000001', refresh: true })
+        assert.deepStrictEqual(
+          cleanup.items.map(item => item.id),
+          ['owned:remote-branch/origin/l-r122-owned'],
+        )
+        const declared = yield* fs.readFileString(path.join(directory, 'leftovers', 'owners.json'))
+        assert.match(declared, new RegExp(`"revision":\\s*"${scratch.clean}[0-9a-f]{28}"`, 'u'))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )

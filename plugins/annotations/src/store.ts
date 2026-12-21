@@ -1,6 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { lineHash } from './anchor.ts'
 import { type Annotation, AnnotationStorageFailure } from './contracts.ts'
 
 /**
@@ -47,6 +48,21 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE annotation_drafts ADD COLUMN side TEXT NOT NULL DEFAULT 'new'`),
     ),
   },
+  {
+    // A line comment keeps the revision it was written on and its line's hash, so it is found again after a rewrite
+    // (slice 4 of the code viewer). The drafts already on a file's lines get the hash of the line they quote.
+    id: '004-annotation-anchor',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE annotation_drafts ADD COLUMN revision TEXT NOT NULL DEFAULT ''`
+        yield* sql`ALTER TABLE annotation_drafts ADD COLUMN line_hash TEXT NOT NULL DEFAULT ''`
+        const rows = yield* sql<{ readonly id: string; readonly text: string }>`SELECT id, text FROM annotation_drafts WHERE path <> ''`
+        yield* Effect.forEach(rows, row => sql`UPDATE annotation_drafts SET line_hash = ${lineHash(row.text)} WHERE id = ${row.id}`, {
+          discard: true,
+        })
+      }),
+    ),
+  },
 ]
 
 const DraftRow = Schema.Struct({
@@ -58,6 +74,8 @@ const DraftRow = Schema.Struct({
   start_line: Schema.Number,
   end_line: Schema.Number,
   side: Schema.Literals(['new', 'old']),
+  revision: Schema.String,
+  line_hash: Schema.String,
   created_at: Schema.Number,
 })
 
@@ -84,13 +102,14 @@ export interface NewDraft extends DraftOwner {
   readonly startLine: number
   readonly endLine: number
   readonly side: 'new' | 'old'
+  readonly revision: string
   readonly createdAt: number
 }
 
 export const makeStore = (sql: SqlClient.SqlClient) => ({
   /** The owner's drafts, oldest first, numbered from 1. */
   list: (owner: DraftOwner): Effect.Effect<ReadonlyArray<Annotation>, AnnotationStorageFailure> =>
-    sql`SELECT id, text, comment, message_id, path, start_line, end_line, side, created_at FROM annotation_drafts
+    sql`SELECT id, text, comment, message_id, path, start_line, end_line, side, revision, line_hash, created_at FROM annotation_drafts
         WHERE thread = ${owner.thread} AND participant = ${owner.participant}
         ORDER BY created_at ASC, id ASC`.pipe(
       Effect.flatMap(decodeRows),
@@ -105,6 +124,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
           startLine: row.start_line,
           endLine: row.end_line,
           side: row.side,
+          revision: row.revision,
+          lineHash: row.line_hash,
           createdAt: row.created_at,
         })),
       ),
@@ -112,9 +133,10 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
 
   insert: (draft: NewDraft): Effect.Effect<void, AnnotationStorageFailure> =>
-    sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, side, created_at)
+    sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, side, revision, line_hash, created_at)
         VALUES (${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId},
-                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.createdAt})
+                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.revision},
+                ${draft.path === '' ? '' : lineHash(draft.text)}, ${draft.createdAt})
         ON CONFLICT (id) DO NOTHING`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
   updateComment: (owner: DraftOwner, input: { readonly id: string; readonly comment: string }): Effect.Effect<void, AnnotationStorageFailure> =>

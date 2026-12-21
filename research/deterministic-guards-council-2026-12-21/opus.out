@@ -1,0 +1,38 @@
+OUGABOUGA
+
+**SHOWCASE**
+
+1. **Q1: put it in triggers.** A trigger already has pipeline, dedup, rate limit and history. A `reconcilers` plugin would copy all of that. To make reconcilers easy to list, add a `kind: reconciler` label so `triggers.list` can filter on it. No new plugin.
+
+2. **Q2: use `delegation.fill`.** Only the code that claims backlog items can keep concurrent fills from double-starting work. Arithmetic in a template cannot. Change: R1 does not need a guard in front of it. `fill` already does nothing when there is no deficit. So `timer 5m → delegation.fill` is enough. The guard only adds `evidenceHash` journaling, and `fill` can return its own reads for that. ⚠ Define "active" precisely. `runs.list` counts `waiting` turns, which includes turns parked on a wake. That can make the count look full when real work is low. Count only turns doing real work, and exclude the orchestrator itself.
+
+3. **Q3: no model by default for R2; keep the `Decide` step as an option.** The three liveness clauses (no activity, no named wait, no workspace writes) already state the rule. Putting a judge in the condition is the worst option. It would cost model calls on every evaluation of every child. The memo would rarely hit, because the tail text changes each time. It would also turn "judge unavailable" into a stream of unknowns. Veto-only as an action step is the right shape when a step is used at all.
+
+4. **Q4: extract `Condition` into guards.** Guards already owns "conditions that code decides". ⚠ Watch for a cycle. The `Judge` probe calls `decide.ask`, and `decide`'s guard rule would call `Conditions.evaluate`. Have `Judge` call `decide` as a runtime operation, not a package import, or the build will have a circular dependency.
+
+5. **Q5: biggest risk is an empty ready queue.** If backlog had no ready items overnight, `fill` would also have dispatched nothing, and R1 would only send "unmet" noise. S0 must also record, hour by hour:
+   1. The ready backlog count.
+   2. The open asks and plan rows that never reached backlog.
+
+   Slice order change:
+   1. S0
+   2. Set `maxRunningTurns: 20` (config only)
+   3. S4 (`fill`)
+   4. Install R1 as timer → `fill`
+   5. S9 (asks and plans into backlog)
+   6. S1, S2, S3, S7, S8
+   7. S5, then S6
+   8. S10
+
+   This delivers the overnight fix first. The extraction is cleanup and can come after.
+
+6. Smaller gaps:
+   1. In R2, `interrupt` followed by `agent.run` can race. `agent.run` should wait until the interrupt has finished.
+   2. The "stuck" mail from `unknownAfter` must not wake the orchestrator, or it creates more prose sweeps.
+   3. `delegation.fill` should report empty-queue refusals as a separate count, so you can tell "nothing to start" from "refused on load".
+
+**FEEDBACK NEEDED**
+
+1. Should "active" count `waiting` turns that are parked on a wake, or only `running` ones?
+
+overall 7/10

@@ -130,6 +130,41 @@ export const delegationLineage = defineOperation({
   error: DelegationError,
 })
 
+/**
+ * Starts ready backlog items up to a target of active agent turns, never past the host load gate or `max`: reads
+ * active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting
+ * nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an
+ * automation asked.
+ */
+export const delegationFill = defineOperation({
+  id: 'delegation.fill',
+  kind: 'mutation',
+  description:
+    'Starts ready backlog items up to a target of active agent turns, never past the host load gate or `max`: reads active turns, host load and the ready queue itself, then claims each item with `backlog.start`. Refuses (starting nothing) at target, on load at or past `loadBelow`, on unknown load or an empty queue. Runs only when the user or an automation asked.',
+  input: Schema.Struct({
+    target: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
+      description: 'How many active agent turns the band keeps; fill starts the gap up to it.',
+    }),
+    loadBelow: Schema.Number.annotate({ description: 'Host 1-minute load at or above which fill starts nothing.' }),
+    max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 })).annotate({ description: 'The most items one fill starts.' }),
+    agent: Schema.NonEmptyString.annotate({ description: 'Agent each started item runs as.' }),
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Absolute project path passed to `backlog.start`.' }),
+    tag: Schema.optionalKey(Schema.String).annotate({ description: 'Only ready items with this tag.' }),
+    exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: 'Thread ids not counted as active (for example the orchestrator).',
+    }),
+  }),
+  output: Schema.Struct({
+    active: Schema.Int,
+    load: Schema.NullOr(Schema.Number),
+    ready: Schema.Int,
+    started: Schema.Array(Schema.Struct({ itemId: Schema.String, threadId: Schema.String })),
+    refused: Schema.Literals(['none', 'atTarget', 'load', 'loadUnknown', 'emptyQueue']),
+    failed: Schema.Array(Schema.Struct({ itemId: Schema.String, message: Schema.String })),
+  }),
+  error: DelegationFailure,
+})
+
 /** What one subagent still working is doing now: the composer stack's subagent row (owner round 6, r6-img4/5). */
 export const ChildActivity = Schema.Struct({
   threadId: Schema.String,
@@ -489,6 +524,7 @@ export const operations = [
   agentChildren,
   delegationChildCounts,
   delegationLineage,
+  delegationFill,
   delegationActivity,
   delegationTurnChildren,
   delegationPageTurnChildren,

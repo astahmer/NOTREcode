@@ -16,7 +16,11 @@ import {
   messagesSend,
   messagesWatch,
   Thread,
+  type ThreadExport,
+  threadExportFormat,
+  threadsAdopt,
   threadsCreate,
+  threadsExport,
   threadsGet,
   threadsList,
   threadsSearch,
@@ -102,8 +106,6 @@ import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
 import { FederationEvents, LocalInstallation } from './services.ts'
 import { migrations, makeFederationStore } from './store.ts'
-import { ThreadsMirror } from './threads-mirror.ts'
-import { storageFailure } from './storage-errors.ts'
 import { encodeSignedBundle, encodeSignedRevocation } from './wire.ts'
 
 const decodeWireError = Schema.decodeUnknownOption(WireError)
@@ -299,7 +301,31 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
 
       const signHostRecord = (record: HostRecord): Effect.Effect<SignedHostRecord> => Effect.map(self.sign(record), signature => ({ record, signature }))
 
-      const announceLocalThread = (resource: string): Effect.Effect<SignedHostRecord, FederationError> =>
+      /** A threads operation that failed during a move, as the federation error the move's caller sees. */
+      const threadsFailure =
+        (doing: string) =>
+        (error: { readonly _tag: string; readonly message?: string | undefined; readonly hint?: string | undefined }): FederationStorageFailure =>
+          new FederationStorageFailure({
+            message: `${doing} failed: ${error._tag}${error.message === undefined || error.message === '' ? '' : `: ${error.message}`}`,
+            hint: error.hint ?? 'check that the threads plugin is enabled, then retry',
+          })
+
+      /** Whether this installation stores the thread with exactly this local id, asked through `threads.get`. */
+      const storesThread = (thread: string): Effect.Effect<boolean, FederationStorageFailure, Kernel> =>
+        Effect.flatMap(Kernel, kernel => kernel.invoke(threadsGet, { thread })).pipe(
+          Effect.map(found => found.id === thread),
+          Effect.catchTag('ThreadNotFound', () => Effect.succeed(false)),
+          Effect.mapError(threadsFailure('reading the thread')),
+        )
+
+      /** The thread and every message, as `threads.export` writes them; undefined when this installation does not store it. */
+      const exportThread = (thread: string): Effect.Effect<ThreadExport | undefined, FederationStorageFailure, Kernel> =>
+        Effect.flatMap(Kernel, kernel => kernel.invoke(threadsExport, { threadId: thread })).pipe(
+          Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)),
+          Effect.mapError(threadsFailure('exporting the thread for a move')),
+        )
+
+      const announceLocalThread = (resource: string): Effect.Effect<SignedHostRecord, FederationError, Kernel> =>
         Effect.gen(function* () {
           const parsed = ResourceIds.parse(resource)
           const owner = parsed === undefined ? undefined : ResourceIds.ownerOf(resource)
@@ -310,8 +336,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               hint: 'only the owner can announce or redirect a resource; ask the owner for an invitation',
             })
           }
-          const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
-          if (thread === undefined) {
+          if (!(yield* storesThread(parsed.thread))) {
             return yield* new UnknownResource({
               resource,
               reason: 'the thread is not stored on this installation',
@@ -325,7 +350,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           return signed
         })
 
-      const ensureHostRecord = (resource: string): Effect.Effect<SignedHostRecord, FederationError> =>
+      const ensureHostRecord = (resource: string): Effect.Effect<SignedHostRecord, FederationError, Kernel> =>
         Effect.gen(function* () {
           const known = yield* store.hostRecord(resource)
           if (known !== undefined) return known
@@ -852,8 +877,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 return (known.record.installation === self.did ? { _tag: 'Local' as const } : { _tag: 'Remote' as const, host: known }) satisfies HostLocation
               const parsed = ResourceIds.parse(input.resource)
               if (parsed !== undefined && parsed.owner === self.did) {
-                const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
-                if (thread !== undefined) return { _tag: 'Local' as const } satisfies HostLocation
+                if (yield* storesThread(parsed.thread)) return { _tag: 'Local' as const } satisfies HostLocation
               }
               return yield* new UnknownResource({
                 resource: input.resource,
@@ -993,9 +1017,9 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   hint: 'use an owner-keyed id of the form notre://<owner key>/thread/<thread id>',
                 })
               }
-              const thread = yield* ThreadsMirror.readThread({ sql, thread: parsed.thread })
+              const exported = yield* exportThread(parsed.thread)
               const current = yield* store.hostRecord(input.resource)
-              if (thread === undefined) {
+              if (exported === undefined) {
                 return yield* new UnknownResource({
                   resource: input.resource,
                   reason: 'this installation does not store the thread, so it cannot export it',
@@ -1032,10 +1056,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                       })
               const liftUnlessResend = resend ? Effect.void : lift
               const prepared = yield* Effect.gen(function* () {
-                // A page read runs threads' restore of messages moved to a cold segment; the table alone holds only the newest.
-                const kernel = yield* Kernel
-                yield* kernel.invoke(messagesList, { thread: parsed.thread, limit: 1 }).pipe(Effect.mapError(storageFailure))
-                const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
+                const { thread, messages } = exported
                 const revoked = yield* store.revokedFor(input.resource)
                 const carried = yield* ThreadCarry.collect({ thread: parsed.thread, messages })
                 const invocation = yield* CurrentInvocation
@@ -1148,7 +1169,16 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (known !== undefined && known.record.version === record.version && known.record.installation === self.did) return
               // Attachments and settings first: a thread whose rows landed must never reference content that did not.
               yield* ThreadCarry.restore({ thread: signed.bundle.thread.id, attachments: signed.bundle.attachments, settings: signed.bundle.settings })
-              yield* ThreadsMirror.importThread({ sql, thread: signed.bundle.thread, messages: signed.bundle.messages })
+              const document: ThreadExport = {
+                format: threadExportFormat,
+                version: 1,
+                exportedAt: yield* now,
+                thread: signed.bundle.thread,
+                messages: signed.bundle.messages,
+              }
+              yield* Effect.flatMap(Kernel, kernel => kernel.invoke(threadsAdopt, { document })).pipe(
+                Effect.mapError(threadsFailure('adopting the moved thread')),
+              )
               yield* store.saveHostRecord(signed.bundle.host)
               yield* Effect.forEach(signed.bundle.revoked, capabilityId => store.revoke({ resource: record.resource, capabilityId }), {
                 discard: true,

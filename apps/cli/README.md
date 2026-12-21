@@ -24,7 +24,7 @@ Global flags, accepted before or after any command: `--json`, `-q/--quiet`, `--n
 `TERM=dumb`), `--safe` (the recovery boot, below), `--help`, `--version`. `notre --profile <name> <command>` (before the command only, so a command's own
 `--profile` keeps its meaning) runs that one command with a user profile, like `NOTRECODE_PROFILE=<name>`;
 `notre profiles list|show|create|use|diff|export|import|remove` manage them ([config README](../../plugins/config/README.md#named-user-profiles-profiles),
-recorded in [artifacts/profiles-session.txt](artifacts/profiles-session.txt)).
+recorded in [plugins/config/artifacts/profiles-session.txt](../../plugins/config/artifacts/profiles-session.txt)).
 
 **Safe mode.** `notre --safe <command>` (or `NOTRECODE_SAFE=1`) is the recovery boot: no user profile, no project config,
 no plugin files — only the runtime's core built-ins and the command's own compiled capabilities. `--safe` is a global

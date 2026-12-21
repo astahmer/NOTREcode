@@ -44,6 +44,7 @@ describe.concurrent('W1 wiring', () => {
           'branch-map',
           'guards',
           'reviews',
+          'code-viewer',
           'workflows',
           'agent-mail',
           'thread-notify',

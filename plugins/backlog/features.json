@@ -33,8 +33,12 @@
           "file": "apps/web/test/backlog.system.test.ts",
           "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
         },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-01-board.png", "phone": "apps/web/artifacts/backlog-phone-01-board.png" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/backlog-list.txt" }
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-01-board.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-01-board.png"
+        },
+        { "kind": "cli", "recording": "plugins/backlog/artifacts/backlog-list.txt" }
       ]
     },
     {
@@ -84,8 +88,12 @@
           "file": "apps/web/test/backlog.system.test.ts",
           "test": "the Board shows once Settings turns the plugin on, adds an item, moves it with the keyboard, comments, starts an agent that lands in review, and accepts the review when the card moves to done"
         },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-04-confirm.png", "phone": "apps/web/artifacts/backlog-phone-04-confirm.png" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/backlog-move.txt" }
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-04-confirm.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-04-confirm.png"
+        },
+        { "kind": "cli", "recording": "plugins/backlog/artifacts/backlog-move.txt" }
       ]
     },
     {
@@ -162,13 +170,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/backlog-desktop-08-list-by-priority.png",
-          "phone": "apps/web/artifacts/backlog-phone-08-list.png"
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-08-list-by-priority.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-08-list.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/backlog-desktop-07-keyboard-menu.png",
-          "phone": "apps/web/artifacts/backlog-phone-07-picks.png"
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-07-keyboard-menu.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-07-picks.png"
         },
         {
           "kind": "unit",
@@ -177,11 +185,15 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/backlog-open.system.test.ts",
+          "file": "plugins/backlog/test/backlog-open.system.test.ts",
           "test": "a click opens the page over the board, Space peeks over its right, the columns never move, and the boxes are the thread composer"
         },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-11-peek.png", "phone": "apps/web/artifacts/backlog-phone-12-page.png" },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-12-page.png" }
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-11-peek.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-12-page.png"
+        },
+        { "kind": "screenshot", "desktop": "plugins/backlog/artifacts/backlog-desktop-12-page.png" }
       ]
     },
     {
@@ -216,15 +228,15 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/backlog-desktop-10-feed-capture.png",
-          "phone": "apps/web/artifacts/backlog-phone-10-feed-capture.png"
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-10-feed-capture.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-10-feed-capture.png"
         },
         {
           "kind": "unit",
           "file": "plugins/backlog/test/board-ui.effect.test.ts",
           "test": "the feed's composer sends a brain dump on Enter, keeps Shift+Enter for new lines, and a blank dump sends nothing"
         },
-        { "kind": "screenshot", "desktop": "apps/web/artifacts/backlog-desktop-13-feed-composer.png" }
+        { "kind": "screenshot", "desktop": "plugins/backlog/artifacts/backlog-desktop-13-feed-composer.png" }
       ]
     },
     {
@@ -264,8 +276,8 @@
         { "kind": "unit", "file": "plugins/backlog/test/dependencies.test.ts", "test": "the ready panel is a layout contribution" },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/backlog-desktop-06-ready.png",
-          "phone": "apps/web/artifacts/backlog-phone-06-ready.png"
+          "desktop": "plugins/backlog/artifacts/backlog-desktop-06-ready.png",
+          "phone": "plugins/backlog/artifacts/backlog-phone-06-ready.png"
         }
       ]
     },
@@ -293,7 +305,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/backlog-sync.txt"]
+          "recordings": ["plugins/backlog/artifacts/backlog-sync.txt"]
         }
       },
       "operations": ["backlog.sync", "backlog.sources", "backlog.tracker.fetch", "backlog.tracker.push"],
@@ -310,7 +322,7 @@
           "file": "plugins/backlog/test/linear-sync.test.ts",
           "test": "imports team issues with the token resolved server-side, and pushes a done move as the completed state"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/backlog-sync.txt" }
+        { "kind": "cli", "recording": "plugins/backlog/artifacts/backlog-sync.txt" }
       ]
     },
     {

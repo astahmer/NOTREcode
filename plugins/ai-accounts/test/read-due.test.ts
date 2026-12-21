@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Effect } from 'effect'
-import { accountsAdd, accountsDisable, accountsList, accountsObserveRateLimits } from '../src/contracts.ts'
+import { TestClock } from 'effect/testing'
+import { accountsAdd, accountsDisable, accountsList, accountsObserveRateLimits, accountsRefresh, accountsStatus } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
 /**
@@ -32,5 +34,21 @@ describe('accounts.list says when each account is next read', () => {
       yield* kernel.invoke(accountsDisable, { account: 'claude-a' })
       assert.isNull(yield* dueOf)
     }),
+  )
+
+  // Live 2026-12-21: a Copilot profile naming nobody kept its first reading's time, so it stayed due and the status bar
+  // asked `accounts.refresh` every minute.
+  it.effect('a status read that keeps the recorded reading is not due again until the status TTL ends', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+      yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+      yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
+      yield* TestClock.adjust('6 minutes')
+
+      yield* kernel.invoke(accountsRefresh, {})
+      const now = yield* Clock.currentTimeMillis
+      const due = (yield* kernel.invoke(accountsList, {})).find(view => view.account.id === 'copilot-1')?.readDueAt ?? null
+      assert.isAtLeast(due ?? 0, now + 5 * minute, 'the read that just ran counts, whatever reading it kept')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

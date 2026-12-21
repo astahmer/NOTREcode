@@ -1,7 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
-export const humansOnly = 'Runs only when the user asked; agents and automations are refused.'
+const humansOnly = 'Runs only when the user asked; agents and automations are refused.'
 
 /** Where a gated run lands when its agent stops: `off` completes as before; the others hold it in review. */
 export const ReviewMode = Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])
@@ -34,7 +34,7 @@ export const DiffHunk = Schema.Struct({
 })
 export type DiffHunk = typeof DiffHunk.Type
 
-export const FileStatus = Schema.Literals(['added', 'modified', 'deleted', 'renamed'])
+const FileStatus = Schema.Literals(['added', 'modified', 'deleted', 'renamed'])
 
 export const DiffFile = Schema.Struct({
   path: Schema.String,
@@ -67,7 +67,7 @@ export const CommandRun = Schema.Struct({
 })
 export type CommandRun = typeof CommandRun.Type
 
-export const CommentSide = Schema.Literals(['new', 'old'])
+const CommentSide = Schema.Literals(['new', 'old'])
 
 export const ReviewComment = Schema.Struct({
   id: Schema.String,
@@ -84,16 +84,16 @@ export const ReviewComment = Schema.Struct({
 })
 export type ReviewComment = typeof ReviewComment.Type
 
-export const AgentVerdict = Schema.Struct({
+const AgentVerdict = Schema.Struct({
   decision: Schema.Literals(['accept', 'request-changes', 'reject']),
   summary: Schema.String,
   by: Schema.String,
   at: Schema.Number,
 })
-export type AgentVerdict = typeof AgentVerdict.Type
+type AgentVerdict = typeof AgentVerdict.Type
 
 /** One repository's integration inside a multi-repo workspace. */
-export const RepoIntegration = Schema.Struct({
+const RepoIntegration = Schema.Struct({
   name: Schema.String,
   baseAdvanced: Schema.Boolean,
   upToDate: Schema.Boolean,
@@ -171,7 +171,7 @@ export class QuoteNotFound extends Schema.TaggedError<QuoteNotFound>()('QuoteNot
 
 export class ReviewsFailure extends Schema.TaggedError<ReviewsFailure>()('ReviewsFailure', { message: Schema.String, hint: Schema.String }) {}
 
-export const ReviewError = Schema.Union([ReviewNotFound, ReviewClosed, ReviewInvalid, ReviewsFailure])
+const ReviewError = Schema.Union([ReviewNotFound, ReviewClosed, ReviewInvalid, ReviewsFailure])
 const ReviewId = Schema.String.annotate({ description: 'A review id from reviews.list.' })
 
 export const reviewsList = defineOperation({
@@ -260,7 +260,7 @@ export const reviewsComment = defineOperation({
   error: ReviewError,
 })
 
-export const ReviewerComment = Schema.Struct({
+const ReviewerComment = Schema.Struct({
   file: Schema.NonEmptyString,
   line: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   quote: Schema.NonEmptyString.annotate({ description: 'Exact text copied from the file at that line; it is checked against the file.' }),
@@ -373,7 +373,7 @@ export const EnvelopeScope = Schema.Struct({
 })
 export type EnvelopeScope = typeof EnvelopeScope.Type
 
-export const EnvelopeUse = Schema.Struct({ operationId: Schema.String, runId: Schema.String, at: Schema.Number })
+const EnvelopeUse = Schema.Struct({ operationId: Schema.String, runId: Schema.String, at: Schema.Number })
 
 export const Envelope = Schema.Struct({
   id: Schema.String,

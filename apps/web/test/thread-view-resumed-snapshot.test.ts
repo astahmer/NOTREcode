@@ -53,3 +53,15 @@ describe('a resumed watch keeps the page cursor of the rows it adds to', () => {
     assert.strictEqual(jumped.messages[0]?.seq, 331)
   })
 })
+
+describe('a reopened thread keeps the page cursor of the rows it remembered', () => {
+  it('pages on from the oldest remembered row when its newest page lands on them', () => {
+    // Leave t1 for t2, then come back: the panel draws t1's remembered rows (161 to 240) at once, and the new watch's
+    // newest page (163 to 242) lands on them. The 160 messages before 161 are still unread, so the first one, the
+    // person's own ask, must stay reachable by scrolling up (owner 2026-12-21: a 348-message thread showed only agent answers).
+    const away = openThread(opened(), 't2', 'Other', undefined)
+    const back = send(openThread(away, 't1', 'Thread', undefined), snapshot(range(163, 242), 163)).model
+    assert.strictEqual(back.earlier, 161)
+    assert.strictEqual(back.messages[0]?.seq, 161)
+  })
+})

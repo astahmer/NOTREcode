@@ -174,11 +174,11 @@ const threadChanges = Effect.fn('thread changes')(function* (input: {
 })
 
 /**
- * The version of one file's change: its path, status and every hunk line, hashed with its length. A Viewed mark names it,
- * so the next edit of the file (a new fingerprint) reads as not viewed again. A binary file's patch carries no content,
- * so its fingerprint moves only with its status or path.
+ * The hash of one file's hunks: its path, status and every hunk header and line, hashed with its length. A Viewed mark
+ * is keyed by it, so the next change of the file's diff (a new hash) reads as not viewed again. A binary file's patch
+ * carries no content, so its hash moves only with its status or path.
  */
-const fingerprintOf = (file: DiffFile): string => {
+const hunkHashOf = (file: DiffFile): string => {
   const text = [
     file.status,
     file.oldPath ?? '',
@@ -214,5 +214,5 @@ export class RunChanges {
   static readonly thread = threadChanges
   static readonly stats = statsOf
   static readonly render = renderChanges
-  static readonly fingerprint = fingerprintOf
+  static readonly hunkHash = hunkHashOf
 }

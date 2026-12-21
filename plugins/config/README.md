@@ -5,13 +5,13 @@ scopes; where each effective value comes from; what differs from the defaults; v
 shareable export that never carries a secret. The CLI (`notre config …`), the web Settings › General tab, agents and MCP
 call the same `config.*` operations.
 
-![Settings › General on a desktop](../../apps/web/artifacts/config-desktop-01-general.png)
+![Settings › General on a desktop](../../plugins/config/artifacts/config-desktop-01-general.png)
 
-| Phone: Modified filter, a refused value                    | Phone: Settings › Export and import, an import preview      |
-| ---------------------------------------------------------- | ----------------------------------------------------------- |
-| ![](../../apps/web/artifacts/config-phone-02-modified.png) | ![](../../apps/web/artifacts/portable-phone-03-preview.png) |
+| Phone: Modified filter, a refused value                          | Phone: Settings › Export and import, an import preview            |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| ![](../../plugins/config/artifacts/config-phone-02-modified.png) | ![](../../plugins/config/artifacts/portable-phone-03-preview.png) |
 
-Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/artifacts/config-session.txt), and [`apps/cli/artifacts/config-live.txt`](../../apps/cli/artifacts/config-live.txt) (a running `notre serve` applying `notre config set` from another shell, without a restart).
+Recorded CLI sessions: [`plugins/config/artifacts/config-session.txt`](../../plugins/config/artifacts/config-session.txt), and [`plugins/config/artifacts/config-live.txt`](../../plugins/config/artifacts/config-live.txt) (a running `notre serve` applying `notre config set` from another shell, without a restart).
 
 ## Operations
 
@@ -57,7 +57,7 @@ Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/
 
 A profile is one person's shareable set of settings and plugin switches, with a name: start from the minimal
 defaults, switch to `full`, or make your own (`mine`), and let each collaborator on a repository add theirs next to it.
-Recorded session: [`apps/cli/artifacts/profiles-session.txt`](../../apps/cli/artifacts/profiles-session.txt).
+Recorded session: [`plugins/config/artifacts/profiles-session.txt`](../../plugins/config/artifacts/profiles-session.txt).
 
 **Not the runtime's profiles.** `local`, `server` and `worker` (`packages/runtime/src/profiles.ts`, `runtime.info.profile`)
 are deployment profiles: how a process is assembled. User profiles decide what a person turns on. The names stay apart in

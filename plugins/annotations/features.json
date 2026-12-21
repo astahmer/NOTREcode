@@ -25,8 +25,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/04-list-desktop.png",
-          "phone": "apps/web/artifacts/annotations/04-list-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/04-list-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/04-list-phone.png"
         }
       ]
     },
@@ -64,18 +64,18 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
-          "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/05-sent-quote-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/05-sent-quote-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/06-quote-only-draft-desktop.png",
-          "phone": "apps/web/artifacts/annotations/06-quote-only-draft-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/06-quote-only-draft-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/06-quote-only-draft-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/06-quote-only-sent-desktop.png",
-          "phone": "apps/web/artifacts/annotations/06-quote-only-sent-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/06-quote-only-sent-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/06-quote-only-sent-phone.png"
         },
         {
           "kind": "unit",
@@ -83,18 +83,13 @@
           "test": "comments on code lines go out as one message to this thread, another thread or a new one, and the model reads file:line and the code"
         },
         {
-          "kind": "unit",
-          "file": "plugins/tools-core/test/files-panel.effect.test.ts",
-          "test": "comments on a line range, keeps the comments as drafts and sends them together to a thread the person picks"
-        },
-        {
           "kind": "cli",
           "recording": "plugins/annotations/artifacts/code-comments-cli.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r49-comments/code-comments-desktop.png",
-          "phone": "apps/web/artifacts/r49-comments/code-comments-phone.png"
+          "desktop": "plugins/annotations/artifacts/r49-comments/code-comments-desktop.png",
+          "phone": "plugins/annotations/artifacts/r49-comments/code-comments-phone.png"
         }
       ]
     },
@@ -143,20 +138,20 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/03-marked-desktop.png",
-          "phone": "apps/web/artifacts/annotations/03-marked-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/03-marked-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/03-marked-phone.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
-          "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+          "desktop": "plugins/annotations/artifacts/annotations/05-sent-quote-desktop.png",
+          "phone": "plugins/annotations/artifacts/annotations/05-sent-quote-phone.png"
         }
       ]
     },
     {
       "id": "discuss",
       "title": "A commenter sends its line comments to people, never to the agent",
-      "summary": "A caller who may comment but not send to the agent (a commenter) gets canDiscuss from annotations.list, and the Annotations card and the Files panel offer Send to people in Send's place. annotations.discuss turns each draft into a discussion of the comments plugin as the caller: a file line on path:line (the line quoted, Outdated once it changes; a range prefixed with its lines), a passage on its message; a removed line, a passage outside a message or a line the caller cannot read stays a draft. Nothing is posted to the thread's messages, so the agent never reads them. The Review panel draws the open discussions under their lines for everyone who reads the thread, a viewer too.",
+      "summary": "A caller who may comment but not send to the agent (a commenter) gets canDiscuss from annotations.list, and the Annotations card and the Files panel offer Send to people in Send's place. annotations.discuss turns each draft into a discussion of the comments plugin as the caller: a file line on path:line (the line quoted, Outdated once it changes; a range prefixed with its lines), a passage on its message; a removed line, a passage outside a message or a line the caller cannot read stays a draft. Nothing is posted to the thread's messages, so the agent never reads them. The Review panel draws the open discussions under each file’s code, their lines marked, for everyone who reads the thread, a viewer too.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["annotations.discuss", "annotations.list"],
       "settings": [],
@@ -189,7 +184,7 @@
         {
           "kind": "scene",
           "file": "plugins/reviews/test/review-panel.effect.test.ts",
-          "test": "a discussion on a line reads under it with its author, Outdated once the line changed; one off the change under its file"
+          "test": "a discussion reads under its file with its author and line, Outdated once the line changed, its line marked"
         },
         {
           "kind": "system",

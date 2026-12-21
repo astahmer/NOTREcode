@@ -1,6 +1,7 @@
 import { buttonKit } from './button-classes.kit.ts'
 import { cardTabsKit } from './card-tabs.kit.ts'
 import { checkboxKit } from './checkbox.kit.ts'
+import { codeViewKit } from './code-view.kit.ts'
 import { choiceMarkKit } from './choice-mark.kit.ts'
 import { columnHandleKit } from './column-handle.kit.ts'
 import { comboFieldKit } from './combo-field.kit.ts'
@@ -37,6 +38,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   switchKit,
   cardTabsKit,
   checkboxKit,
+  codeViewKit,
   choiceMarkKit,
   tabStripKit,
   segmentedKit,

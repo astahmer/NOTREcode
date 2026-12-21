@@ -32,5 +32,10 @@ export const LeftoversSettings = Schema.Struct({
     description:
       'With autoReap on, remove a scratch home or an artifact once its thread was archived or purged this many days ago. A pinned or held artifact, and anything of an open thread, stays. Default 7.',
   }),
+  /** How many branches a remote the ledger names may hold before Leftovers warns. Default 50. */
+  branchBudget: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
+    description:
+      'How many branches a remote may hold before Leftovers warns, counted from what this machine last fetched for each remote a recorded branch lives on. Default 50.',
+  }),
 })
 export type LeftoversSettings = typeof LeftoversSettings.Type
