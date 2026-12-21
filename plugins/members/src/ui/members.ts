@@ -373,8 +373,8 @@ export class SaveRole extends Command.Service<SaveRole>()('members-island/SaveRo
 }
 
 /**
- * `orgs.roles.remove`: the Delete button is the confirmation, offered only while no member holds the role; one given it
- * meanwhile makes the server refuse, and that refusal is shown as it came.
+ * `orgs.roles.remove`: the Delete button is the confirmation, offered only while no member holds the role and no open
+ * invitation grants it; one given or invited meanwhile makes the server refuse, and that refusal is shown as it came.
  */
 export class RemoveRole extends Command.Service<RemoveRole>()('members-island/RemoveRole', {
   args: { org: Schema.String, name: Schema.String },
@@ -612,10 +612,29 @@ const managesRoles = (model: MembersModel) => model.invitations !== undefined &&
 /** How many members hold a role: a held role cannot be deleted, and the Delete button says who must change first. */
 const holders = (model: MembersModel, role: string) => model.members.filter(member => member.role === role).length
 
-/** Edit and Delete for a custom role, for an owner or admin; Delete waits until nobody holds it. */
+/**
+ * Why Delete is off for a custom role, or `undefined` while it may go: a member holds it, or an open invitation promises
+ * it (`orgs.roles.remove` refuses both, M52 review). The open invitations are the ones the list below draws, so the tip
+ * points at a row the reader can revoke.
+ */
+const keepsRole = (model: MembersModel, role: string): string | undefined => {
+  const held = holders(model, role)
+  if (held > 0) return `${held} ${held === 1 ? 'member holds' : 'members hold'} ${role}: give them another role first.`
+  const promised = (model.invitations ?? []).filter(invitation => invitation.role === role && isOpen(invitation))
+  const [first] = promised
+  if (first === undefined) return undefined
+  return promised.length === 1
+    ? `An open invitation made by ${first.createdBy} grants ${role}: revoke it under Open invitations first.`
+    : `${promised.length} open invitations grant ${role}: revoke them under Open invitations first.`
+}
+
+/** Edit and Delete for a custom role, for an owner or admin; Delete waits until nobody holds it and no invitation promises it. */
 const roleActions = MembersDef.fragment((h, model: MembersModel, role: Role) => {
-  const held = holders(model, role.name)
-  const remove = Button(h, { props: { type: 'button', disabled: model.busy || held > 0 }, onPress: MembersMessage.ClickedRemoveRole({ name: role.name }) })
+  const kept = keepsRole(model, role.name)
+  const remove = Button(h, {
+    props: { type: 'button', disabled: model.busy || kept !== undefined },
+    onPress: MembersMessage.ClickedRemoveRole({ name: role.name }),
+  })
     .attr('data-members-action', 'remove-role')
     .attr('aria-label', `Delete role ${role.name}`)
     .class(buttonClasses.dangerGhost)
@@ -626,7 +645,7 @@ const roleActions = MembersDef.fragment((h, model: MembersModel, role: Role) => 
       .attr('aria-label', `Edit role ${role.name}`)
       .class(buttonClasses.secondarySm)
       .children('Edit'),
-    held === 0 ? remove : remove.attr('data-tip', `${held} ${held === 1 ? 'member holds' : 'members hold'} ${role.name}: give them another role first.`),
+    kept === undefined ? remove : remove.attr('data-tip', kept),
   )
 })
 

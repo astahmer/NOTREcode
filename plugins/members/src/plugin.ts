@@ -798,6 +798,21 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${holders.length} member(s) of ${org.id} hold role ${input.name}`,
                     `Give them another role first (notre members update ${org.id} <participant> --role member).`,
                   )
+                // An open invitation is a promise of the role: accepted after the role went, it would make a member whose
+                // role no longer exists (M52 review). Naming the invitation tells the admin which one to revoke.
+                const at = yield* now
+                const promised = (yield* store.invitations(org.id)).filter(
+                  invitation => invitation.role === input.name && Policy.openInvitation(invitation, at),
+                )
+                const [first] = promised
+                if (first !== undefined)
+                  return yield* failure(
+                    'conflict',
+                    promised.length === 1
+                      ? `open invitation ${first.id} to ${org.id} grants role ${input.name}`
+                      : `${promised.length} open invitations to ${org.id} grant role ${input.name}, the first ${first.id}`,
+                    `Revoke it first (notre members uninvite ${first.id}), or wait until it expires.`,
+                  )
 
                 return { org: org.id, name: input.name, removed: yield* store.removeRole({ org: org.id, name: input.name }) }
               }),

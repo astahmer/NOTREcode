@@ -353,8 +353,20 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
     addedBy: 'root',
     addedAt: 1,
   })
+  const invitation = (id: string, extra: Partial<{ createdBy: string; revokedAt: number }> = {}) => ({
+    id,
+    org: 'acme',
+    role: 'reviewer',
+    project: null,
+    createdBy: extra.createdBy ?? 'root',
+    createdAt: 10,
+    expiresAt: 4_000_000_000_000,
+    acceptedBy: null,
+    acceptedAt: null,
+    revokedAt: extra.revokedAt ?? null,
+  })
   /** `invitations` present: the caller read them, which only an owner or admin may. */
-  const loadedAs = (input: { admin: boolean; roles?: typeof roles; holds?: string }) =>
+  const loadedAs = (input: { admin: boolean; roles?: typeof roles; holds?: string; invitations?: ReadonlyArray<ReturnType<typeof invitation>> }) =>
     MembersMessage.Loaded({
       enforced: true,
       orgs: [acme],
@@ -362,7 +374,7 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       members: input.holds === undefined ? [] : [holder(input.holds)],
       roles: [...(input.roles ?? roles)],
       projects: [],
-      ...(input.admin ? { invitations: [] } : {}),
+      ...(input.admin ? { invitations: [...(input.invitations ?? [])] } : {}),
     })
   const roleName = Locator.attr('aria-label', 'Role name')
   const roleOperations = Locator.attr('aria-label', 'Allowed operations')
@@ -487,6 +499,36 @@ describe('Settings › Members creates, edits and deletes custom roles (M52)', (
       s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
       s.expect(Locator.attr('data-members-role', 'reviewer')).toBeAbsent()
       s.expect(HtmlLocator.role('status')).toHaveText('Role reviewer deleted.')
+    }),
+  )
+
+  // M52 review: an open invitation promises its role, and the server now refuses to delete a role one grants. The button
+  // says so first, naming who made the invitation, instead of offering a Delete the server would refuse.
+  it.effect('scene: a role an open invitation grants keeps Delete off, and the tip says which invitation to revoke', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(
+        LoadMembers,
+        loadedAs({ admin: true, invitations: [invitation('inv_open', { createdBy: 'josselin' }), invitation('inv_gone', { revokedAt: 12 })] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      const remove = Locator.attr('aria-label', 'Delete role reviewer')
+      s.expect(remove).toBeDisabled()
+      s.expect(remove).toHaveAttribute('data-tip', 'An open invitation made by josselin grants reviewer: revoke it under Open invitations first.')
+
+      const two = yield* HtmlScene.make(MembersNoDeps, {})
+      two.resolve(LoadMembers, loadedAs({ admin: true, invitations: [invitation('inv_a'), invitation('inv_b')] }))
+      two.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      two.expect(remove).toHaveAttribute('data-tip', '2 open invitations grant reviewer: revoke them under Open invitations first.')
+
+      // Revoked, it holds the role no longer: Delete is back.
+      s.click(Locator.attr('data-members-action', 'revoke-invitation'))
+      s.expectExact(RevokeInvitation.make({ id: 'inv_open' }))
+      s.resolve(RevokeInvitation, MembersMessage.Changed())
+      s.resolve(LoadMembers, loadedAs({ admin: true, invitations: [invitation('inv_open', { revokedAt: 13 })] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(remove).toBeDisabled(false)
+      s.expect(remove).toHaveAttribute('data-tip', false)
     }),
   )
 

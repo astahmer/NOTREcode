@@ -86,6 +86,11 @@
         {
           "kind": "scene",
           "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: a role an open invitation grants keeps Delete off, and the tip says which invitation to revoke"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
           "test": "scene: someone who is not an owner or admin, or a team, gets the table without the editor"
         },
         {

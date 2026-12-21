@@ -11,6 +11,7 @@ import {
   membersInvite,
   membersMe,
   membersRemove,
+  membersUninvite,
   membersUpdate,
   orgsCreate,
   orgsList,
@@ -232,6 +233,23 @@ describe('members', () => {
       assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'unused' }).pipe(withInvocation(root))).removed)
       const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'everything' }).pipe(withInvocation(root)))
       assert.strictEqual(why(held), 'conflict')
+    }).pipe(Effect.provide(database)),
+  )
+
+  // M52 review: an open invitation for a custom role is a promise of that role. Removing the role under it left a code
+  // that, once accepted, made a member whose role no longer existed. The server refuses and names the invitation, so the
+  // admin knows which one to revoke; a revoked (or accepted, or expired) invitation holds the role no longer.
+  it.effect('a custom role an open invitation grants is not removed, and the refusal names the invitation', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      yield* kernel.invoke(orgsRolesSet, { org: 'acme', name: 'triager', operations: ['messages.list'] }).pipe(withInvocation(root))
+      const invited = yield* kernel.invoke(membersInvite, { org: 'acme', role: 'triager' }).pipe(withInvocation(root))
+      const held = yield* Effect.flip(kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager' }).pipe(withInvocation(root)))
+      assert.strictEqual(why(held), 'conflict')
+      assert.include(held.message, invited.invitation.id, 'the refusal names the invitation that holds the role')
+      assert.include(held._tag === 'MembersFailure' ? held.hint : '', `notre members uninvite ${invited.invitation.id}`)
+      yield* kernel.invoke(membersUninvite, { id: invited.invitation.id }).pipe(withInvocation(root))
+      assert.isTrue((yield* kernel.invoke(orgsRolesRemove, { org: 'acme', name: 'triager' }).pipe(withInvocation(root))).removed)
     }).pipe(Effect.provide(database)),
   )
 
