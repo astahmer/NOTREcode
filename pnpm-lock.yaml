@@ -389,6 +389,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../../plugins/chat-discord
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.7
