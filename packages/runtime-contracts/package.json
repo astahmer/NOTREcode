@@ -47,6 +47,7 @@
     "./plugin-tag": "./src/plugin-tag.ts",
     "./build-stamp": "./src/build-stamp.ts",
     "./shared-server": "./src/shared-server.ts",
+    "./team-join": "./src/team-join.ts",
     "./tokens": "./src/tokens.ts",
     "./slot-when": "./src/slot-when.ts",
     "./context-cards": "./src/context-cards.ts",

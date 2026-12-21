@@ -26,7 +26,6 @@
     "./ui/plugin": "./src/ui/plugin.ts",
     "./ui/update": "./src/ui/update.ts",
     "./ui/update-chip": "./src/ui/update-chip.ts",
-    "./join-flow": "./src/join-flow.ts",
     "./ui/join-team": "./src/ui/join-team.ts",
     "./ui/share-entry": "./src/ui/share-entry.ts",
     "./ui/sharing-settings": "./src/ui/sharing-settings.ts",
@@ -61,9 +60,6 @@
   },
   "notrecode": {
     "id": "plugin-manager",
-    "extends": [
-      "./join-flow"
-    ],
     "cli": [
       {
         "path": [

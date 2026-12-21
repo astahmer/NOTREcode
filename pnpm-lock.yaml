@@ -7019,16 +7019,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/plugin-manager':
-        specifier: workspace:*
-        version: link:../plugin-manager
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-    devDependencies:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
 
   plugins/pairing/test:
     devDependencies:

@@ -7,7 +7,8 @@ import { InvalidInput } from '@notrecode/kernel/errors'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { joinTeamCommand, joinTeamPanel } from '../src/ui-metadata.ts'
-import { JoinTeam, JoinTeamMessage, joinTeamComponent, joinTargetOf, joinTeam } from '../src/ui/join-team.ts'
+import { TeamJoin } from '@notrecode/runtime-contracts/team-join'
+import { JoinTeam, JoinTeamMessage, joinTeamComponent, joinTeam } from '../src/ui/join-team.ts'
 
 /**
  * "Join with a code" from the palette (multiplayer M39, D105): one form joins a team from any page. On a solo home it
@@ -21,7 +22,7 @@ const invite = `notre://${owner}/team/t1?at=https://owner.example:7777#code=mt_a
 /** A kernel that answers by operation id and keeps the order it was called in. */
 const recording = (answers: Record<string, Schema.Json | string>) => {
   const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-  const reply = (operation: string, input: unknown) =>
+  const reply = <I>(operation: string, input: I) =>
     Effect.suspend(() => {
       calls.push({ operation, input })
       const answer = answers[operation]
@@ -45,16 +46,18 @@ const joined = { roster: { team: 'notre://did:key:z6MkOwner/team/t1', name: 'Alp
 
 describe('the invite link a teammate sends', () => {
   it('reads a code into the address and the code, a bare link into the link, and anything else into a hint', () => {
-    assert.deepStrictEqual(joinTargetOf(`  ${invite} `), { url: 'https://owner.example:7777', code: 'mt_abc123' })
-    assert.deepStrictEqual(joinTargetOf(`notre://${owner}/team/t1?at=https://owner.example:7777`), {
+    assert.deepStrictEqual(TeamJoin.targetOf(`  ${invite} `), { url: 'https://owner.example:7777', code: 'mt_abc123' })
+    assert.deepStrictEqual(TeamJoin.targetOf(`notre://${owner}/team/t1?at=https://owner.example:7777`), {
       link: `notre://${owner}/team/t1?at=https://owner.example:7777`,
     })
-    assert.include(joinTargetOf('https://example.com'), { hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.' })
+    assert.include(TeamJoin.targetOf('https://example.com'), {
+      hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.',
+    })
     // A bare code names its team only on the owner's installation, and nothing in it says where that is (M55 review).
-    assert.include(joinTargetOf(' mt_abc123 '), {
+    assert.include(TeamJoin.targetOf(' mt_abc123 '), {
       hint: 'That is the invite code alone, and it does not say where the team’s owner answers: paste the whole invite link your teammate sent, from `notre://` to `#code=…`.',
     })
-    assert.property(joinTargetOf(`notre://${owner}/team/t1#code=mt_abc123`), 'hint')
+    assert.property(TeamJoin.targetOf(`notre://${owner}/team/t1#code=mt_abc123`), 'hint')
   })
 })
 

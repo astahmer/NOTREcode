@@ -10,7 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
-import { type JoinTarget, joinTargetOf, joinTeamBy } from '../join-flow.ts'
+import { type JoinTarget, TeamJoin } from '@notrecode/runtime-contracts/team-join'
 
 /**
  * "Join with a code" from the command palette (multiplayer M39, D105): the one form that joins a team from any page, on
@@ -19,19 +19,17 @@ import { type JoinTarget, joinTargetOf, joinTeamBy } from '../join-flow.ts'
  * runs `team.join` with what the teammate's link carries. Nothing is written before Join is pressed.
  *
  * It lives in the plugin manager, which is always loaded and owns the two switches it may need; the team plugin's own
- * operations are called by id, since this plugin does not depend on it. The steps are `../join-flow.ts`'s, which
+ * operations are called by id, since this plugin does not depend on it. The steps are `@notrecode/runtime-contracts/team-join`'s, which
  * `notre join <link>` runs too (M55).
  */
 
-export { type JoinTarget, joinTargetOf } from '../join-flow.ts'
-
 /**
- * The whole join (`joinTeamBy`) over the page's client: sharing, then federation and the team plugin, then the join and
+ * The whole join (`TeamJoin.joinBy`) over the page's client: sharing, then federation and the team plugin, then the join and
  * the pick, so the Team panel opens on the team just joined (D105). `served` is whether the page already serves
  * `team.join`.
  */
 export const joinTeam = (client: Pick<KernelClient['Service'], 'invokeById'>, target: JoinTarget, served: boolean) =>
-  joinTeamBy(client.invokeById, target, served)
+  TeamJoin.joinBy(client.invokeById, target, served)
 
 export const JoinTeamMessage = UiSchema.TaggedEnum({
   Typed: { text: Schema.String },
@@ -97,7 +95,7 @@ export const joinTeamComponent = Html.component({ name: 'JoinTeam', model: Model
     Typed: ($, { text }) => $.evolve({ link: text, error: '' }),
     ClickedJoin: $ => {
       if ($.model.busy) return $
-      const target = joinTargetOf($.model.link)
+      const target = TeamJoin.targetOf($.model.link)
       if ('hint' in target) return $.evolve({ error: target.hint })
       return $.evolve({ busy: true, error: '' }).run(
         JoinTeam.make('link' in target ? { url: '', code: '', link: target.link } : { url: target.url, code: target.code, link: '' }),

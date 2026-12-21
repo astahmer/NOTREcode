@@ -20,7 +20,7 @@ const joined = { roster: { team: `notre://${owner}/team/t1`, name: 'Alpha', vers
 const recording = (answers: Record<string, Schema.Json>) => {
   const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
   const unknown = (operation: string) => failure(`unknown operation ${operation}`, 'Enable the plugin that serves it.', 'not_found')
-  const reply = (operation: string, input: unknown) =>
+  const reply = <I>(operation: string, input: I) =>
     Effect.suspend(() => {
       calls.push({ operation, input })
       const answer = answers[operation]

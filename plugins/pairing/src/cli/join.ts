@@ -1,5 +1,5 @@
 import { Caller, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
-import { bareCodeHint, isTeamCode, isTeamLink, joinTargetOf, joinTeamBy } from '@notrecode/plugin-manager/join-flow'
+import { TeamJoin } from '@notrecode/runtime-contracts/team-join'
 import { Effect, Ref, Schema } from 'effect'
 import { PairingCodes, pairingAccept, pairingMethods } from '../contracts.ts'
 
@@ -11,7 +11,7 @@ const Running = Schema.Struct({ plugins: Schema.Struct({ builtin: Schema.Array(S
 
 /**
  * `notre join <invite link>` (multiplayer M55): a teammate's `notre://…/team/…` link joins their team, the same steps
- * the palette's "Join with a code" takes (`@notrecode/plugin-manager/join-flow`). The team plugin need not be on: like
+ * the palette's "Join with a code" takes (`@notrecode/runtime-contracts/team-join`). The team plugin need not be on: like
  * Share, the join turns on sharing, federation and the team plugin first, and an installation that already runs the team
  * plugin writes nothing. Every call goes by id, since this plugin imports neither the team plugin nor the manager's
  * contracts; `runtime.info` says whether the team plugin already runs. Asking it also keeps the command's boot whole (a
@@ -21,10 +21,10 @@ const Running = Schema.Struct({ plugins: Schema.Struct({ builtin: Schema.Array(S
 const joinTeamLink = Effect.fn('pairing join team')(function* (value: string) {
   const caller = yield* Caller
   const out = yield* Output
-  const target = joinTargetOf(value)
+  const target = TeamJoin.targetOf(value)
   if ('hint' in target) return yield* failure('that invite link cannot be joined', target.hint, 'invalid_value')
   const running = yield* Effect.flatMap(caller.invokeEncoded('runtime.info', {}), Schema.decodeUnknownEffect(Running))
-  const joined = yield* joinTeamBy(caller.invokeEncoded, target, running.plugins.builtin.includes('team'))
+  const joined = yield* TeamJoin.joinBy(caller.invokeEncoded, target, running.plugins.builtin.includes('team'))
   yield* render(
     joined,
     Effect.gen(function* () {
@@ -55,10 +55,11 @@ const joinTeamLink = Effect.fn('pairing join team')(function* (value: string) {
  * is that both people read the same code, so showing it after the answer would compare nothing.
  */
 const join = Effect.fn('pairing join')(function* (options: { readonly value: string; readonly name: string; readonly method?: 'link' | 'code' | undefined }) {
-  if (options.method === undefined && isTeamLink(options.value)) return yield* joinTeamLink(options.value)
+  if (options.method === undefined && TeamJoin.isLink(options.value)) return yield* joinTeamLink(options.value)
   // A team invite code copied without its link (`mt_…`) is neither a pairing value nor joinable alone: say what to paste
   // before the relay answers that it is not a pairing link.
-  if (options.method === undefined && isTeamCode(options.value)) return yield* failure('an invite code alone cannot be joined', bareCodeHint, 'invalid_value')
+  if (options.method === undefined && TeamJoin.isCode(options.value))
+    return yield* failure('an invite code alone cannot be joined', TeamJoin.bareCodeHint, 'invalid_value')
   const caller = yield* Caller
   const out = yield* Output
   // Joining runs the pairing methods the relay plugin contributes: an installation with the relay off says so instead
