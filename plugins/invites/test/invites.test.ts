@@ -8,7 +8,7 @@ import { messagesList, threadsCreate, threadsGet, threadsList } from '@notrecode
 import { webPublicOrigin } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { invitesAudit, invitesCreate, invitesLink, invitesList, invitesReset } from '../src/index.ts'
+import { invitesApprove, invitesAudit, invitesCode, invitesCreate, invitesDeny, invitesLink, invitesList, invitesPending, invitesReset } from '../src/index.ts'
 import {
   alice,
   as,
@@ -24,6 +24,7 @@ import {
   invitesKernelWithoutWebApp,
   listInvites,
   mac,
+  open,
   openFrom,
   origin,
   reasonOf,
@@ -237,6 +238,78 @@ describe('invites: who may', () => {
       }
       const guest = as(`guest:${created.invite.id}:1`)
       assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an org member who manages a thread only to rename or archive it touches none of its invitations; an admin does (PR #82 review)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      yield* shareWithOrg(kernel)
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'mac', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'ada', role: 'admin' }).pipe(withInvocation(root))
+      const ada = as('ada')
+      const thread = yield* createThread(kernel, root, 'Root shares')
+      const named = yield* createInvite(kernel, root, { thread: thread.id, name: 'Bea' })
+      const waiting = yield* Effect.flip(open(kernel, named.link))
+      if (waiting._tag !== 'GuestWaiting') throw new Error(`expected GuestWaiting, got ${waiting._tag}`)
+      const anyone = yield* createInvite(kernel, root, { thread: thread.id, target: 'anyone', maxUses: 3 })
+      const guest = yield* openFrom(kernel, anyone.link, 'web-aaaaaaaaaaaaaaaaaaaaaaaa')
+      // One nobody opened yet, so an in-person code may be minted for it.
+      const unopened = yield* createInvite(kernel, root, { thread: thread.id, name: 'Cy' })
+
+      // The precondition the review names: the member role grants `manage` here (rename, archive), never sharing.
+      const macAccess = yield* kernel.invokeEncoded('threads.access', { thread: thread.id }).pipe(
+        withInvocation(mac),
+        Effect.map(answer => answer as { readonly rights: ReadonlyArray<string>; readonly mayShare?: boolean }),
+      )
+      assert.include(macAccess.rights, 'manage')
+      assert.isFalse(macAccess.mayShare ?? false)
+
+      const forbidden: ReadonlyArray<readonly [string, Exit.Exit<unknown, unknown>]> = [
+        ['create', yield* Effect.exit(createInvite(kernel, mac, { thread: thread.id, name: 'Kim' }))],
+        ['list', yield* Effect.exit(listInvites(kernel, mac, thread.id))],
+        ['pending', yield* Effect.exit(kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(mac)))],
+        ['code', yield* Effect.exit(kernel.invoke(invitesCode, { id: unopened.invite.id }).pipe(withInvocation(mac)))],
+        ['link', yield* Effect.exit(kernel.invoke(invitesLink, { id: anyone.invite.id }).pipe(withInvocation(mac)))],
+        ['remove', yield* Effect.exit(removeGuest(kernel, mac, anyone.invite.id, guest.participant.id))],
+        ['reset', yield* Effect.exit(kernel.invoke(invitesReset, { id: anyone.invite.id, confirm: true }).pipe(withInvocation(mac)))],
+        ['revoke', yield* Effect.exit(revokeInvite(kernel, mac, named.invite.id))],
+        ['audit', yield* Effect.exit(audit(kernel, mac, thread.id))],
+      ]
+      for (const [what, refused] of forbidden) {
+        const text = failureText(refused)
+        assert.strictEqual(reasonOf(text), 'forbidden', `${what}: ${text}`)
+        assert.include(text, 'may not share', `${what}: the refusal says sharing is what is missing`)
+      }
+      // A waiting browser's two words are not theirs to answer: the same not-found an unknown code gets.
+      for (const decide of [invitesApprove, invitesDeny]) {
+        const refused = yield* Effect.exit(kernel.invoke(decide, { code: waiting.matchCode }).pipe(withInvocation(mac)))
+        assert.strictEqual(reasonOf(failureText(refused)), 'not-found')
+      }
+      const own = yield* kernel.invoke(invitesList, {}).pipe(withInvocation(mac))
+      assert.lengthOf(own.invites, 0, 'without a thread a member lists only what they created')
+      const { managers } = yield* kernel.invokeEncoded('threads.managers', { thread: thread.id }).pipe(
+        withInvocation(root),
+        Effect.map(answer => answer as { readonly managers: ReadonlyArray<string> }),
+      )
+      assert.notInclude(managers, 'mac', 'a phone asking to join is never announced to someone who may not let it in')
+      assert.include(managers, 'ada')
+
+      // Nothing the refusals touched changed: the browser still waits, the guest still reads.
+      assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(root))).pending, 1)
+      assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(as(guest.participant.id)))).id, thread.id)
+
+      // An org admin may share, so every one of those calls is theirs.
+      assert.sameMembers(
+        (yield* listInvites(kernel, ada, thread.id)).invites.map(row => row.id),
+        [named.invite.id, anyone.invite.id, unopened.invite.id],
+      )
+      assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: thread.id }).pipe(withInvocation(ada))).pending, 1)
+      yield* kernel.invoke(invitesCode, { id: unopened.invite.id }).pipe(withInvocation(ada))
+      yield* removeGuest(kernel, ada, anyone.invite.id, guest.participant.id)
+      const approved = yield* kernel.invoke(invitesApprove, { code: waiting.matchCode }).pipe(withInvocation(ada))
+      assert.strictEqual(approved.decision, 'approve')
+      yield* audit(kernel, ada, thread.id)
     }).pipe(Effect.provide(database)),
   )
 

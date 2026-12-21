@@ -58,6 +58,8 @@ const access = (rights: ReadonlyArray<'read' | 'comment' | 'queue' | 'steer' | '
   approvals: 'everyone' as const,
   createdBy: 'local',
   rights: [...rights],
+  /** Whether `threads.share` would let this reader share (members' `mayShare`): a manager may, unless a test says not. */
+  mayShare: rights.includes('manage'),
   enforced: true,
   grants: [
     { participant: 'bea', rights: ['read' as const, 'queue' as const, 'steer' as const], grantedBy: 'local', at: 1 },
@@ -117,6 +119,18 @@ describe('Share', () => {
       const s = yield* HtmlScene.make(shareComponent, {})
       s.expectHas(LoadShare.make())
       s.resolve(LoadShare, ShareMessage.Loaded({ threadId: 't1', access: access(['read', 'comment']), invites: [], names: {}, links: {}, now, reach: offline }))
+      s.expect(open).toBeAbsent()
+    }),
+  )
+
+  it.effect('draws nothing for an org member who manages the thread only to rename or archive it (PR #82 review)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(shareComponent, {})
+      s.expectHas(LoadShare.make())
+      s.resolve(
+        LoadShare,
+        ShareMessage.Loaded({ threadId: 't1', access: { ...manager, mayShare: false }, invites: [], names: {}, links: {}, now, reach: offline }),
+      )
       s.expect(open).toBeAbsent()
     }),
   )

@@ -132,9 +132,11 @@ export class MembershipAudience {
   }
 
   /**
-   * Who may manage one thread now (M63, D152): the readers {@link MembershipAudience.thread} names, kept only while the
-   * guard gives them `manage` there. A phone's request to join a thread is theirs to answer, not only the opener's, so
-   * a sharer who stops managing it stops hearing of the next one.
+   * Who may manage one thread's guests now (M63, D152): the readers {@link MembershipAudience.thread} names, kept only
+   * while they may share it, decided as `threads.share` is (`threads.access`'s `mayShare`). A phone's request to join a
+   * thread is theirs to answer, not only the opener's, so a sharer who stops managing it stops hearing of the next one.
+   * Not the `manage` right alone: an org member holds it through renaming and archiving, and the request carries the
+   * phone's two words, which only someone who may let it in should read (PR #82 review).
    */
   static readonly managers = (options: {
     readonly snapshot: Snapshot
@@ -142,14 +144,18 @@ export class MembershipAudience {
     readonly defaultVisibility: Visibility
     readonly thread: ThreadFacts
   }): ReadonlyArray<string> =>
-    MembershipAudience.thread({ ...options, except: undefined }).filter(subject =>
-      Policy.threadRights({
-        snapshot: options.snapshot,
-        subject,
-        installationOwners: options.installationOwners,
-        thread: options.thread,
-        defaultVisibility: options.defaultVisibility,
-      }).includes('manage'),
+    MembershipAudience.thread({ ...options, except: undefined }).filter(
+      subject =>
+        Policy.decide({
+          snapshot: options.snapshot,
+          subject,
+          installationOwners: options.installationOwners,
+          operation: 'threads.share',
+          right: 'manage',
+          thread: options.thread,
+          project: options.thread.project,
+          defaultVisibility: options.defaultVisibility,
+        }).allowed,
     )
 
   /** The recipients of one audience, once its ids are known: people of this installation, never truncated. */

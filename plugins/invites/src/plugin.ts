@@ -80,7 +80,7 @@ const forbiddenGuest = () =>
 const forbiddenManage = (thread: string) =>
   failure(
     'forbidden',
-    `you have no manage right on thread ${thread}, so you cannot invite people to it`,
+    `you may not share thread ${thread}, so you cannot invite people to it or manage its invitations (renaming or archiving it is not enough)`,
     'Ask its creator, an owner or an admin to invite them, or to share it with you with the manage right.',
   )
 
@@ -125,7 +125,11 @@ const noCode = (id: string) =>
   )
 
 // Wire shapes: the internal operations this plugin calls, decoded once.
-const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String) })
+/**
+ * `mayShare` is members' own answer to "may this caller share the thread" (`threads.share`'s decision, creator rule
+ * included). Optional on the wire: a members plugin too old to say reads as no, so invitations fail closed.
+ */
+const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String), mayShare: Schema.optionalKey(Schema.Boolean) })
 const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
 const MembersMe = Schema.Struct({ installationOwner: Schema.Boolean })
 const decodeMe = Schema.decodeUnknownOption(MembersMe)
@@ -572,9 +576,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       /**
-       * Who may invite: a holder of the thread's `manage` right, or the installation owner while no organization exists
-       * (membership off means the manage right would allow everyone, so the owner is the fail-closed answer). A guest is
-       * always refused, whatever grant it holds.
+       * Who may invite, and read or decide a thread's invitations: whoever may share the thread (`mayShare`, decided as
+       * `threads.share` is: its creator, an org owner or admin, an explicit `manage` share, the installation owner), or
+       * the installation owner while no organization exists (membership off means everyone may share, so the owner is the
+       * fail-closed answer). Not the `manage` right alone: an org member holds it on every shared thread through renaming
+       * and archiving, and must not read other people's match codes, let guests in or turn them away (PR #82 review).
+       * A guest is always refused, whatever grant it holds.
        */
       const requireManage = (thread: string) =>
         Effect.gen(function* () {
@@ -582,7 +589,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           if (isGuestSubject(invocation.participant.id)) return yield* forbiddenGuest()
           const access = yield* readAccess(thread)
           if (access.enforced) {
-            if (access.rights.includes('manage')) return
+            if (access.mayShare === true) return
             return yield* forbiddenManage(thread)
           }
           const kernel = yield* Kernel

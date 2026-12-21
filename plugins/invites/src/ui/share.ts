@@ -360,6 +360,14 @@ export class SetReach extends Command.Service<SetReach>()('invites/SetReach', {
 /** Tailscale's one-click page that allows Funnel, when the tailnet has not yet. */
 const FunnelLink = Schema.Struct({ _tag: Schema.Literal('TunnelFailed'), link: Schema.String })
 
+/**
+ * Whether the person reading the sheet may share its thread (`threads.access`'s `mayShare`, decided as `threads.share`
+ * is), the one gate for Share and its invitations. Not the `manage` right: an org member holds it through renaming and
+ * archiving, and every invitation call refuses them (PR #82 review), so the sheet would only fail. A server older than
+ * the field leaves it absent, which hides Share rather than drawing buttons that fail.
+ */
+const mayShare = (access: ThreadAccess | null | undefined) => access?.mayShare === true
+
 /** Who has access to the panel's thread, and its invitations; a refused read (no members, a guest's page) hides Share. */
 export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare', { args: {}, success: ShareMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -374,8 +382,7 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
           : Effect.gen(function* () {
               const access = yield* client.invoke(threadsAccess, { thread })
               const now = yield* Clock.currentTimeMillis
-              if (!access.rights.includes('manage'))
-                return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, links: {}, now, reach: unreachable })
+              if (!mayShare(access)) return ShareMessage.Loaded({ threadId: thread, access, invites: [], names: {}, links: {}, now, reach: unreachable })
               const ids = [
                 ...(access.createdBy === null ? [] : [access.createdBy]),
                 ...access.grants.map(grant => grant.participant).filter(id => !isGuestPattern(id)),
@@ -1960,7 +1967,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
   subscriptions: ({ model }) => [
     publishAsked(model.threadId),
     shareAsked(model.threadId),
-    model.open && model.threadId !== '' && model.access?.rights.includes('manage') === true
+    model.open && model.threadId !== '' && mayShare(model.access)
       ? Subscription.make('share-waiting', model.threadId, thread =>
           Stream.tick('3 seconds').pipe(
             Stream.mapEffect(() =>
@@ -1977,7 +1984,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
   ],
   view: (h, model) => {
     const access = model.access
-    if (access === null || !access.rights.includes('manage')) return h.span.attr('data-share', 'none').attr('hidden', '')
+    if (access === null || !mayShare(access)) return h.span.attr('data-share', 'none').attr('hidden', '')
     // Figma's and Linear's Share: a panel hanging from its button, nothing dimmed behind it on a desktop, a bottom sheet
     // on a phone (the anchored panel the MCP servers and Add a machine popovers use).
     // The trigger's own id, one per thread: the header draws Share again when it refits (a desktop turned phone), and the
