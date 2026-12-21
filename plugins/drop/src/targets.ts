@@ -97,6 +97,18 @@ const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
 
 const ProfileList = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
 const PresenceList = Schema.decodeUnknownOption(Schema.Struct({ watchers: Schema.Array(Schema.Struct({ participant: Schema.String, kind: Schema.String })) }))
+/** How presence names another installation's person (`JSON.stringify([installation, id])`, D186): read here by shape. */
+const decodePresenceKey = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])))
+/**
+ * The participant a presence watcher is here: this installation's person by their id, another installation's by their
+ * did, the same person everywhere (as a share's grantee names them). Another installation's other ids name nobody here.
+ */
+const presentIdOf = (participant: string): string | undefined => {
+  if (!participant.startsWith('[')) return participant
+  const key = decodePresenceKey(participant)
+  if (Option.isNone(key)) return participant
+  return key.value[1].startsWith('did:') ? key.value[1] : undefined
+}
 const DeviceRow = Schema.Struct({
   id: Schema.String,
   did: Schema.String,
@@ -209,7 +221,7 @@ export const labelOf = (kernel: KernelShape, participant: string): Effect.Effect
 const onlineInThread = (kernel: KernelShape, thread: string, participant: string): Effect.Effect<boolean, DropFailure> =>
   kernel.invokeEncoded('presence.list', { thread }).pipe(
     Effect.flatMap(output => decodeSome(PresenceList(output), 'presence.list')),
-    Effect.map(list => list.watchers.some(watcher => watcher.participant === participant)),
+    Effect.map(list => list.watchers.some(watcher => presentIdOf(watcher.participant) === participant)),
     // Presence is a nicety: without it the target is listed as offline, never refused.
     Effect.catch((error: unknown) =>
       isUnknownOperation(error) || isDenied(error)
@@ -259,7 +271,7 @@ export const listTargets = Effect.fn('targets list')(function* (options: {
     const grantees = own.grants.filter(grant => grant.rights.includes('read')).map(grant => grant.participant)
     const watchers = presence.watchers
       .filter(watcher => watcher.kind === 'human' || watcher.kind === 'device' || watcher.kind === 'peer')
-      .map(watcher => watcher.participant)
+      .flatMap(watcher => presentIdOf(watcher.participant) ?? [])
     const people = [...new Set([...grantees, ...watchers])].filter(participant => participant !== caller.id)
     const candidates = yield* Effect.forEach(people, participant =>
       Effect.gen(function* () {

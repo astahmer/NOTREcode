@@ -7,11 +7,12 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { participantsSet } from '@notrecode/participants/contracts'
 import { Effect, Redacted, Schema } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64, Base64Url } from 'effect/encoding'
 import { TestClock } from 'effect/testing'
-import { bob, carol, createThread, dropKernel, dropServices, root, rowsIn, setupMembers, shareThread } from './harness.ts'
+import { as, bob, carol, createThread, dropKernel, dropServices, root, rowsIn, setupMembers, shareThread } from './harness.ts'
 
 const dropId = 'drp_0123456789abcdef'
 
@@ -91,6 +92,22 @@ const secretStoreFixture = () => {
   })
   return { plugin, written }
 }
+
+/** `presence.list` as the presence plugin answers it, read by id: drop takes no dependency on presence. */
+const presenceList = defineOperation({
+  id: 'presence.list',
+  kind: 'query',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ watchers: Schema.Array(Schema.Struct({ participant: Schema.String, kind: Schema.String })) }),
+})
+
+const watching = (watchers: ReadonlyArray<{ readonly participant: string; readonly kind: string }>) =>
+  definePlugin({
+    id: 'presence-fixture',
+    version: '1.0.0',
+    operations: [presenceList],
+    setup: Effect.succeed([contribute(presenceList).impl({ name: 'fixture', run: () => Effect.succeed({ watchers }) })]),
+  })
 
 describe('drop core', () => {
   it.effect('a text drop reaches the participant, with its metadata in the list and the text only in open', () =>
@@ -284,6 +301,32 @@ describe('drop core', () => {
       yield* registerKey(kernel, bob, yield* publicKeyOf(yield* keyPair))
       const after = yield* targets(kernel, root, thread)
       assert.isTrue(after.targets[0]?.secretCapable, 'a registered key makes the target secret-capable')
+    }).pipe(Effect.provide(dropServices())),
+  )
+
+  it.effect('a person of another installation watching the thread is offered once, by their did and their name', () =>
+    Effect.gen(function* () {
+      // PR #82 review 2, point 3 (M79): presence names another installation's person `["<installation>","<id>"]`.
+      const gusDid = 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH'
+      const peerKey = (id: string) => JSON.stringify(['did:key:z6MkInstallationOfGus', id])
+      const kernel = yield* dropKernel({
+        extra: [
+          watching([
+            { participant: peerKey(gusDid), kind: 'peer' },
+            { participant: peerKey('alice'), kind: 'peer' },
+          ]),
+        ],
+      })
+      yield* TestClock.setTime(0)
+      yield* kernel.invoke(participantsSet, { name: 'Gus Peer' }).pipe(withInvocation(as(gusDid)))
+      const thread = yield* createThread(kernel)
+      yield* shareThread(kernel, root, thread.id, gusDid, ['read'])
+      const listed = yield* targets(kernel, root, thread.id)
+      assert.deepStrictEqual(
+        listed.targets.map(candidate => [candidate.target.kind === 'participant' ? candidate.target.participant : 'other', candidate.label]),
+        [[gusDid, 'Gus Peer']],
+        'never his presence key, nor another installation’s alice, who names nobody here',
+      )
     }).pipe(Effect.provide(dropServices())),
   )
 })
