@@ -66,12 +66,22 @@ const send = (route: MountedRoute, input: { readonly method: string; readonly pa
   )
 
 describe('the chat-bridge relay route (M60)', () => {
-  it.effect('is served only by a Discord bridge that holds the Gateway and routes', () =>
+  it.effect('is served only by the bridge that hears the platform itself and routes', () =>
     Effect.gen(function* () {
       assert.isUndefined(yield* routeFor(undefined), 'the bridge off by default')
       assert.isUndefined(yield* routeFor({ enabled: true }), 'the single-listener lock, the default')
       assert.isUndefined(yield* routeFor({ enabled: true, config: { routing: 'routed', transport: 'relay' } }), 'a server that pulls from a relay')
-      assert.isUndefined(yield* routeFor({ enabled: true, config: { routing: 'routed', platform: 'slack' } }), 'Slack is not routed yet')
+      assert.strictEqual(
+        (yield* routeFor({ enabled: true, config: { routing: 'routed', platforms: ['discord', 'slack'] } }))?.prefix,
+        prefix,
+        'Discord and Slack at once: Discord’s Gateway holder routes as before M66, Slack beside it stays on this server',
+      )
+      assert.isUndefined(yield* routeFor({ enabled: true, config: { routing: 'routed', platform: 'slack', transport: 'relay' } }), 'a Slack peer')
+      assert.strictEqual(
+        (yield* routeFor({ enabled: true, config: { routing: 'routed', platform: 'slack' } }))?.prefix,
+        prefix,
+        'the Slack server that receives the Request URL routes for the others (M66)',
+      )
       assert.isUndefined(yield* routeFor({ enabled: false, config: { routing: 'routed' } }), 'the bridge turned off')
       assert.strictEqual((yield* routeFor(hubOn))?.prefix, prefix)
     }).pipe(Effect.scoped),

@@ -3,6 +3,7 @@ import type { ChatChannelCommand, ChatPress, ChatPressAnswer } from '@notrecode/
 import { slackAdapter } from '@notrecode/chat-slack'
 import { Deferred, Effect, Queue, Redacted } from 'effect'
 import { FetchHttpClient } from 'effect/http'
+import { SlackInteractions } from '../src/interactions.ts'
 import { commandBody, deliverForm, fakeChannel, fakeSigningSecret, fakeSlack, fakeToken, pressBody, signedFormHeaders } from './fake-slack.ts'
 
 /**
@@ -208,4 +209,25 @@ describe('Slack buttons and slash commands (M59)', () => {
       }),
     ),
   )
+})
+
+/**
+ * Multiplayer M66: a reply that starts with the bot's mention and a thread command's name sets the thread's route and is
+ * never mirrored. Model, effort and profile ids are one word, so a sentence that merely starts with the same word
+ * ("@notre profile the slow endpoint") is a message to the thread, not a command swallowed with a private refusal.
+ */
+describe('a Slack thread command (M66)', () => {
+  const bot = { id: 'U0BOT', name: 'notrebot' }
+
+  it('reads the mention, a command name and one value word', () => {
+    assert.deepStrictEqual(SlackInteractions.threadCommand('@U0BOT model scripted/fast', bot), { name: 'model', value: 'scripted/fast' })
+    assert.deepStrictEqual(SlackInteractions.threadCommand('@notrebot Effort high ', bot), { name: 'effort', value: 'high' })
+    assert.deepStrictEqual(SlackInteractions.threadCommand('@U0BOT profile', bot), { name: 'profile', value: '' })
+  })
+
+  it('leaves a sentence to the thread', () => {
+    for (const text of ['@U0BOT profile the slow endpoint and tell me why', '@notrebot model this as a state machine', '@U0BOT effort it is'])
+      assert.isUndefined(SlackInteractions.threadCommand(text, bot), text)
+    assert.isUndefined(SlackInteractions.threadCommand('@U0ADA model x', bot), 'another person mentioned')
+  })
 })

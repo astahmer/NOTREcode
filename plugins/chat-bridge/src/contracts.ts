@@ -1,6 +1,9 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 
+/** Why a relay address may not carry the relay token (plain http to another machine, M66), for the platforms' listeners. */
+export { plainHttpRelayProblem } from './relay-url.ts'
+
 /** A chat request this installation will not do as asked; `hint` is the one next step, in the user's words. */
 export class ChatBridgeRefused extends Schema.TaggedError<ChatBridgeRefused>()('ChatBridgeRefused', {
   message: Schema.String,

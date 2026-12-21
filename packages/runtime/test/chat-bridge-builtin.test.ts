@@ -148,3 +148,50 @@ describe('the chat bridge built-in on Discord and Slack together', () => {
     }).pipe(Effect.provide(platform)),
   )
 })
+
+/**
+ * Multiplayer M66 (D159 PROPOSED): a relay address over plain http to another machine would carry the relay token in
+ * clear, so the bridge refuses it. An installation that configured one before M66 (M60's own example was `http://<that
+ * server>/chat-bridge/relay`) must still boot: refusing it in the config's schema failed every `notre` command and
+ * `notre serve` itself with `config_invalid`. The bridge loads, listens to nothing, and its status names https.
+ */
+describe('the chat bridge built-in with a plain http relay', () => {
+  for (const platform_ of ['discord', 'slack'] as const)
+    it.live(`boots, and the ${platform_} bridge refuses the address naming https`, () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const where =
+          platform_ === 'discord'
+            ? { discordGuild: '123456789012345678', discordChannel: '1578827168488628244', discordApi: 'http://127.0.0.1:9' }
+            : { platform: 'slack', slackChannel: 'C0NOTRE', slackApi: 'http://127.0.0.1:9' }
+        yield* dirs.writeJson(dirs.installationFile, {
+          plugins: {
+            builtin: {
+              'secret-stores': { config: { writeTo: 'file' } },
+              'chat-bridge': {
+                enabled: true,
+                config: { ...where, transport: 'relay', routing: 'routed', relayUrl: 'http://hub.example.com:7340/chat-bridge/relay' },
+              },
+            },
+          },
+        })
+        const profile: ProfileOptions = { project: dirs.project, pluginLoad: 'off' }
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.flatMap(Kernel, kernel =>
+            Effect.all([
+              kernel.invoke(secretsSet, { value: Redacted.make('bot-token-not-real'), alias: 'DISCORD_BOT_TOKEN' }),
+              kernel.invoke(secretsSet, { value: Redacted.make('bot-token-not-real'), alias: 'SLACK_BOT_TOKEN' }),
+              kernel.invoke(secretsSet, { value: Redacted.make('signing-not-real'), alias: 'SLACK_SIGNING_SECRET' }),
+              kernel.invoke(secretsSet, { value: Redacted.make('relay-not-real'), alias: 'CHAT_BRIDGE_RELAY_TOKEN' }),
+            ]),
+          ),
+        })
+        const status = yield* session({ home: dirs.home, profile, use: Effect.flatMap(Kernel, kernel => kernel.invoke(chatBridgeStatus, {})) })
+        assert.strictEqual(status.connection.state, 'unconfigured')
+        assert.include(status.connection.problem ?? '', 'plain http')
+        assert.include(status.connection.hint ?? '', 'https://')
+      }).pipe(Effect.provide(platform)),
+    )
+})

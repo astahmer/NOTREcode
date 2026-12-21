@@ -35,6 +35,7 @@ const AuthTest = Schema.Struct({
   user_id: Schema.String,
 })
 const Posted = Schema.Struct({ channel: Schema.String, ts: Schema.String })
+const Ephemeral = Schema.Struct({ message_ts: Schema.optionalKey(Schema.String) })
 const Permalink = Schema.Struct({ permalink: Schema.String })
 /** One message as `conversations.replies` and `conversations.history` return it; only what the bridge reads. */
 export const SlackMessage = Schema.Struct({
@@ -172,6 +173,20 @@ export const makeSlackWebApi = Effect.fn('slack web api make')(function* (option
         ),
         'post to Slack',
         Posted,
+      ),
+    /** A line only `user` sees, in a thread when `threadTs` is set: a thread command's answer (M66), never mirrored. */
+    postEphemeral: (input: { readonly channel: string; readonly user: string; readonly text: string; readonly threadTs?: string | undefined }) =>
+      call(
+        HttpClientRequest.post('/chat.postEphemeral').pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            channel: input.channel,
+            user: input.user,
+            text: input.text,
+            ...(input.threadTs === undefined ? {} : { thread_ts: input.threadTs }),
+          }),
+        ),
+        'answer privately in Slack',
+        Ephemeral,
       ),
     /** The address a person opens a message at. */
     permalink: (input: { readonly channel: string; readonly ts: string }) =>

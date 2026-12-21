@@ -1,11 +1,13 @@
-import type { ChatCommandName, ChatDeliveryAnswer, ChatHandlers, ChatHubRequest, ChatInbound } from '@notrecode/chat-bridge/contracts'
-import { sameToken } from '@notrecode/runtime-contracts/tokens'
-import { Clock, Duration, Effect, Match, Queue, Redacted, Ref, Schema } from 'effect'
+import type { ChatCommandName, ChatHandlers, ChatInbound } from '@notrecode/chat-bridge/contracts'
+import { Clock, Duration, Effect, Match, Queue, Ref } from 'effect'
 import type { DiscordInteraction } from './gateway.ts'
-import type { RelayOutgoing, RoutedIdentity } from './relay.ts'
-import { decodeRelayEvent, decodeRelayRequest, encodeRelayEvent, handedOver, placeOfEvent, type RelayEvent, type WatchedPlace } from './relay-wire.ts'
+import type { RelayOutgoing } from './relay.ts'
+import { type HubOptions, hubStore, onlineAt as onlineWithin, pullPresenceMs, serveRelay } from './relay-serve.ts'
+import { decodeRelayEvent, encodeRelayEvent, handedOver, placeOfEvent, type RelayEvent, type WatchedPlace } from './relay-wire.ts'
 import type { makeDiscordRest } from './rest.ts'
-import { Router, type RouterSql } from './router.ts'
+import { Router } from './router.ts'
+
+export { type HubOptions, type HubSql, HubStoreFailed } from './relay-serve.ts'
 
 /**
  * A server holding the bot's Gateway for several NOTREcode servers (multiplayer M60, D146 PROPOSED, VISION §6 item 34).
@@ -16,42 +18,14 @@ import { Router, type RouterSql } from './router.ts'
  * over HTTP with the relay protocol they already speak (`relay-wire.ts`), so they need no change and take no lock.
  */
 
-/** The router's SQLite, with a transaction so a route and its enqueue land together (`@notrecode/storage/sync-sqlite`). */
-export type HubSql = RouterSql & { readonly transaction: <A>(body: () => A) => A }
-
-export interface HubOptions {
-  readonly sql: HubSql
-  /** This server, as the router names it among the others. */
-  readonly server: RoutedIdentity
-  /** The relay token the other servers present, `secret:CHAT_BRIDGE_RELAY_TOKEN`, as they would to the Worker. */
-  readonly token: Redacted.Redacted<string>
-  /** How long an offline server's conversation waits before it moves to an available one; 0 (the default) never moves it. */
-  readonly failoverMs?: number | undefined
-  /** How long after its last pull another server counts as available; fifteen seconds by default. */
-  readonly presenceMs?: number | undefined
-  /** How often failover is checked and this server's own held events are handled; a second by default. */
-  readonly tickMs?: number | undefined
-}
-
-/** The router's file could not be read or written: the event is handled here instead, so nothing is lost. */
-export class HubStoreFailed extends Schema.TaggedError<HubStoreFailed>()('HubStoreFailed', { message: Schema.String, hint: Schema.String }) {}
-
 type DiscordRest = Effect.Success<ReturnType<typeof makeDiscordRest>>
 
-/**
- * The others reach this server by HTTP pull only, every two seconds (no socket here): fifteen seconds of silence is seven
- * missed pulls, so a server that stopped is seen as offline in seconds rather than the Worker's minute, which also counts
- * a socket's quiet as presence.
- */
-const pullPresenceMs = 15_000
 /** The Worker's values (`apps/chat-bridge-worker/src/object.ts`): the same lines, so a chat reads the same whichever relays. */
 const interactionLifetimeMs = 15 * 60_000
 const defaultTickMs = 1_000
 const waitingLine = 'A message is waiting here: the NOTREcode server that holds this conversation is offline. It gets the message as soon as it is back.'
 const movedLine =
   'This conversation moved to another NOTREcode server: the one that held it stayed offline. New messages here, and the ones waiting, go to the new one; earlier history stays with the old one.'
-
-const json = (status: number, value: unknown): ChatDeliveryAnswer => ({ status, body: JSON.stringify(value), contentType: 'application/json' })
 
 /** The interaction another server answers: its token, kept for Discord's 15 minutes and only in this process. */
 interface Deferred {
@@ -73,15 +47,7 @@ export const makeHub = Effect.fn('chat-bridge hub make')(function* (input: {
   const self = server.id
   const presenceMs = input.options.presenceMs ?? pullPresenceMs
   const tickMs = input.options.tickMs ?? defaultTickMs
-  const store = <A>(body: () => A) =>
-    Effect.try({
-      try: () => sql.transaction(body),
-      catch: cause =>
-        new HubStoreFailed({
-          message: `the chat-bridge router could not use its SQLite file: ${cause instanceof Error ? cause.message : String(cause)}`,
-          hint: 'Check that the installation home is writable, then restart `notre serve`.',
-        }),
-    })
+  const store = hubStore(sql)
   yield* store(() => Router.migrate(sql))
   /** True while this server holds the lock: a standby server answers 503, so the others retry instead of pulling nothing. */
   const active = yield* Ref.make(false)
@@ -89,7 +55,7 @@ export const makeHub = Effect.fn('chat-bridge hub make')(function* (input: {
   const kick = yield* Queue.sliding<void>(1)
   const deferred = new Map<string, Deferred>()
   const now = Clock.currentTimeMillis
-  const onlineAt = (at: number) => store(() => new Set([...Router.recent(sql, at - presenceMs), self]))
+  const onlineAt = onlineWithin({ sql, self, presenceMs })
 
   /** This server's own list: its mirrors and channels, under the bot it is. */
   const watchSelf = (places: ReadonlyArray<WatchedPlace>) =>
@@ -140,6 +106,8 @@ export const makeHub = Effect.fn('chat-bridge hub make')(function* (input: {
           }),
           reply => answer(each.component.id, reply.text, reply._tag === 'Update'),
         ),
+      // Discord's commands are per thread: a channel command is Slack's (M66) and never routed here.
+      Channel: () => Effect.void,
     })
 
   /** Failover, then this server's own held events in order, each acked once handled. */
@@ -259,72 +227,14 @@ export const makeHub = Effect.fn('chat-bridge hub make')(function* (input: {
         yield* store(() => Router.enqueue(sql, { server: owner, key: interaction.id, body: encodeRelayEvent(route.moved ? handedOver(event) : event) }))
       }).pipe(Effect.catchTag('HubStoreFailed', error => Effect.andThen(Effect.logWarning(`${error.message}; handled here`), local(false)))),
 
-    /** One relay request from another server, answered as the Worker answers it (`object.ts`'s `fetch`). */
-    serve: (request: ChatHubRequest): Effect.Effect<ChatDeliveryAnswer> =>
-      Effect.gen(function* () {
-        const given = request.authorization?.startsWith('Bearer ') === true ? request.authorization.slice('Bearer '.length) : ''
-        if (!sameToken(given, Redacted.value(input.options.token)))
-          return json(401, { message: 'the relay token was refused; store the same value as secret:CHAT_BRIDGE_RELAY_TOKEN on both servers' })
-        if (!(yield* Ref.get(active)))
-          return json(503, { message: 'this server does not hold the bot’s Discord Gateway right now; another one does, or it is reconnecting' })
-        if (request.path === '/relay/socket') return json(426, { message: 'this relay answers HTTP pulls only: GET /relay/events' })
-        const at = yield* now
-        if (request.path === '/relay/events' && request.method === 'GET') {
-          const peer = request.query['server'] ?? ''
-          if (peer === '' || peer === self) return json(400, { message: 'name this server with ?server=<id>: set chat-bridge.routing to routed on it' })
-          const read = Number(request.query['after'] ?? '0')
-          const pulled = yield* store(() => {
-            Router.seen(sql, { server: peer, now: at })
-            return { events: Router.events(sql, { server: peer, after: Number.isFinite(read) ? read : 0 }), moved: Router.released(sql, peer) }
-          })
-          const events = pulled.events.flatMap(row => {
-            const event = decodeRelayEvent(row.body)
-            return event._tag === 'None' ? [] : [encodeRelayEvent({ ...event.value, seq: row.seq })]
-          })
-          const tail = pulled.moved.length === 0 ? '' : `,"moved":${JSON.stringify(pulled.moved)}`
-          return { status: 200, body: `{"events":[${events.join(',')}]${tail}}`, contentType: 'application/json' } satisfies ChatDeliveryAnswer
-        }
-        if (request.path === '/relay/status' && request.method === 'GET') {
-          const online = yield* onlineAt(at)
-          const status = yield* store(() => ({ routed: Router.servers(sql, online), places: Router.polled(sql) }))
-          return json(200, {
-            servers: status.routed.filter(each => each.online && each.server !== self).length,
-            pending: status.routed.reduce((sum, each) => sum + each.pending, 0),
-            places: status.places.map(each => ({ place: each.place, guild: each.guild })),
-            routed: status.routed,
-          })
-        }
-        if (request.path !== '/relay' || request.method !== 'POST') return json(404, { message: 'not found' })
-        const decoded = decodeRelayRequest(request.body)
-        if (decoded._tag === 'None' || decoded.value._tag === 'Hello')
-          return json(400, { message: 'send one relay request: Ack, Answer, Update, Watch, Choices or Touch' })
-        const relayed = decoded.value
-        if (relayed._tag === 'Ack') {
-          if (relayed.server === undefined || relayed.server === self) return json(400, { message: 'an Ack names its server' })
-          const peer = relayed.server
-          yield* store(() => {
-            Router.seen(sql, { server: peer, now: at })
-            Router.ack(sql, { server: peer, seq: relayed.seq })
-          })
-        }
-        if (relayed._tag === 'Watch') {
-          if (relayed.server === undefined || relayed.server === self)
-            return json(400, { message: 'name this server: set chat-bridge.routing to routed on it, the hub routes only named servers' })
-          const peer = relayed.server
-          yield* store(() => {
-            Router.watch(sql, {
-              server: peer,
-              priority: relayed.priority ?? 0,
-              places: relayed.places.map(each => ({ place: each.place, guild: each.guild, kind: each.kind ?? 'mirror' })),
-              now: at,
-            })
-            Router.seen(sql, { server: peer, now: at })
-          })
-          yield* Effect.forEach(new Set(relayed.places.map(each => each.guild)), input.admit, { discard: true })
-        }
-        if (relayed._tag === 'Answer' || relayed._tag === 'Update') yield* answer(relayed.id, relayed.text, relayed._tag === 'Update')
-        return json(200, { ok: true })
-      }).pipe(Effect.catchTag('HubStoreFailed', error => Effect.succeed(json(500, { message: error.message, hint: error.hint })))),
+    /** One relay request from another server, answered as the Worker answers it (`relay-serve.ts`). */
+    serve: serveRelay({
+      options: input.options,
+      active,
+      inactive: 'this server does not hold the bot’s Discord Gateway right now; another one does, or it is reconnecting',
+      answer,
+      admit: input.admit,
+    }),
   }
 })
 

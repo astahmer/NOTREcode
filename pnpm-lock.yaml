@@ -3960,6 +3960,9 @@ importers:
       '@notrecode/chat-bridge':
         specifier: workspace:*
         version: link:../chat-bridge
+      '@notrecode/chat-discord':
+        specifier: workspace:*
+        version: link:../chat-discord
       effect:
         specifier: 'catalog:'
         version: 4.1.7

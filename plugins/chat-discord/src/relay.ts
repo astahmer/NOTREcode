@@ -1,4 +1,4 @@
-import type { ChatHandlers, ChatRelayStatus } from '@notrecode/chat-bridge/contracts'
+import { type ChatHandlers, type ChatRelayStatus, plainHttpRelayProblem } from '@notrecode/chat-bridge/contracts'
 import { Clock, Duration, Effect, Match, Queue, Redacted, Schedule, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -20,6 +20,20 @@ const refusedToken = new RelayRefused({
   hint: 'Store the Worker’s RELAY_TOKEN value with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `notre serve`.',
 })
 
+/**
+ * A relay address over plain http to another machine (M66): the token would cross the network readable, so it is never
+ * sent there. Undefined for https, or http to this machine itself.
+ */
+const plainHttp = (url: string) => {
+  const problem = plainHttpRelayProblem(url)
+  return problem === undefined
+    ? undefined
+    : new RelayRefused({
+        message: `the relay token was not sent: ${problem}`,
+        hint: 'Set `chat-bridge.relayUrl` to the relay’s https:// address with `notre config set`, then restart `notre serve`.',
+      })
+}
+
 /** The object's close code for a socket whose first frame was not a `Hello` with the right token. */
 const closeRefused = 4401
 
@@ -38,7 +52,7 @@ interface RelayListenerOptions {
   /** What each command's autocomplete offers, published at each session start. */
   readonly choices: Effect.Effect<ReadonlyArray<{ readonly name: string; readonly choices: ReadonlyArray<string> }>>
   readonly outgoing: Queue.Dequeue<RelayOutgoing>
-  readonly handlers: Pick<ChatHandlers, 'message' | 'command' | 'press'>
+  readonly handlers: Pick<ChatHandlers, 'message' | 'command' | 'press' | 'channelCommand'>
   /**
    * The session is accepted (socket welcomed, or the first HTTP pull answered) and watching; `moved` are the
    * conversations failover handed to another server while this one was away (M50), empty from an older relay.
@@ -95,6 +109,14 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
           ...(event.component.moved === true ? { moved: true } : {}),
         }),
         answer => send({ _tag: answer._tag === 'Update' ? 'Update' : 'Answer', id: event.component.id, text: answer.text }),
+      ),
+    // A channel command a routed Slack server was picked for (M66): its line goes back to the server Slack is waiting on.
+    Channel: event =>
+      Effect.flatMap(
+        options.handlers.channelCommand === undefined
+          ? Effect.succeed('This NOTREcode server takes no channel commands.')
+          : options.handlers.channelCommand(event.channel),
+        text => send({ _tag: 'Answer', id: event.channel.id, text }),
       ),
   })
 })
@@ -216,6 +238,8 @@ const pullSession = Effect.fn('chat-bridge relay pull')(function* (options: Rela
  */
 const runRelay = (options: RelayListenerOptions) =>
   Effect.suspend(() => {
+    const refused = plainHttp(options.url)
+    if (refused !== undefined) return Effect.fail(refused)
     let through = false
     const session = {
       ...options,
@@ -248,6 +272,8 @@ const decodeRelayStatus = Schema.decodeUnknownEffect(
 const relayStatus = Effect.fn('chat-bridge relay status read')(function* (options: { readonly url: string; readonly token: Redacted.Redacted<string> }) {
   const url = options.url.replace(/\/$/u, '')
   const unread = (problem: string, hint: string): ChatRelayStatus => ({ url, servers: 0, places: 0, pending: 0, problem, hint })
+  const refused = plainHttp(url)
+  if (refused !== undefined) return unread(refused.message, refused.hint)
   const response = yield* (yield* HttpClient.HttpClient)
     .execute(HttpClientRequest.get(`${url}/relay/status`).pipe(HttpClientRequest.bearerToken(options.token)))
     .pipe(Effect.option)

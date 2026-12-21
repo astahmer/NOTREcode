@@ -3,6 +3,9 @@ import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-refer
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
+/** Why a relay address may not carry the relay token, for the built-in that loads the bridge (M66). */
+export { plainHttpRelayProblem } from './relay-url.ts'
+
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a token is a secret reference such as secret:DISCORD_BOT_TOKEN, never the token itself' }),
 ).annotate({ format: secretReferenceFormat, [settingKindKey]: 'secret' })
@@ -69,13 +72,16 @@ export const ChatBridgeConfig = Schema.Struct({
   transport: Schema.optionalKey(
     Schema.Literals(['gateway', 'relay']).annotate({
       description:
-        'How this server hears Discord: `gateway` holds Discord’s Gateway connection itself; `relay` dials out to the Cloudflare chat-bridge Worker (chat-bridge.relayUrl), which reads Discord and receives slash commands, so the server needs no public address. Posting goes to Discord’s REST API either way.',
+        'How this server hears the platform: `gateway` holds Discord’s Gateway connection itself, or on Slack receives the Request URL’s events; `relay` dials out to chat-bridge.relayUrl instead (the Cloudflare chat-bridge Worker for Discord, or with routing routed the server that hears the platform), so the server needs no public address. Posting goes to the platform’s API either way.',
       default: 'gateway',
     }),
   ),
   relayUrl: Schema.optionalKey(
+    // M66: plain http to another machine is refused by the bridge when it loads (`plainHttpRelayProblem`), not here: a
+    // schema refusal fails the whole configuration, so an installation that already had one could not even start.
     Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a relay address is the Worker’s http(s) address' })).annotate({
-      description: 'The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://notrecode-chat-bridge.<account>.workers.dev.',
+      description:
+        'The relay the relay transport dials: the Cloudflare chat-bridge Worker (https://notrecode-chat-bridge.<account>.workers.dev), or the routed server that holds Discord’s Gateway or receives Slack’s events (https://<that server>/chat-bridge/relay). https only, but for http to this machine itself (127.0.0.1, localhost): the bridge refuses plain http to another machine and says so in `notre chat-bridge status`.',
     }),
   ),
   relayToken: Schema.optionalKey(
@@ -87,14 +93,14 @@ export const ChatBridgeConfig = Schema.Struct({
   routing: Schema.optionalKey(
     Schema.Literals(['lock', 'routed']).annotate({
       description:
-        'How several NOTREcode servers share one bot: `lock` lets one listen at a time (the single-listener lock); `routed` sends each Discord thread to the server that holds its conversation and each new channel post to one available server, with messages for an offline server kept until it is back. With chat-bridge.transport relay the server pulls from the Cloudflare Worker, or from the server holding the Gateway (chat-bridge.relayUrl http://<that server>/chat-bridge/relay); with transport gateway this server holds the bot’s Gateway and routes for the others (D146). Proposed (D117), so `lock` stays the default.',
+        'How several NOTREcode servers share one bot: `lock` lets one listen at a time (the single-listener lock); `routed` sends each chat thread to the server that holds its conversation and each new channel post to one available server, with messages for an offline server kept until it is back. With chat-bridge.transport relay the server pulls from the Cloudflare Worker, or from the server holding the Gateway or Slack’s Request URL (chat-bridge.relayUrl https://<that server>/chat-bridge/relay); with transport gateway this server holds the bot’s Gateway, or receives Slack’s events, and routes for the others (D146, D158). Slack routes only when it is the one platform. Proposed (D117), so `lock` stays the default.',
       default: 'lock',
     }),
   ),
   routedFailoverMs: Schema.optionalKey(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
       description:
-        'With chat-bridge.transport gateway and routing routed: how long, in milliseconds, a conversation waits for its offline server before it moves to an available one listening in the same Discord server; 0 never moves it (the Worker’s ROUTED_FAILOVER_MS).',
+        'With chat-bridge.transport gateway and routing routed: how long, in milliseconds, a conversation waits for its offline server before it moves to an available one listening in the same Discord server or Slack workspace; 0 never moves it (the Worker’s ROUTED_FAILOVER_MS).',
       default: 0,
     }),
   ),

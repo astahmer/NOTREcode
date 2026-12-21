@@ -44,6 +44,14 @@ export interface FakeCall {
   readonly body: Readonly<Record<string, unknown>>
 }
 
+/** A private line `chat.postEphemeral` showed one person (M66): only `user` sees it, in `thread_ts` when set. */
+export interface FakeEphemeral {
+  readonly channel: string
+  readonly user: string
+  readonly thread_ts?: string
+  readonly text: string
+}
+
 /** A Slack person as `users.info` answers: their handle, names and picture. */
 export interface FakePerson {
   readonly id: string
@@ -74,6 +82,7 @@ export const fakeSlack = Effect.gen(function* () {
   const posted = yield* Queue.unbounded<FakeMessage>()
   const responses = yield* Queue.unbounded<FakeResponse>()
   const answered: Array<FakeResponse> = []
+  const ephemerals = yield* Queue.unbounded<FakeEphemeral>()
   let clock = 1_700_000_000
   const nextTs = () => `${++clock}.000100`
   const context = yield* Layer.build(NodeHttpServer.layerTest)
@@ -133,6 +142,18 @@ export const fakeSlack = Effect.gen(function* () {
             messages.push(message)
             yield* Queue.offer(posted, message)
             return json({ ok: true, channel, ts: message.ts, message })
+          }
+          case '/chat.postEphemeral': {
+            const channel = field('channel') ?? ''
+            if (channel !== fakeChannel) return json({ ok: false, error: 'not_in_channel' })
+            const threadTs = field('thread_ts')
+            yield* Queue.offer(ephemerals, {
+              channel,
+              user: field('user') ?? '',
+              ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
+              text: field('text') ?? '',
+            })
+            return json({ ok: true, message_ts: nextTs() })
           }
           case '/chat.getPermalink':
             return json({ ok: true, permalink: `https://notre.slack.test/archives/${params.channel}/p${(params.message_ts ?? '').replace('.', '')}` })
@@ -202,6 +223,8 @@ export const fakeSlack = Effect.gen(function* () {
     /** The next answer at a `response_url`. */
     nextResponse: Queue.take(responses).pipe(Effect.timeout('6 seconds')),
     answered,
+    /** The next private line `chat.postEphemeral` showed someone (M66). */
+    nextEphemeral: Queue.take(ephemerals).pipe(Effect.timeout('6 seconds')),
     people,
   }
 })

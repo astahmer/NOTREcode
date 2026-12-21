@@ -33,7 +33,7 @@ const server = (options: {
       baseUrl: discord.baseUrl,
       instance: testInstance(options.home),
       lease,
-      relay: { url: 'http://relay.invalid', token: Redacted.make('relay-secret'), socket: relay.socket, routed: options.routed },
+      relay: { url: 'https://relay.invalid', token: Redacted.make('relay-secret'), socket: relay.socket, routed: options.routed },
     }).pipe(Effect.provide(FetchHttpClient.layer))
     const inbound = yield* Queue.unbounded<ChatInbound>()
     /** The connection handlers in the order the listener called them. */

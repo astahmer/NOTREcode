@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chat-discord": "workspace:*",
     "effect": "catalog:"
   }
 }
