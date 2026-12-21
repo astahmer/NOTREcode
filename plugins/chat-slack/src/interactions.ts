@@ -1,4 +1,4 @@
-import { chatChannelCommandNames, type ChatButton, type ChatChannelCommandName } from '@notrecode/chat-bridge/contracts'
+import { chatChannelCommandNames, chatCommandNames, type ChatButton, type ChatChannelCommandName, type ChatCommandName } from '@notrecode/chat-bridge/contracts'
 import { Schema } from 'effect'
 
 /**
@@ -51,6 +51,8 @@ export interface SlackCommand {
   readonly userName: string
   readonly channel: string
   readonly name: ChatChannelCommandName | undefined
+  /** The line's first word, lower-cased: a thread command's name typed in the channel is answered with where it works. */
+  readonly word: string
   readonly value: string
   readonly responseUrl: string
 }
@@ -125,18 +127,43 @@ export class SlackInteractions {
       userName: form.get('user_name') ?? user,
       channel,
       name,
+      word,
       value: space === -1 ? '' : line.slice(space + 1).trim(),
       responseUrl,
     }
   }
 
-  /** What `/notre` alone, or with a word it does not know, answers: the three it does. */
-  static readonly help = (command: string) =>
+  /** What `/notre` alone, or with a word it does not know, answers: the three it does, and the thread's own. */
+  static readonly help = (command: string, bot = 'notre') =>
     [
       `\`${command} bridge [title]\` opens a NOTREcode thread mirrored into a new thread here.`,
       `\`${command} status\` says whether the bridge listens here, who may start a turn, and which agent profile answers.`,
       `\`${command} profile [id]\` shows or sets the agent profile this channel’s new threads run as.`,
+      `In a mirrored thread, reply \`@${bot} model <id>\`, \`@${bot} effort <level>\` or \`@${bot} profile <id>\` to change what its next turns use.`,
     ].join('\n')
+
+  /**
+   * A thread command (M66): Slack runs no app slash command inside a thread, so a mirrored thread's model, effort and
+   * profile are set by a reply that starts with the bot's mention, read here from the message's plain text
+   * (`@U0BOT model x`, or `@notrebot model x` when Slack labelled the mention). Anything else is a message.
+   */
+  static readonly threadCommand = (text: string, bot: { readonly id: string; readonly name: string }) => {
+    const match = /^@(\S+)\s+(\S+)\s*([\s\S]*)$/u.exec(text.trim())
+    if (match === null || (match[1] !== bot.id && match[1] !== bot.name)) return undefined
+    const name = chatCommandNames.find(each => each === match[2]?.toLowerCase())
+    return name === undefined ? undefined : { name, value: (match[3] ?? '').trim() }
+  }
+
+  /** What a bare thread command answers: how to give it its value. */
+  static readonly threadUsage = (name: ChatCommandName, bot: string) =>
+    `Reply \`@${bot} ${name} <${name === 'effort' ? 'level' : 'id'}>\` in this thread to change what its next turns use; only a listed prompter may.`
+
+  /** `/notre model` typed in a channel: Slack runs app commands only there, so the line says where it works instead. */
+  static readonly threadHint = (command: string, name: ChatCommandName, bot: string) =>
+    `\`${command} ${name}\` changes one conversation, and Slack runs no app command inside a thread: reply \`@${bot} ${name} <value>\` in the mirrored thread instead.`
+
+  /** The first word of a channel command that names no channel command, when it is a thread command's. */
+  static readonly threadWord = (command: SlackCommand) => (command.name === undefined ? chatCommandNames.find(each => each === command.word) : undefined)
 
   /**
    * A message's Block Kit body with its buttons: the text as a section, the buttons under it. The plain `text` stays

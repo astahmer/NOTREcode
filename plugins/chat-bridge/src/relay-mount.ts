@@ -17,7 +17,6 @@ const maxBody = ByteSize.bytes(262_144)
 /** The settings the route reads from `plugins.builtin.chat-bridge.config`; anything unreadable is the lock path's default. */
 const decodeSettings = Schema.decodeUnknownOption(
   Schema.Struct({
-    platform: Schema.optionalKey(Schema.String),
     transport: Schema.optionalKey(Schema.String),
     routing: Schema.optionalKey(Schema.String),
   }),
@@ -25,14 +24,14 @@ const decodeSettings = Schema.decodeUnknownOption(
 
 /**
  * `/chat-bridge/relay/...` (M60, D146 PROPOSED): the relay protocol of the Cloudflare chat-bridge Worker, served by the
- * server that holds the bot's Discord Gateway for several servers. Only a Discord bridge with `transport: gateway` and
- * `routing: routed` serves it; every other installation serves nothing here, exactly as before M60.
+ * server that hears the platform for several servers: the one holding the bot's Discord Gateway, or since M66 (D158
+ * PROPOSED) the one Slack's Request URL reaches. Only a bridge with `transport: gateway` and `routing: routed` serves it;
+ * every other installation serves nothing here, exactly as before M60.
  */
 export const httpMount: HttpMount = context => {
   if (context.entry?.enabled !== true) return Effect.succeed(undefined)
   const settings = Option.getOrUndefined(decodeSettings(context.entry.config ?? {})) ?? {}
-  if ((settings.platform ?? 'discord') !== 'discord' || (settings.transport ?? 'gateway') !== 'gateway' || settings.routing !== 'routed')
-    return Effect.succeed(undefined)
+  if ((settings.transport ?? 'gateway') !== 'gateway' || settings.routing !== 'routed') return Effect.succeed(undefined)
   return Effect.succeed({
     prefix: context.prefix,
     app: Effect.gen(function* () {

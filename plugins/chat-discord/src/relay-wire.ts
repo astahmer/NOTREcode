@@ -46,11 +46,26 @@ export const RelayComponent = Schema.Struct({
   moved: Schema.optionalKey(Schema.Boolean),
 })
 
+/**
+ * A channel-level slash command (M66): Slack's `/notre bridge|status|profile`, typed in a channel and routed like a new
+ * post there. Only a routed Slack server receives it, so a Discord server built before it never reads one.
+ */
+export const RelayChannelCommand = Schema.Struct({
+  id: Schema.String,
+  name: Schema.Literals(['bridge', 'status', 'profile']),
+  value: Schema.String,
+  channel: Schema.String,
+  guild: Schema.String,
+  authorId: Schema.String,
+  authorName: Schema.String,
+})
+
 /** Object → server: one outbox entry. `seq` orders them; the server acks a `seq` once it handled everything up to it. */
 export const RelayEvent = Schema.Union([
   Schema.TaggedStruct('Message', { seq: Schema.Int, message: RelayInbound }),
   Schema.TaggedStruct('Command', { seq: Schema.Int, command: RelayCommand }),
   Schema.TaggedStruct('Component', { seq: Schema.Int, component: RelayComponent }),
+  Schema.TaggedStruct('Channel', { seq: Schema.Int, channel: RelayChannelCommand }),
 ])
 export type RelayEvent = typeof RelayEvent.Type
 
@@ -123,19 +138,27 @@ export type WatchedPlace = typeof WatchedPlace.Type
 
 /** Where an event happened: its place is what decides which server gets it. */
 export const placeOfEvent = (event: RelayEvent) =>
-  Match.valueTags(event, { Message: each => each.message.place, Command: each => each.command.place, Component: each => each.component.place })
+  Match.valueTags(event, {
+    Message: each => each.message.place,
+    Command: each => each.command.place,
+    Component: each => each.component.place,
+    Channel: each => each.channel.channel,
+  })
 
 /**
  * An event in a moved conversation says so (M50, D127): a person's message with the thread's link, so the new server
  * adopts the thread; a slash command or a button press with a flag, so the new server answers why it cannot act yet.
- * Shared by the Worker's object and a server holding the Gateway for several servers (M60, D146).
+ * Shared by the Worker's object and a server holding the Gateway for several servers (M60, D146); a Slack hub (M66)
+ * hands its own link to the thread.
  */
-export const handedOver = (event: RelayEvent): RelayEvent =>
+export const handedOver = (
+  event: RelayEvent,
+  urlOf: (message: { readonly guild: string; readonly place: string }) => string = message => `https://discord.com/channels/${message.guild}/${message.place}`,
+): RelayEvent =>
   Match.valueTags(event, {
-    Message: each => ({
-      ...each,
-      message: { ...each.message, moved: { url: `https://discord.com/channels/${each.message.guild}/${each.message.place}` } },
-    }),
+    Message: each => ({ ...each, message: { ...each.message, moved: { url: urlOf(each.message) } } }),
     Command: each => ({ ...each, command: { ...each.command, moved: true } }),
     Component: each => ({ ...each, component: { ...each.component, moved: true } }),
+    // A channel is never owned, so failover never moves one: the command goes as it came.
+    Channel: each => each,
   })

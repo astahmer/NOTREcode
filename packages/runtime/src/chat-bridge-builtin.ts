@@ -26,7 +26,7 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
     return {
       _tag: 'Unconfigured',
       problem: 'chat-bridge.transport is relay but no relay address is set',
-      hint: 'Deploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), then `notre config set chat-bridge.relayUrl https://<worker>.workers.dev` and restart `notre serve`.',
+      hint: 'Deploy the chat-bridge Worker (apps/chat-bridge-worker/README.md), or for Slack name the routing server, then `notre config set chat-bridge.relayUrl https://<worker or server>/…` and restart `notre serve`.',
     } as const
   const reference = config.relayToken ?? 'secret:CHAT_BRIDGE_RELAY_TOKEN'
   const token = yield* (yield* Secrets).resolve(reference).pipe(Effect.option)
@@ -129,17 +129,44 @@ type Loaded = {
   readonly syncSqlite: typeof import('@notrecode/storage/sync-sqlite') | undefined
 }
 
+/** This server as the lock and the router name it: its host and installation home. */
+const instanceOf = Effect.gen(function* () {
+  const host = yield* Host
+  return { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
+})
+
+/** The router's own file in the home (M60), opened for this generation; one it cannot open leaves the server alone. */
+const routerOf = (loaded: Loaded, home: string) =>
+  Effect.gen(function* () {
+    if (loaded.syncSqlite === undefined) return undefined
+    const path = yield* Path.Path
+    return yield* loaded.syncSqlite
+      .openSyncSqlite(path.join(home, 'chat-bridge-router.sqlite'))
+      .pipe(
+        Effect.catchTag('SyncSqliteFailed', error =>
+          Effect.as(Effect.logWarning(`the chat-bridge router did not open, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
+        ),
+      )
+  })
+
 /**
  * The Slack adapter (M57, D140 PROPOSED): one channel, one workspace, both secrets resolved on first use like
  * Discord's token, so a cold `notre serve` reads them from a secret store. The listener `notre serve` started while they
  * were missing listens to nothing, so storing them later needs a restart, as Discord's token does; the hint says so.
  * Undefined without a channel, for the caller to say how to set one.
+ *
+ * With `routing: routed` and Slack the only platform (M66, D158 PROPOSED), the server Slack's Request URL reaches routes
+ * for the others (`transport: gateway`, the default), and the others pull from it (`transport: relay`). Beside Discord
+ * Slack stays on this one server, as before.
  */
-const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config: ChatBridgeConfig, loaded: Loaded) {
+const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config: ChatBridgeConfig, loaded: Loaded, alone: boolean) {
   const channel = config.slackChannel
   const slack = loaded.slack
   if (channel === undefined || slack === undefined) return undefined
   const secrets = yield* Secrets
+  const routed = alone && config.routing === 'routed'
+  const instance = routed ? yield* instanceOf : undefined
+  const router = instance !== undefined && config.transport !== 'relay' ? yield* routerOf(loaded, instance.home) : undefined
   const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
     const tokenReference = config.slackToken ?? 'secret:SLACK_BOT_TOKEN'
     const signingReference = config.slackSigningSecret ?? 'secret:SLACK_SIGNING_SECRET'
@@ -150,8 +177,20 @@ const slackAdapterOf = Effect.fn('chat-bridge slack adapter')(function* (config:
         problem: `${token._tag === 'None' ? tokenReference : signingReference} is not set`,
         hint: 'Store the Slack app’s Bot User OAuth Token and Signing Secret with `notre secrets set SLACK_BOT_TOKEN` and `notre secrets set SLACK_SIGNING_SECRET`, then restart `notre serve`.',
       })
+    const relay = instance === undefined ? undefined : yield* relayOf(config, instance).pipe(Effect.provideService(Secrets, secrets))
+    if (relay?._tag === 'Unconfigured') return loaded.bridge.unconfiguredAdapter(relay)
+    const hub = instance === undefined ? undefined : yield* hubOf(config, router, instance).pipe(Effect.provideService(Secrets, secrets))
+    const pull = relay?._tag === 'Relay' ? relay.transport : undefined
     return yield* slack
-      .slackAdapter({ token: token.value, signingSecret: signingSecret.value, channelId: channel, teamId: config.slackTeam, baseUrl: config.slackApi })
+      .slackAdapter({
+        token: token.value,
+        signingSecret: signingSecret.value,
+        channelId: channel,
+        teamId: config.slackTeam,
+        baseUrl: config.slackApi,
+        hub,
+        relay: pull?.routed === undefined ? undefined : { url: pull.url, token: pull.token, routed: pull.routed },
+      })
       .pipe(Effect.provide(loaded.fetchClient))
   })
   return yield* onFirstUse(build, { id: 'slack', mention: user => `@${user}` })
@@ -167,21 +206,10 @@ const discordAdapterOf = Effect.fn('chat-bridge discord adapter')(function* (con
   const discord = loaded.discord
   if (guild === undefined || channel === undefined || discord === undefined) return undefined
   const secrets = yield* Secrets
-  const host = yield* Host
   // One server per installation home: host and home name it in the bot's single-listener lock.
-  const instance = { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
+  const instance = yield* instanceOf
   // M60: the router lives in a file of its own in the home, opened for this generation.
-  const path = yield* Path.Path
-  const router =
-    loaded.syncSqlite !== undefined
-      ? yield* loaded.syncSqlite
-          .openSyncSqlite(path.join(instance.home, 'chat-bridge-router.sqlite'))
-          .pipe(
-            Effect.catchTag('SyncSqliteFailed', error =>
-              Effect.as(Effect.logWarning(`the chat-bridge router did not open, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
-            ),
-          )
-      : undefined
+  const router = yield* routerOf(loaded, instance.home)
   // Built on first use, not here: a token kept in a secret store is read through the kernel, which does not
   // answer while this generation is still being set up, so a cold `notre serve` found it "not set".
   const build: Effect.Effect<ChatAdapter> = Effect.gen(function* () {
@@ -225,7 +253,7 @@ const unsetOf = {
  * status says what to set, while the other one works.
  */
 const platformAdapter = (id: 'discord' | 'slack', config: ChatBridgeConfig, loaded: Loaded) =>
-  Effect.map(id === 'slack' ? slackAdapterOf(config, loaded) : discordAdapterOf(config, loaded), (adapter): ChatAdapter => {
+  Effect.map(id === 'slack' ? slackAdapterOf(config, loaded, false) : discordAdapterOf(config, loaded), (adapter): ChatAdapter => {
     if (adapter !== undefined) return adapter
     const unset = loaded.bridge.unconfiguredAdapter(unsetOf[id])
     return { ...unset, platform: id, connection: Effect.map(unset.connection, connection => ({ ...connection, platform: id })) }
@@ -248,7 +276,7 @@ const bridgeOn = (platforms: ReadonlyArray<'discord' | 'slack'>, config: ChatBri
     operations: declared.operations ?? [],
     setup: Effect.gen(function* () {
       if (platforms.length < 2) {
-        const adapter = first === 'slack' ? yield* slackAdapterOf(config, loaded) : yield* discordAdapterOf(config, loaded)
+        const adapter = first === 'slack' ? yield* slackAdapterOf(config, loaded, true) : yield* discordAdapterOf(config, loaded)
         if (adapter === undefined) return yield* declared.setup
         return yield* chatBridgePlugin({ adapter, ...options }).setup
       }
@@ -283,8 +311,9 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
       // The fetch client loads with the bridge: a static import put it in the boot closure of every command.
       const [bridge, fetchClient] = await Promise.all([loadPlugin('@notrecode/chat-bridge'), import('effect/http/FetchHttpClient')])
       const platforms = config.platforms === undefined ? [config.platform ?? 'discord'] : [...new Set(config.platforms)]
-      // M60: only a server holding the Gateway and routing for other servers keeps a router, so only it loads the driver.
-      const routes = platforms.includes('discord') && (config.transport ?? 'gateway') === 'gateway' && config.routing === 'routed'
+      // M60: only a server hearing the platform and routing for other servers keeps a router, so only it loads the driver:
+      // Discord's Gateway holder, or (M66) the Slack server its Request URL reaches when Slack is the one platform.
+      const routes = (platforms.includes('discord') || platforms.length === 1) && (config.transport ?? 'gateway') === 'gateway' && config.routing === 'routed'
       const [slack, discord, syncSqlite] = await Promise.all([
         platforms.includes('slack') ? loadPlugin('@notrecode/chat-slack') : undefined,
         platforms.includes('discord') ? loadPlugin('@notrecode/chat-discord') : undefined,
