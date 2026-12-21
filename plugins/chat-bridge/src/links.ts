@@ -2,6 +2,12 @@ import type { ChatLink, ChatLinkStatus } from './contracts.ts'
 
 const urlPattern = /https?:\/\/[^\s<>()[\]"'`]+/gu
 
+/**
+ * One word a POSIX shell reads back verbatim: inside single quotes nothing expands, and a `'` in the value closes the
+ * quotes, is escaped, and reopens them.
+ */
+const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
 const glyphs = { idea: '○ idea', planned: '◐ planned', adopted: '✓ adopted', rejected: '✗ rejected' } satisfies Record<ChatLinkStatus, string>
 
 /** A links channel's entries: which links a post carries, their file names and contents, and what the agent is asked. */
@@ -44,11 +50,15 @@ export class ChatLinks {
       '',
     ].join('\n')
 
-  /** What a person runs to land a drafted plan on a branch of its own; the bridge runs none of it. */
+  /**
+   * What a person runs to land a drafted plan on a branch of its own; the bridge runs none of it. A person pastes these
+   * into a shell, and the link and its entry come from a chat post, so every value is one single-quoted word (PR #82
+   * review: a `$…` in a link expanded inside the old double quotes). `--` keeps an entry starting with `-` a path.
+   */
   static readonly landCommands = (link: ChatLink) => [
-    `git switch -c plan/${link.entry}`,
-    `git add ${ChatLinks.planPath(link.entry)} ${ChatLinks.directory}/${link.entry}.md`,
-    `git commit -m "docs(plans): draft a plan from ${link.url.replaceAll('"', '')}"`,
+    `git switch -c ${shellWord(`plan/${link.entry}`)}`,
+    `git add -- ${shellWord(ChatLinks.planPath(link.entry))} ${shellWord(`${ChatLinks.directory}/${link.entry}.md`)}`,
+    `git commit -m ${shellWord(`docs(plans): draft a plan from ${link.url}`)}`,
   ]
 
   /** The links in a post, in order, once each; trailing punctuation a sentence put after one is not part of it. */
