@@ -92,6 +92,7 @@ const handleEvent = Effect.fn('chat-bridge relay event handle')(function* <E>(
           button: event.component.customId,
           place: event.component.place,
           authorId: event.component.authorId,
+          ...(event.component.moved === true ? { moved: true } : {}),
         }),
         answer => send({ _tag: answer._tag === 'Update' ? 'Update' : 'Answer', id: event.component.id, text: answer.text }),
       ),

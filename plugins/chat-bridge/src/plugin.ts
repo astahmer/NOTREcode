@@ -952,6 +952,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           const answer = asked[2] === 'deny' ? 'deny' : 'approve'
           const approval = asked[3]
           const binding = yield* store.byPlace(press.place)
+          if (binding === undefined && press.moved === true)
+            return reply(
+              'This button was posted by the NOTREcode server that held this conversation before it moved here; that server is offline, so nothing changed. Ask again in a message.',
+            )
           if (binding === undefined) return reply('This thread is not mirrored from notrecode.')
           if (!(yield* mayPrompt(press.authorId, binding.channel)))
             return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its approvals. Nothing changed.')
@@ -1043,6 +1047,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return { _tag: 'Choices', choices: choices.filter(choice => choice.toLowerCase().includes(typed)).slice(0, maxChoices) } as const
           }
           const binding = yield* store.byPlace(command.place)
+          if (binding === undefined && command.moved === true)
+            return {
+              _tag: 'Reply',
+              text: 'This conversation just moved to this NOTREcode server from one that stayed offline. Post a message here first so this server takes it up, then run the command again.',
+            } as const
           if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from notrecode.' } as const
           if (!(yield* mayPrompt(command.authorId, binding.channel)))
             return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const

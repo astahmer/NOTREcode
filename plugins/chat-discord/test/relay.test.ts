@@ -51,7 +51,13 @@ const server = (options: {
               : { _tag: 'Reply', text: `set ${command.value}` },
           ),
         press: press =>
-          Effect.succeed(press.button.endsWith(':approve') ? { _tag: 'Update', text: `approved by ${press.authorId}` } : { _tag: 'Reply', text: 'not yours' }),
+          Effect.succeed(
+            press.moved === true
+              ? { _tag: 'Reply', text: 'moved here' }
+              : press.button.endsWith(':approve')
+                ? { _tag: 'Update', text: `approved by ${press.authorId}` }
+                : { _tag: 'Reply', text: 'not yours' },
+          ),
       })
       .pipe(Scope.provide(options.scope))
 
@@ -171,6 +177,14 @@ describe('discord adapter over the Cloudflare relay', () => {
         yield* relay.welcomeMoved(['thread-1'])
         yield* readyCalled(calls)
         assert.deepStrictEqual(calls, ['movedAway:thread-1', 'ready'], 'it lets go of the moved thread before reading Discord history')
+        // On the server a conversation moved to, a button press there says so, so the bridge can answer why.
+        for (let request = yield* relay.next; request._tag !== 'Choices' || request.name !== 'profile'; request = yield* relay.next);
+        yield* relay.event({
+          _tag: 'Component',
+          seq: 1,
+          component: { id: 'i-9', customId: 'notre:run:r-1:approve', place: 'thread-9', authorId: 'person-1', moved: true },
+        })
+        assert.deepStrictEqual(yield* relay.next, { _tag: 'Answer', id: 'i-9', text: 'moved here' })
       }),
     ),
   )

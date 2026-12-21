@@ -91,6 +91,8 @@ export interface ChatCommand {
   readonly value: string
   readonly place: string
   readonly authorId: string
+  /** Sent in a conversation failover just handed to this server (M50, D127 PROPOSED), before it adopted it. */
+  readonly moved?: boolean
 }
 
 /** What the bridge answers a command: a private line to its author, or the choices to offer while typing. */
@@ -110,6 +112,8 @@ export interface ChatPress {
   readonly button: string
   readonly place: string
   readonly authorId: string
+  /** Pressed in a conversation failover just handed to this server (M50, D127 PROPOSED), before it adopted it. */
+  readonly moved?: boolean
 }
 
 /**

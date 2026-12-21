@@ -115,3 +115,24 @@ describe('a conversation failover moved away from this server while it was off',
     timeout,
   )
 })
+
+describe('a slash command or a button in a conversation that just moved here', () => {
+  it.live(
+    'says the conversation moved and what to do, instead of claiming it was never mirrored',
+    () =>
+      session({}, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          yield* serving(kernel)
+          const command = yield* chat.command({ id: 'c1', kind: 'run', name: 'model', value: 'opus', place: 'held-9', authorId: owner, moved: true })
+          assert.strictEqual(command._tag, 'Reply')
+          assert.include(command._tag === 'Reply' ? command.text : '', 'moved to this NOTREcode server')
+          const press = yield* chat.press({ id: 'p1', button: 'notre:run:r-1:approve', place: 'held-9', authorId: owner, moved: true })
+          assert.strictEqual(press._tag, 'Reply')
+          assert.include(press.text, 'before it moved')
+          const plain = yield* chat.command({ id: 'c2', kind: 'run', name: 'model', value: 'opus', place: 'held-9', authorId: owner })
+          assert.include(plain._tag === 'Reply' ? plain.text : '', 'not mirrored', 'without the hand-over, as before')
+        }),
+      ),
+    timeout,
+  )
+})

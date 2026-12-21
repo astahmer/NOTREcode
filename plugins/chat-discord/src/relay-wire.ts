@@ -30,6 +30,8 @@ export const RelayCommand = Schema.Struct({
   value: Schema.String,
   place: Schema.String,
   authorId: Schema.String,
+  /** Sent in a conversation failover handed to this server (M50): optional and extra, as on a message. */
+  moved: Schema.optionalKey(Schema.Boolean),
 })
 
 /** A button press on a bot message: its `custom_id`, who pressed it and where. */
@@ -38,6 +40,8 @@ export const RelayComponent = Schema.Struct({
   customId: Schema.String,
   place: Schema.String,
   authorId: Schema.String,
+  /** Pressed in a conversation failover handed to this server (M50): optional and extra, as on a message. */
+  moved: Schema.optionalKey(Schema.Boolean),
 })
 
 /** Object → server: one outbox entry. `seq` orders them; the server acks a `seq` once it handled everything up to it. */

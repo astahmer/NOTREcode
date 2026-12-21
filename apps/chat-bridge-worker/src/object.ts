@@ -69,11 +69,19 @@ const movedLine =
 const placeOf = (event: RelayEvent) =>
   Match.valueTags(event, { Message: each => each.message.place, Command: each => each.command.place, Component: each => each.component.place })
 
-/** A person's message in a moved conversation says so, with the thread's link, so the new server adopts the thread. */
+/**
+ * An event in a moved conversation says so: a person's message with the thread's link, so the new server adopts the
+ * thread; a slash command or a button press with a flag, so the new server answers why it cannot act yet.
+ */
 const handedOver = (event: RelayEvent): RelayEvent =>
-  event._tag === 'Message'
-    ? { ...event, message: { ...event.message, moved: { url: `https://discord.com/channels/${event.message.guild}/${event.message.place}` } } }
-    : event
+  Match.valueTags(event, {
+    Message: each => ({
+      ...each,
+      message: { ...each.message, moved: { url: `https://discord.com/channels/${each.message.guild}/${each.message.place}` } },
+    }),
+    Command: each => ({ ...each, command: { ...each.command, moved: true } }),
+    Component: each => ({ ...each, component: { ...each.component, moved: true } }),
+  })
 
 const PlaceRow = Schema.Struct({
   place: Schema.String,
