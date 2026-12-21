@@ -679,7 +679,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               thread,
               platform: adapter.platform,
               user: input.inbound.authorId,
-              name: ChatGuests.nameOf(input.inbound.authorName) ?? input.inbound.authorName,
+              // The name the profile holds, stored only once `participants.setFor` took it: empty until then, so a
+              // failed first try is tried again on the next post.
+              name: '',
               rights: input.guests.rights,
               at: yield* Clock.currentTimeMillis,
             })
@@ -688,8 +690,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (name !== undefined && name !== admitted?.name) {
             // The timeline and presence name a participant from its profile: without this a guest reads as a raw
             // Discord id. Best effort — with participants off the post still lands, under the platform's default name.
-            yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: subject, name }).pipe(withInvocation(owner), Effect.ignore)
-            if (admitted !== undefined) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
+            // The stored name changes only when the profile took it, so a failure is tried again on the next post.
+            const named = yield* kernel.invokeEncoded(ChatGuests.nameOperation, { participant: subject, name }).pipe(
+              withInvocation(owner),
+              Effect.as(true),
+              Effect.orElseSucceed(() => false),
+            )
+            if (named) yield* store.updateGuest({ thread, platform: adapter.platform, user: input.inbound.authorId, name })
           }
           // The thread's setting now, read at each post, not the one they were admitted with (M50): a guest demoted to
           // comment queues again once the setting goes back to queue. Their share follows the setting while it still

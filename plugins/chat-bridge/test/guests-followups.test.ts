@@ -1,6 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { chatBridgeBind, chatBridgeGuests, chatBridgeLinksPlan, chatBridgeLinksVerdict, chatBridgeThread } from '../src/index.ts'
@@ -46,6 +49,22 @@ const bound = Effect.fnUntraced(function* (kernel: KernelShape, chat: Recording)
   return thread.id
 })
 
+/**
+ * `participants.setFor` failing while `failing.on`: the participants plugin is not a dependency of the bridge, so the
+ * guard names its operation by id, loosely typed, as the bridge itself calls it.
+ */
+const flakyNames = (failing: { on: boolean }) =>
+  definePlugin({
+    id: 'flaky-names',
+    version: '1',
+    setup: Effect.succeed([
+      contribute(defineOperation({ id: 'participants.setFor', kind: 'mutation', input: Schema.Unknown, output: Schema.Unknown })).admit({
+        name: 'flaky',
+        guard: () => Effect.succeed(failing.on ? Verdict.deny('participants is briefly unavailable') : Verdict.allow),
+      }),
+    ]),
+  })
+
 const as = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: id })
 
 describe('Discord guests, the M50 follow-ups', () => {
@@ -66,6 +85,49 @@ describe('Discord guests, the M50 follow-ups', () => {
           yield* say(chat, { id: 'm2', author: stranger, name: 'Ada L.', text: 'again' })
           yield* chat.nextPost
           assert.strictEqual(yield* nameOf(kernel, guest), 'Ada L.', 'a renamed Discord account is renamed here')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
+    'a display name that could not be stored is tried again on the guest’s next post',
+    () => {
+      const failing = { on: true }
+      return session({ sharing: true, plugins: [flakyNames(failing)] }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+          yield* say(chat, { id: 'm1', author: stranger, name: 'Ada Lovelace', text: 'hello' })
+          yield* chat.nextPost
+          assert.strictEqual(yield* nameOf(kernel, guest), 'Discord guest', 'the first try failed')
+          failing.on = false
+          yield* say(chat, { id: 'm2', author: stranger, name: 'Ada Lovelace', text: 'again' })
+          yield* chat.nextPost
+          assert.strictEqual(yield* nameOf(kernel, guest), 'Ada Lovelace', 'the same name, stored this time')
+        }),
+      )
+    },
+    timeout,
+  )
+
+  it.live(
+    'under an organization, the guests of a thread a member created read as their Discord names',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          yield* kernel.invokeEncoded('orgs.create', { id: 'acme' }).pipe(as('local'))
+          yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'sam', role: 'member' }).pipe(as('local'))
+          const thread = (yield* kernel.invoke(threadsCreate, { title: 'Sam asks Discord' }).pipe(as('sam'))).id
+          yield* kernel.invoke(chatBridgeBind, { thread }).pipe(as('local'))
+          yield* chat.nextPost
+          yield* serving(kernel)
+          assert.isTrue((yield* kernel.invoke(chatBridgeThread, { thread }).pipe(as('sam'))).guestsSwitch, 'the creator holds the switch')
+          yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' }).pipe(as('sam'))
+          yield* say(chat, { id: 'm1', author: stranger, name: 'Ada Lovelace', text: 'hello' })
+          yield* chat.nextPost
+          assert.strictEqual(yield* nameOf(kernel, guest).pipe(as('local')), 'Ada Lovelace')
         }),
       ),
     timeout,
