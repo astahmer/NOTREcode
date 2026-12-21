@@ -332,7 +332,7 @@ describe('a relay device paired from an invitation (D122)', () => {
 
           // The phone still waits for its match code: it holds the guest already, so the browser is not let in beside it.
           const whileWaiting = yield* Effect.flip(kernel.invoke(invitesApprove, { code: browser.matchCode }).pipe(asRoot))
-          assert.strictEqual(whileWaiting.reason, 'invalid')
+          assert.strictEqual(whileWaiting._tag === 'InviteFailure' ? whileWaiting.reason : whileWaiting._tag, 'invalid')
           assert.include(whileWaiting.message, 'from a phone')
           yield* kernel.invoke(invitesApprove, { code: phone.credentials.sas.toLowerCase() }).pipe(asRoot)
           const afterConfirm = yield* Effect.flip(kernel.invoke(invitesApprove, { code: browser.matchCode }).pipe(asRoot))
@@ -373,7 +373,7 @@ describe('a relay device paired from an invitation (D122)', () => {
           // The link handed out earlier still binds a phone on the relay, and the sharer cannot let that phone in.
           const secondPhone = yield* pairDevice({ link: earlyLink.value, name: 'second phone' })
           const refusedPhone = yield* Effect.flip(kernel.invoke(invitesApprove, { code: secondPhone.sas.toLowerCase() }).pipe(asRoot))
-          assert.strictEqual(refusedPhone.reason, 'invalid')
+          assert.strictEqual(refusedPhone._tag === 'InviteFailure' ? refusedPhone.reason : refusedPhone._tag, 'invalid')
           assert.include(refusedPhone.message, 'from a browser')
           assert.include(refusedPhone.hint, `notre invites deny ${secondPhone.sas}`)
 
@@ -389,7 +389,7 @@ describe('a relay device paired from an invitation (D122)', () => {
           assert.include(refusedLink.message, 'in-person code')
           const credentials = yield* pairDevice({ link: link.value, name: 'Cy phone' })
           const approve = yield* Effect.flip(kernel.invoke(invitesApprove, { code: credentials.sas.toLowerCase() }).pipe(asRoot))
-          assert.strictEqual(approve.reason, 'invalid')
+          assert.strictEqual(approve._tag === 'InviteFailure' ? approve.reason : approve._tag, 'invalid')
           assert.include(approve.message, 'in-person code')
           assert.include(approve.hint, `notre invites reset ${second.id} --yes`)
         }),
