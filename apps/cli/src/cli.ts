@@ -1307,6 +1307,39 @@ const offPluginFor = Effect.fn('off plugin for')(function* (
 })
 
 /**
+ * Lines a built-in serves only once its own settings name what they need. The inbox loads the email plugin from
+ * `inbox.email`, so before a relay is saved `notre inbox email …` is in no table and its words fell to `notre inbox`'s
+ * own positional ("Unexpected positional argument"). The person typed the command Settings names: they read what is
+ * missing and where to set it instead (multiplayer M56).
+ */
+const unsetLines = [
+  {
+    path: ['inbox', 'email'],
+    builtin: 'inbox',
+    field: 'email',
+    message: 'email is not set up on this installation, so {command} is not a command yet',
+    hint: 'The owner saves the mail relay under Settings › Notifications › Email, or with notre config set inbox.email \'{"smtp":{"host":"…"},"from":"…","recipients":{"<id>":"…"}}\' (notre config schema inbox.email lists every field). Then notre inbox email test mails you.',
+  },
+] as const
+
+/**
+ * Refuses a line `unsetLines` holds while nothing could have loaded it: neither the installation's command table knows a
+ * verb below it nor any config layer names the setting, so a boot would answer the same dead end in the parser's words.
+ */
+const refuseUnsetLine = Effect.fn('refuse unset line')(function* (
+  words: ReadonlyArray<string>,
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+): Effect.fn.Return<void, CliFailure, FileSystem.FileSystem | Path.Path> {
+  const line = unsetLines.find(each => each.path.every((word, index) => words[index] === word))
+  if (line === undefined) return
+  if (paths.some(path => path.length > line.path.length && line.path.every((word, index) => path[index] === word))) return
+  const { builtinConfigNames } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+  if (yield* builtinConfigNames({ id: line.builtin, field: line.field })) return
+  const command = `notre ${words.slice(0, line.path.length + 1).join(' ')}`
+  return yield* Effect.fail(cliErrors.failure(line.message.replace('{command}', command), line.hint, 'unknown_command'))
+})
+
+/**
  * A typed line the tables know. A group word alone (`notre watchtower`) is not one: the paths carry a group so a word below
  * it is not refused (`notre threads export`), yet a group runs only through its commands, or through its own command when it
  * has one (`notre threads`). With nothing left behind it — a plugin turned off — the word is judged like any other.
@@ -1389,6 +1422,7 @@ const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Kn
   const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
   const asksForACommand = words.length > 1 || asksForHelp
   const paths = [...handWrittenPaths, ...generated.paths]
+  yield* refuseUnsetLine(words, paths)
   /**
    * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
    * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are

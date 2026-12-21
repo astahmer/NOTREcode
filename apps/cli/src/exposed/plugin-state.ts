@@ -327,3 +327,55 @@ export const configNamesPlugins = Effect.gen(function* () {
     })
   )
 }).pipe(Effect.orElseSucceed(() => false))
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The `config.<field>` a built-in's entry holds in one document: its own `plugins.builtin`, or an embedded snapshot's. */
+const namesField = (document: unknown, id: string, field: string): boolean => {
+  if (!isObject(document)) return false
+  const settings = (config: unknown) => {
+    if (!isObject(config) || !isObject(config['plugins']) || !isObject(config['plugins']['builtin'])) return false
+    const entry = config['plugins']['builtin'][id]
+    return isObject(entry) && isObject(entry['config']) && entry['config'][field] !== undefined && entry['config'][field] !== null
+  }
+  // A config file holds `plugins` at its root, a profile under `config`, and a profile's imports under each snapshot's.
+  return (
+    settings(document) ||
+    settings(document['config']) ||
+    (isObject(document['imports']) && Object.values(document['imports']).some(snapshot => isObject(snapshot) && settings(snapshot['config'])))
+  )
+}
+
+/**
+ * Whether any config layer this installation could boot with names `plugins.builtin.<id>.config.<field>`: the home and
+ * project files, the profile `NOTRECODE_PROFILE` asks for, and the one `profile.default` / `profile.projects` picks,
+ * each as raw JSON so a value the boot would refuse still counts. Asked for a line a built-in serves only once its
+ * settings name it (`notre inbox email …`, M56): a `true` lets the boot answer, so the refusal is only ever for an
+ * installation where nothing could have loaded it. Read, never booted.
+ */
+export const builtinConfigNames = (options: {
+  readonly id: string
+  readonly field: string
+}): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const where = yield* locate
+    const path = yield* Path.Path
+    const parse = (file: string) =>
+      Effect.map(readJson(file), text =>
+        Option.isNone(text) ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))(text.value)),
+      )
+    const installation = yield* parse(path.join(where.home, 'config.json'))
+    const chosen = [
+      ...(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>()))).pipe(Option.toArray),
+      ...(isObject(installation) && isObject(installation['profile'])
+        ? [installation['profile']['default'], ...(isObject(installation['profile']['projects']) ? Object.values(installation['profile']['projects']) : [])]
+        : []),
+    ].filter((name): name is string => typeof name === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/u.test(name))
+    const files = [
+      path.join(where.project, '.notrecode', 'config.json'),
+      ...chosen.flatMap(name => [path.join(where.home, 'profiles', `${name}.json`), path.join(where.project, '.notrecode', 'profiles', `${name}.json`)]),
+    ]
+    const documents = [installation, ...(yield* Effect.forEach(files, parse))]
+
+    return documents.some(document => namesField(document, options.id, options.field))
+  }).pipe(Effect.orElseSucceed(() => true))

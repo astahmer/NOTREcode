@@ -197,3 +197,43 @@ describe('notre inbox prints a row’s declared answers as commands to copy', ()
     )
   })
 })
+
+/**
+ * `notre inbox email …` exists only once `inbox.email` names a relay (the email plugin loads from it). Before that the
+ * words fell to `notre inbox`'s own positional and read "Unexpected positional argument" (M51 leftover, M56): a person
+ * who typed the command they read in Settings learns email is not set up here, and how to set it up.
+ */
+describe('notre inbox email on an installation without email', () => {
+  it.live(
+    'says email is not set up and where to set it up, for every verb',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        for (const args of [
+          ['inbox', 'email', 'test'],
+          ['inbox', 'email', 'status'],
+          ['inbox', 'email', 'set-address', 'me@home.test'],
+          ['inbox', 'email'],
+        ]) {
+          const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
+          assert.isFalse(refused.success, refused.output)
+          assert.notInclude(refused.output, 'Unexpected positional', `notre ${args.join(' ')}`)
+          assert.include(refused.failure?.message ?? '', 'email is not set up on this installation')
+          assert.include(refused.failure?.hint ?? '', 'Settings › Notifications › Email')
+          assert.include(refused.failure?.hint ?? '', 'notre config set inbox.email')
+        }
+        // The inbox's own command still reads its positional: only the email words are refused.
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'all'] })
+        assert.isTrue(listed.success, listed.output)
+
+        // Once the relay is saved the boot answers the line, as before.
+        const relay = { smtp: { host: '127.0.0.1', port: 2525, security: 'none' }, from: 'notre@home.test', recipients: { local: 'me@home.test' } }
+        const saved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'inbox.email', JSON.stringify(relay)] })
+        assert.isTrue(saved.success, saved.output)
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'email', 'status'] })
+        assert.isTrue(status.success, status.output)
+        assert.include(status.stdout, 'address me@home.test')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    120_000,
+  )
+})

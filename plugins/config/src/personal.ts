@@ -1,5 +1,7 @@
+import type { ProfileConfig, UserProfileFile } from '@notrecode/runtime'
 import type { Schema } from 'effect'
 import type { ConfigChange, DiffEntry, EffectiveSetting, HistoryRow, LayerValue } from './contracts.ts'
+import type { ProfileDiffRow } from './profile-diff.ts'
 
 /**
  * Settings that keep one entry per person, keyed by participant id, in one of their fields: `inbox.email` maps every
@@ -36,6 +38,31 @@ export const personalValue = (key: string, value: Json, me: string): Json => {
 /** Whether any setting needs a narrowed view at all: every other key passes through untouched. */
 const personal = (key: string) => Object.entries(personalFields).some(([setting]) => key === setting || key.startsWith(`${setting}.`))
 
+/** `value` with the leaf at `path` replaced by `narrow` of it; any record missing on the way leaves it as it was. */
+const narrowAt = (value: Json, path: ReadonlyArray<string>, narrow: (leaf: Json) => Json): Json => {
+  const [head, ...rest] = path
+  if (head === undefined) return narrow(value)
+  if (!isRecord(value)) return value
+  const child = value[head]
+  return child === undefined ? value : { ...value, [head]: narrowAt(child, rest, narrow) }
+}
+
+/**
+ * A profile's settings with other people's rows left out. A profile saved before M51 moved `inbox.email` to the
+ * installation still holds the relay, everyone's address with it, under `plugins.builtin.inbox.config.email` (M56).
+ */
+const profileConfig = <C extends ProfileConfig>(config: C, me: string): C => {
+  const builtin = config.plugins?.builtin
+  if (builtin === undefined) return config
+  const narrowed = Object.entries(personalFields).reduce<typeof builtin>((entries, [setting, field]) => {
+    const [plugin = '', ...path] = setting.split('.')
+    const entry = entries[plugin]
+    if (entry?.config === undefined) return entries
+    return { ...entries, [plugin]: { ...entry, config: narrowAt(entry.config, [...path, field], leaf => ownRow(leaf, me)) } }
+  }, builtin)
+  return { ...config, plugins: { ...config.plugins, builtin: narrowed } }
+}
+
 const layers = (key: string, rows: ReadonlyArray<LayerValue>, me: string) => rows.map(layer => ({ ...layer, value: personalValue(key, layer.value, me) }))
 
 /** The views a non-owner caller reads, each with other people's rows of a per-person setting left out. */
@@ -69,4 +96,29 @@ export const PersonalFields = {
       : row,
   change: (change: ConfigChange, me: string): ConfigChange =>
     personal(change.key) && change.value !== null ? { ...change, value: personalValue(change.key, change.value, me) } : change,
+  /** A profile document, its embedded snapshots included: each one's settings narrowed alike (M56). */
+  profileDocument: <D extends UserProfileFile>(document: D, me: string): D => ({
+    ...document,
+    ...(document.config === undefined ? {} : { config: profileConfig(document.config, me) }),
+    ...(document.imports === undefined
+      ? {}
+      : {
+          imports: Object.fromEntries(
+            Object.entries(document.imports).map(([key, snapshot]) => [
+              key,
+              snapshot.config === undefined ? snapshot : { ...snapshot, config: profileConfig(snapshot.config, me) },
+            ]),
+          ),
+        }),
+  }),
+  profileConfig,
+  profileDiff: (row: ProfileDiffRow, me: string): ProfileDiffRow =>
+    row.kind === 'setting' && personal(row.key)
+      ? {
+          ...row,
+          value: personalValue(row.key, row.value, me),
+          default: personalValue(row.key, row.default, me),
+          base: personalValue(row.key, row.base, me),
+        }
+      : row,
 }
