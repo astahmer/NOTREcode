@@ -9,7 +9,9 @@ import { Schema } from 'effect'
  * - a new post in a channel goes to one available server, by priority then id, and the thread opened from it (Discord
  *   gives it the post's id) stays with that server;
  * - an offline server's events wait in its own outbox until it comes back, and the chat shows one waiting line per
- *   outage instead of silence.
+ *   outage instead of silence;
+ * - a conversation whose server stays away longer than the failover window (off unless the Worker sets one) moves to an
+ *   available server listening in the same Discord server, its held events with it (M50, D127 PROPOSED).
  *
  * Places no routed server watches keep the legacy path: the one outbox, as before. Pure synchronous SQL, the same
  * statements on the Durable Object's `storage.sql` and on node:sqlite in tests, so the rules are tested without workerd.
@@ -47,6 +49,8 @@ const decodePlaces = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ place
 const decodeServers = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ server: Schema.String, priority: Schema.Number, pending: Schema.Number })))
 const decodeCount = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ count: Schema.Number })))
 const decodeNames = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ server: Schema.String })))
+const decodeStale = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ place: Schema.String, server: Schema.String, guild: Schema.String })))
+const decodeHeld = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ seq: Schema.Number, key: Schema.String, body: Schema.String })))
 
 const count = (sql: RouterSql, query: string, ...bindings: Array<SqlValue>) => decodeCount(sql.exec(query, ...bindings).toArray())[0]?.count ?? 0
 
@@ -60,6 +64,8 @@ const migrate = (sql: RouterSql) => {
     'CREATE TABLE IF NOT EXISTS routed_outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, server TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, UNIQUE (server, key))',
   )
   sql.exec('CREATE TABLE IF NOT EXISTS routed_waiting (place TEXT PRIMARY KEY, server TEXT NOT NULL, posted_at INTEGER NOT NULL)')
+  // M50: a conversation moved by failover, until its new server mirrors it. Added beside the M45 tables, none altered.
+  sql.exec('CREATE TABLE IF NOT EXISTS routed_moved (place TEXT PRIMARY KEY, from_server TEXT NOT NULL, to_server TEXT NOT NULL, moved_at INTEGER NOT NULL)')
 }
 
 /** The unnamed server of the single-listener path: its watch list is kept so the polled places are everyone's together. */
@@ -101,9 +107,19 @@ const watch = (
   if (input.server === legacy) return
   join(sql, input)
   const mirrors = new Set(input.places.filter(each => each.kind === 'mirror').map(each => each.place))
-  const held = decodeOwners(sql.exec('SELECT place AS server FROM routed_owners WHERE server = ? AND firm = 1', input.server).toArray())
+  // A conversation handed here by failover is kept though not listed yet: the server mirrors it once its first message lands.
+  const held = decodeOwners(
+    sql
+      .exec(
+        `SELECT o.place AS server FROM routed_owners o WHERE o.server = ? AND o.firm = 1
+         AND NOT EXISTS (SELECT 1 FROM routed_moved m WHERE m.place = o.place AND m.to_server = o.server)`,
+        input.server,
+      )
+      .toArray(),
+  )
   for (const row of held) if (!mirrors.has(row.server)) sql.exec('DELETE FROM routed_owners WHERE place = ?', row.server)
   for (const place of mirrors) claim(sql, { place, server: input.server, firm: true, now: input.now })
+  for (const place of mirrors) sql.exec('DELETE FROM routed_moved WHERE place = ? AND to_server = ?', place, input.server)
 }
 
 /** Takes a place for a server unless another server holds it; a firm claim settles a provisional one the same server holds. */
@@ -165,6 +181,78 @@ const waiting = (sql: RouterSql, input: { readonly place: string; readonly serve
   return true
 }
 
+/** One conversation handed from an absent server to an available one. */
+export interface RoutedMove {
+  readonly place: string
+  readonly guild: string
+  readonly from: string
+  readonly to: string
+}
+
+/**
+ * Moves each conversation whose messages have waited longer than `afterMs` for an offline owner (its waiting line is
+ * that old) to an online routed server listening in a channel of the same Discord server, by priority then id: that
+ * server has a channel there to file the conversation under. Nobody such online, or `afterMs` 0: it keeps waiting.
+ * Channel posts and the lock path are never moved: only an owned conversation has an owner to give up.
+ */
+const failover = (sql: RouterSql, input: { readonly online: ReadonlySet<string>; readonly now: number; readonly afterMs: number }) => {
+  if (!(input.afterMs > 0)) return []
+  const stale = decodeStale(
+    sql
+      .exec(
+        `SELECT w.place AS place, w.server AS server, COALESCE((SELECT MIN(guild) FROM routed_watch r WHERE r.place = w.place), '') AS guild
+         FROM routed_waiting w JOIN routed_owners o ON o.place = w.place AND o.server = w.server WHERE w.posted_at <= ? ORDER BY w.place`,
+        input.now - input.afterMs,
+      )
+      .toArray(),
+  )
+  const moves: Array<RoutedMove> = []
+  for (const each of stale) {
+    if (input.online.has(each.server)) continue
+    const candidates = decodeNames(
+      sql
+        .exec(
+          `SELECT w.server AS server FROM routed_watch w LEFT JOIN routed_servers s ON s.server = w.server
+           WHERE w.kind = 'channel' AND w.guild = ? AND w.server <> ? AND w.server <> ?
+           GROUP BY w.server ORDER BY COALESCE(MAX(s.priority), 0) DESC, w.server ASC`,
+          each.guild,
+          each.server,
+          legacy,
+        )
+        .toArray(),
+    )
+    const to = candidates.find(candidate => input.online.has(candidate.server))?.server
+    if (to === undefined) continue
+    sql.exec('UPDATE routed_owners SET server = ?, firm = 1, claimed_at = ? WHERE place = ?', to, input.now, each.place)
+    sql.exec('DELETE FROM routed_waiting WHERE place = ?', each.place)
+    sql.exec('INSERT OR REPLACE INTO routed_moved (place, from_server, to_server, moved_at) VALUES (?, ?, ?, ?)', each.place, each.server, to, input.now)
+    moves.push({ place: each.place, guild: each.guild, from: each.server, to })
+  }
+  return moves
+}
+
+/**
+ * Hands `from`'s held events of one place to `to`, in their order and after `to`'s own. `rewrite` answers an event's new
+ * body, or undefined for an event of another place (it stays). Returns how many moved.
+ */
+const transfer = (
+  sql: RouterSql,
+  input: { readonly place: string; readonly from: string; readonly to: string; readonly rewrite: (body: string) => string | undefined },
+) => {
+  let moved = 0
+  for (const row of decodeHeld(sql.exec('SELECT seq, key, body FROM routed_outbox WHERE server = ? ORDER BY seq', input.from).toArray())) {
+    const body = input.rewrite(row.body)
+    if (body === undefined) continue
+    sql.exec('DELETE FROM routed_outbox WHERE seq = ?', row.seq)
+    enqueue(sql, { server: input.to, key: row.key, body })
+    moved++
+  }
+  return moved
+}
+
+/** Whether `place` was moved by failover and its new server has not mirrored it yet: its messages carry the hand-over. */
+const moved = (sql: RouterSql, place: string) => count(sql, 'SELECT COUNT(*) AS count FROM routed_moved WHERE place = ?', place) > 0
+
 const events = (sql: RouterSql, input: { readonly server: string; readonly after: number }) =>
   decodeEvents(sql.exec('SELECT seq, body FROM routed_outbox WHERE server = ? AND seq > ? ORDER BY seq', input.server, input.after).toArray())
 
@@ -206,4 +294,7 @@ export class Router {
   static readonly lastSeq = lastSeq
   static readonly polled = polled
   static readonly servers = servers
+  static readonly failover = failover
+  static readonly transfer = transfer
+  static readonly moved = moved
 }

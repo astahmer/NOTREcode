@@ -484,6 +484,45 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           return { binding, tracked }
         })
 
+      /**
+       * A chat thread another server held, handed here by the relay because that server stayed offline (M50, D127
+       * PROPOSED): a new notrecode thread on this server bound to the same chat thread, filed under the channel this server
+       * listens in on that chat server (its profile and pause apply). Nothing opens on the platform: the conversation goes
+       * on where people already are, and the relay's own line there said it moved. Whether a turn runs is `record`'s call.
+       */
+      const adoptMoved = (inbound: ChatInbound, text: string) =>
+        Effect.gen(function* () {
+          const moved = inbound.moved
+          if (moved === undefined) return undefined
+          const channel = (yield* listChannels).find(listed => listed.guild === inbound.guild)
+          if (channel === undefined) return undefined
+          if (!(yield* store.claim(`in:${adapter.platform}:${inbound.id}`, yield* Clock.currentTimeMillis))) return undefined
+          const kernel = yield* handle.ready
+          const title = (text.split('\n')[0] ?? text).slice(0, 80)
+          const thread = yield* kernel
+            .invoke(threadsCreate, channel.project === null ? { title } : { title, project: channel.project })
+            .pipe(withInvocation({ participant: bridgeParticipant, scope: {}, correlationId: `chat:${inbound.id}` }))
+          const binding: ChatBinding = {
+            thread: thread.id,
+            platform: adapter.platform,
+            place: inbound.place,
+            channel: channel.channel,
+            guild: inbound.guild,
+            url: moved.url,
+            name: title,
+            createdBy: bridgeParticipant.id,
+            createdAt: yield* Clock.currentTimeMillis,
+            lastSeen: null,
+            route: { model: null, effort: null, agent: null },
+          }
+          yield* store.insert(binding)
+          // A polling listener republishes its watch list: the conversation is listed as this server's own from now on.
+          yield* adapter.admitGuild(inbound.guild)
+          const tracked: Tracking = { _tag: 'None' }
+
+          return { binding, tracked }
+        })
+
       /** Write one entry file whole, under the project's `docs/inbox/links/`. */
       const writeEntry = (link: ChatLink) =>
         Effect.gen(function* () {
@@ -754,7 +793,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const mirrored = yield* store.byPlace(inbound.place)
             const text = inbound.text.trim()
             if (text === '') return undefined
-            const opened = mirrored === undefined ? yield* mirrorFromPost(inbound, text) : undefined
+            const opened = mirrored === undefined ? ((yield* adoptMoved(inbound, text)) ?? (yield* mirrorFromPost(inbound, text))) : undefined
             const target = mirrored ?? opened?.binding
             if (target === undefined) return undefined
             const deferred = (yield* isPaused(target)) || historyGaps.has(target.place)

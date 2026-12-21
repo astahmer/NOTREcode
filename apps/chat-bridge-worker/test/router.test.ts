@@ -165,4 +165,102 @@ describe('the multi-server router', () => {
     Router.enqueue(sql, { server: 'a', key: 'k', body: 'x' })
     assert.deepStrictEqual(Router.servers(sql, online()), [{ server: 'a', priority: 3, online: false, pending: 1 }])
   })
+  describe('failover when the owning server never comes back (M50, D127 PROPOSED)', () => {
+    const hour = 60 * 60_000
+    /** a mirrors thread-a and is gone; b and c listen in channel-1 of the same Discord server; d only elsewhere. */
+    const outage = () => {
+      const sql = database()
+      Router.watch(sql, { server: 'a', priority: 0, places: [thread('thread-a'), channel('channel-1')], now })
+      Router.watch(sql, { server: 'b', priority: 1, places: [channel('channel-1')], now })
+      Router.watch(sql, { server: 'c', priority: 5, places: [channel('channel-1')], now })
+      Router.watch(sql, { server: 'd', priority: 9, places: [{ place: 'channel-9', guild: 'guild-9', kind: 'channel' }], now })
+      Router.route(sql, { place: 'thread-a', message: 'm1', online: online('b', 'c', 'd'), now })
+      Router.enqueue(sql, { server: 'a', key: 'm1', body: 'thread-a:one' })
+      Router.enqueue(sql, { server: 'a', key: 'x1', body: 'thread-other:kept' })
+      Router.waiting(sql, { place: 'thread-a', server: 'a', now })
+      return sql
+    }
+    const placeOf = (body: string) => body.split(':')[0]
+    const rewrite = (place: string) => (body: string) => (placeOf(body) === place ? `${body}:moved` : undefined)
+
+    it('a conversation waiting longer than the window moves to an available server listening in the same Discord server, its held events with it', () => {
+      const sql = outage()
+      assert.deepStrictEqual(Router.failover(sql, { online: online('b', 'c', 'd'), now: now + hour - 1, afterMs: hour }), [], 'not yet')
+      const moves = Router.failover(sql, { online: online('b', 'c', 'd'), now: now + hour, afterMs: hour })
+      assert.deepStrictEqual(moves, [{ place: 'thread-a', guild: 'guild-1', from: 'a', to: 'c' }], 'c: same Discord server, higher priority than b; never d')
+      assert.strictEqual(Router.transfer(sql, { place: 'thread-a', from: 'a', to: 'c', rewrite: rewrite('thread-a') }), 1)
+      assert.deepStrictEqual(
+        Router.events(sql, { server: 'c', after: 0 }).map(row => row.body),
+        ['thread-a:one:moved'],
+      )
+      assert.deepStrictEqual(
+        Router.events(sql, { server: 'a', after: 0 }).map(row => row.body),
+        ['thread-other:kept'],
+        'another place’s events stay with a',
+      )
+      assert.deepStrictEqual(Router.route(sql, { place: 'thread-a', message: 'm2', online: online('b', 'c'), now: now + hour }), {
+        _tag: 'Server',
+        server: 'c',
+        online: true,
+      })
+      assert.isTrue(Router.moved(sql, 'thread-a'), 'its messages say so, so c adopts the conversation')
+      assert.deepStrictEqual(Router.failover(sql, { online: online('b', 'c'), now: now + 2 * hour, afterMs: hour }), [], 'moved once')
+      assert.isTrue(Router.waiting(sql, { place: 'thread-a', server: 'c', now: now + hour }), 'the outage is over for this place')
+    })
+
+    it('never moves with the window off, with nobody available, or with nobody listening in that Discord server', () => {
+      assert.deepStrictEqual(Router.failover(outage(), { online: online('b', 'c'), now: now + 99 * hour, afterMs: 0 }), [], 'off')
+      assert.deepStrictEqual(Router.failover(outage(), { online: online(), now: now + 99 * hour, afterMs: hour }), [], 'nobody up')
+      assert.deepStrictEqual(Router.failover(outage(), { online: online('d'), now: now + 99 * hour, afterMs: hour }), [], 'only elsewhere')
+      const back = outage()
+      Router.join(back, { server: 'a', priority: 0 })
+      assert.deepStrictEqual(Router.failover(back, { online: online('a', 'c'), now: now + 99 * hour, afterMs: hour }), [], 'a came back first')
+    })
+
+    it('the new owner keeps the conversation until it mirrors it, and the old one coming back does not take it again', () => {
+      const sql = outage()
+      Router.failover(sql, { online: online('c'), now: now + hour, afterMs: hour })
+      Router.watch(sql, { server: 'c', priority: 5, places: [channel('channel-1')], now: now + hour })
+      assert.strictEqual((Router.route(sql, { place: 'thread-a', message: 'm2', online: online('c'), now: now + hour }) as { server: string }).server, 'c')
+      Router.watch(sql, { server: 'c', priority: 5, places: [channel('channel-1'), thread('thread-a')], now: now + hour })
+      assert.isFalse(Router.moved(sql, 'thread-a'), 'adopted: its messages are ordinary again')
+      Router.watch(sql, { server: 'a', priority: 0, places: [thread('thread-a'), channel('channel-1')], now: now + 2 * hour })
+      assert.strictEqual(
+        (Router.route(sql, { place: 'thread-a', message: 'm3', online: online('a', 'c'), now: now + 2 * hour }) as { server: string }).server,
+        'c',
+      )
+    })
+  })
+
+  it('the single-listener path and routed servers on one bot: each place keeps its own path, and a failover never touches the lock path', () => {
+    const sql = database()
+    Router.watch(sql, { server: Router.legacy, priority: 0, places: [thread('thread-l'), channel('channel-1')], now })
+    Router.watch(sql, { server: 'a', priority: 0, places: [thread('thread-a'), channel('channel-1')], now })
+    Router.watch(sql, { server: 'b', priority: 0, places: [channel('channel-1')], now })
+    assert.deepStrictEqual(Router.route(sql, { place: 'thread-l', message: 'l1', online: online('a', 'b'), now }), { _tag: 'Legacy' })
+    assert.deepStrictEqual(Router.route(sql, { place: 'thread-a', message: 'a1', online: online('a', 'b'), now }), {
+      _tag: 'Server',
+      server: 'a',
+      online: true,
+    })
+    assert.strictEqual(
+      (Router.route(sql, { place: 'channel-1', message: 'p1', online: online('a', 'b'), now }) as { server: string }).server,
+      'a',
+      'a channel both paths list: its new posts go to a routed server, never to both',
+    )
+    Router.watch(sql, { server: Router.legacy, priority: 0, places: [thread('thread-l')], now })
+    assert.deepStrictEqual(
+      Router.polled(sql).map(each => each.place),
+      ['channel-1', 'thread-a', 'thread-l'],
+      'the lock path’s new list replaces only its own',
+    )
+    Router.route(sql, { place: 'thread-a', message: 'a2', online: online('b'), now })
+    Router.waiting(sql, { place: 'thread-a', server: 'a', now })
+    const moves = Router.failover(sql, { online: online('b'), now: now + 1, afterMs: 1 })
+    assert.deepStrictEqual(
+      moves.map(each => each.place),
+      ['thread-a'],
+    )
+    assert.deepStrictEqual(Router.route(sql, { place: 'thread-l', message: 'l2', online: online('b'), now: now + 1 }), { _tag: 'Legacy' })
+  })
 })

@@ -42,6 +42,11 @@ export interface ChatBridgeEnv {
   readonly POLL_IDLE_MS?: string
   readonly POLL_ACTIVE_WINDOW_MS?: string
   readonly POLL_MAX_PER_TICK?: string
+  /**
+   * How long a routed conversation's messages may wait for its offline server before it moves to another available
+   * server (M50, D127 PROPOSED). Unset or 0: never, as before; a server built before M50 would not adopt it.
+   */
+  readonly ROUTED_FAILOVER_MS?: string
 }
 
 /** Interaction tokens live 15 minutes on Discord's side; one never leaves the object, and is forgotten after that. */
@@ -55,6 +60,20 @@ const pullPresenceMs = 60_000
 
 /** What the chat reads once while a routed server is away (M45, D117): the message is kept, not lost. */
 const waitingLine = 'A message is waiting here: the NOTREcode server that holds this conversation is offline. It gets the message as soon as it is back.'
+
+/** What the chat reads once when its conversation moves to another server (M50, D127): who answers changed, not where. */
+const movedLine =
+  'This conversation moved to another NOTREcode server: the one that held it stayed offline. New messages here, and the ones waiting, go to the new one; earlier history stays with the old one.'
+
+/** Where an event happened: its place is what decides who gets it. */
+const placeOf = (event: RelayEvent) =>
+  Match.valueTags(event, { Message: each => each.message.place, Command: each => each.command.place, Component: each => each.component.place })
+
+/** A person's message in a moved conversation says so, with the thread's link, so the new server adopts the thread. */
+const handedOver = (event: RelayEvent): RelayEvent =>
+  event._tag === 'Message'
+    ? { ...event, message: { ...event.message, moved: { url: `https://discord.com/channels/${event.message.guild}/${event.message.place}` } } }
+    : event
 
 const PlaceRow = Schema.Struct({
   place: Schema.String,
@@ -248,10 +267,34 @@ export class ChatBridgeObject {
       this.#enqueue(input.key, input.event)
       return undefined
     }
-    const dropped = Router.enqueue(sql, { server: route.server, key: input.key, body: encodeRelayEvent(input.event) })
+    const event = Router.moved(sql, input.place) ? handedOver(input.event) : input.event
+    const dropped = Router.enqueue(sql, { server: route.server, key: input.key, body: encodeRelayEvent(event) })
     if (dropped > 0) this.#setMeta('dropped', String(Number(this.#meta('dropped') ?? '0') + dropped))
     if (!route.online && input.announce && Router.waiting(sql, { place: input.place, server: route.server, now })) return input.place
     return undefined
+  }
+
+  /**
+   * Moves each conversation that waited past the failover window to an available server, with the events held for it
+   * (M50, D127). Answers the places whose chat reads the moved line.
+   */
+  #failover(online: ReadonlySet<string>): ReadonlyArray<string> {
+    const sql = this.#state.storage.sql
+    const afterMs = numberVar(this.#env.ROUTED_FAILOVER_MS, 0)
+    return this.#state.storage.transactionSync(() =>
+      Router.failover(sql, { online, now: currentTimeMillis(), afterMs }).map(move => {
+        Router.transfer(sql, {
+          place: move.place,
+          from: move.from,
+          to: move.to,
+          rewrite: body => {
+            const event = decodeRelayEvent(body)
+            return event._tag === 'Some' && placeOf(event.value) === move.place ? encodeRelayEvent(handedOver(event.value)) : undefined
+          },
+        })
+        return move.place
+      }),
+    )
   }
 
   /** Polls what every server watches together; a place first listed now starts at the cursor its watcher gave. */
@@ -369,6 +412,7 @@ export class ChatBridgeObject {
     const bot = this.#meta('bot') ?? null
     const online = this.#online()
     const secret = Redacted.make(token)
+    const moved = this.#failover(online)
     const results = await runtime.runPromise(
       Effect.forEach(due, state => readPage({ api: this.#api, token: secret, place: state.place, after: state.cursor }).pipe(Effect.result), {
         concurrency: 'unbounded',
@@ -423,9 +467,10 @@ export class ChatBridgeObject {
         this.#savePlace(applied.state, null, state)
       }
     })
-    // After the transaction: a waiting line that fails to post is not retried (the message itself is still held).
+    // After the transaction: a waiting or moved line that fails to post is not retried (the messages are still held).
+    const lines = [...moved.map(place => ({ place, text: movedLine })), ...[...announce].map(place => ({ place, text: waitingLine }))]
     await runtime.runPromise(
-      Effect.forEach(announce, place => postMessage({ api: this.#api, token: secret, place, text: waitingLine }).pipe(Effect.ignore), {
+      Effect.forEach(lines, line => postMessage({ api: this.#api, token: secret, place: line.place, text: line.text }).pipe(Effect.ignore), {
         concurrency: 'unbounded',
         discard: true,
       }),

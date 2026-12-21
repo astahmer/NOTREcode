@@ -25,7 +25,7 @@ the same handlers the Gateway listener feeds.
 src/worker.ts        Worker entry: /health, /discord/interactions (signature gate), /relay/* (bearer gate) → the object
 src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm poller, relay socket and HTTP routes
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
-src/router.ts        several servers on one bot (D117, proposed): owners, per-server outboxes, waiting lines (SQL)
+src/router.ts        several servers on one bot (D117, proposed): owners, per-server outboxes, waiting lines, failover (SQL)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
 alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (secrets from the environment)
@@ -130,6 +130,13 @@ top one anyway when none is online), and the thread opened from that post stays 
 open socket and no pull in the last minute) keeps its events in its own outbox until it is back, and the chat thread
 shows one line saying a message is waiting, once per outage. `GET /relay/status` lists each routed server with its
 priority, whether it is online and what waits for it. Servers left on `lock` keep the single-listener path above.
+
+Failover (multiplayer M50, D127, proposed; off unless `ROUTED_FAILOVER_MS` is set at deploy time): once a conversation's
+messages have waited that long for its offline server, the object moves it to the online routed server with the highest
+priority that listens in a channel of the same Discord server, hands it the held messages, and posts one line in the
+thread saying it moved. The new server files the Discord thread under its channel there and answers from then on; the
+old one, when it is back, no longer gets it. Only servers on M50 or later adopt a moved thread: keep it off while an
+older one is routed.
 
 Roll back, in this order:
 

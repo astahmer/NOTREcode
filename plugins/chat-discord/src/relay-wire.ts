@@ -15,6 +15,11 @@ const RelayInbound = Schema.Struct({
   authorId: Schema.String,
   authorName: Schema.String,
   text: Schema.String,
+  /**
+   * Set while the place is a conversation failover handed to this server (M50, D127 PROPOSED): the server that held it
+   * stayed offline. Optional and extra, so a server built before it decodes the message as before.
+   */
+  moved: Schema.optionalKey(Schema.Struct({ url: Schema.String })),
 })
 
 /** A slash command sent in a watched place: `ChatCommand` with `kind: 'run'` (autocomplete is answered in the object). */

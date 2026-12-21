@@ -69,6 +69,11 @@ export interface ChatInbound {
   readonly authorId: string
   readonly authorName: string
   readonly text: string
+  /**
+   * Set when `place` is a chat thread another NOTREcode server held and the relay handed here because that server stayed
+   * offline (M50, D127 PROPOSED): no binding here knows it yet, so the bridge adopts it. `url` is the thread's link.
+   */
+  readonly moved?: { readonly url: string } | undefined
 }
 
 /** A slash command the platform could carry: each sets one part of the thread's route for the next turns. */
