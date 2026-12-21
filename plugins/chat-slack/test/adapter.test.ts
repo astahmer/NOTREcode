@@ -208,4 +208,9 @@ describe('Slack markup', () => {
     assert.strictEqual(SlackEvents.plainText('<@U1> in <#C1|general>: <!here> <https://a.test> &lt;b&gt;'), '@U1 in #general: @here https://a.test <b>')
     assert.strictEqual(SlackEvents.slackText('**Ada** said <!everyone> & left'), '*Ada* said &lt;!everyone&gt; &amp; left')
   })
+
+  it('reads a user group by its handle once, and a date by its fallback text', () => {
+    assert.strictEqual(SlackEvents.plainText('ping <!subteam^S0123|@team> and <!subteam^S0456>'), 'ping @team and @subteam')
+    assert.strictEqual(SlackEvents.plainText('due <!date^1392734382^{date}|Feb 18, 2014>'), 'due Feb 18, 2014')
+  })
 })

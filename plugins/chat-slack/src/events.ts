@@ -81,8 +81,8 @@ export class SlackEvents {
 
   /**
    * Slack's message markup as plain text for the thread (https://api.slack.com/reference/surfaces/formatting): mentions
-   * and channel links read as `@U…` and `#name`, a labelled link as `label (address)`, and the three escaped characters
-   * come back. The agent reads what the person meant, not Slack's angle brackets.
+   * and channel links read as `@U…` and `#name`, a user group as its `@handle`, a date as its fallback text, a labelled
+   * link as `label (address)`, and the three escaped characters come back. The agent reads what the person meant, not Slack's angle brackets.
    */
   static readonly plainText = (text: string) =>
     text
@@ -90,7 +90,13 @@ export class SlackEvents {
         const [target = '', label] = inner.split('|', 2)
         if (target.startsWith('@')) return label === undefined ? target : `@${label}`
         if (target.startsWith('#')) return label === undefined ? target : `#${label}`
-        if (target.startsWith('!')) return `@${label ?? target.slice(1).split('^')[0]}`
+        if (target.startsWith('!')) {
+          // `<!here>` and `<!channel>` read as @here; a user group's label is already its `@handle`, and a date's is
+          // the text Slack shows for it.
+          const special = target.slice(1).split('^')[0] ?? ''
+          if (special === 'date') return label ?? ''
+          return label?.startsWith('@') === true ? label : `@${label ?? special}`
+        }
         return label === undefined || label === target ? target : `${label} (${target})`
       })
       .replaceAll('&lt;', '<')
