@@ -21,7 +21,7 @@ export type Placement =
  * What a command placed: the turn on a thread (`notre chat`, `notre -p`), or a run it retries or resumes (`notre runs
  * retry|resume`), which may be any kind of run, so its line says "the run" where a turn's says "the turn".
  */
-export type Placed = { readonly thread: string } | { readonly run: string }
+type Placed = { readonly thread: string } | { readonly run: string }
 
 /** The line that says where the work runs, so nobody closes a terminal believing it goes on (or stops) when it does not. */
 const line = (placement: Placement, remote: boolean, subject: Placed): string | undefined => {
@@ -58,23 +58,23 @@ const placed = (here: Placement, serve?: string): CliPreparation<Placement> =>
  * The decision itself: this home's live `notre serve` takes the turn when it answers, speaks for the owner, runs the
  * configured boot and would read the settings this folder boots with; otherwise (or with `--local`) the turn stays here.
  */
-const decide = (options: { readonly local: boolean }) =>
-  Effect.gen(function* () {
-    const here: Placement = { _tag: 'Here', why: options.local ? 'local' : 'alone' }
-    if (options.local) return placed(here)
-    const serve = yield* (yield* LiveServe).connection
-    if (Option.isNone(serve)) return placed(here)
-    // Only the owner's own credential is served every operation a turn calls; another token is held to `server.expose`,
-    // which may not serve `agent.run`, so its turn stays here rather than fail where it used to work.
-    if (serve.value.owner !== true) return placed({ _tag: 'Here', why: 'not-owner' })
-    // A recovery boot loads core plugins only: the agent, tools and providers this folder's turn needs may be missing there.
-    if (serve.value.safe === true) return placed({ _tag: 'Here', why: 'safe' })
-    // The serve runs a turn under its own folder's `.notrecode/` and approval mode: a repository that asks before each
-    // tool keeps its turn here rather than have the serve run its tools unasked.
-    const differs = serve.value.differs === undefined ? "this CLI cannot tell the serve's settings" : yield* serve.value.differs
-    if (differs !== undefined) return placed({ _tag: 'Here', why: 'settings', differs })
-    return placed(here, serve.value.url)
-  })
+const decide = Effect.fn('placement decide')(function* (options: { readonly local: boolean }) {
+  const here: Placement = { _tag: 'Here', why: options.local ? 'local' : 'alone' }
+  if (options.local) return placed(here)
+  const serve = yield* (yield* LiveServe).connection
+  if (Option.isNone(serve)) return placed(here)
+  // Only the owner's own credential is served every operation a turn calls; another token is held to `server.expose`,
+  // which may not serve `agent.run`, so its turn stays here rather than fail where it used to work.
+  if (serve.value.owner !== true) return placed({ _tag: 'Here', why: 'not-owner' })
+  // A recovery boot loads core plugins only: the agent, tools and providers this folder's turn needs may be missing there.
+  if (serve.value.safe === true) return placed({ _tag: 'Here', why: 'safe' })
+  // The serve runs a turn under its own folder's `.notrecode/` and approval mode: a repository that asks before each
+  // tool keeps its turn here rather than have the serve run its tools unasked.
+  const differs = serve.value.differs === undefined ? "this CLI cannot tell the serve's settings" : yield* serve.value.differs
+
+  if (differs !== undefined) return placed({ _tag: 'Here', why: 'settings', differs })
+  return placed(here, serve.value.url)
+})
 
 /** The served placement a command's turn got, when its calls really go to that serve (not to a `--remote` one). */
 const servedOf = (placement: Placement, remote: boolean): { readonly url: string } | undefined =>

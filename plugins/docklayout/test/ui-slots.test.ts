@@ -111,6 +111,7 @@ describe('slot item when', () => {
           pageOperations.provide(served)
           const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { slot: { name: 'plugin.row', input: {} } })
           const s = yield* HtmlScene.make(Host, {})
+
           return s.given({ ...part.layoutInit().model, loaded })
         })
       ;(yield* scene(new Set(['invites.create', 'threads.list']), [shown])).expect(item(1)).toExist().expect(item(2)).toBeAbsent()

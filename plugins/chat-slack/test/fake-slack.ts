@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import type { ChatAdapter, ChatDeliveryAnswer } from '@notrecode/chat-bridge/contracts'
 import { slackSignatureHeader, macLayer } from '@notrecode/chat-slack/signature'
-import { Clock, Effect, Layer, Queue, Schema } from 'effect'
+import { Clock, Effect, Layer, Option, Queue, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /** The bot token and signing secret every fake answers to; anything else is `invalid_auth` or an unverified delivery. */
@@ -29,19 +29,24 @@ export interface FakeMessage {
   readonly blocks?: ReadonlyArray<unknown>
 }
 
+/** A POST's JSON fields as Slack reads them, before any one method's fields are checked. */
+const PostBody = Schema.Record(Schema.String, Schema.Unknown)
+const decodePostBody = Schema.decodeUnknownEffect(PostBody)
+type PostBody = typeof PostBody.Type
+
 /** One answer the adapter gave at a `response_url` (M59): an ephemeral line, or a rewrite of the pressed message. */
 export interface FakeResponse {
   readonly path: string
-  readonly body: Readonly<Record<string, unknown>>
+  readonly body: PostBody
 }
 
-export interface FakeCall {
+interface FakeCall {
   readonly method: string
   readonly path: string
   readonly authorization: string | undefined
   readonly params: Readonly<Record<string, string>>
   /** A POST's JSON fields as Slack reads them; a GET has none. */
-  readonly body: Readonly<Record<string, unknown>>
+  readonly body: PostBody
 }
 
 /** A private line `chat.postEphemeral` showed one person (M66): only `user` sees it, in `thread_ts` when set. */
@@ -59,17 +64,8 @@ export interface FakePerson {
   readonly profile: { readonly display_name: string; readonly real_name: string; readonly image_72: string; readonly is_custom_image: boolean }
 }
 
-const PostBody = Schema.Record(Schema.String, Schema.Unknown)
-const decodePostBody = Schema.decodeUnknownEffect(PostBody)
-
 const SectionBlock = Schema.Struct({ type: Schema.Literal('section'), text: Schema.Struct({ text: Schema.String }) })
 const decodeSection = Schema.decodeUnknownOption(SectionBlock)
-
-/** How long a Block Kit section's text is, 0 for any other block: Slack caps it at 3000 characters. */
-const sectionTextLength = (block: unknown) => {
-  const section = decodeSection(block)
-  return section._tag === 'Some' ? section.value.text.text.length : 0
-}
 
 /**
  * Slack's Web API and image host on a loopback socket: a workspace with one channel, its messages, and two people (Ada,
@@ -94,7 +90,7 @@ export const fakeSlack = Effect.gen(function* () {
         const address = new URL(request.url, 'http://fixture')
         const path = address.pathname
         if (path === '/avatars/U0ADA.png') return HttpServerResponse.uint8Array(fakePicture, { contentType: 'image/png' })
-        const body: typeof PostBody.Type =
+        const body: PostBody =
           request.method === 'POST'
             ? yield* request.json.pipe(
                 Effect.flatMap(decodePostBody),
@@ -128,7 +124,10 @@ export const fakeSlack = Effect.gen(function* () {
             if (channel !== fakeChannel) return json({ ok: false, error: 'not_in_channel' })
             // Slack refuses the whole message when a section's text passes 3000 characters.
             const blocks: ReadonlyArray<unknown> = Array.isArray(body.blocks) ? body.blocks : []
-            if (blocks.some(block => sectionTextLength(block) > 3_000)) return json({ ok: false, error: 'invalid_blocks' })
+            // Slack caps a Block Kit section's text at 3000 characters.
+            if (blocks.some(block => Option.exists(decodeSection(block), section => section.text.text.length > 3_000))) {
+              return json({ ok: false, error: 'invalid_blocks' })
+            }
             const threadTs = field('thread_ts')
             const message: FakeMessage = {
               channel,

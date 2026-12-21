@@ -164,6 +164,7 @@ const standIns = (fixtures: Fixtures) =>
             // The center accepts a kind only from its registered producer, invoked with no caller grant: record both.
             const invocation = yield* CurrentInvocation
             const granted = (yield* CallerGrant) !== undefined
+
             fixtures.notifications.push({
               kind: input.kind,
               title: input.title,

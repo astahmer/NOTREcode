@@ -29,7 +29,7 @@ export interface HubOptions {
 }
 
 /** The router's file could not be read or written: the event is handled here instead, so nothing is lost. */
-export class HubStoreFailed extends Schema.TaggedError<HubStoreFailed>()('HubStoreFailed', { message: Schema.String, hint: Schema.String }) {}
+class HubStoreFailed extends Schema.TaggedError<HubStoreFailed>()('HubStoreFailed', { message: Schema.String, hint: Schema.String }) {}
 
 /**
  * The others reach a hub by HTTP pull only, every two seconds (no socket here): fifteen seconds of silence is seven
@@ -38,10 +38,21 @@ export class HubStoreFailed extends Schema.TaggedError<HubStoreFailed>()('HubSto
  */
 export const pullPresenceMs = 15_000
 
-export const json = (status: number, value: unknown): ChatDeliveryAnswer => ({ status, body: JSON.stringify(value), contentType: 'application/json' })
+/** What the relay answers besides a pull: a refusal with its repair, an acknowledgement, or `/relay/status`. */
+type RelayAnswer =
+  | { readonly message: string; readonly hint?: string }
+  | { readonly ok: true }
+  | {
+      readonly servers: number
+      readonly pending: number
+      readonly places: ReadonlyArray<{ readonly place: string; readonly guild: string }>
+      readonly routed: ReturnType<typeof Router.servers>
+    }
+
+const json = (status: number, value: RelayAnswer): ChatDeliveryAnswer => ({ status, body: JSON.stringify(value), contentType: 'application/json' })
 
 /** One router call in a transaction; a failure carries its repair and leaves the event to be handled locally. */
-export const hubStore =
+const hubStore =
   (sql: HubSql) =>
   <A>(body: () => A) =>
     Effect.try({
@@ -54,11 +65,11 @@ export const hubStore =
     })
 
 /** The servers available now: those that pulled within the presence window, and this one. */
-export const onlineAt = (input: { readonly sql: HubSql; readonly self: string; readonly presenceMs: number }) => (at: number) =>
+const onlineAt = (input: { readonly sql: HubSql; readonly self: string; readonly presenceMs: number }) => (at: number) =>
   hubStore(input.sql)(() => new Set([...Router.recent(input.sql, at - input.presenceMs), input.self]))
 
 /** One relay request from another server, answered as the Worker answers it. */
-export const serveRelay =
+const serveRelay =
   (input: {
     readonly options: HubOptions
     /** True while this server hears the platform; a standby server answers 503, so the others retry instead of pulling nothing. */
@@ -153,5 +164,13 @@ export const serveRelay =
         yield* Effect.forEach(guilds, input.admit, { discard: true })
       }
       if (relayed._tag === 'Answer' || relayed._tag === 'Update') yield* input.answer(relayed.id, relayed.text, relayed._tag === 'Update')
+
       return json(200, { ok: true })
     }).pipe(Effect.catchTag('HubStoreFailed', error => Effect.succeed(json(500, { message: error.message, hint: error.hint }))))
+
+/** The relay route a hub serves, and the router calls it shares with the hub's own loop. */
+export class RelayRoute {
+  static readonly store = hubStore
+  static readonly onlineAt = onlineAt
+  static readonly serve = serveRelay
+}

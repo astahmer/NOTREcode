@@ -8,17 +8,11 @@ import {
   type ChatInbound,
   type ChatPressAnswer,
 } from '@notrecode/chat-bridge/contracts'
-import {
-  type HubOptions,
-  makeRoutedHub,
-  RelayClient,
-  RelayDropped,
-  type RelayOutgoing,
-  type RelayPeer,
-  type RoutedHub,
-  type RoutedIdentity,
-  type WatchedPlace,
-} from '@notrecode/chat-discord/contracts'
+import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from '@notrecode/chat-discord/relay'
+import type { RelayPeer } from '@notrecode/chat-discord/relay-peer'
+import type { HubOptions } from '@notrecode/chat-discord/relay-serve'
+import type { WatchedPlace } from '@notrecode/chat-discord/relay-wire'
+import { makeRoutedHub, type RoutedHub } from '@notrecode/chat-discord/routed-hub'
 import { Cause, Clock, Deferred, Duration, Effect, Option, Queue, Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SlackEvents, type SlackMessageEvent } from './events.ts'
@@ -64,7 +58,7 @@ export interface SlackRelay {
   readonly pullIntervalMs?: number | undefined
 }
 
-export type { HubOptions, HubSql } from '@notrecode/chat-discord/contracts'
+export type { HubOptions, HubSql } from '@notrecode/chat-discord/relay-serve'
 
 /** How long a person's name and picture are kept before `users.info` is asked again: a rename shows within minutes. */
 const personTtlMs = 10 * 60_000
@@ -456,6 +450,7 @@ export const slackAdapter = Effect.fn('slack adapter make')(function* (
       for (const each of yield* handlers.places)
         if (!places.has(each.place)) places.set(each.place, { place: each.place, guild: each.guild, kind: each.kind ?? 'mirror' })
       for (const place of yield* Ref.get(opened)) if (!places.has(place)) places.set(place, { place, guild, kind: 'mirror' })
+
       return [...places.values()]
     })
 

@@ -4,10 +4,12 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { projectsAdd } from '@notrecode/threads/projects'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect, FileSystem } from 'effect'
+import { Effect, FileSystem, Schema } from 'effect'
 import { agentContext, agentsList } from '../src/index.ts'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { scratch, session } from './harness.ts'
+
+const ResolvedIdentity = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ agent: Schema.Struct({ identity: Schema.String }) })) })
 
 describe('the `@` mention grammar', () => {
   it('reads the three kinds, the way a composer writes them', () => {
@@ -121,7 +123,8 @@ describe('the agent loop resolves what a composer mentions', () => {
             const handle = agent?.id ?? ''
             // The identity the participants plugin gives this handle (M33): `agent:<handle>@<this installation's did>`.
             const resolved = yield* kernel.invokeEncoded('participants.resolve', { ids: [`agent:${handle}`] })
-            const identity = String((resolved as { profiles: Array<{ agent: { identity: string } }> }).profiles[0]?.agent.identity)
+            const answer = yield* Schema.decodeUnknownEffect(ResolvedIdentity)(resolved)
+            const identity = String(answer.profiles[0]?.agent.identity)
             const did = identity.slice(`agent:${handle}@`.length)
             assert.match(did, /^did:/u)
             const thread = yield* kernel.invoke(threadsCreate, { title: 'mentions an agent by identity' })

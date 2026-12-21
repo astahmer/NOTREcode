@@ -5,7 +5,7 @@ import { Hex } from 'effect/encoding'
 const utf8 = new TextEncoder()
 
 /** Slack's own window: a request older than five minutes may be a replay, so it is refused even when signed. */
-export const freshForSeconds = 300
+const freshForSeconds = 300
 
 /** The HMAC service on the host's WebCrypto: what `verifySlackSignature` needs, provided by the adapter. */
 export const macLayer = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
@@ -40,11 +40,7 @@ export const verifySlackSignature = Effect.fn('slack signature verify')(function
 })
 
 /** The raw HMAC Slack sends hex-encoded: what a fake Slack signs its deliveries with, and what a delivery is checked against. */
-export const signSlack = Effect.fn('slack signature sign')(function* (input: {
-  readonly signingSecret: string
-  readonly timestamp: string
-  readonly body: string
-}) {
+const signSlack = Effect.fn('slack signature sign')(function* (input: { readonly signingSecret: string; readonly timestamp: string; readonly body: string }) {
   const mac = yield* Mac.Mac
   const key = yield* Mac.key(Mac.hmacSha256, utf8.encode(input.signingSecret))
   return yield* mac.sign(key, utf8.encode(`v0:${input.timestamp}:${input.body}`))

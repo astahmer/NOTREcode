@@ -1,9 +1,10 @@
-import { DatabaseSync } from 'node:sqlite'
 import { assert, describe, it } from '@effect/vitest'
-import type { ChatDeliveryAnswer, ChatHubRequest, ChatInbound } from '@notrecode/chat-bridge/contracts'
-import { Effect, Option, Queue, Redacted, Schedule, Scope } from 'effect'
+import type { ChatHubRequest, ChatInbound } from '@notrecode/chat-bridge/contracts'
+import { openSyncSqlite } from '@notrecode/storage/sync-sqlite'
+import { Effect, Option, Queue, Redacted, Schedule, Schema, Scope } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { discordAdapter, type HubSql } from '../src/adapter.ts'
+import { discordAdapter } from '../src/adapter.ts'
+import type { RelayRequest } from '../src/relay-wire.ts'
 import { fakeGateway, messageCreate } from './fake-gateway.ts'
 import { type Call, fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 
@@ -17,27 +18,22 @@ import { type Call, fakeChannel, fakeDiscord, testInstance } from './fake-rest.t
  * The Gateway is in memory, Discord's REST API a loopback fixture, the router's SQLite in memory; the peer is played by
  * calling the hub's HTTP handler directly, as the server's `/chat-bridge/relay` route does.
  */
-const database = (): HubSql => {
-  const db = new DatabaseSync(':memory:')
-  return {
-    exec: (query, ...bindings) => {
-      const statement = db.prepare(query)
-      const rows = statement.columns().length > 0 ? statement.all(...bindings) : (statement.run(...bindings), [])
-      return { toArray: () => rows as Array<Record<string, unknown>> }
-    },
-    transaction: body => {
-      db.exec('BEGIN')
-      try {
-        const result = body()
-        db.exec('COMMIT')
-        return result
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
-    },
-  }
-}
+
+/** One event a peer pulls, as much of it as these tests read. */
+const HeldEvent = Schema.Struct({ _tag: Schema.String, seq: Schema.Number, message: Schema.optionalKey(Schema.Struct({ text: Schema.String })) })
+type HeldEvent = typeof HeldEvent.Type
+
+/** A peer's pull: its held events, and the conversations that left it. */
+const decodePulled = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ events: Schema.Array(HeldEvent), moved: Schema.optionalKey(Schema.Array(Schema.String)) })),
+)
+
+/** The hub's status page, as much of it as these tests read. */
+const decodeStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ servers: Schema.Number, pending: Schema.Number })))
+
+/** The text of a message the bot posted to the fake Discord, or nothing when the call carried none. */
+const decodeContent = Schema.decodeUnknownOption(Schema.Struct({ content: Schema.String }))
+const contentOf = (call: Call): string => Option.match(decodeContent(call.body), { onNone: () => '', onSome: body => body.content })
 
 const relayToken = 'relay-secret'
 const bearer = `Bearer ${relayToken}`
@@ -56,7 +52,7 @@ const hubServer = (options: { readonly scope: Scope.Scope; readonly failoverMs?:
       baseUrl: discord.baseUrl,
       lease: { ttlMs: 10_000, renewMs: 50 },
       hub: {
-        sql: database(),
+        sql: yield* openSyncSqlite(':memory:'),
         server: { id: 'hub', priority: 0 },
         token: Redacted.make(relayToken),
         failoverMs: options.failoverMs ?? 0,
@@ -81,14 +77,16 @@ const hubServer = (options: { readonly scope: Scope.Scope; readonly failoverMs?:
     yield* gateway.dispatch({ t: 'READY', s: 1, d: { user: { id: 'bot-1', username: 'notrebot' }, application: { id: 'app-1' } } })
     const hub = adapter.hub
     if (hub === undefined) return yield* Effect.die('the adapter serves no hub')
-    const call = (request: Omit<ChatHubRequest, 'authorization'> & { readonly authorization?: string }) =>
-      hub({ authorization: bearer, ...request }).pipe(Effect.map((answer: ChatDeliveryAnswer) => ({ ...answer, json: JSON.parse(answer.body) as unknown })))
-    const post = (body: object) => call({ method: 'POST', path: '/relay', query: {}, body: JSON.stringify(body) })
-    const pull = (server: string) => call({ method: 'GET', path: '/relay/events', query: { after: '0', server }, body: '' })
+
+    const call = (request: Omit<ChatHubRequest, 'authorization'> & { readonly authorization?: string }) => hub({ authorization: bearer, ...request })
+    const post = (body: RelayRequest) => call({ method: 'POST', path: '/relay', query: {}, body: JSON.stringify(body) })
+    const pull = (server: string) =>
+      call({ method: 'GET', path: '/relay/events', query: { after: '0', server }, body: '' }).pipe(Effect.flatMap(answer => decodePulled(answer.body)))
+    const status = call({ method: 'GET', path: '/relay/status', query: {}, body: '' }).pipe(Effect.flatMap(answer => decodeStatus(answer.body)))
     /** Pulls until the server's held events satisfy `done`: the hub routes a Gateway frame a moment after it arrives. */
-    const pullUntil = (server: string, done: (events: ReadonlyArray<Record<string, unknown>>) => boolean) =>
+    const pullUntil = (server: string, done: (events: ReadonlyArray<HeldEvent>) => boolean) =>
       pull(server).pipe(
-        Effect.map(answer => (answer.json as { readonly events: ReadonlyArray<Record<string, unknown>> }).events),
+        Effect.map(pulled => pulled.events),
         Effect.flatMap(events => (done(events) ? Effect.succeed(events) : Effect.fail('not yet'))),
         Effect.retry(Schedule.spaced('20 millis')),
         Effect.timeout('4 seconds'),
@@ -101,6 +99,7 @@ const hubServer = (options: { readonly scope: Scope.Scope; readonly failoverMs?:
       call,
       post,
       pull,
+      status,
       pullUntil,
       nextInbound: Queue.take(inbound).pipe(Effect.timeout('4 seconds')),
       noInbound: Queue.poll(inbound),
@@ -114,7 +113,7 @@ const callTo = (calls: ReadonlyArray<Call>, matches: (call: Call) => boolean) =>
     Effect.timeout('4 seconds'),
   )
 
-const peerWatch = (server: string, priority: number, places: ReadonlyArray<{ readonly place: string; readonly kind: 'mirror' | 'channel' }>) => ({
+const peerWatch = (server: string, priority: number, places: ReadonlyArray<{ readonly place: string; readonly kind: 'mirror' | 'channel' }>): RelayRequest => ({
   _tag: 'Watch',
   bot: 'bot-1',
   server,
@@ -143,22 +142,23 @@ describe('the Gateway holder routes for several servers on one bot', () => {
         yield* hub.gateway.dispatch({ t: 'MESSAGE_CREATE', s: 3, d: messageCreate({ id: '602', channel: 'thread-b', content: 'for b' }) })
         const held = yield* hub.pullUntil('peer-b', events => events.length === 1)
         assert.deepInclude(held[0], { _tag: 'Message' })
-        assert.strictEqual((held[0]?.['message'] as { readonly text: string }).text, 'for b')
+        assert.strictEqual(held[0]?.message?.text, 'for b')
 
         // A new post in the shared channel: the peer is first by priority.
         yield* hub.gateway.dispatch({ t: 'MESSAGE_CREATE', s: 4, d: messageCreate({ id: '603', channel: 'channel-1', content: 'a new question' }) })
         const both = yield* hub.pullUntil('peer-b', events => events.length === 2)
-        assert.strictEqual((both[1]?.['message'] as { readonly text: string }).text, 'a new question')
+        assert.strictEqual(both[1]?.message?.text, 'a new question')
         assert.isTrue(Option.isNone(yield* hub.noInbound), 'the hub handled neither of the peer’s events')
 
         // Acked events are gone, as on the Worker.
-        const lastSeq = both[1]?.['seq'] as number
-        yield* hub.post({ _tag: 'Ack', seq: lastSeq, server: 'peer-b' })
-        assert.deepStrictEqual(((yield* hub.pull('peer-b')).json as { readonly events: ReadonlyArray<unknown> }).events, [])
+        const lastSeq = both[1]?.seq
+        assert.isDefined(lastSeq)
+        yield* hub.post({ _tag: 'Ack', seq: lastSeq ?? 0, server: 'peer-b' })
+        assert.deepStrictEqual((yield* hub.pull('peer-b')).events, [])
 
         const status = yield* hub.call({ method: 'GET', path: '/relay/status', query: {}, body: '' })
         assert.strictEqual(status.status, 200)
-        assert.deepInclude(status.json as object, { pending: 0 })
+        assert.deepInclude(yield* decodeStatus(status.body), { pending: 0 })
       }),
     ),
   )
@@ -187,24 +187,25 @@ describe('the Gateway holder routes for several servers on one bot', () => {
             { place: 'channel-1', kind: 'channel' },
           ]),
         )
-        // The peer stops pulling: past the presence window it is offline.
-        yield* Effect.sleep('150 millis')
+        // The peer stops pulling: past the presence window the hub counts it offline.
+        yield* hub.status.pipe(
+          Effect.flatMap(status => (status.servers === 0 ? Effect.void : Effect.fail('not yet'))),
+          Effect.retry(Schedule.spaced('20 millis')),
+          Effect.timeout('4 seconds'),
+        )
         yield* hub.gateway.dispatch({ t: 'MESSAGE_CREATE', s: 2, d: messageCreate({ id: '701', channel: 'thread-b', content: 'anyone there?' }) })
         const waiting = yield* callTo(hub.discord.calls, call => call.method === 'POST' && call.path === '/channels/thread-b/messages')
-        assert.match(String((waiting.body as { readonly content: string }).content), /waiting here/u)
+        assert.match(contentOf(waiting), /waiting here/u)
 
         // Past the failover window the hub, listening in the same Discord server, adopts the conversation.
         const adopted = yield* hub.nextInbound
         assert.strictEqual(adopted.text, 'anyone there?')
         assert.deepStrictEqual(adopted.moved, { url: 'https://discord.com/channels/guild-1/thread-b' })
-        const moved = yield* callTo(
-          hub.discord.calls,
-          call => call.path === '/channels/thread-b/messages' && /moved to another/u.test(String((call.body as { readonly content?: string }).content)),
-        )
+        const moved = yield* callTo(hub.discord.calls, call => call.path === '/channels/thread-b/messages' && /moved to another/u.test(contentOf(call)))
         assert.isDefined(moved)
 
         // The peer, back, is told the conversation left it, and gets none of its messages.
-        const back = (yield* hub.pull('peer-b')).json as { readonly events: ReadonlyArray<unknown>; readonly moved?: ReadonlyArray<string> }
+        const back = yield* hub.pull('peer-b')
         assert.deepStrictEqual(back.events, [])
         assert.deepStrictEqual(back.moved, ['thread-b'])
       }),

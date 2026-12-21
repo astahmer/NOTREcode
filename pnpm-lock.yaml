@@ -3967,6 +3967,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:..
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -3997,6 +4000,9 @@ importers:
       '@notrecode/chat-slack':
         specifier: workspace:*
         version: link:..
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.7

@@ -27,15 +27,14 @@ const routeFor = (entry: HttpMountEntry | undefined) =>
 
 const slackOn: HttpMountEntry = { enabled: true, config: { platform: 'slack' } }
 
-/** One request through the route, as the server hands it over. */
-const post = (route: MountedRoute, path: string, body: BodyInit) =>
-  route.app.pipe(
-    Effect.provideService(
-      HttpServerRequest.HttpServerRequest,
-      HttpServerRequest.fromWeb(new Request(`http://127.0.0.1${path}`, { method: 'POST', body, duplex: 'half' } as RequestInit)),
-    ),
+/** One request through the route, as the server hands it over. A streamed body needs `duplex`, which the DOM types lack. */
+const post = (route: MountedRoute, path: string, body: BodyInit) => {
+  const init: RequestInit & { readonly duplex: 'half' } = { method: 'POST', body, duplex: 'half' }
+  return route.app.pipe(
+    Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(new Request(`http://127.0.0.1${path}`, init))),
     Effect.map(response => response.status),
   )
+}
 
 describe('the chat-bridge events route (M57)', () => {
   it.effect('is served only with the bridge on and a platform that pushes events over HTTP', () =>

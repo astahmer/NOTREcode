@@ -201,9 +201,12 @@ describe('Slack buttons and slash commands (M59)', () => {
   it.live('acknowledges a slow command in time and sends its line to the response_url when it is ready', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { slack, adapter } = yield* adapterOn({ commandAnswer: () => Effect.as(Effect.sleep('3 seconds'), 'Opened the mirror.') })
+        // The command is slow until the test says it is done: it finishes only after Slack was acknowledged.
+        const done = yield* Deferred.make<void>()
+        const { slack, adapter } = yield* adapterOn({ commandAnswer: () => Effect.as(Deferred.await(done), 'Opened the mirror.') })
         const answer = yield* deliverForm(adapter, commandBody({ fake: slack, user: 'U0ADA', text: 'bridge Release notes' }))
         assert.deepStrictEqual(JSON.parse(answer.body), { response_type: 'ephemeral', text: 'Working on it; the answer follows here.' })
+        yield* Deferred.succeed(done, undefined)
         const response = yield* slack.nextResponse
         assert.deepStrictEqual(response.body, { response_type: 'ephemeral', text: 'Opened the mirror.' })
       }),

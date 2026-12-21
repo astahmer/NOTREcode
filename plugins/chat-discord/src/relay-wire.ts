@@ -50,7 +50,7 @@ export const RelayComponent = Schema.Struct({
  * A channel-level slash command (M66): Slack's `/notre bridge|status|profile`, typed in a channel and routed like a new
  * post there. Only a routed Slack server receives it, so a Discord server built before it never reads one.
  */
-export const RelayChannelCommand = Schema.Struct({
+const RelayChannelCommand = Schema.Struct({
   id: Schema.String,
   name: Schema.Literals(['bridge', 'status', 'profile']),
   value: Schema.String,
@@ -156,12 +156,6 @@ export const placeOfEvent = (event: RelayEvent) =>
     Component: each => each.component.place,
     Channel: each => each.channel.channel,
   })
-
-/**
- * The platform of a place nothing names one for: an event or a watch list from a server built before M70. A Slack
- * channel id is a capital `C`, `G` or `D` then capitals and digits (a thread adds `/<ts>`); a Discord id is digits.
- */
-export const guessPlatform = (place: string): RelayPlatform => (/^[CGD][A-Z0-9]+(?:\/\d+\.\d+)?$/u.test(place) ? 'slack' : 'discord')
 
 /**
  * An event in a moved conversation says so (M50, D127): a person's message with the thread's link, so the new server

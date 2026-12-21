@@ -172,6 +172,7 @@ export const makeDeviceSignIns = (deps: DeviceSignInDeps) => {
     sessions.set(input.account.id, session)
     yield* run(session, input, yield* Effect.context<Kernel>()).pipe(Effect.forkIn(deps.scope))
     yield* Deferred.await(session.ready).pipe(Effect.timeoutOption(challengeWait))
+
     return viewOf(session)
   })
 

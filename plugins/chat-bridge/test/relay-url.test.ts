@@ -10,12 +10,10 @@ import { ChatBridgeConfig, plainHttpRelayProblem } from '../src/config.ts'
  */
 const decode = Schema.decodeUnknownResult(ChatBridgeConfig)
 
-const problemOf = plainHttpRelayProblem
-
 describe('chat-bridge.relayUrl (M66)', () => {
   it('refuses plain http to another machine, naming https', () => {
     for (const url of ['http://10.0.0.2:7385/chat-bridge/relay', 'http://hub.tailnet.ts.net/chat-bridge/relay', 'http://127.example.com/relay']) {
-      const problem = problemOf(url)
+      const problem = plainHttpRelayProblem(url)
       assert.isDefined(problem, `${url} is refused`)
       assert.include(problem, 'https://', 'the refusal names the repair')
       assert.include(problem, 'plain http')
@@ -31,7 +29,7 @@ describe('chat-bridge.relayUrl (M66)', () => {
       'http://localhost:7385/chat-bridge/relay',
       'http://[::1]:7385/chat-bridge/relay',
     ])
-      assert.isUndefined(problemOf(url), `${url} is kept`)
+      assert.isUndefined(plainHttpRelayProblem(url), `${url} is kept`)
   })
 })
 

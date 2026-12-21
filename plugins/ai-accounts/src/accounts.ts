@@ -1141,6 +1141,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         }
         const checked = yield* status(account.id)
         yield* assertIdentity(account, checked)
+
         return checked.state === 'authenticated'
       }).pipe(Effect.orElseSucceed(() => false)),
   })

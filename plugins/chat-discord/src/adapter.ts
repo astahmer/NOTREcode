@@ -2,7 +2,7 @@ import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnect
 import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
-import { gatewaySocketAt, runGateway } from './gateway.ts'
+import { DiscordGateway } from './gateway.ts'
 import { DiscordAuthor } from './message.ts'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
 import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from './relay.ts'
@@ -110,7 +110,7 @@ export interface DiscordChatAdapter extends ChatAdapter {
 export const discordAdapter = Effect.fn('discord adapter make')(function* (
   options: DiscordAdapterOptions,
 ): Effect.fn.Return<DiscordChatAdapter, never, HttpClient.HttpClient> {
-  const socket = options.socket ?? (yield* gatewaySocketAt(options.gatewayUrl))
+  const socket = options.socket ?? (yield* DiscordGateway.socketAt(options.gatewayUrl))
   const http = yield* HttpClient.HttpClient
   const rest = yield* makeDiscordRest({ token: options.token, baseUrl: options.baseUrl })
   const connection = yield* SubscriptionRef.make<ChatConnection>({
@@ -278,6 +278,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
   const watchedPlaces = (handlers: ChatHandlers, routed: boolean) =>
     Effect.gen(function* () {
       const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
+
       const places = new Map<string, WatchedPlace>()
       const kindOf = (each: (typeof wanted)[number]) =>
         !routed
@@ -299,7 +300,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       Effect.logWarning(`the Discord bridge stopped: ${error.message}; ${error.hint}`),
     )
   const gatewayListener = (handlers: ChatHandlers) =>
-    runGateway({
+    DiscordGateway.run({
       socket,
       token: options.token,
       admitsGuild: guildId => Effect.map(Ref.get(guilds), known => known.has(guildId)),
@@ -405,6 +406,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       const watch = Effect.gen(function* () {
         const me = yield* bot
         const watch = { _tag: 'Watch' as const, bot: me.id, places: yield* watchedPlaces(handlers, relay.routed !== undefined) }
+
         return relay.routed === undefined ? watch : { ...watch, server: relay.routed.id, priority: relay.routed.priority }
       }).pipe(Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` })))
       const choices = Effect.forEach(chatCommandNames, name =>
