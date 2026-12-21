@@ -80,6 +80,26 @@ export interface PluginHostOptions {
    * register the same instances. A host without it resolves nothing, so a plugin file may import only its own files.
    */
   readonly prepareSource?: (directory: string) => Effect.Effect<ReadonlyArray<PluginApiChildModule>, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>
+  /**
+   * What a plugin file declares beside its plugin, for the host that composes it (the runtime's notification kinds).
+   * The host knows nothing of what it means: see `PluginDeclarations`.
+   */
+  readonly declarations?: PluginDeclarations
+}
+
+/**
+ * A plugin file's declarations, read like a built-in entry's: a file that exports `export` (`notificationKinds`) beside
+ * its plugin hands it to `accept` when it is imported, and the declarations of exactly the plugins a generation is built
+ * from go to `compose` before the kernel builds it, so a setup that reads them (the inbox registering kinds) sees the
+ * set it serves with; a rejected generation hands the set still serving back. Only a file whose code runs in this
+ * process declares: an isolated or other-language plugin's export is data the host does not evaluate.
+ */
+export interface PluginDeclarations {
+  readonly export: string
+  /** Checks one file's export for the plugin it defines; a refusal fails that load with the reason, like a bad export. */
+  readonly accept: (request: { readonly key: string; readonly plugin: string; readonly value: unknown }) => Effect.Effect<unknown, { readonly reason: string }>
+  /** The accepted declarations of every plugin the next generation serves, in load order. */
+  readonly compose: (declared: ReadonlyArray<unknown>) => Effect.Effect<void>
 }
 
 /** Turns the data a plugin file exports under `export` into a plugin; see `PluginHostOptions.loaders`. */
@@ -140,6 +160,8 @@ interface LoadedPlugin {
   /** `id@version`, the key defects are counted under. */
   readonly owner: string
   readonly check: Option.Option<Effect.Effect<unknown, unknown>>
+  /** What `PluginHostOptions.declarations` accepted from the file, if it declared anything. */
+  readonly declared?: unknown
 }
 
 interface Serving {
@@ -471,13 +493,21 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const plugin = module.default
       if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
       if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })
+      const declarations = options.declarations
+      const value = declarations === undefined ? undefined : module[declarations.export]
+      const declared =
+        declarations === undefined || value === undefined
+          ? undefined
+          : yield* declarations
+              .accept({ key, plugin: plugin.id, value })
+              .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${key}: ${declarations.export}: ${error.reason}` })))
 
       // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
       const version = `${plugin.version}+${identity.slice(0, 12)}`
       const owner = `${plugin.id}@${version}`
       const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
       const stamped: Plugin<unknown> = plugin.operations ? { id: plugin.id, version, operations: plugin.operations, setup } : { id: plugin.id, version, setup }
-      return { key, hash, identity, plugin: stamped, owner, check: Option.fromNullishOr(module.check) } satisfies LoadedPlugin
+      return { key, hash, identity, plugin: stamped, owner, check: Option.fromNullishOr(module.check), declared } satisfies LoadedPlugin
     }).pipe(Effect.withSpan('plugin import', { attributes: { key } }))
 
   const runCheck = (loaded: LoadedPlugin) =>
@@ -516,6 +546,21 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   }
 
   const everything = (plugins: ReadonlyArray<LoadedPlugin>) => [...base, systemPlugin, ...plugins.map(loaded => loaded.plugin)]
+
+  const declare = (plugins: ReadonlyArray<LoadedPlugin>) =>
+    options.declarations === undefined
+      ? Effect.void
+      : options.declarations.compose(plugins.flatMap(loaded => (loaded.declared === undefined ? [] : [loaded.declared])))
+
+  /**
+   * Every generation the host asks for: the declarations of `plugins` first, so their setups read them, and those of the
+   * plugins still serving again when the kernel rejects it, so the next build never starts from a set nobody serves.
+   */
+  const compose = (plugins: ReadonlyArray<LoadedPlugin>, reload?: { readonly strict?: boolean }) =>
+    declare(plugins).pipe(
+      Effect.andThen(kernel.reload(everything(plugins), reload)),
+      Effect.tapError(() => Effect.flatMap(Ref.get(serving), current => declare(Option.isSome(current) ? current.value.plugins : []))),
+    )
 
   /**
    * Prepares the directories of the files about to be imported, once each: the caller's preparation writes the plugin
@@ -609,13 +654,13 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         runCheck,
         { concurrency: 'unbounded', discard: true },
       )
-      const info = yield* kernel
-        .reload(everything(plugins))
-        .pipe(Effect.catchTag('GenerationRejected', error => Effect.fail(new PluginLoadFailed({ reason: error.errors.map(each => each.message).join('; ') }))))
+      const info = yield* compose(plugins).pipe(
+        Effect.catchTag('GenerationRejected', error => Effect.fail(new PluginLoadFailed({ reason: error.errors.map(each => each.message).join('; ') }))),
+      )
       const excluded = plugins.filter(loaded => !info.plugins.some(each => each.id === loaded.plugin.id && each.version === loaded.plugin.version))
       if (excluded.length > 0) {
         // The kernel commits a generation without a plugin whose setup failed; an edit must never drop a plugin, so serve the previous set again.
-        const back = yield* Effect.result(kernel.reload(everything(Option.isSome(current) ? current.value.plugins : [])))
+        const back = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : []))
         const reasons = [
           `setup failed for ${excluded.map(loaded => loaded.key).join(', ')}`,
           ...info.diagnostics,
@@ -711,7 +756,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   /** Keeps the recovery operations reachable when nothing hot has loaded yet. */
   const ensureSystem = Effect.gen(function* () {
     if ((yield* kernel.generation).plugins.some(plugin => plugin.id === systemPlugin.id)) return []
-    const installed = yield* Effect.result(kernel.reload(everything([])))
+    const installed = yield* Effect.result(compose([]))
 
     return installed._tag === 'Failure' ? [`plugins.history and plugins.revert are unavailable: ${installed.failure.message}`] : []
   })
@@ -883,7 +928,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           if (outcome._tag === 'Kept') yield* restore
           if (outcome._tag !== 'Unchanged') return outcome
           const current = yield* Ref.get(serving)
-          const rebuilt = yield* Effect.result(kernel.reload(everything(Option.isSome(current) ? current.value.plugins : []), { strict: true }))
+          const rebuilt = yield* Effect.result(compose(Option.isSome(current) ? current.value.plugins : [], { strict: true }))
           if (rebuilt._tag === 'Failure') {
             yield* restore
             return {

@@ -1,0 +1,57 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Ref } from 'effect'
+import type { PluginDeclarations } from '../src/index.ts'
+import { greet } from './fixtures.ts'
+import { expectTag, platform, workspace } from './workspace.ts'
+
+/**
+ * M65: what a plugin file declares beside its plugin (the runtime's notification kinds) follows the plugin set that
+ * serves. The host composes the declarations of the next generation before the kernel builds it, so a generation that is
+ * refused, or kept without a plugin whose setup failed, must hand the serving set back: otherwise the next build (a
+ * config change, a later edit) reads kinds from a file nobody serves.
+ */
+
+const recorder = Effect.gen(function* () {
+  const composed = yield* Ref.make<ReadonlyArray<ReadonlyArray<unknown>>>([])
+  const declarations: PluginDeclarations = {
+    export: 'notificationKinds',
+    accept: request =>
+      typeof request.value === 'string' && request.value.startsWith('bad') ? Effect.fail({ reason: 'not this one' }) : Effect.succeed(request.value),
+    compose: declared => Ref.update(composed, calls => [...calls, declared]),
+  }
+  const last = Effect.map(Ref.get(composed), calls => calls.at(-1))
+  return { declarations, last }
+})
+
+describe.concurrent('plugin host declarations', () => {
+  it.live('the declarations composed are always those of the plugins serving', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const { declarations, last } = yield* recorder
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi', declares: 'hi' })
+      const { kernel, host } = yield* ws.boot({ declarations })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.deepStrictEqual(yield* last, ['hi'])
+
+      // Its setup fails: the kernel serves a generation without it, the host serves the previous set again.
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'setup', setupFails: true, declares: 'setup' })
+      assert.include((yield* expectTag(yield* host.reload, 'Kept')).reason, 'setup failed')
+      assert.deepStrictEqual(yield* last, ['hi'], 'the previous declarations again, not those of the refused file')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'hi a')
+
+      // A declaration the host refuses fails that file's load, with the reason.
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'refused', declares: 'bad kinds' })
+      assert.include((yield* expectTag(yield* host.reload, 'Kept')).reason, 'notificationKinds: not this one')
+      assert.deepStrictEqual(yield* last, ['hi'])
+
+      // A file without the export declares nothing, and removing the file takes its declaration away.
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi', declares: 'hi' })
+      yield* ws.write('project', 'born.plugin.ts', { id: 'born', born: true })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.deepStrictEqual(yield* last, ['hi'])
+      yield* ws.remove('installation', 'greeter.plugin.ts')
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.deepStrictEqual(yield* last, [])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})

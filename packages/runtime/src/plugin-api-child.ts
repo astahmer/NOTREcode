@@ -57,6 +57,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/runtime-contracts/page-commands', () => import('@notrecode/runtime-contracts/page-commands')],
   ['@notrecode/runtime-contracts/redacted-string', () => import('@notrecode/runtime-contracts/redacted-string')],
   ['@notrecode/runtime-contracts/secrets', () => import('@notrecode/runtime-contracts/secrets')],
+  ['@notrecode/runtime-contracts/notifications', () => import('@notrecode/runtime-contracts/notifications')],
   ['@notrecode/runtime-contracts/services', () => import('@notrecode/runtime-contracts/services')],
 ])
 

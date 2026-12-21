@@ -85,6 +85,9 @@ import { rolldown } from 'rolldown'
 // 82 400 → 82 600 (2026-12-21): main@origin b3683c8a measures 82 518 B gz on cachyos, over 82 400 since threads.watch's
 // revision cursor, threads.titles and runs' routing and archive fields landed; the megaland pass-3 fold on it measures
 // 82 524 (+6) with the same modules in the chunk. They are contract Schemas the client decodes, so no lazy split applies.
+// Kept at 82 600 (M65): the presence line (M11–M35: focus, following, presenting, agent faces, visibility, overview,
+// here, typing) pushed it to 83 614 on cachyos. Presence and MCP now split their contracts by audience behind
+// `"sideEffects": false` barrels, so the client bundles only the heartbeat, `tools.search` and `events.*`: 81 542.
 const budgetGzipBytes = 82_600
 
 const gzipBytes = (text: string) =>

@@ -80,7 +80,7 @@ import {
   runtimePaths,
 } from './config.ts'
 import { ConfigStores } from './config-store.ts'
-import { notificationInstallationLayer } from './notification-installation.ts'
+import { declaringEntries, installedNotificationKinds, makePluginFileKinds, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
 import { HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { makeWebAppMount } from './web-mount.ts'
@@ -556,6 +556,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         profile === 'server' && config.plugins.builtin['server-clients']?.enabled !== false
           ? yield* makeConnectionRegistry({ httpIdleMillis: settingsFrom(config).httpIdleMillis })
           : undefined
+      // What the plugin files of each generation declare (M65): refused when one claims a kind any built-in declares.
+      const pluginFileKinds = yield* makePluginFileKinds({
+        builtin: Effect.promise(() => installedNotificationKinds(declaringEntries({ catalog, distribution }))),
+      })
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
@@ -593,7 +597,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
-        notificationInstallationLayer({ currentConfig, catalog, distribution }),
+        notificationInstallationLayer({ currentConfig, catalog, distribution, pluginFiles: pluginFileKinds.kinds }),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
         // every process on this home (a CLI sees what `notre serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
@@ -649,6 +653,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             // A dropped-in plugin file imports @notrecode/kernel, effect and the rest: the shims written per source make
             // those resolve to this process's copies instead of a package the installation does not have on disk.
             prepareSource: preparePluginApiSource,
+            // A plugin file's `notificationKinds`, read as a built-in entry's are, for the inbox and Notification rules.
+            declarations: pluginFileKinds.declarations,
           }
           const probation = config.plugins.probation
           const host = yield* makePluginHost(

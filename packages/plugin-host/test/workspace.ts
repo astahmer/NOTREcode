@@ -32,6 +32,8 @@ export interface Version {
   readonly fromHelper?: boolean
   /** Where `fromHelper` imports the helper from, relative to the plugin file. Default `./helper.ts`. */
   readonly helperAt?: string
+  /** What the file exports as `notificationKinds`, for a host given `declarations`. */
+  readonly declares?: string
 }
 
 const pluginSource = (version: Version) => {
@@ -67,6 +69,7 @@ ${version.fromHelper === true ? `import { helperGreeting } from '${version.helpe
 
 const token = Math.random()
 ${check}
+${version.declares === undefined ? '' : `export const notificationKinds = ${JSON.stringify(version.declares)}`}
 
 export default definePlugin({
   id: '${version.id ?? 'greeter'}',
