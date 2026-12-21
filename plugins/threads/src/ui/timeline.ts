@@ -285,7 +285,7 @@ export interface TimelineInput {
 }
 
 /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
-export const echoesSend = (
+const echoesSend = (
   message: { readonly author: { readonly id: string }; readonly correlationId: string },
   me: string,
   sending: { readonly underPeerKey?: boolean; readonly key?: string },
@@ -932,6 +932,8 @@ export class TimelineRead {
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
+  /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
+  static readonly echoesSend = echoesSend
   /** A message posted at `at` after one posted at `before` (`0`: none) opens with a date line. */
   static readonly divides = (before: number, at: number): boolean => needsDivider(before, at)
   /** The turn waits on a person and on nothing else: a call is parked on an approval and none runs. */

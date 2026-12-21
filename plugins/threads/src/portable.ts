@@ -210,11 +210,12 @@ const forkTitle = (title: string): string => `${title.slice(0, 190)} (fork)`
  * The id a person's own marks are kept under: a thread this store holds, or the shared thread the federation plugin
  * vouched for (`ForeignThread`, D174). Anything else is not found, so a mark never names a thread its caller cannot see.
  */
-const markedThread = (store: ThreadsStore, thread: string) =>
-  Effect.gen(function* () {
-    if ((yield* ForeignThread) === thread) return thread
-    return (yield* store.resolveThread(thread)).id
-  })
+const markedThread = Effect.fn('threads marked thread')(function* (store: ThreadsStore, thread: string) {
+  if ((yield* ForeignThread) === thread) return thread
+  const resolved = yield* store.resolveThread(thread)
+
+  return resolved.id
+})
 
 /** The child a fork must land on, and the request it answers: supplied in process, never read from an operation input. */
 export interface ForkIdentityShape {
