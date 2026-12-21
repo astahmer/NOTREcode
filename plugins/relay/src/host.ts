@@ -16,6 +16,7 @@ import { decodeRelayFrame, encodeHostFrame, type HostToRelay, Rendezvous, rendez
 import { defaultLinkPacing, defaultPortalPacing, makeRelayPacer, type RelayPacer, type RelayPacing } from './pace.ts'
 import type { DeviceStore } from './store.ts'
 import { deviceGuest, deviceRefusal } from './store.ts'
+import { waitingRefusal } from './refusals.ts'
 
 /** Close codes the installation sends a device through the relay. */
 export const HostCloseCodes = {
@@ -507,12 +508,7 @@ const serveDevice = (
         if (refusal === 'expired')
           return yield* Effect.fail(new Unauthenticated({ reason: `this device's access expired ${expiryOf(found)}; pair it again with notre pair` }))
         // The same for a device the owner has not let in yet: no call runs before the code check.
-        if (refusal === 'unconfirmed')
-          return yield* Effect.fail(
-            new Unauthenticated({
-              reason: 'this device is waiting for its owner to confirm the match code; the owner runs notre devices confirm <id> --code XXXX-XXXX',
-            }),
-          )
+        if (refusal === 'unconfirmed') return yield* Effect.fail(new Unauthenticated({ reason: waitingRefusal }))
       })
     // Every call re-reads the row, whatever operation it names: a revocation or expiry written by any process (or a
     // lifetime that ran out) refuses the next call, not only the next handshake or the session's periodic check. The
