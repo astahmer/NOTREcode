@@ -141,6 +141,30 @@ paths that are not toolchain — a plugin command, a generated index, a features
 The selection also says so: `Selected.added` carries `['table-readers']`, `node --run test:select` prints
 `added: table-readers` at the end of its summary line, and the land gate's receipt says `plus table-readers`.
 
+## Function-level carry: dropping an import that ran none of the change
+
+The record says which modules a test file loaded, not which code in them it ran. A file selected only because it
+imports a changed module (every `why` is `imports X`) is dropped when its recorded run proves it executed none of the
+change (land's carry, after Ataraxy-Labs/shipbench). `plugins/project-checks/src/function-carry.ts` holds the rule; its
+top comment is the definition.
+
+- **Recording.** `NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate <paths>` loads
+  `tooling/vitest/trace-coverage.ts`, which takes V8's precise coverage per test file, maps every function that ran back
+  through Vite's source map, and writes `node_modules/.vitest/coverage/<file>.json`: whether the file passed, and per
+  module it loaded the blob hash plus what it observed (skeleton, called functions, the bindings its code read). The run
+  must isolate: with a shared module graph a file can call a closure another file created.
+- **Cut.** A module is a skeleton (top-level statements that run at load, and its import list), bindings (inert
+  top-level declarations: imports, functions, method-only classes, consts of literals and functions) and functions, each
+  hashed on its own text with nested functions and comments cut out.
+- **Carry.** At head, every module the file observed must be the same blob, or keep its skeleton, every function it
+  called, and what every name it read resolves to. A failed recording, an unmapped module or a missing recording carries
+  nothing. The answer lists dropped files in `Selected.carried`, and `--why` prints them.
+
+`coverageOf` reads a merged `coverage.json` beside the record, or the `coverage/` folder. No CI job writes either yet,
+so the selector answers exactly as before until a recording exists. What it still selects: a new import (it loads a
+module the recording never ran), a new or changed top-level call (`Schema.Struct(…)` runs at load), and an edit inside a
+function the run called.
+
 ## A page source: the web bundle checks
 
 The two unit files that build the web UI and read what Vite rendered (`apps/web/test/bundle-budget.test.ts` measures the

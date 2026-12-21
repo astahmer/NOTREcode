@@ -439,3 +439,31 @@ Planted on the research fold (SKILL.md name, plan and README links, old name in 
 path, evidence text): every plant-caused failure fell inside the 117 (agents-md, regen, no-old-product-name); the other
 failures among the 520 dropped files were baseline or worker-environment failures (no git, missing package on m1). The
 landing stub `tooling/land-queue/test/budget-full-stub.sh` is run by hand, so no unit file covers it.
+
+## Function-level carry (2026-12-21)
+
+`carry.ts` replays the last 40 commits against one recording of this checkout (`packages/` unit files, 255 recorded,
+`--isolate` + coverage). Each commit is undone on the recording (`git apply -R`) so the selector faces the same edits; 9
+commits forced the whole suite (toolchain paths) and 19 had no source file left to undo. Seconds are the recording run's
+durations, which isolate and coverage inflate, so only the ratio counts.
+
+| Cut                                        | Files      | Seconds (that run's durations) |
+| ------------------------------------------ | ---------- | ------------------------------ |
+| Skeleton + called functions                | 487 -> 475 | 4761 -> 4610                   |
+| + bindings and the names the run read      | 487 -> 462 | 5719 -> 5349                   |
+| + per-target namespace and dynamic imports | 487 -> 430 | 5492 -> 4660                   |
+
+Per change, where the cut decides: `fix(secret-stores)` 44 → 12, `fix(memory): purify` 23 → 10, `fix(accounts)` 22 → 10. The rest stay whole for a real reason: they add an import (a module the recording never loaded) or change a
+top-level `Schema` or plugin definition that runs at load, or edit a function the tests called.
+
+Soundness: for every commit that carried files, the undone diff was applied and only the carried files run, 57 of 57
+passing. Then a `throw` was planted at the top of each of `keychain.ts`'s 8 function bodies; each kept 33 carried files,
+and every carried set passed (three runs hit timeouts in `web-serve`, `web-sign-in` and `live-config` under a host load
+of 25; each passed on rerun, and no failure named the planted error). Recording costs 155-265 s against 32 s plain on
+`packages/`, mostly from `--isolate`; the folder is 36 MB.
+
+```sh
+NOTRECODE_TRACE_COVERAGE=1 pnpm exec vitest run --project unit --isolate packages/
+node verification/bench/test-select/carry.ts --map node_modules/.vitest/vitest/<hash>/dependencies.json \
+  --coverage node_modules/.vitest/coverage --durations node_modules/.vitest/vitest/<hash>/results.json --commits 40
+```
