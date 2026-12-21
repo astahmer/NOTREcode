@@ -144,6 +144,11 @@ describe('members on federation', () => {
         assert.lengthOf(live, 1, 'the wider share replaced the narrower one')
         assert.isTrue(live[0]?.operations.includes('peers.thread.manage'), 'the manage right is the managing peer operation')
         assert.isTrue(live[0]?.operations.includes('messages.list'), 'and the read it came with')
+        // The wider share is the host's until the peer accepts it: a retry before that still signs the read one, so the
+        // refusal's hint says to accept the new share first, not merely to retry.
+        const stale = yield* Effect.flip(b.kernel.invoke(threadsRename, { thread: resource, title: 'Renamed by peer' }).pipe(asPeer))
+        assert.strictEqual(stale._tag, 'OperationDenied', JSON.stringify(stale))
+        assert.include(stale._tag === 'OperationDenied' ? (stale.hint ?? '') : '', 'notre peers discover', 'the hint names how to take the new share')
         yield* b.kernel.invoke(peersDiscover, { url: a.url, kind: 'thread', accept: true }).pipe(asPeer)
 
         const renamed = yield* b.kernel.invoke(threadsRename, { thread: resource, title: 'Renamed by peer' }).pipe(asPeer)

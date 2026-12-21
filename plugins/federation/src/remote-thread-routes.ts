@@ -117,7 +117,9 @@ const shareRightOf: ReadonlyArray<readonly [string, string]> = [
 
 /**
  * A host's refusal as the caller reads it (M74): the reason as the host gave it, which names the missing peer operation,
- * and a hint that says which right of a share to ask the owner for. A refusal that names none is left as it came.
+ * and a hint that says which right of a share to ask the owner for. A wider share is not pushed here: until this
+ * installation takes it, a retry still signs the old capability and is refused again, so the hint says how to take it.
+ * A refusal that names none is left as it came.
  */
 export const namedRefusal = (error: OperationDenied): OperationDenied => {
   const missing = shareRightOf.find(([operation]) => error.reason.includes(operation))
@@ -127,7 +129,7 @@ export const namedRefusal = (error: OperationDenied): OperationDenied => {
     operationId: error.operationId,
     reason: error.reason,
     by: error.by,
-    hint: `the owner's share does not give you the ${right} right on this thread (${operation} over the wire); ask them to share it with ${right}, then retry`,
+    hint: `the owner's share does not give you the ${right} right on this thread (${operation} over the wire); ask them to share it with ${right}, take the new share here (\`notre peers discover <their url> --accept\`, or \`notre accept\` the invitation they send), then retry`,
   })
 }
 
