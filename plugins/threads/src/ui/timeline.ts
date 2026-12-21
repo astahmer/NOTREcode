@@ -924,7 +924,11 @@ const toolImagesOf = (output: Json, depth = 0): ReadonlyArray<ToolImage> => {
 }
 
 /** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
+const codexSpelling = 'notrecode/'
+
 export class TimelineRead {
+  /** The kernel's name of a tool Codex calls through NOTREcode's MCP server (`notrecode/agents.send`): its view and card are under that name. */
+  static readonly kernelTool = (tool: string): string => (tool.startsWith(codexSpelling) ? tool.slice(codexSpelling.length) : tool)
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf

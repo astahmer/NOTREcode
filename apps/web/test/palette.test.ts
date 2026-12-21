@@ -705,7 +705,8 @@ describe('generated palette actions', () => {
           limit: { type: 'integer', description: 'How many to read. Default 20.' },
         },
       },
-      { title: 'Complete a goal' },
+      // `tools.list` fills `threadId` from the list tool that declares it completes the field (`threads.list`).
+      { title: 'Complete a goal', complete: { threadId: { list: 'threads.list', rows: 'threads', label: 'title' } } },
     )
     const form = PaletteTools.formOf(complete)
     assert.isTrue(form.stepped, 'three fields or fewer are asked one at a time')

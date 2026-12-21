@@ -265,6 +265,8 @@ export interface GeneratedCall {
   readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
   readonly input: string | undefined
   readonly yes: boolean
+  /** `--brief`: the exposure's compact rendering instead of its full one. */
+  readonly brief?: boolean
 }
 
 /**
@@ -344,7 +346,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
           Effect.map(value => setAt(final, ['origin'], value)),
         )
       : final
-  const spec = command.exposed.render
+  const spec = options.brief === true ? (command.exposed.brief ?? command.exposed.render) : command.exposed.render
   const settings = yield* CliSettings
   /**
    * `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. A formatter is

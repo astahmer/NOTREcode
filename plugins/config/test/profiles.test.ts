@@ -98,7 +98,7 @@ describe('user profiles: layering', () => {
       document: profile('release', {
         config: { plugins: { builtin: { backlog: { enabled: true }, pools: { enabled: true } } }, approvals: { mode: 'auto-edit' } },
       }),
-      file: 'packages/runtime/distribution.json',
+      file: 'packages/runtime/profiles/standard.json',
     }
     const installation = { plugins: { builtin: { backlog: { enabled: false } } } }
     const selected: ResolvedProfile = {
@@ -192,14 +192,14 @@ describe('user profiles: layering', () => {
         booted.profile?.layers.map(layer => layer.source),
         ['distribution', 'home'],
       )
-      assert.strictEqual(booted.profile?.layers[0]?.file, 'packages/runtime/distribution.json')
+      assert.strictEqual(booted.profile?.layers[0]?.file, 'packages/runtime/profiles/standard.json')
       // The profile overrides the base, and the base carries only the switches it means (its set, not one per id).
       assert.isTrue(booted.config.plugins.builtin['backlog']?.enabled)
       assert.isUndefined(booted.config.plugins.builtin['mcp'], 'the distribution names its set; it configures nothing on an entry it keeps default')
       assert.isUndefined(booted.config.plugins.builtin['presence'], 'a shipped off is not a switch in the layered config')
       assert.isFalse(builtinPlugins.find(entry => entry.id === 'presence')?.enabledByDefault, 'the shipped default keeps presence off')
       const listed = yield* fixture.profiles.list({})
-      assert.deepStrictEqual([listed.base.name, listed.base.file], ['standard', 'packages/runtime/distribution.json'])
+      assert.deepStrictEqual([listed.base.name, listed.base.file], ['standard', 'packages/runtime/profiles/standard.json'])
       assert.notInclude(
         listed.profiles.map(row => row.name),
         listed.base.name,

@@ -29,6 +29,16 @@ export const routeChip = {
   source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/route-chip' },
 } satisfies UiContribution
 
+/** The first-run card's account steps: the Accounts view, drawn by plugin-manager without importing it. */
+export const setupAccounts = {
+  _tag: 'SlotItem',
+  plugin: 'ai-accounts',
+  slot: 'setup.accounts',
+  id: 'ai-accounts.setup',
+  title: 'Accounts',
+  source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/setup-accounts' },
+} satisfies UiContribution
+
 /**
  * DSH's AI accounts page as a panel: the accounts and built-in providers on the left, the selected one's Models,
  * Settings and Usage on the right. `multiple`: two panels keep their own selection, search and tab (writing plugins

@@ -135,33 +135,34 @@ describe('queryAnswers with a watch input', () => {
  * flight are what it reads; an event after its answer is news.
  */
 describe('queryAnswers at mount', () => {
-  const mounted = Effect.gen(function* () {
-    const steps = yield* Ref.make<ReadonlyArray<string>>([])
-    const answer = yield* Deferred.make<void>()
-    const events = yield* Queue.unbounded<Schema.Json>()
-    const client = KernelClient.of({
-      ...countingClient(yield* Ref.make(0)),
-      invokeById: () => Ref.update(steps, done => [...done, 'read']).pipe(Effect.andThen(Deferred.await(answer)), Effect.as('ok')),
-      stream: operation =>
-        Stream.fromQueue(events).pipe(
-          Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)),
-          Stream.onStart(Ref.update(steps, done => [...done, 'watch'])),
-        ),
-    })
-    const answering = yield* queryAnswers({ operation: 'query-answers.read', watch: 'inbox.watch' }).pipe(
-      Stream.runDrain,
-      Effect.provideService(KernelClient, client),
-      Effect.forkChild,
-    )
-    yield* TestClock.adjust('10 millis')
-    const reads = Ref.get(steps).pipe(Effect.map(done => done.filter(step => step === 'read').length))
+  const mounted = (watch: { readonly watchSnapshot?: boolean } = {}) =>
+    Effect.gen(function* () {
+      const steps = yield* Ref.make<ReadonlyArray<string>>([])
+      const answer = yield* Deferred.make<void>()
+      const events = yield* Queue.unbounded<Schema.Json>()
+      const client = KernelClient.of({
+        ...countingClient(yield* Ref.make(0)),
+        invokeById: () => Ref.update(steps, done => [...done, 'read']).pipe(Effect.andThen(Deferred.await(answer)), Effect.as('ok')),
+        stream: operation =>
+          Stream.fromQueue(events).pipe(
+            Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)),
+            Stream.onStart(Ref.update(steps, done => [...done, 'watch'])),
+          ),
+      })
+      const answering = yield* queryAnswers({ operation: 'query-answers.read', watch: 'inbox.watch', ...watch }).pipe(
+        Stream.runDrain,
+        Effect.provideService(KernelClient, client),
+        Effect.forkChild,
+      )
+      yield* TestClock.adjust('10 millis')
+      const reads = Ref.get(steps).pipe(Effect.map(done => done.filter(step => step === 'read').length))
 
-    return { steps, answer, events, answering, reads }
-  })
+      return { steps, answer, events, answering, reads }
+    })
 
   it.effect('opens the watch before the mount read, and a snapshot arriving while that read is in flight reads nothing more', () =>
     Effect.gen(function* () {
-      const m = yield* mounted
+      const m = yield* mounted()
       yield* Queue.offer(m.events, { kind: 'snapshot' })
       yield* TestClock.adjust('1 second')
       yield* Deferred.succeed(m.answer, undefined)
@@ -175,7 +176,7 @@ describe('queryAnswers at mount', () => {
   // what the read saw, so the answer cannot be trusted to hold it.
   it.effect('a change arriving after the snapshot while the mount read is in flight reads once more after its answer', () =>
     Effect.gen(function* () {
-      const m = yield* mounted
+      const m = yield* mounted()
       yield* Queue.offer(m.events, { kind: 'snapshot' })
       yield* TestClock.adjust('1 second')
       yield* Queue.offer(m.events, { kind: 'change' })
@@ -187,9 +188,21 @@ describe('queryAnswers at mount', () => {
     }),
   )
 
+  it.effect('a watch that sends no snapshot reads again for a change arriving while the mount read is in flight', () =>
+    Effect.gen(function* () {
+      const m = yield* mounted({ watchSnapshot: false })
+      yield* Queue.offer(m.events, { kind: 'change' })
+      yield* TestClock.adjust('1 second')
+      yield* Deferred.succeed(m.answer, undefined)
+      yield* TestClock.adjust('1 second')
+      yield* Fiber.interrupt(m.answering)
+      assert.strictEqual(yield* m.reads, 2)
+    }),
+  )
+
   it.effect('an event after the mount read answered reads again', () =>
     Effect.gen(function* () {
-      const m = yield* mounted
+      const m = yield* mounted()
       yield* Deferred.succeed(m.answer, undefined)
       yield* TestClock.adjust('1 second')
       yield* Queue.offer(m.events, { kind: 'change' })

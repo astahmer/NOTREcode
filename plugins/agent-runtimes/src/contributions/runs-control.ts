@@ -1,19 +1,107 @@
-import { agentInterrupt, agentRun } from '@notrecode/agent-loop/contracts'
+import { agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { RunStateConflict, RunStates, runsCancel, runsGet, runsRecord, runsRecover, runsRetry } from '@notrecode/runs/contracts'
-import { Effect, FileSystem, Option, Path } from 'effect'
+import {
+  type RunDetail,
+  RunStateConflict,
+  RunStates,
+  runsCancel,
+  runsGet,
+  runsList,
+  runsRecord,
+  runsRecover,
+  runsRetry,
+  runsWatch,
+} from '@notrecode/runs/contracts'
+import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ExternalReceipt, intentStep, launchStep } from '../external-receipt.ts'
 import { KeeperClient } from '../keeper/client.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
+
+/** The run id an automatic resume of a lost turn starts under: derived from the lost run, so one loss resumes at most once. */
+const handoverResumePrefix = 'handover-resume-'
+
+const isTurnKind = (kind: string) => kind === 'agent.turn' || (kind.startsWith('agent.external.') && !kind.endsWith('.background'))
+
+/**
+ * Resumes a turn that failed as `delivery uncertain` (its CLI may have run, its outcome was never journaled) as a new run
+ * on the same thread: `agent.run` with `retry` resumes the thread's stored session, so the model sees the tool calls that
+ * completed, and sends the latest input again. None while the run's keeper still runs: re-driving the run re-attaches to
+ * it instead. Refused once a later turn ran on the thread (the queue moves on after such a failure): that turn already
+ * resumed the session, and the latest input is its message, which must not be sent twice.
+ */
+const resumeUncertain = Effect.fn('lost turn resume')(function* (sources: RuntimeSources, input: { readonly failed: RunDetail; readonly runId?: string }) {
+  const kernel = yield* Kernel
+  const failed = input.failed
+  const turn = sources.decodeTurnInput(failed.input)
+  if (Option.isNone(turn)) return Option.none<RunDetail>()
+  if (sources.keeperHome !== null) {
+    const kept = yield* KeeperClient.find({ home: sources.keeperHome, runId: failed.runId }).pipe(
+      Effect.provideService(FileSystem.FileSystem, sources.fileSystem),
+      Effect.provideService(Path.Path, sources.path),
+    )
+    if (Option.isSome(kept)) return Option.none<RunDetail>()
+  }
+  const onThread = yield* kernel.invoke(runsList, { threadId: turn.value.threadId, limit: 200 })
+  const later = onThread.find(run => run.runId !== failed.runId && isTurnKind(run.kind) && run.createdAt > failed.createdAt)
+  if (later !== undefined)
+    return yield* new RunStateConflict({
+      runId: failed.runId,
+      state: 'failed',
+      message: `a later turn (${later.runId}) ran on this thread after this one was lost, and it already resumed the session: resuming this one would send that turn's message twice`,
+      hint: `Read the thread, then send what is still missing as a new message (agent.run on thread ${turn.value.threadId}).`,
+    })
+  const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: sources.definition.id, wait: true, retry: true }
+  const named: typeof agentRun.input.Type = input.runId === undefined ? resumed : { ...resumed, runId: input.runId }
+  const again: typeof agentRun.input.Type = turn.value.model === undefined ? named : { ...named, model: turn.value.model }
+  const started = yield* sources.start(again).pipe(
+    Effect.mapError(
+      error =>
+        new RunStateConflict({
+          runId: failed.runId,
+          state: 'failed',
+          message: `this turn's delivery was uncertain, and resuming it as a new run failed: ${error.message !== '' ? error.message : error._tag}`,
+          hint:
+            error.hint ??
+            `Start it yourself: notre ops run agent.run '{"threadId":"${turn.value.threadId}","agent":"${sources.definition.id}","retry":true,"wait":true}'.`,
+        }),
+    ),
+  )
+
+  return Option.some(yield* kernel.invoke(runsGet, { runId: started.runId }))
+})
+
+/**
+ * With `handoverRetry: "auto"`: once a turn of this runtime failed as `delivery uncertain` (a serve handover or drain that
+ * stopped its CLI, a keeper that died), it is resumed once, as Retry would. A resume that is itself lost is not resumed
+ * again; a quota, sign-in or provider failure ends with its own reason and never reaches here.
+ */
+export const resumeAfterLoss = Effect.fn('lost turn auto resume')(
+  function* (sources: RuntimeSources, lost: { readonly runId: string }) {
+    if (sources.definition.handoverRetry !== 'auto' || lost.runId.startsWith(handoverResumePrefix)) return
+    const kernel = yield* Kernel
+    yield* kernel.stream(runsWatch, { runId: lost.runId }).pipe(
+      Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+      Stream.runHead,
+    )
+    const failed = yield* kernel.invoke(runsGet, { runId: lost.runId })
+    if (failed.state !== 'failed' || !(failed.reason ?? '').includes(deliveryUncertain)) return
+    yield* resumeUncertain(sources, { failed, runId: `${handoverResumePrefix}${lost.runId}` })
+  },
+  (effect, _sources, lost) =>
+    effect.pipe(
+      Effect.catchCause(cause => Effect.logWarning('a turn lost to a restart was not resumed on its own; Retry resumes it', { runId: lost.runId, cause })),
+    ),
+)
 
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */
 const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   /**
    * Retrying a turn whose CLI provably never started (its dispatch went through a keeper and no launch was committed)
    * starts the turn again as a new run on the same thread and session: re-driving the failed run would refuse on its own
-   * dispatch forever, and nothing ran, so nothing repeats. Like a re-drive, it answers once the new run settled.
+   * dispatch forever, and nothing ran, so nothing repeats. A turn lost as `delivery uncertain` is resumed the same way, in
+   * its session (`resumeUncertain`). Like a re-drive, it answers once the new run settled.
    */
   contribute(runsRetry).around({
     name: sources.definition.id,
@@ -28,7 +116,13 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const intent = Option.flatMap(entry(intentStep), each => ExternalReceipt.readIntent(each.data))
         const launch = Option.flatMap(entry(launchStep), each => ExternalReceipt.readLaunch(each.data))
         const turn = sources.decodeTurnInput(detail.input)
-        if (Option.isNone(intent) || Option.isNone(turn) || ExternalReceipt.mayHaveRun({ intent: intent.value, launch })) return yield* next(input)
+        if (Option.isNone(intent) || Option.isNone(turn)) return yield* next(input)
+        if (ExternalReceipt.mayHaveRun({ intent: intent.value, launch })) {
+          // A re-drive reads the same intent and refuses again: a lost turn is resumed as a new run instead.
+          if (!(detail.reason ?? '').includes(deliveryUncertain)) return yield* next(input)
+          const resumed = yield* resumeUncertain(sources, { failed: detail })
+          return Option.isSome(resumed) ? resumed.value : yield* next(input)
+        }
         // A turn that ran with no session (a fresh one, as the failure hints print) starts with none again: its message
         // may be one an earlier turn answered, which only a fresh session sends again.
         const resumed: typeof agentRun.input.Type = { threadId: turn.value.threadId, agent: sources.definition.id, wait: true }

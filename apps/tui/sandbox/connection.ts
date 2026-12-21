@@ -1,6 +1,6 @@
 import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Stream } from 'effect'
-import type { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import type { SceneKernel } from '@notrecode/cli-plugin/testing/scenes/kernel'
 
 /**
  * A scene's fake kernel as the SDK `Connection` the TUI runs on (`plans/sandbox.md` §4.6, §5C): the browser island takes

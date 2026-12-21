@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { FleetHost } from '../src/contracts.ts'
 
 /**
@@ -30,6 +30,8 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   paused: false,
   pausedUntil: null,
   note: '',
+  denied: null,
+  landing: [],
   ...over,
 })
 

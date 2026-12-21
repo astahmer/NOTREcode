@@ -50,6 +50,8 @@ const viewOperations: ReadonlyArray<string> = [
   'tools.search',
   'inbox.list',
   'inbox.watch',
+  'inbox.changes',
+  'inbox.threadBadges',
   'inbox.counts',
   'goals.list',
   'goals.watch',

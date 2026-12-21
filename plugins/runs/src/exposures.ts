@@ -282,6 +282,13 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'runs.archiveSteps',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['{runs} runs · {steps} steps · {bytes} bytes → segments {segmentBytes} bytes'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'runs.storage',
     cli: { capabilities: [] },
     render: { _tag: 'Text', lines: ['runs {runs} ({settled} settled, prunable) · held artifacts {heldArtifacts} ({heldBytes} bytes)'] },

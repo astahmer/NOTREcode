@@ -3,6 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Duration, Effect, Option } from 'effect'
 import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
 import { threadsArchive, threadsArchiveHolds } from './contracts.ts'
+import { threadsArchiveMessages } from './message-archive-contracts.ts'
 import type { ThreadsStore } from './store.ts'
 
 /** Auto-archive: a thread idle long enough is settled, then archived once the archive threshold (total idle) passes. */
@@ -22,6 +23,8 @@ export interface ThreadsHousekeepingOptions {
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
   /** Skip a thread a plugin reports unfinished work on (`threads.archiveHolds`). Default true. */
   readonly respectHolds?: boolean
+  /** Archived this many days ago and the sweep moves the thread's messages to a segment (`threads.archiveMessages`). Absent, they stay. */
+  readonly archiveMessagesAfterDays?: number
 }
 
 /** The defaults the built-in wires and `threads.housekeeping` reports when no sweeper runs. */
@@ -91,6 +94,12 @@ const keptText = {
 const skipText = (kept: KeptReason, holds: ReadonlyArray<ArchiveHold>) =>
   [keptText[kept], ...holds.map(hold => `${hold.by}: ${hold.reason} (${hold.hint})`)].join('; ')
 
+const moveMessages = (olderThanDays: number) =>
+  Effect.gen(function* () {
+    const moved = yield* (yield* Kernel).invoke(threadsArchiveMessages, { olderThanDays, apply: true })
+    yield* Effect.annotateCurrentSpan({ messagesMoved: moved.messages })
+  }).pipe(Effect.catchCause(cause => Effect.logWarning('threads: moving archived messages to segments failed; the next sweep retries', cause)))
+
 /** One sweep: archive every thread idle past the archive threshold that nothing holds, oldest write first. */
 const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
   Effect.gen(function* () {
@@ -116,6 +125,7 @@ const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsSto
       { concurrency: 1 },
     )
     yield* Effect.annotateCurrentSpan({ archived: archived.filter(id => id !== null).length, empty: empty.length })
+    if (config.archiveMessagesAfterDays !== undefined) yield* moveMessages(config.archiveMessagesAfterDays)
   }).pipe(
     Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive sweep failed; the next one retries', cause)),
     Effect.withSpan('threads housekeeping sweep'),

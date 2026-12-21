@@ -40,7 +40,7 @@ describe('Settings › Signed-in browsers: the ended device leaves the list at o
   it.effect('scene: the signed-out row is gone, the other browser stays, and the success copy is the only status', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current, elsewhere: [] }))
       s.expect(Locator.attr('data-session', current)).toExist()
       s.expect(Locator.attr('data-session-self', 'true')).toExist()
 
@@ -61,7 +61,7 @@ describe('Settings › Signed-in browsers: the ended device leaves the list at o
   it.effect('story: an older load result that still lists the ended row does not bring it back', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current, elsewhere: [] }))
       s.send(SessionsMessage.SignedOut({ id: current }))
       assert.deepStrictEqual(
         s.model.sessions.map(row => row.id),
@@ -70,7 +70,7 @@ describe('Settings › Signed-in browsers: the ended device leaves the list at o
       )
 
       // `web.sessions` may have been asked before the revoke landed: its answer still holds the row.
-      s.send(SessionsMessage.Loaded({ sessions: [session(), other], current }))
+      s.send(SessionsMessage.Loaded({ sessions: [session(), other], current, elsewhere: [] }))
       assert.deepStrictEqual(
         s.model.sessions.map(row => row.id),
         [other.id],

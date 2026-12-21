@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * Settings › Secrets' scenes (`plugins/secret-stores/src/ui/secrets.ts`): what `secrets.list` answers on a machine with a

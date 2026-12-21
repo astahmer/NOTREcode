@@ -12,6 +12,7 @@ type ListRead = {
   readonly cursor: number | undefined
   readonly order: 'asc' | 'desc' | undefined
   readonly limit: number | undefined
+  readonly extension: string | undefined
 }
 
 /** Every `messages.list` read the kernel serves, in order: the real store answers them, this only watches. */
@@ -26,7 +27,13 @@ const listReads = (reads: Array<ListRead>) =>
         tap: event =>
           Effect.sync(() =>
             event._tag === 'Started'
-              ? reads.push({ thread: event.input.thread, cursor: event.input.cursor, order: event.input.order, limit: event.input.limit })
+              ? reads.push({
+                  thread: event.input.thread,
+                  cursor: event.input.cursor,
+                  order: event.input.order,
+                  limit: event.input.limit,
+                  extension: event.input.extension,
+                })
               : undefined,
           ),
       }),
@@ -88,6 +95,35 @@ describe.concurrent('a turn reads its prompt from where the agent left off', () 
             assert.isTrue(newest.length > 0 && newest.every(read => (read.limit ?? 500) < 500), JSON.stringify(startReads))
           }),
         { plugins: [listReads(startReads)] },
+      ),
+    spawns(2),
+  )
+
+  const longReads: Array<ListRead> = []
+  live(
+    'a turn on a long thread whose session recorded no spend reads its messages only back to what the agent answered',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first')
+            for (let index = 0; index < 60; index++)
+              yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: `earlier ${String(index)}` }] })
+            assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second' }] })
+
+            longReads.length = 0
+            assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+
+            // The session and its spend are looked up by their marker kind: no read of the thread pages past its newest page.
+            const deeper = longReads.filter(
+              read => read.thread === threadId && read.order === 'desc' && read.extension === undefined && read.cursor !== undefined,
+            )
+            assert.deepStrictEqual(deeper, [], JSON.stringify(longReads))
+          }),
+        { plugins: [listReads(longReads)] },
       ),
     spawns(2),
   )

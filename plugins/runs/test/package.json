@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@notrecode/activity": "workspace:*",
+    "@notrecode/backup": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
@@ -17,6 +18,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "catalog:",
     "yumcss": "catalog:"

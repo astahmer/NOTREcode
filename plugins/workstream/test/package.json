@@ -13,6 +13,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"

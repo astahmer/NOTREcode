@@ -9,6 +9,10 @@ export const RecordedResponse = Schema.Struct({
 })
 export type RecordedResponse = typeof RecordedResponse.Type
 
+/** What a POST asks GitHub to create, decoded once so a test compares fields, not raw JSON. */
+const PostedPull = Schema.Struct({ title: Schema.String, body: Schema.String, head: Schema.String, base: Schema.String })
+const decodePosted = Schema.decodeUnknownSync(Schema.fromJsonString(PostedPull))
+
 /** The recorded pull request payloads the GitHub tests replay (test/fixtures/github-pulls.json). */
 export const GitHubPullsFixture = Schema.Struct({
   provenance: Schema.String,
@@ -32,6 +36,8 @@ export const replayGitHub = (fixture: GitHubPullsFixture, options: { readonly ra
   const requests: Array<string> = []
   /** The fetch options each request arrived with, so a test can prove a redirect is refused. */
   const redirects: Array<string | undefined> = []
+  /** The JSON each POST sent, so a test can prove what the pull request carried. */
+  const posted: Array<typeof PostedPull.Type> = []
   let created = false
   const answer = (method: string): RecordedResponse => {
     if (options.rateLimited === true) return fixture.rateLimited
@@ -48,9 +54,10 @@ export const replayGitHub = (fixture: GitHubPullsFixture, options: { readonly ra
 
       requests.push(request.method + ' ' + request.url)
       redirects.push(Option.isSome(init) ? init.value.redirect : undefined)
+      if (request.method === 'POST' && request.body._tag === 'Uint8Array') posted.push(decodePosted(new TextDecoder().decode(request.body.body)))
       const recorded = answer(request.method)
       return HttpClientResponse.fromWeb(request, new Response(JSON.stringify(recorded.body), { status: recorded.status, headers: recorded.headers ?? {} }))
     }),
   )
-  return { client, requests, redirects }
+  return { client, requests, redirects, posted }
 }

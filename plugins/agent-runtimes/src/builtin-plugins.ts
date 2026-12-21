@@ -35,6 +35,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     globalInstructions: config.globalInstructions,
     waitForSignIn: config.waitForSignIn,
     quotaResume: config.quotaResume,
+    handoverRetry: config.handoverRetry,
     ...remoteLimit,
     ...stallLimit,
     ...keeperLimit,

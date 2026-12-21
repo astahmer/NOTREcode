@@ -121,18 +121,21 @@ const notre = <S extends Schema.Top>(options: {
       const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-' }))
       if (options.config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), options.config)
       const command = `notre ${options.args.join(' ')}`
+      // The JSON goes to a file, not a pipe: on a loaded host the piped read stopped pulling after 64 KiB, so the child
+      // blocked on its write forever (land gate on m1, 2026-12-20, a full receive queue on both hung boots).
+      const output = path.join(home, 'stdout.json')
       const handle = yield* spawner.spawn(
-        ChildProcess.make(host.execPath, [path.join(options.repo, 'apps/cli/src/main.ts'), ...options.args], {
+        ChildProcess.make('/bin/sh', ['-c', 'exec "$@" > "$0"', output, host.execPath, path.join(options.repo, 'apps/cli/src/main.ts'), ...options.args], {
           cwd: home,
           stdin: 'ignore',
+          stdout: 'ignore',
           env: { NOTRECODE_HOME: home, HOME: home, NO_COLOR: '1' },
           extendEnv: false,
         }),
       )
-      const [stdout, stderr] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
-        concurrency: 2,
-      })
+      const stderr = yield* Stream.mkString(Stream.decodeText(handle.stderr))
       const code = yield* handle.exitCode
+      const stdout = yield* fs.readFileString(output)
       const failed = (message: string) =>
         new CollectFailed({
           command,

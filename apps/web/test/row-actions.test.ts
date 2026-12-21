@@ -3,7 +3,7 @@ import { backlogClaim, backlogComment, backlogDone, backlogGet, backlogMove, bac
 import { backlogItemRowKind } from '@notrecode/backlog/ui-metadata'
 import { inboxGet } from '@notrecode/inbox/contracts'
 import type { AnyOperation } from '@notrecode/kernel/operation'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { pluginsConfigure, pluginsInfo, pluginsPermissions, pluginsRemove, pluginsUpdate } from '@notrecode/plugin-manager/contracts'
 import { pluginRowKind } from '@notrecode/plugin-manager/ui-metadata'
 import { runsCancel, runsFork, runsGet, runsPause, runsResume, runsRetry, runsTimeline } from '@notrecode/runs/contracts'

@@ -5,7 +5,8 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
-import { contributeUi, uiContributions, uiModule, uiOperations } from '../src/ui.ts'
+import { contributeUi, uiModule, uiOperations } from '../src/ui.ts'
+import { uiContributions } from '../src/ui-contribution.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
 
 describe('ui host', () => {

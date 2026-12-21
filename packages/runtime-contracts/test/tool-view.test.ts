@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { ToolViews } from '../src/tool-view.ts'
-import { UiContribution, type ToolView } from '../src/ui.ts'
+import type { ToolView } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /** A `ToolView`'s templates read over one call: the first whose every field is there is the line. */
 

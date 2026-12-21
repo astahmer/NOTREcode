@@ -6,7 +6,7 @@ import healthScreen from '@notrecode/observability/tui/health'
 import pluginsScreen from '@notrecode/plugin-manager/tui/plugins'
 import healthScenes from '../../../plugins/observability/ui/scenes.ts'
 import { bundleExternals } from '../../../tooling/build-externals.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneIndex } from '@notrecode/cli-plugin/testing/scenes/discovery'
 import { bundleTui } from '../bench/bundle.ts'
 import { Sandbox } from '../sandbox/model.ts'
 import { runSandbox } from '../sandbox/viewer.ts'
@@ -221,7 +221,7 @@ describe('the terminal scene browser', () => {
 const moduleIds = (output: RolldownOutput): ReadonlyArray<string> => output.output.flatMap(item => (item.type === 'chunk' ? item.moduleIds : []))
 
 /** The scene tooling, a plugin's declaration, or the viewer. */
-const sandboxModule = /\/apps\/tui\/sandbox\/|\/tooling\/ui-scenes\/|\/plugins\/[^/]+\/ui\/scenes\.ts$/u
+const sandboxModule = /\/apps\/tui\/sandbox\/|\/packages\/ui-scenes\/|\/plugins\/[^/]+\/ui\/scenes\.ts$/u
 
 const PackageManifest = Schema.Struct({
   exports: Schema.Record(Schema.String, Schema.String),

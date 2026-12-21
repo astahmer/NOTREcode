@@ -4,7 +4,7 @@ import { sharingKey } from './client.ts'
 import type { ClientFrame, ServerFrame } from './protocol.ts'
 
 /** One read the page holds, by its canonical key (operation and input with sorted keys), as the sync inspector lists it. */
-export const SyncKey = Schema.Struct({
+const SyncKey = Schema.Struct({
   operation: Schema.String,
   input: Schema.Json,
   /** Views reading it now: callers waiting on its query and `stream` consumers sharing its request. */
@@ -24,7 +24,7 @@ export const SyncKey = Schema.Struct({
   /** The last write or `invalidate` that dropped its answer, and when (epoch ms, as the probe next saw a frame or an `inspect`). */
   lastInvalidation: Schema.NullOr(Schema.Struct({ at: Schema.Number, by: Schema.String })),
 })
-export type SyncKey = typeof SyncKey.Type
+type SyncKey = typeof SyncKey.Type
 
 export const SyncSnapshot = Schema.Struct({
   at: Schema.Number,
@@ -35,7 +35,7 @@ export const SyncSnapshot = Schema.Struct({
 export type SyncSnapshot = typeof SyncSnapshot.Type
 
 /** What the client holds, read only: the probe reads it when a frame passes and when `inspect` runs. */
-export interface SyncHeld {
+interface SyncHeld {
   readonly queries: ReadonlyMap<string, { readonly listeners: { readonly size: number } }>
   readonly feeds: ReadonlyMap<string, { readonly listeners: { readonly size: number }; readonly linger: unknown; readonly parked: unknown }>
   readonly subscriptions: ReadonlyMap<string, { readonly operation: { readonly id: string }; readonly input: Schema.Json; readonly done: boolean }>

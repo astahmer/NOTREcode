@@ -1,4 +1,4 @@
-import { Layouts, type Layout } from '@notrecode/docklayout/tree'
+import { Layouts, type Layout } from '@notrecode/runtime-contracts/layout'
 import { SettingsCategory, settingsCategoryTitles } from '@notrecode/runtime-contracts/settings-category'
 import { settingLabel, withAcronyms } from '@notrecode/web-plugin/settings-form/labels'
 

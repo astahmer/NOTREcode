@@ -118,8 +118,9 @@ export const drainedLine = (input: { readonly workerId: string; readonly url: st
  * Between the two, the credential outlives the process: `<home>/join-credential.json` holds the rejoin token this home
  * was last handed, bound to this coordinator's origin and this worker id, so a machine that loses every byte of memory —
  * a power cut, a reboot, a `kill -9` — comes back with `notre worker join <url> --id <id>` and no token at all. It is
- * dropped only when the coordinator says the credential is spent (a completed drain, or a token it no longer knows), and
- * kept when the connection is merely gone.
+ * dropped only by a completed drain. A refusal keeps it and the daemon keeps retrying: whatever answers the origin may not
+ * be the coordinator that issued it (a scratch serve that took the fleet port, a coordinator that lost its rejoin file),
+ * and a dropped credential leaves the machine out until a person enrolls it again.
  */
 const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, options: JoinWorkerOptions, home: string) {
   const fs = yield* FileSystem.FileSystem
@@ -191,31 +192,34 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
   /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
   const stopped = yield* Deferred.make<void>()
   const forget = WorkerJoinCredential.forget({ homeDirectory: home, url: input.url, workerId: input.workerId })
-  /**
-   * Whether a denial revokes the credential this machine keeps. The coordinator no longer knows the token (expired,
-   * never issued, or revoked by a drain) or it belongs to another worker: keeping it would make the next boot present a
-   * credential that buys nothing. A denial because this worker id is still answering is not about the credential — the
-   * session it replaced has not gone yet — so that one keeps the record.
-   */
-  const revokes = (denied: EnrollmentDenied) => denied.reason.includes('is already connected') === false
+  /** The refusal last reported, so a retried denial prints once per reason instead of once per attempt. */
+  const lastDenial = yield* Ref.make(Option.none<string>())
+  const reportDenied = (denied: EnrollmentDenied) =>
+    Effect.gen(function* () {
+      if (Option.contains(yield* Ref.getAndSet(lastDenial, Option.some(denied.reason)), denied.reason)) return
+      yield* report(
+        `fleet worker ${input.workerId}: enrollment denied at ${input.url} (${denied.reason}); keeping the credential and retrying. If the coordinator revoked it, enroll again: notre fleet enroll --worker-id ${input.workerId}`,
+      )
+    })
+  // A token a person just handed over is one fast error, not a loop; a kept credential is retried (see above).
   const first = yield* attempt(enrollment.token, false).pipe(
-    Effect.catchTag('EnrollmentDenied', denied =>
-      enrollment.source === 'record' && revokes(denied) ? Effect.andThen(forget, Effect.fail(denied)) : Effect.fail(denied),
-    ),
+    Effect.catchTag('EnrollmentDenied', denied => (enrollment.source === 'record' ? Effect.as(reportDenied(denied), 'refused' as const) : Effect.fail(denied))),
   )
   if (first === 'drained') {
     // A completed drain is the operator taking this machine out of the fleet: the credential it ends with buys nothing.
     yield* forget
     return yield* report(drained)
   }
-  // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
-  if (Option.isNone(yield* Ref.get(rejoinToken))) return
+  if (first !== 'refused') {
+    // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
+    if (Option.isNone(yield* Ref.get(rejoinToken))) return
+    yield* report(lost)
+  }
   /*
    * A session that ended is a connection that ended: the worker serves again on a new one, one step of the schedule
-   * later. An attempt that found nothing listening costs one step and no line; a refused enrollment stops here,
-   * because retrying a token this coordinator never issued would loop forever with nothing to show for it.
+   * later. An attempt that found nothing listening costs one step and no line; a refused one costs a step and one line
+   * per new reason.
    */
-  yield* report(lost)
   yield* Effect.repeat(
     Effect.gen(function* () {
       const ended = yield* attempt(
@@ -230,9 +234,10 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
       if (ended._tag === 'Failed') {
         // Nothing listening is this machine's connection, not its credential: the record stays and the loop retries.
         if (ended.error._tag === 'CoordinatorUnreachable') return
-        if (ended.error._tag === 'EnrollmentDenied' && revokes(ended.error)) yield* forget
+        if (ended.error._tag === 'EnrollmentDenied') return yield* reportDenied(ended.error)
         return yield* ended.error
       }
+      yield* Ref.set(lastDenial, Option.none())
       if (ended.end !== 'drained') return yield* report(lost)
       yield* forget
       yield* report(drained)

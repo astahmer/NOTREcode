@@ -45,6 +45,8 @@ const missingChunk = '/assets/not-a-chunk-0f9e8d7c.js'
 /** A boot chunk a built shell names, and a chunk it does not: what an older build's cache holds. */
 const bootChunk = '/assets/boot-0a1b2c3d.js'
 const otherChunk = '/assets/settings-4e5f6a7b.js'
+/** A cache that is not ours: another thing served from this origin owns it, and activating a build must not empty it. */
+const foreignCacheName = 'another-app-shell'
 
 interface CachedEntry {
   readonly url: string
@@ -177,7 +179,7 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.waitForLoadState('networkidle'))
             const activated = yield* Effect.promise(() =>
               page.evaluate(
-                async ({ cacheName, chunk, nextBuild, bootChunk, otherChunk }) => {
+                async ({ cacheName, chunk, nextBuild, bootChunk, otherChunk, foreignCacheName }) => {
                   const cache = await caches.open(cacheName)
                   await cache.put(chunk, new Response('<meta name="notrecode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
                   // A built page's shell names its boot chunks; only those make the carried shell start offline.
@@ -187,6 +189,7 @@ describe('offline shell', () => {
                   const shell = `<!doctype html><script type="module" src="${bootChunk}"></script><div id="app"></div>`
                   await cache.put('/', new Response(shell, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Notrecode-Shell': 'sanitized' } }))
                   await caches.open('notrecode-shell-v0').then(old => old.put('/stale', new Response('stale')))
+                  await caches.open(foreignCacheName).then(other => other.put('/another-app', new Response('kept')))
                   const registration = await navigator.serviceWorker.register(`/sw.js?build=${nextBuild}`, { scope: '/' })
                   const worker = registration.installing ?? registration.waiting ?? registration.active
                   if (worker === null) return false
@@ -197,7 +200,7 @@ describe('offline shell', () => {
                     })
                   })
                 },
-                { cacheName, chunk: missingChunk, nextBuild, bootChunk, otherChunk },
+                { cacheName, chunk: missingChunk, nextBuild, bootChunk, otherChunk, foreignCacheName },
               ),
             )
             assert.isTrue(activated, 'the new worker activated')
@@ -218,6 +221,13 @@ describe('offline shell', () => {
               'activating the worker kept a cache of another build',
             )
             assert.include(generations, answerCacheName, "activating the worker dropped the page's conditional-read answers")
+            assert.include(generations, foreignCacheName, 'activating a build of ours deleted a cache another app on this origin owns')
+            assert.isTrue(
+              yield* Effect.promise(() =>
+                page.evaluate(async name => (await caches.open(name)).match('/another-app').then(found => found !== undefined), foreignCacheName),
+              ),
+              'activating a build of ours emptied a cache another app on this origin owns',
+            )
             yield* Effect.promise(() => page.close())
           }
           // Offline rounds fail their module and socket requests by design; only errors from an online page count.

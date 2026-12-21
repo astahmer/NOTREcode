@@ -2,8 +2,8 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
-import { resolveSlot, type SlotOrderable } from '@notrecode/docklayout/order'
-import type { Panel } from '@notrecode/docklayout/tree'
+import { resolveSlot, type SlotOrderable } from '@notrecode/runtime-contracts/slot-order'
+import type { Panel } from '@notrecode/runtime-contracts/layout'
 import type { SlotItem } from '@notrecode/docklayout/ui/body'
 import type { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { makeLayoutView } from '@notrecode/docklayout/ui/view'
@@ -141,6 +141,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.railFoot, 'core:install', 200),
   coreItem(ShellRegions.railFoot, 'core:theme', 500),
   coreItem(ShellRegions.railFoot, 'core:settings', 600),
+  coreItem(ShellRegions.railFoot, 'core:hot', 650),
   coreItem(ShellRegions.railFoot, 'core:connection', 700),
   coreItem(ShellRegions.phoneNav, 'core:phone-nav', 100),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),

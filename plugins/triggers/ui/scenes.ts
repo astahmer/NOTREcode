@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The TUI Triggers screen's scenes (`plugins/triggers/src/tui/triggers.ts`, plans/sandbox.md chunk A): no trigger yet, the

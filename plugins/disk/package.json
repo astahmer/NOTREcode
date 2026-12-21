@@ -27,6 +27,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },

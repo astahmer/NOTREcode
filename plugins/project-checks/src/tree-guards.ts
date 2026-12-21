@@ -97,6 +97,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/composition/test/cli-core-gate.test.ts',
   'tooling/composition/test/god-plugins.test.ts',
   'tooling/antislop/test/rule-paths.test.ts',
+  // A migration rewrites an existing table only in batches: the draining serve shares the file (2026-12-20).
+  'tooling/migration-guard/test/heavy-migrations.test.ts',
   'tooling/obvious/test/hints.test.ts',
   'tooling/obvious/test/settings.test.ts',
   'tooling/plugin-boundaries/test/*.test.ts',

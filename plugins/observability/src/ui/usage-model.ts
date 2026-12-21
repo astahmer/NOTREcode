@@ -39,6 +39,9 @@ export type UsageMetric = typeof UsageMetric.Type
 /** What "Where it went" splits the window by. */
 export const UsageShareBy = Schema.Literals(['model', 'account', 'project', 'purpose'])
 export type UsageShareBy = typeof UsageShareBy.Type
+/** The cache hit card's tab: one group of its reads at a time. */
+export const UsageCacheGroup = Schema.Literals(['model', 'account', 'harness'])
+export type UsageCacheGroup = typeof UsageCacheGroup.Type
 
 /** The filters every tab reads: the window, the grain, the group and the purpose. `''` is "not chosen". */
 export const UsageFilters = Schema.Struct({
@@ -379,6 +382,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseCustomKind: { kind: Schema.Literals(['last', 'dates']) },
   /** Custom's two days at once: the window on screen when Dates was picked. */
   ChoseDays: { from: Schema.String, to: Schema.String },
+  /** Custom's amount as typed, before the edit is committed. */
+  TypedSpanAmount: { text: Schema.String },
   ChoseSpan: { amount: Schema.Number, unit: SpanUnit },
   ChoseGrain: { grain: UsageFilters.fields.grain },
   ChoseGroup: { group: UsageDimension },
@@ -386,6 +391,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseAccount: { account: Schema.String },
   ChoseMetric: { metric: UsageMetric },
   ChoseShare: { share: UsageShareBy },
+  ChoseCacheGroup: { group: UsageCacheGroup },
   ToggledMoreNumbers: {},
   ToggledBreakdown: {},
   ChoseOutcome: { outcome: RequestFilters.fields.outcome },
@@ -715,6 +721,8 @@ export const UsageShape = Schema.Struct({
   scope: Schema.String,
   tab: UsageTab,
   filters: UsageFilters,
+  /** Custom's amount as typed until the edit is committed; `null` shows the span's own. */
+  spanAmount: Schema.NullOr(Schema.String),
   requestFilters: RequestFilters,
   /** Each table's order, kept per panel like every other choice: the column it sorts on, and the way. */
   requestsSort: TableSort,
@@ -723,6 +731,7 @@ export const UsageShape = Schema.Struct({
   quotaSort: TableSort,
   metric: UsageMetric,
   share: UsageShareBy,
+  cacheGroup: UsageCacheGroup,
   moreNumbers: Schema.Boolean,
   breakdown: Schema.Boolean,
   dashboard: Schema.NullOr(UsageDashboard),

@@ -38,6 +38,7 @@
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/skills": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

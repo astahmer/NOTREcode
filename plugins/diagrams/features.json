@@ -26,19 +26,19 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/markdown-mermaid.system.test.ts",
+          "file": "plugins/diagrams/test/markdown-mermaid.system.test.ts",
           "test": "loads Pele only for a closed fence, renders without external network and preserves unrenderable code"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/pui-o-markdown-desktop.png",
-          "phone": "apps/web/artifacts/pui-o-markdown-phone.png"
+          "desktop": "plugins/diagrams/artifacts/pui-o-markdown-desktop.png",
+          "phone": "plugins/diagrams/artifacts/pui-o-markdown-phone.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["diagrams-populated", "diagrams-phone"],
-          "screenshots": ["apps/web/artifacts/pui-o-markdown-desktop.png", "apps/web/artifacts/pui-o-markdown-phone.png"],
+          "screenshots": ["plugins/diagrams/artifacts/pui-o-markdown-desktop.png", "plugins/diagrams/artifacts/pui-o-markdown-phone.png"],
           "recordings": []
         }
       }

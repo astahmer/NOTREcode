@@ -1,4 +1,4 @@
-import type { DropTarget, Edge } from './layout/schema.ts'
+import type { DropTarget, Edge } from '@notrecode/runtime-contracts/layout'
 
 /**
  * Reading the drawn layout: which drop target is under the pointer and how large a branch is. These run only in

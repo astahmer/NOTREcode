@@ -10,9 +10,9 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from '@notrecode/web-plugin/parts'
-import { Accounts } from '@notrecode/ai-accounts/ui/accounts'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { ProjectPicker } from '@notrecode/threads/project-picker'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
+import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
+import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
 import { PageThemeHost, ThemeMode, themeModeLabels, themeModes } from '@notrecode/web-plugin/page-theme'
 import { SetupAddress } from './setup-address.ts'
@@ -20,8 +20,6 @@ import { SetupFirstVisit } from './setup-first-visit.ts'
 import { type SetupScreen, SetupScreens } from './setup-screens.ts'
 import { ThemeCardView } from '@notrecode/themes/theme-card-view'
 import { ThemeCard, ThemeCards } from '@notrecode/themes/theme-cards'
-
-const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace/clone-dialog').then(module => module.CloneDialog))
 
 /**
  * The first-run screen (`plans/onboarding.md`, chunk F) as an Effect UI component: `onboarding.status` as a short
@@ -1020,7 +1018,7 @@ const stepDetails = (model: Model, step: Step, h: H) => [
           .key(`inline-accounts-${stepKey(step)}`)
           .attr('data-inline-accounts', stepKey(step))
           .class(styles.inline)
-          .children(Accounts(h, { props: { scope: 'onboarding-accounts' }, onEmit: () => OnboardingMessage.AccountsChanged() })),
+          .children(...accountsForm(h, 'onboarding-accounts')),
       ]
     : []),
   ...(step.status === 'todo' && step.action !== null && !accountsSteps.has(stepKey(step))
@@ -1269,6 +1267,36 @@ const stepScreen = (h: H, model: Model, step: Step, inline = false) => {
   ]
 }
 
+/**
+ * The account form ai-accounts contributes (`setup.accounts`): the same Accounts view Settings draws, and every write it
+ * answers reads the checklist again.
+ */
+const accountsForm = (h: H, scope: string) =>
+  slotItems(h, {
+    slot: 'setup.accounts',
+    key: scope,
+    params: { scope },
+    onEmit: event => (event._tag === 'Answered' ? OnboardingMessage.AccountsChanged() : undefined),
+  })
+
+/** What the folder picker threads contributes (`setup.project`) answers: a folder, or Clone a repository… into `parent`. */
+const ProjectAnswer = Schema.Union([
+  Schema.Struct({ project: Schema.String }),
+  Schema.Struct({ clone: Schema.Struct({ parent: Schema.String, source: Schema.String }) }),
+])
+
+const decodeProjectAnswer = Schema.decodeUnknownOption(ProjectAnswer)
+
+const projectAnswered = (value: Schema.Json) =>
+  decodeProjectAnswer(value).pipe(
+    Option.map(answer =>
+      'project' in answer
+        ? OnboardingMessage.ProjectPicked({ project: answer.project })
+        : OnboardingMessage.CloneRequested({ parent: answer.clone.parent, source: answer.clone.source }),
+    ),
+    Option.getOrUndefined,
+  )
+
 const accountsScreen = (h: H, screen: SetupScreen) => {
   const ready = screen.steps.find(step => stepKey(step) === 'harness/model-source')?.status === 'done'
   return [
@@ -1277,7 +1305,7 @@ const accountsScreen = (h: H, screen: SetupScreen) => {
       .key('setup-accounts')
       .attr('data-inline-accounts', 'setup')
       .class(styles.inline)
-      .children(Accounts(h, { props: { scope: 'setup-accounts' }, onEmit: () => OnboardingMessage.AccountsChanged() })),
+      .children(...accountsForm(h, 'setup-accounts')),
   ]
 }
 
@@ -1289,15 +1317,11 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
       .class(page.lead)
       .children('Pick the folder your first thread works in, or clone a repository. NOTREcode loads its config and plugins once you trust it.'),
     h.div.key(`setup-project:${model.project}`).children(
-      ProjectPicker(h, {
+      ...slotItems(h, {
+        slot: 'setup.project',
         key: `setup-project:${model.project}`,
-        props: { id: 'setup-project', mode: 'choose', project: model.project, threadId: '' },
-        onEmit: event =>
-          event._tag === 'Chose'
-            ? OnboardingMessage.ProjectPicked({ project: event.project })
-            : event._tag === 'Added'
-              ? OnboardingMessage.ProjectPicked({ project: event.path })
-              : OnboardingMessage.CloneRequested({ parent: event.parent, source: event.source }),
+        params: { id: 'setup-project', project: model.project },
+        onEmit: event => (event._tag === 'Answered' ? projectAnswered(event.value) : undefined),
       }),
     ),
     trusted
@@ -1312,7 +1336,7 @@ const projectScreen = (h: H, model: Model, screen: SetupScreen) => {
     model.cloning === null
       ? null
       : h.div.key('setup-clone').children(
-          CloneDialog(h, {
+          pageAddFlow.of().clone(h, {
             key: `setup-clone:${model.cloning.source}`,
             // Hangs from the folder picker above it (`setup-project`), as the new-thread page's hangs from its folder chip.
             props: { id: 'setup-clone', anchor: 'setup-project', host: '', parent: model.cloning.parent, source: model.cloning.source, destination: '' },

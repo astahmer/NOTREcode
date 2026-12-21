@@ -7,10 +7,10 @@ import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect, Layer, Option, Record, Schema } from 'effect'
-import { Layouts } from '../layout/ops.ts'
-import { Rail } from '../layout/rail.ts'
-import { Rails } from '../layout/rail-ops.ts'
 import {
+  Layouts,
+  Rail,
+  Rails,
   type Branch,
   dockSplitBounds,
   dockWidthBounds,
@@ -20,8 +20,8 @@ import {
   type PresetShape,
   type RailFolder,
   type SplitNode,
-} from '../layout/schema.ts'
-import { orderSlot } from '../order.ts'
+} from '@notrecode/runtime-contracts/layout'
+import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'

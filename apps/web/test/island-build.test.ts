@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { IslandParams } from '@notrecode/web-plugin'
+import { Highlight } from '@notrecode/web-plugin/highlight'
 import { LentModules } from '@notrecode/web-plugin/shared-modules'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { buildIslands, IslandBuild } from '../src/island-build.ts'
@@ -22,6 +23,21 @@ const box = css({ color: 'fg.muted', padding: '4' })
 
 export default { component: () => label, events: Schema.Struct({}), params: IslandParams, Schema, box }
 `
+
+/** A view that colours code with the page's highlighter, as an external plugin's diff does. */
+const codeView = `import { IslandParams } from '@notrecode/web-plugin'
+import { Highlight } from '@notrecode/web-plugin/highlight'
+import { Schema } from 'effect'
+
+export default { component: () => 'code', events: Schema.Struct({}), params: IslandParams, Highlight, keyword: Highlight.toneClasses.keyword }
+`
+
+/** What the page would lend these islands (`LentModules.lend` installs once, so every test hands it the same table). */
+const pageModules = {
+  effect: () => import('effect'),
+  '@notrecode/web-plugin': () => import('@notrecode/web-plugin'),
+  '@notrecode/web-plugin/highlight': () => import('@notrecode/web-plugin/highlight'),
+}
 
 describe('a prebuilt plugin island', () => {
   it('rewrites each shape of a lent import into a read from the page, and leaves the others', () => {
@@ -68,10 +84,7 @@ describe('a prebuilt plugin island', () => {
         assert.include(sheet, 'padding', 'the island’s atoms are built beside it')
         assert.notInclude(sheet, ':root', 'the page’s tokens are not shipped again, so a theme the page switched to stands')
 
-        LentModules.lend({
-          effect: () => import('effect'),
-          '@notrecode/web-plugin': () => import('@notrecode/web-plugin'),
-        })
+        LentModules.lend(pageModules)
         const island: unknown = yield* Effect.promise(() =>
           PluginUi.importPrebuiltIsland({ plugin: 'demo', name: 'demo/ui/panel.js', source: code, style: undefined }),
         )
@@ -79,6 +92,35 @@ describe('a prebuilt plugin island', () => {
         assert.isTrue(typeof island === 'object' && island !== null && 'Schema' in island && island.Schema === Schema, 'the page’s Schema')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One Vite build of a two-file island.
+    30_000,
+  )
+
+  it.effect(
+    'colours code with the page’s highlighter, without a copy of shiki or a grammar in the island',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'island-build-' })
+        yield* fs.makeDirectory(path.join(root, 'src/ui'), { recursive: true })
+        yield* fs.writeFileString(path.join(root, 'src/ui/code.ts'), codeView)
+
+        yield* buildIslands({ root, islands: [{ entry: 'src/ui/code.ts', name: 'code' }] })
+        const code = yield* fs.readFileString(path.join(root, 'ui/code.js'))
+        assert.notInclude(code, 'createHighlighterCore', 'shiki is the page’s, loaded behind its dynamic imports, not bundled')
+        assert.notInclude(code, 'typescript', 'no grammar is bundled')
+
+        LentModules.lend(pageModules)
+        const island: unknown = yield* Effect.promise(() =>
+          PluginUi.importPrebuiltIsland({ plugin: 'demo', name: 'demo/ui/code.js', source: code, style: undefined }),
+        )
+        assert.isTrue(typeof island === 'object' && island !== null && 'Highlight' in island && island.Highlight === Highlight, 'the page’s Highlight')
+        assert.isTrue(
+          typeof island === 'object' && island !== null && 'keyword' in island && island.keyword === Highlight.toneClasses.keyword,
+          'the page’s tone class names, whose atoms are in the page’s stylesheet',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // One Vite build of a one-file island.
     30_000,
   )
 })

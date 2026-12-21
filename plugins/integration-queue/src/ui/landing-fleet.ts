@@ -113,6 +113,13 @@ const verdictBase = {
 
 const markBase = { display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'xs', boxSizing: 'border-box' } as const
 
+/**
+ * The panel's pinned top rows, so the two never disagree: the filter bar `ui/landing.ts` draws (12 px over its 32 px
+ * segmented control, 4 px under it; a touch pointer's control is 44 px) and the section head that pins right under it.
+ * The list draws every row — nothing virtualizes it — so a head pins on its own, with no offset handoff to make.
+ */
+export const landingPin = { bar: '48px', touchBar: '60px' } as const
+
 /** Every verdict keeps one label weight; only the colour says how the line ended, and only the sha is muted mono. */
 const styles = {
   /** The panel is its own size container: rows follow the pane's width, not the window's. */
@@ -344,7 +351,15 @@ const styles = {
     overflowWrap: 'anywhere',
     userSelect: 'text',
   }),
+  /**
+   * A section's head: it pins under the panel's filter bar while its own rows pass, so the list always says which group
+   * you are in. `top` is the bar's height (`landingPin`), the muted fill is the group tone the page uses, and the
+   * z-index sits the head over the rows, which establish no stacking context of their own.
+   */
   group: css.class({
+    position: 'sticky',
+    top: landingPin.bar,
+    zIndex: 1,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -356,7 +371,8 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'xs',
     fontWeight: 'medium',
-    phone: { paddingInline: 1.5 },
+    phone: { paddingInline: 1.5, top: landingPin.touchBar },
+    touch: { top: landingPin.touchBar },
   }),
   groupToggle: css.class({
     display: 'flex',

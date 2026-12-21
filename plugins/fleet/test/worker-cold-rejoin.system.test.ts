@@ -230,46 +230,56 @@ describe('fleet worker cold rejoin', () => {
     deadline,
   )
 
-  // 30 s: two coordinators behind one listener (the restart), and two OS processes that present what the record holds.
+  // 30 s: three coordinators behind one listener, and two OS processes that present what the record holds.
   it.live(
-    'a credential the coordinator no longer knows is dropped, not retried forever',
+    'a refused credential is kept and retried until the coordinator that issued it answers again',
     () =>
       live(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-revoked-credential-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-refused-credential-' })
           const home = path.join(root, 'worker')
           const file = credentialPath(path, home)
-          // The credential is bound to the coordinator's origin, port included, so the restart must answer on the same port.
+          const rejoinFile = path.join(root, 'coordinator', 'fleet', 'rejoin-tokens.json')
+          // The credential is bound to the coordinator's origin, port included, so every coordinator answers on one port.
           // Closing the listener and binding its port again races every outbound socket for that freed ephemeral port
-          // (EADDRINUSE on CircleCI #878): the listener outlives the first coordinator and serves the second one instead.
+          // (EADDRINUSE on CircleCI #878): the listener outlives each coordinator and serves the next one instead.
           const listener = yield* NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1', maxPayload: 256 * 1024 * 1024 })
-          const scope = yield* Scope.make()
-          const first = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) }).pipe(Scope.provide(scope))
-          const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
+          const coordinatorOn = (rejoin: string | undefined) =>
+            makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, rejoinFile: rejoin, listen: () => Effect.succeed(listener) })
+          const issuerScope = yield* Scope.make()
+          const issuer = yield* coordinatorOn(rejoinFile).pipe(Scope.provide(issuerScope))
+          const kernel = yield* makeKernel([fleetPlugin({ coordinator: issuer })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'cold-1' })
           const worker = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home, token: enrollment.token })
-          yield* first.awaitWorker('cold-1').pipe(Effect.timeout('20 seconds'))
+          yield* issuer.awaitWorker('cold-1').pipe(Effect.timeout('20 seconds'))
           yield* awaitRecord(file)
           yield* worker.kill('SIGKILL')
           yield* worker.ended
-          yield* goneFrom(first, 'cold-1')
+          yield* goneFrom(issuer, 'cold-1')
           const kept = Option.getOrThrow(yield* recordText(file))
-          yield* Scope.close(scope, Exit.void)
+          yield* Scope.close(issuerScope, Exit.void)
 
-          // The replacement coordinator keeps no rejoin tokens at all: the credential this machine holds is one it never
-          // issued, so presenting it is a definitive revocation rather than a connection that went away.
-          const second = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100, listen: () => Effect.succeed(listener) })
-          assert.strictEqual(second.url, first.url, 'the replacement answers at the origin the credential is bound to')
+          // Another coordinator answers the origin — a scratch serve that took the fleet port, or one that lost its rejoin
+          // file. It never issued this credential, so its refusal says nothing about whether the issuer still honours it.
+          const strangerScope = yield* Scope.make()
+          yield* coordinatorOn(undefined).pipe(Scope.provide(strangerScope))
           const refused = yield* spawnWorker({ url: enrollment.url, id: 'cold-1', home })
-          const ended = yield* refused.ended.pipe(Effect.timeout('20 seconds'))
-          assert.notStrictEqual(exitCodeOf(ended), 0, 'a refused credential ends the daemon instead of retrying it forever')
-          const output = yield* refused.output
-          assert.include(output, 'enrollment denied', 'the daemon reports the refusal it read instead of retrying it')
-          assert.notInclude(output, kept, 'the credential it presented never reaches the log')
-          assert.isFalse(yield* exists(file), 'a credential the coordinator revoked is not kept to be presented again')
-          yield* goneFrom(second, 'cold-1')
+          yield* refused.output.pipe(
+            Effect.repeat({ until: (text: string) => text.includes('enrollment denied'), schedule: Schedule.spaced('20 millis') }),
+            Effect.timeout('20 seconds'),
+          )
+          const stillRunning = yield* refused.ended.pipe(Effect.timeout('2 seconds'), Effect.option)
+          assert.isTrue(Option.isNone(stillRunning), `a refused credential keeps the daemon retrying: ${yield* refused.output}`)
+          assert.isTrue(Option.contains(yield* recordText(file), kept), 'a refused credential is kept for the coordinator that issued it')
+          yield* Scope.close(strangerScope, Exit.void)
+
+          // The issuer is back with the rejoin file it kept: the same daemon rejoins on its own, no person and no token.
+          const returned = yield* coordinatorOn(rejoinFile)
+          yield* returned.awaitWorker('cold-1').pipe(Effect.timeout('20 seconds'))
+          assert.notInclude(yield* refused.output, kept, 'the credential it presented never reaches the log')
+          yield* refused.kill('SIGTERM')
         }),
       ),
     deadline,

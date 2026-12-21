@@ -6,6 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
+import * as budgetsUi from '../src/ui-metadata.ts'
 import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeHeldRun, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
@@ -185,6 +186,27 @@ describe('Budgets on Effect UI', () => {
       s.send(BudgetsMessage.Refresh()).expectExact(LoadBudget)
       s.resolve(LoadBudget, loaded('budgets-empty'))
       assert.strictEqual(s.model.statuses.length, 0)
+    }),
+  )
+})
+
+describe('the Budgets panel is the budgets plugin’s own panel, and Settings keeps only its configuration', () => {
+  it('is listed by the plugin as a rail panel drawn by its island, and contributes no Settings section of its own', () => {
+    assert.deepInclude(budgetsUi.budgetsPanel, { _tag: 'PanelKind', plugin: 'budgets', id: 'budgets', title: 'Budgets', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(budgetsUi.budgetsPanel.source, { _tag: 'Island', module: '@notrecode/budgets/ui/budgets' })
+    assert.notProperty(budgetsUi, 'budgetsSettingsSection')
+  })
+
+  it.effect('draws the shared panel page: the Budgets header above the budgets and the runs they hold', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BudgetsNoDeps, {})
+      s.resolve(LoadBudget, loaded('budgets-populated'))
+        .expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Budgets')))
+        .toExist()
+        .expect(Locator.attr('id', 'budgets-list'))
+        .toExist()
     }),
   )
 })

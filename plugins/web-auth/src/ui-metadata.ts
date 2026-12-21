@@ -19,7 +19,7 @@ export const pairPhonePanel = {
 
 /**
  * Access requests: the people asking this server to let them in, each approved or refused by a person. Each pending
- * request is also an inbox notice (`web.access-request`), so the pill counts them again on every `inbox.watch` change.
+ * request is also an inbox notice (`web.access-request`), so the pill counts them again on every `inbox.changes` signal.
  */
 export const accessRequestsPanel = {
   _tag: 'PanelKind',
@@ -30,7 +30,7 @@ export const accessRequestsPanel = {
   icon: 'at',
   multiple: false,
   description: 'People asking to join, to approve or refuse.',
-  badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.watch', watchInput: { kind: 'web.access-request' } },
+  badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.changes', watchInput: { kind: 'web.access-request' } },
   source: { _tag: 'Island', module: '@notrecode/web-auth/ui/access-requests' },
 } satisfies UiContribution
 

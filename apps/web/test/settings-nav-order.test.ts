@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { accountsSettingsSection, harnessesSettingsSection } from '@notrecode/ai-accounts/ui-metadata'
 import { agentsSettingsLink } from '@notrecode/agents/ui-metadata'
-import { historySettingsSection, portableSettingsSection, profileSettingsSection } from '@notrecode/config/ui-metadata'
-import { decisionsSettingsSection } from '@notrecode/decide/ui-metadata'
+import { portableSettingsSection, profileSettingsSection } from '@notrecode/config/ui-metadata'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { forkSettingsSection } from '@notrecode/fork-sync/ui-metadata'
 import { mcpServersSettingsSection } from '@notrecode/mcp/ui-metadata'
@@ -42,8 +41,6 @@ const declared = [
   sharingSettingsSection,
   pluginsSettingsSection,
   profileSection,
-  historySettingsSection,
-  decisionsSettingsSection,
   secretsSettingsLink,
   portableSettingsSection,
   mcpServersSettingsSection,
@@ -72,10 +69,7 @@ describe('Settings’ left list order', () => {
     assert.deepStrictEqual(headings(), [
       ['General', ['General', 'Plugins', 'Notification rules', 'Fork', 'Setup']],
       ['People & sharing', ['You', 'Members', 'Sharing', 'Multiplayer', 'Presence', 'Signed-in browsers', 'Devices', 'Sign-out timer']],
-      [
-        'Agents & models',
-        ['Accounts', 'Models', 'Agent directory', 'Harnesses', 'MCP servers', 'Secrets', 'Decisions', 'Profiles', 'Export and import', 'History'],
-      ],
+      ['Agents & models', ['Accounts', 'Models', 'Agent directory', 'Harnesses', 'MCP servers', 'Secrets', 'Profiles', 'Export and import']],
     ])
   })
 

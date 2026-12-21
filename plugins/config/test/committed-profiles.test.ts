@@ -12,7 +12,7 @@ const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effec
  * still set it, and `notre doctor` refused the whole configuration with `Expected no excess property`, naming a key
  * and no file).
  *
- * The shipped default profile (`packages/runtime/distribution.json`, the base of every layering) is checked here for
+ * The shipped default profile (`packages/runtime/profiles/standard.json`, the base of every layering) is checked here for
  * the same reason, and so is every profile a repository commits under `.notrecode/profiles/`. A person's own file is
  * not read: it lives outside the repository.
  */

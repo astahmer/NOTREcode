@@ -52,7 +52,7 @@ state that tsrs validates itself, so a mismatch costs a cold check, never a fals
 1. **Project references and `tsrs -b`.** tsrs supports `composite`, `references` and `--build`, but `composite` forces
    declaration emit, which adds declaration diagnostics the noEmit check never reports, makes the whole-repository gate
    pay emit for every package, and needs per-package include lists the root include does not have (`plugins/*/ui` and
-   `tooling/ui-scenes` enter through imports). The mapping, if adopted: one composite project per package plus an
+   `packages/ui-scenes` enter through imports). The mapping, if adopted: one composite project per package plus an
    `outside` unit for `tooling/` and root files, `references` along workspace dependencies, a solution config over the
    changed packages and their dependents.
 2. **`isolatedDeclarations`** is deferred (owner, 2026-12-17). Measured on cachyos with tsc 7.0.2: kernel 81 TS9xxx

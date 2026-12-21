@@ -119,7 +119,7 @@ done
 
 The schemas are the codebase's own, imported unmodified: `ClientFrame`, `ServerFrame`, `Participant` and the
 `GenerationInfo` payload from `packages/transport/src/protocol.ts`; `Hello`, `PluginFrame` and `PolyglotSpec` from
-`packages/language-host/src/protocol.ts`; `LayoutDocument` from `plugins/docklayout/src/layout/document.ts`;
+`packages/language-host/src/protocol.ts`; `LayoutDocument` from `packages/runtime-contracts/src/layout/document.ts`;
 `ConformanceReport` from `packages/conformance/src/report.ts`. Two more are inlined because their modules keep them
 private, and the README says so where they appear: `JsonSchemaNode` (identical to `packages/sdk/src/codegen.ts:28`) and
 a `Schema.declare` shaped like `PickedFile`.

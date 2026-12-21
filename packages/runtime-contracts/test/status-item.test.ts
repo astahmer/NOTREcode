@@ -5,7 +5,9 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { StatusItems } from '../src/status-items.ts'
-import { contributeUi, UiContribution, uiStatusItems } from '../src/ui.ts'
+import { uiStatusItems } from '../src/status-items.ts'
+import { contributeUi } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
 
 /**

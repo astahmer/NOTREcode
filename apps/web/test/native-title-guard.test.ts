@@ -31,10 +31,7 @@ const titleCalls = (text: string): ReadonlyArray<number> => {
 /** Every module drawn inside the shell, whose tip host shows `data-tip`: the page's own, and each plugin's views. */
 const fixedRoots: ReadonlyArray<string> = ['apps/web/src/web', 'plugins/docklayout/src', 'packages/web-plugin/src']
 
-/** Pages served outside the shell have no tip host: their hints stay native. */
-const ownPages = new Set(['apps/web/src/web/replay/replay-page.ts'])
-
-const inShell = (file: string) => (file.endsWith('.ts') || file.endsWith('.js')) && !file.endsWith('.gen.ts') && !ownPages.has(file)
+const inShell = (file: string) => (file.endsWith('.ts') || file.endsWith('.js')) && !file.endsWith('.gen.ts')
 
 describe('tooltips on the page', () => {
   it('reads a title set through attr and attrs, and nothing else', () => {

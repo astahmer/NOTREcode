@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { bothViewports, desktop, openThreads, platform, servedSession, shootInto, type Viewport, waitStep } from '@notrecode/web-testing'
+import { scriptedTurns } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
@@ -60,7 +61,7 @@ describe('web: the "Agents" choice of presence', () => {
           const path = yield* Path.Path
           const { call, loginLink, open, pageErrors } = yield* servedSession({
             guests: ['mate'],
-            turns: [
+            script: scriptedTurns([
               { match: 'Review the release notes', text: ['Reading them.'], toolCalls: [{ name: 'presence_watch', params: {} }] },
               { match: 'Review the release notes', text: ['They read well.'] },
               {
@@ -72,7 +73,7 @@ describe('web: the "Agents" choice of presence', () => {
                 ],
               },
               { match: 'Fix the login label', text: ['Fixed.'] },
-            ],
+            ]),
             plugins: {
               // Off in the shipped profile (fdd717fa76f6). A one-second heartbeat, and a lease that outlives the agent's
               // single heartbeat for the whole test.

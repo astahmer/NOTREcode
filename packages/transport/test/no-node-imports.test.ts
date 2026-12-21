@@ -33,6 +33,8 @@ const adapters = [
   // The minimal boot-closure probe registers a module load hook before it imports anything, to list every file a solo
   // boot evaluates: a module load hook is Node's own loader API, and no Effect service observes which modules load.
   "packages/runtime/test/boot-closure-probe.ts: from 'node:module",
+  // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
+  "packages/storage/src/cold-segments.ts: from 'node:zlib",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
   // The warm-session system test writes a heap snapshot of its own process to prove a running turn keeps no spool: no
@@ -51,6 +53,8 @@ const adapters = [
   // process group a cancelled login must kill, not this file's.
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:child_process",
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:fs",
+  // The backup gate's free-space check: `statfs` reports a volume's free bytes, and Effect's `FileSystem` has no such call.
+  "plugins/backup/src/backup.ts: import('node:fs/promises",
   // The fake language server the pool test writes logs each start and stop: the import is that child's, not the test's.
   "plugins/code-intel/test/server-pool.system.test.ts: from 'node:fs",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
@@ -84,6 +88,8 @@ const adapters = [
   // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
   // `existsSync` is the child's import, not this file's.
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
+  // The reclaim step's free-space check before it rewrites pages: `statfs` again, which Effect's `FileSystem` lacks.
+  "plugins/runs/src/database-vacuum.ts: import('node:fs/promises",
   // The Claude live-capture PoC records the real CLI against a loopback HTTP model, in a hand-run script with no Effect
   // runtime: the captures it writes are the fixtures under plugins/agent-runtimes/test/fixtures/claude-live.
   "poc/claude-live-capture/capture.mjs: from 'node:http",
@@ -99,8 +105,8 @@ const adapters = [
   "poc/forge-bench/bench.mjs: from 'node:path",
   // Reads the `.cpuprofile` a run leaves behind: this process is the subject, and the profile is the measurement.
   "poc/forge-bench/profile-summary.mjs: from 'node:fs",
-  // The boot-set probe runs under plain `node` as a child of its system test and records which bundle files a command
-  // loads through Node's module load hook: no Effect service observes the module loader.
+  // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
+  // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",
   // The read tracer of main-check's recording run wraps the Node fs module itself, which no Effect service can observe,
   // and republishes the wrapped functions to ESM importers through `syncBuiltinESMExports`.

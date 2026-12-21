@@ -12,6 +12,7 @@
     "./url-state": "./src/url-state.ts",
     "./address-changes": "./src/address-changes.ts",
     "./client": "./src/client.ts",
+    "./web-client": "./src/web-client.ts",
     "./page-batch": "./src/page-batch.ts",
     "./runtime-info": "./src/runtime-info.ts",
     "./design": "./src/design.ts",
@@ -167,12 +168,13 @@
     "@notrecode/ui-control": "workspace:*",
     "@shikijs/langs": "4.6.0",
     "effect": "catalog:",
-    "shiki": "4.6.0",
+    "shiki": "4.6.1",
     "uqr": "0.1.3"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@notrecode/ui-scenes": "workspace:*",
     "@playwright/test": "catalog:",
     "happy-dom": "catalog:",
     "vite": "catalog:"

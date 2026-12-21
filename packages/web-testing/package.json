@@ -11,20 +11,22 @@
     "./checkout": "./src/checkout.ts",
     "./popover-contract": "./src/popover-contract.ts",
     "./folds": "./src/folds.ts",
-    "./targets": "./src/targets.ts"
+    "./targets": "./src/targets.ts",
+    "./scenes/contracts": "./src/scenes-contracts.ts",
+    "./scenes/kernel": "./src/scenes-kernel.ts",
+    "./scenes/discovery": "./src/scenes-discovery.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
-    "@notrecode/artifacts": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/models": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/webmcp": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:",
+    "sharp": "0.35.5",
     "vitest": "catalog:"
   },
   "devDependencies": {

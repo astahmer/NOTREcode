@@ -3,19 +3,27 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { CliNaming, RenderSpec } from './exposure-presentation.ts'
 
+const CompletionRows = Schema.Struct({
+  rows: Schema.optionalKey(Schema.String),
+  value: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(Schema.String),
+  mark: Schema.optionalKey(Schema.Struct({ kind: Schema.optionalKey(Schema.String), provider: Schema.optionalKey(Schema.String) })),
+})
+
 /**
  * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
  * the row field `value` names; a picker shows the row's `label` field (else its title or name). `value`, `label` and
  * `mark` are dotted paths into a row (`account.id`). `mark` names the row fields a provider brand is read from (an AI
  * account's `kind` and `provider`), so the web picker draws that brand's mark before each row.
  */
-export const CompletionSource = Schema.Struct({
-  list: Schema.NonEmptyString,
-  rows: Schema.optionalKey(Schema.String),
-  value: Schema.optionalKey(Schema.String),
-  label: Schema.optionalKey(Schema.String),
-  mark: Schema.optionalKey(Schema.Struct({ kind: Schema.optionalKey(Schema.String), provider: Schema.optionalKey(Schema.String) })),
-})
+export const CompletionSource = Schema.Struct({ list: Schema.NonEmptyString, ...CompletionRows.fields })
+export type CompletionSource = typeof CompletionSource.Type
+
+/**
+ * The input fields a list tool completes on every other tool that declares no `complete` of its own for them (`threadId`
+ * and `thread` from `threads.list`), read off its rows as `CompletionSource` reads them.
+ */
+const FieldCompletion = Schema.Struct({ fields: Schema.NonEmptyArray(Schema.NonEmptyString), ...CompletionRows.fields })
 
 /**
  * Who calls a tool: `people` (the default) see it among the palette's operations; `agents` marks plumbing an agent or a
@@ -62,10 +70,14 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   title: Schema.optionalKey(Schema.String),
   /** How the CLI, the TUI and the web palette show the result as text (`RenderSpec`, interpreted by `@notrecode/runtime-contracts/render`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
+  /** The compact form, one line per row, a generated command prints with `--brief`; omitted, the command takes no `--brief`. */
+  brief: Schema.optionalKey(RenderSpec),
   /** The command-line spelling of the generated `notre` command; without it the path is the id and flags are the fields. */
   cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
+  /** Set on a list tool: the fields its rows complete on every other tool, so no channel keeps a table of well-known ids. */
+  completes: Schema.optionalKey(FieldCompletion),
   /** `agents` keeps plumbing out of the palette's everyday list; omitted is `people`. */
   audience: Schema.optionalKey(ToolAudience),
   /** Channels deliberately left out, each with the reason; omitted reaches every channel. */
@@ -133,6 +145,7 @@ export const ToolDescriptor = Schema.Struct({
   inputSchema: Schema.Json,
   outputSchema: Schema.Json,
   render: Schema.optionalKey(RenderSpec),
+  brief: Schema.optionalKey(RenderSpec),
   cli: Schema.optionalKey(CliNaming),
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   audience: Schema.optionalKey(ToolAudience),

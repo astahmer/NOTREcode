@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
-import { AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
+import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -55,8 +55,10 @@ import {
   type ExternalWarmTurn,
   intentStep,
   launchStep,
+  reportStep,
   warmStep,
 } from './external-receipt.ts'
+import { callBound } from './call-bound.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
@@ -184,6 +186,32 @@ const failureHint = (input: {
   readonly protocolHint: string | undefined
 }) =>
   `Check that ${input.binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","freshSession":true,"wait":true}'\` sends the thread's last message again in a new CLI session and waits for its answer.${input.protocolHint === undefined ? '' : ` ${input.protocolHint}`}${input.fullAccess || input.asks ? '' : guardedActionRoute}`
+
+/**
+ * The way out of a turn the account plugin's every account refused for quota: wait for the reset its message names, or
+ * switch the thread's account or provider and run the turn again now (a retry replaces a quota follow-up still waiting).
+ */
+const quotaHint = (input: { readonly threadId: string; readonly agent: string }) =>
+  `Every ${input.agent} account this turn could use is spent. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+
+/** How to run a turn blocked on quota now: another account pinned on the thread, or another provider, then a retry. */
+const switchRoute = (input: { readonly threadId: string; readonly agent: string }) =>
+  `switch now: pick an account with headroom in \`notre accounts list\`, pin it with \`notre ops run accounts.useForThread '{"thread":"${input.threadId}","account":"<account>"}'\` (or pick another provider in the composer), then run the turn again with \`notre ops run agent.run '{"threadId":"${input.threadId}","agent":"${input.agent}","retry":true,"wait":true}'\`.`
+
+/** The explained wait of a turn parked on a spent plan's reset: every surface draws it as "Quota spent · retrying in …". */
+const quotaWaitSpec = (input: { readonly threadId: string; readonly agent: string; readonly until: number }) => ({
+  kind: 'timer' as const,
+  until: input.until,
+  event: null,
+  reason: {
+    label: 'Quota spent',
+    detail: `every ${input.agent} account this turn could use is spent until ${new Date(input.until).toISOString()}`,
+    hint: `It runs on its own at that reset. To run it sooner, ${switchRoute(input)} A retry replaces this wait.`,
+    attempt: null,
+    attempts: null,
+    retryNow: null,
+  },
+})
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 export const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -348,6 +376,24 @@ const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: Tu
   return directory
 })
 
+/** What this turn's prompt opens with when the goals plugin is loaded; null leaves the prompt as it was. */
+const GoalsBrief = Schema.Struct({ text: Schema.NullOr(Schema.String) })
+const decodeGoalsBrief = Schema.decodeUnknownOption(GoalsBrief)
+
+/**
+ * `goals.brief` by operation id: the thread's open goal and its delegated threads' goals as one block. A runtime
+ * depends on no goals plugin, so a kernel without it (or a read that fails, or an answer this version cannot read)
+ * leaves the prompt alone: a turn never fails because its goals could not be read.
+ */
+const goalsBrief = (threadId: string, as: Invocation) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('goals.brief')))) return null
+    const answer = yield* kernel.invokeEncoded('goals.brief', { threadId }).pipe(withInvocation(as))
+
+    return Option.getOrNull(Option.flatMap(decodeGoalsBrief(answer), brief => Option.fromNullishOr(brief.text)))
+  }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug(`thread ${threadId}: goals.brief failed; the prompt carries no goals`, cause), null)))
+
 /**
  * One `agent.external` run: spawn the CLI in the thread's workspace on the pending messages, journal the turn as one
  * activity, post its text/tool messages as the external agent, record reported usage, and store its session id.
@@ -389,7 +435,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // there per turn grew the serve by hundreds of MB.
     const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after })
     const range = { after: input.after, through: input.through, agent: input.agent }
-    const prompt = ExternalThreadHistory.promptOf(history, range)
+    let prompt = ExternalThreadHistory.promptOf(history, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
     const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(history, range) : []
     if (prompt.trim() === '')
@@ -397,6 +443,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
         hint: 'Post a message with messages.send, then call agent.run.',
       })
+    /**
+     * A CLI gets no agent-loop context injection, and a goal only reached the native loop's turns: the brief opens every
+     * turn, so a mail, a wake, a sweep or a person's message all carry the goal the thread is meant to be working on.
+     */
+    const goals = yield* goalsBrief(input.threadId, as)
+    if (goals !== null) prompt = `${goals}\n\n${prompt}`
     // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's. A
     // plain chat has no folder, and its workspace refuses to name one; its CLI runs in the chat's own empty directory.
     const chatDirectory = yield* plainChatDirectory(deps, input.threadId, as)
@@ -423,9 +475,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The policy this turn starts its CLI under, journaled once before the process exists, under a key a reader can find:
      * a subscription turn cannot park a guarded action, so the mode that asks runs read-only, and `auto-edit` writes inside
      * the workspace only and refuses the rest. It is a `Progress` entry rather than a warning because a person never reads
-     * the server log (quality-web-real finding 3).
+     * the server log (quality-web-real finding 3). It is recorded settled: a fact, not a call the hung-call watchdog waits on.
      */
-    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel(mode), phase: 'started' })
+    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel(mode), phase: 'succeeded' })
     /**
      * A CLI that can ask mid-turn (the Codex app-server) asks the person on this run's own approval card, live: its process
      * waits for the answer, which is journaled under the call and its digest, so a replay of the same call never asks
@@ -498,7 +550,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
     const askQuestion = questionsLoaded
-      ? (questions: ReadonlyArray<CliQuestion>) =>
+      ? (questions: ReadonlyArray<CliQuestion>, callId?: string) =>
           Effect.gen(function* () {
             const single = questions.length === 1
             const specs = questions.map(question => ({
@@ -517,6 +569,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
               Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
               Effect.provideService(AskedOnRunCard, true),
+              Effect.provideService(AskedForCall, callId),
               withInvocation(as),
               Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
               Effect.catch(() => Effect.succeed(blank)),
@@ -964,7 +1017,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // The step the message posted below will carry, so the web drops its streamed preview once that message lands.
           const base = { runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 }
           if (event._tag === 'ToolCall') {
-            yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started' }))
+            yield* effect(scope.progress({ key: event.callId, label: event.tool, phase: 'started', ...callBound(event.input) }))
             yield* effect(deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input }))
           }
           if (event._tag === 'ToolResult') {
@@ -1121,31 +1174,67 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
     const report = deps.protocol.report
 
-    /**
-     * A directory for one attempt's CLI report, removed however that attempt ends. The CLI writes it there itself; none is
-     * asked for when the protocol reports everything on its stream.
-     */
     /** The filesystem this runtime was built with, for the CLI runners and the keeper client. */
     const withPlatform = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(FileSystem.FileSystem, deps.fileSystem), Effect.provideService(Path.Path, deps.path))
     /** Directories a keeper removes once its CLI ended: the turn's own release leaves them, the CLI may outlive this server. */
     const keeperOwned = new Set<string>()
-    const withReportDir = <A, E, R>(use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> =>
-      report === undefined
-        ? use(null)
-        : Effect.acquireUseRelease(
-            deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-runtimes-' }).pipe(
-              Effect.mapError(
-                error =>
-                  new ExternalAgentFailure({
-                    message: `could not create a directory for the CLI's report: ${error.message}`,
-                    hint: 'Check that the system temporary directory is writable (TMPDIR), then retry agent.run.',
-                  }),
-              ),
+    /**
+     * Directories this turn wrote a CLI report into, removed once the receipt is stored. A directory that holds a
+     * report outlives its attempt on purpose: a drive that dies before it commits its receipt leaves it behind, and the
+     * report inside is the only thing a later drive can settle from — so the attempt's own release keeps it and this
+     * turn's settle, or the drive that reads it as proof, takes it. One whose report never appeared is removed by the
+     * release like any other temporary directory.
+     */
+    const reportDirs = new Set<string>()
+    const releaseReportDirs = () => Effect.forEach([...reportDirs], dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })), { discard: true })
+    /** A directory for one attempt's CLI report. The CLI writes it there itself; none is asked for when the protocol
+     * reports everything on its stream. */
+    const withReportDir = <A, E, R>(local: boolean, use: (dir: string | null) => Effect.Effect<A, E, R>): Effect.Effect<A, E | ExternalAgentFailure, R> => {
+      if (report === undefined) return use(null)
+      // Under a keeper the CLI may outlive this server: its report goes beside the keeper's record, where the server that
+      // re-attaches reads it. It stays while the keeper runs; the settled turn's `KeeperClient.finish` removes it.
+      const home = deps.keeperHome
+      if (home !== null && keptLocally(local)) {
+        const dir = KeeperClient.reportOf({ path: deps.path, home, runId })
+        return Effect.acquireUseRelease(
+          deps.fileSystem.makeDirectory(dir, { recursive: true }).pipe(
+            Effect.as(dir),
+            Effect.mapError(
+              error =>
+                new ExternalAgentFailure({
+                  message: `could not create a directory for the CLI's report: ${error.message}`,
+                  hint: 'Check that the installation home is writable, then retry agent.run.',
+                }),
             ),
-            use,
-            dir => Effect.ignore(deps.fileSystem.remove(dir, { recursive: true })),
-          )
+          ),
+          use,
+          () =>
+            KeeperClient.find({ home, runId }).pipe(
+              withPlatform,
+              Effect.flatMap(keeper => (Option.isSome(keeper) ? Effect.void : deps.fileSystem.remove(dir, { recursive: true }))),
+              Effect.ignore,
+            ),
+        )
+      }
+      return Effect.acquireUseRelease(
+        deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-runtimes-' }).pipe(
+          Effect.mapError(
+            error =>
+              new ExternalAgentFailure({
+                message: `could not create a directory for the CLI's report: ${error.message}`,
+                hint: 'Check that the system temporary directory is writable (TMPDIR), then retry agent.run.',
+              }),
+          ),
+        ),
+        use,
+        dir =>
+          deps.fileSystem.exists(deps.path.join(dir, report.file)).pipe(
+            Effect.flatMap(present => (present ? Effect.sync(() => reportDirs.add(dir)) : deps.fileSystem.remove(dir, { recursive: true }))),
+            Effect.ignore,
+          ),
+      )
+    }
 
     const isolate = deps.globalInstructions ? undefined : deps.protocol.withoutGlobalInstructions
 
@@ -1221,11 +1310,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const runsOnAppServer = (options: { readonly local: boolean }) =>
       deps.protocol.promptOnSession === true || (deps.protocol.id === codexProtocolId && askPermission !== undefined && options.local)
 
+    /** Whether a local attempt's CLI runs under a keeper, so it outlives this server across a handover. */
+    const keptLocally = (local: boolean) => local && !runsOnAppServer({ local })
+
     /**
      * The keeper a local CLI turn runs under (plans/03-harness.md, zero-downtime restart): its CLI then outlives this
-     * server when the server hands its port over. Not for a CLI that writes a report file (the file is read from a
-     * directory this attempt owns) or one that runs on an app-server (`runsOnAppServer`). A CLI that asks before a call
-     * runs under it too: each answer is written to its stdin through the keeper.
+     * server when the server hands its port over. Not for one that runs on an app-server (`runsOnAppServer`). A CLI that
+     * writes a report file writes it beside the keeper's record (`withReportDir`), and a CLI that asks before a call runs
+     * under it too: each answer is written to its stdin through the keeper.
      */
     /**
      * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
@@ -1249,7 +1341,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       /** Prefixes the continuation brief a fresh session reads first; the warm session's first line carries it. */
       readonly withContinuation: (text: string) => string
     }): KeeperOptions | undefined => {
-      if (deps.keeperHome === null || !options.local || report !== undefined || runsOnAppServer(options)) return undefined
+      if (deps.keeperHome === null || !keptLocally(options.local)) return undefined
       const cleanup = [
         ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'notrecode-images', runId)]),
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
@@ -1372,6 +1464,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           authorize: authorizeLaunch,
         },
       }).pipe(withPlatform)
+      // The report the CLI wrote for the server that launched it (incident 2026-12-20: Vibe turns lost across a handover).
+      if (report !== undefined) yield* readReport(KeeperClient.reportOf({ path: deps.path, home: deps.keeperHome, runId }), report, result.signal !== null)
 
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
@@ -1597,7 +1691,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
-            yield* dispatch({ fenced: request.keeper !== undefined })
+            const fence = yield* dispatch({ fenced: request.keeper !== undefined })
+            // Where this dispatch's CLI writes its report, journaled before it starts: the one artifact a drive that
+            // resumes this turn could read as proof when the receipt never committed (run 61dc5a6c, thread 64a70294).
+            if (report !== undefined && exportDir !== null) yield* scope.record(reportStep, { path: deps.path.join(exportDir, report.file) })
+            // The report proved the turn answered before this drive was lost: the CLI is not started a second time.
+            if (fence.proved !== null) return fence.proved
             if (deps.cacheWarm !== null) yield* deps.cacheWarm.warmer.disarm(input.threadId)
             // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
             // this turn reads a local one, so a remote turn keeps the session and usage its report names.
@@ -1716,7 +1815,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
             return outcome
           })
-        const ran = yield* withReportDir(exportDir =>
+        const ran = yield* withReportDir(local, exportDir =>
           withInstructionScope(local, (instructions, instructionsDirectory) =>
             withImages(local, images => attempt(exportDir, instructions, instructionsDirectory, images)),
           ),
@@ -1864,7 +1963,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               hint: 'Add another account with accounts.add, or wait for a reset and call agent.run again.',
             })
           holds.add(admission.until)
-          yield* scope.wait(`quota-reset:${check}`, { kind: 'timer', until: admission.until, event: null })
+          yield* scope.wait(`quota-reset:${check}`, quotaWaitSpec({ threadId: input.threadId, agent: input.agent, until: admission.until }))
           check += 1
         }
       }
@@ -1897,10 +1996,55 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         intent: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === intentStep)), entry => ExternalReceipt.readIntent(entry.data)),
         launch: Option.flatMap(Option.fromNullishOr(record.entries.find(entry => entry.name === launchStep)), entry => ExternalReceipt.readLaunch(entry.data)),
         warm: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === warmStep)), entry => ExternalReceipt.readWarm(entry.data)),
+        report: Option.flatMap(Option.fromNullishOr(record.entries.findLast(entry => entry.name === reportStep)), entry =>
+          ExternalReceipt.readReportPath(entry.data),
+        ),
       })),
       // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
       Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: error._tag })),
     )
+    /**
+     * The turn a lost drive's CLI finished before its receipt could commit, settled from the report that CLI wrote: the
+     * session and the usage it names are applied as the dead drive would have applied them, and the turn is answered
+     * instead of reading `delivery uncertain`. Only a report that says its turn finished, and names no failure, is proof
+     * — anything else (no report, a failure, a stop) leaves the uncertainty standing, because nothing then shows the
+     * turn delivered anything.
+     */
+    const provedByReport = (path: string) =>
+      Effect.gen(function* () {
+        const report = deps.protocol.report
+        const finished = report?.finished
+        // Read once, whether it proves the turn or not: this drive settles the dispatch, so the directory that drive
+        // left is this drive's to take either way, and a report already read proves nothing to a third.
+        const verdict = yield* Effect.gen(function* () {
+          if (report === undefined || finished === undefined) return null
+          const text = yield* Effect.option(deps.fileSystem.readFileString(path))
+          if (Option.isNone(text)) return null
+          const decoded = decodeReport(text.value)
+          if (Option.isNone(decoded)) return null
+          if (!finished(decoded.value)) return null
+          // The report decides the failure the receipt would have carried: one it names is never proof of an answer.
+          const events = report.read(decoded.value)
+          if (events.some(event => event._tag === 'Failure')) return null
+          yield* Effect.logInfo('the report a lost drive left proves its turn finished; the run settles with what it names', { runId, file: path })
+          yield* onEvents(events)
+          const proved: ExternalProcessResult = {
+            exitCode: 0,
+            signal: null,
+            unhandledLines: 0,
+            events: events.length,
+            stderr: '',
+            ranOn: 'local',
+            account: null,
+            failedAccounts: [],
+          }
+
+          return proved
+        })
+        yield* Effect.ignore(deps.fileSystem.remove(deps.path.dirname(path), { recursive: true }))
+
+        return verdict
+      })
     const dispatch = (options: { readonly fenced: boolean }) =>
       Effect.gen(function* () {
         if (dispatched !== null) {
@@ -1909,16 +2053,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             dispatched = { ...dispatched, fenced: false }
             yield* scope.record(intentStep, dispatched)
           }
-          return dispatched
+          return { intent: dispatched, proved: null }
         }
         const earlier = yield* dispatchRecord
-        if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch }))
+        if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })) {
+          // The one artifact that can still prove the turn delivered: the report its CLI wrote before the drive was lost.
+          const proved =
+            Option.isSome(earlier.report) && deps.protocol.report !== undefined && deps.protocol.report.finished !== undefined
+              ? yield* provedByReport(earlier.report.value)
+              : null
+          if (proved !== null) return { intent: earlier.intent.value, proved }
           return yield* ExternalReceipt.lostDispatch(earlier.intent.value)
+        }
         const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
         yield* scope.record(intentStep, intent)
 
         dispatched = intent
-        return intent
+        return { intent, proved: null }
       })
     /**
      * Commits that this run's dispatch may start its CLI, before its keeper is told to: read back, because a launch the
@@ -1963,6 +2114,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     )
     // The receipt is stored: only now may the keeper drop its spool and exit. A crash before this line leaves the keeper
     // (or its spool) for the next drive to settle the turn from; a replay of a settled turn finishes it again, harmlessly.
+    // The reports this turn read are no longer proof of anything: the receipt carries what they named.
+    yield* releaseReportDirs()
     if (deps.keeperHome !== null && scope.mode !== 'replay')
       yield* KeeperClient.finish({ home: deps.keeperHome, runId }).pipe(
         withPlatform,
@@ -1989,7 +2142,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+        hint:
+          outcome.refusal === 'quota'
+            ? quotaHint({ threadId: input.threadId, agent: input.agent })
+            : failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     }
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
@@ -2005,10 +2161,27 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
         hint: 'This Vibe login uses an API key, which `agent-runtimes.auth` oidc (the default) removes from the turn: run `notre config set agent-runtimes.auth cli`, then call agent.run again. For the subscription instead, sign in with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` (browser sign-in).',
       })
-    if (outcome.exitCode !== 0)
+    // A CLI that traps the signal that stopped it ends the turn itself: it says so on its stderr and exits non-zero
+    // (Vibe's `Stopped: terminated`, exit 3), so its exit code alone is not a failure. The report it wrote named no
+    // failure — the branch above would have taken it — and a CLI whose stream carried its turn answered before it
+    // stopped: that turn settles with what it did instead of reading failed (run 0e2208a5, thread 8d5f1805).
+    const stopped = outcome.signal === null && outcome.exitCode !== 0 ? (deps.protocol.stoppedBy?.(outcome.stderr) ?? null) : null
+    if (stopped !== null && outcome.events === 0)
+      return yield* new ExternalAgentFailure({
+        message: `the external agent was stopped before it answered (${stopped}), so this turn has no answer`,
+        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+      })
+    if (outcome.exitCode !== 0 && stopped === null)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+      })
+    if (stopped !== null)
+      yield* Effect.logInfo('the external agent stopped its turn after answering; the run settles with what it did', {
+        runId,
+        agent: input.agent,
+        stopped,
+        exitCode: outcome.exitCode,
       })
     // A live reader waits for this before it closes the answer it streamed (`notre chat`, `-p`), as for a native turn.
     yield* deps.publish({ _tag: 'TurnFinished', runId, threadId: input.threadId, step: yield* Ref.get(step), stopReason: 'stop' })

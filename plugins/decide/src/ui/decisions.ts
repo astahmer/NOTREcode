@@ -5,18 +5,19 @@ import { ModelInfo, ModelRecommendation, modelsList, modelsRecommend } from '@no
 import { DecisionCaller, decisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, inlineError, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { classes, inlineError, settingsNote } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Option, Schema, Stream } from 'effect'
 
 /**
- * Settings › Decisions: the judge `decide.ask` answers with, and every place that asks it. The judge model is a picker
+ * The Decisions panel: the judge `decide.ask` answers with, and every place that asks it. The judge model is a picker
  * over the models this installation can call (`models.recommend`'s choices that `models.list` calls available), with
  * the cheapest as Default; the callers are `decide.callers`, searchable as Raycast filters its list, each with the
  * operation that asks, the question, whether it is on and a jump to the setting that switches it. The plugin's own form
- * (`decide.gates`, Jev) follows the island in the section.
+ * (`decide.gates`, Jev) is Settings › Decide.
  */
 
 const judgeModelKey = 'decide.model'
@@ -271,9 +272,11 @@ export const DecisionsNoDeps = DecisionsDef.make({
         )
     return h.section
       .attr('data-decisions-settings', 'section')
+      .attr('data-panel-page', '')
       .attr('aria-label', 'Decisions')
-      .class(classes(settingsPanel, styles.section))
+      .class(classes(panelClasses.pageLane, styles.section))
       .children(
+        PanelParts.header(h, { title: 'Decisions' }),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
         h.div.class(styles.block).children(
           h.div.class(styles.row).children(
@@ -319,7 +322,7 @@ export const DecisionsNoDeps = DecisionsDef.make({
           h.p
             .class(settingsNote)
             .attr('data-decisions-add', '')
-            .children('Put a judge in front of any operation with Gates below; a plugin adds its own caller with DecisionCallers.declare.'),
+            .children('Put a judge in front of any operation with Gates in Settings › Decide; a plugin adds its own caller with DecisionCallers.declare.'),
         ),
       )
   },

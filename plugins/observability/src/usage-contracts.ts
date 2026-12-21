@@ -329,6 +329,60 @@ export const usageImport = defineOperation({
   error: Schema.Union([UsageImportFailure, UsageStoreError]),
 })
 
+/** An archive or restore could not run: no window is set, the store is not SQLite, or a segment did not verify. */
+export class UsageArchiveFailure extends Schema.TaggedError<UsageArchiveFailure>()('UsageArchiveFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const ArchiveWindow = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))
+
+/** `usage.archive`: old calls summed per hour into `usage_hourly` and copied to verified zstd segments; a dry run unless `apply`. */
+export const usageArchive = defineOperation({
+  id: 'usage.archive',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): sums them per day into the usage rollup and copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the rollup, per-thread history keeps the window. `usage.restore` puts an archived month back. Runs only when the user asked.',
+  input: Schema.Struct({
+    olderThanDays: Schema.optionalKey(ArchiveWindow.annotate({ description: 'Calls from UTC days older than this many days are archived.' })),
+    apply: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Write the rollup and segments, then delete the archived calls; without it, only report what would be archived.',
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    dryRun: Schema.Boolean,
+    olderThanDays: Count,
+    /** Calls before this instant (epoch milliseconds, a UTC midnight) are old. */
+    cutoff: Count,
+    days: Schema.Array(Schema.Struct({ day: Schema.String, rows: Count, rollupRows: Count })),
+    rows: Count,
+    rollupRows: Count,
+    /** Archived calls deleted from the usage table: 0 on a dry run. */
+    deleted: Count,
+    directory: Schema.String,
+  }),
+  error: UsageArchiveFailure,
+})
+
+/** `usage.restore`: one archived month's calls back into the usage table under their own ids. */
+export const usageRestore = defineOperation({
+  id: 'usage.restore',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Put one archived month of model calls back from its zstd segments, under their own ids; calls still present are left as they are, and a segment that does not verify stops the restore. Runs only when the user asked.',
+  input: Schema.Struct({
+    month: Schema.String.check(Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'expected a month such as "2026-10"' })).annotate({
+      description: 'The archived UTC month to restore, as "2026-10": a directory under archive/usage/.',
+    }),
+  }),
+  output: Schema.Struct({ month: Schema.String, segments: Count, rows: Count, restored: Count }),
+  error: UsageArchiveFailure,
+})
+
 /** The usage operations a CLI may call, `usage.record` and `usage.report` included: what `notre ops list` shows for it. */
 export const usageOperations = [
   usageRecord,
@@ -340,4 +394,6 @@ export const usageOperations = [
   usageThreadRoutes,
   usageQuotaRises,
   usageImport,
+  usageArchive,
+  usageRestore,
 ] as const

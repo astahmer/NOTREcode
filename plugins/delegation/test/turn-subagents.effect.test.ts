@@ -11,6 +11,7 @@ import turnSubagentsIsland, {
   AskStopTurnSubagent,
   CopyFailure,
   LoadTurnSubagents,
+  RecallTurnSubagents,
   RetryTurnSubagent,
   StopTurnSubagent,
   TurnSubagentRows,
@@ -79,6 +80,7 @@ const part = (id: string, value: string) => Locator.inside(row(id), Locator.attr
 const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
+    s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
 
     s.expectHas(LoadTurnSubagents.make()).resolve(
       LoadTurnSubagents,
@@ -166,8 +168,8 @@ describe('the subagents under a turn', () => {
       s.expect(part('run-b', 'outcome')).toHaveText('Failed · the model rejected the request')
       s.expect(part('run-b', 'outcome')).toHaveAttribute('data-state', 'failed')
       // A CLI subagent's step is its CLI's own: the row says only that it runs.
-      s.expect(part('toolu_1', 'outcome')).toHaveText('Running')
-      s.expect(row('toolu_1')).toHaveAttribute('aria-label', 'Map delegation: Map the delegation plugin, Running, 1m 05s')
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Working')
+      s.expect(row('toolu_1')).toHaveAttribute('aria-label', 'Map delegation: Map the delegation plugin, Working, 1m 05s')
       s.expect(part('toolu_1', 'duration')).toHaveText('1m 05s')
       // Every row shows whether it is open: a chevron that points down (opens here), turned up by its aria-expanded, never
       // a right arrow (that one would promise a page).
@@ -187,21 +189,41 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('a running delegation says the tool call it is on, during its turn and after it', () =>
+  // Owner 2026-12-21: "Still running after the turn" read as finished but stuck; a live turn is at work, whenever it runs.
+  it.effect('a running delegation says it works and the tool call it is on, during its turn and after it', () =>
     Effect.gen(function* () {
       const suite: TurnChild = { ...delegated, id: 'run-s', state: 'running', result: null, detail: null, finishedAt: null, current: 'Run sleep 30' }
       const during = yield* loaded([suite])
-      during.expect(part('run-s', 'outcome')).toHaveText('Running · Run sleep 30')
+      during.expect(part('run-s', 'outcome')).toHaveText('Working · Run sleep 30')
       const after = yield* loaded([suite], true)
-      after.expect(part('run-s', 'outcome')).toHaveText('Still running after the turn · Run sleep 30')
+      after.expect(part('run-s', 'outcome')).toHaveText('Working · Run sleep 30')
     }),
   )
 
-  it.effect('a child still running after its turn ended says so, muted', () =>
+  it.effect('a child still at work after its turn ended says it works, muted', () =>
     Effect.gen(function* () {
       const s = yield* loaded([cli, delegated], true)
-      s.expect(part('toolu_1', 'outcome')).toHaveText('Still running after the turn')
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Working')
       s.expect(part('run-a', 'outcome')).toHaveText('apples: 3')
+    }),
+  )
+
+  it.effect('a child parked on its background work says what it waits on, with a clock, not the running dot', () =>
+    Effect.gen(function* () {
+      const parked: TurnChild = {
+        ...delegated,
+        id: 'run-w',
+        state: 'running',
+        result: null,
+        detail: null,
+        finishedAt: null,
+        current: 'Run the fleet check',
+        waitingOn: 'A background task is still running',
+      }
+      const s = yield* loaded([parked], true)
+      s.expect(part('run-w', 'outcome')).toHaveText('Waiting · A background task is still running')
+      s.expect(part('run-w', 'glyph')).toHaveAttribute('class', new RegExp(iconMasks.clock, 'u'))
+      s.expect(row('run-w')).toHaveAttribute('data-state', 'waiting')
     }),
   )
 
@@ -287,7 +309,7 @@ describe('the subagents under a turn', () => {
         ],
       }
       const s = yield* loaded([working])
-      s.expect(part('toolu_1', 'outcome')).toHaveText('Running · Bash sleep 20; echo counted')
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Working · Bash sleep 20; echo counted')
       s.click(row('toolu_1'))
       const steps = Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'steps'))
       // Drawn newest first in a reversed column, so the newest step reads last and stays in view.
@@ -616,6 +638,35 @@ describe('the subagents under a turn', () => {
       s.click(row('toolu_o'))
       s.expect(row('toolu_i')).toBeAbsent()
       s.expect(row('toolu_d')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-20: a gone row stayed red with "Its run is gone: delegate the task again" after the same task was
+  // delegated again and completed.
+  it.effect('a failed delegation that was delegated again links its redo and is counted as redone, not failed', () =>
+    Effect.gen(function* () {
+      const gone: TurnChild = {
+        ...crashed,
+        id: 'run-g',
+        name: 'apples',
+        result: 'Failed',
+        detail: null,
+        retryBlockedBy: 'Its run is gone: delegate the task again.',
+        redoneBy: { id: 'run-a', threadId: 'child-a' },
+      }
+      const s = yield* loaded([gone, delegated, crashed])
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 succeeded · 1 redone')
+      s.expect(row('run-g')).toHaveAttribute('data-state', 'redone')
+      s.expect(part('run-g', 'outcome')).toHaveText('Redone')
+      s.expect(Locator.attr('id', 'turn-subagents-run-g')).toHaveText(/^Failed\s*pears.*Succeeded\s*apples.*Redone\s*apples/su)
+      s.click(Locator.attr('data-turn-subagent-redo', 'run-g')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
+      s.click(row('run-g'))
+      const body = Locator.attr('id', 'turn-subagent-body-run-g')
+      s.expect(Locator.inside(body, Locator.attr('data-part', 'retry-reason'))).toBeAbsent()
+      s.click(Locator.inside(body, Locator.attr('data-part', 'redo'))).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
+      // Redone and succeeded is a settled list: an ended turn's footer folds it like an all-succeeded one.
+      const settled = yield* loaded([gone, delegated], true)
+      settled.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

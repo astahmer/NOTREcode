@@ -7,7 +7,8 @@ import { SearchHit, SessionMessage, SessionSummary, sessionsImport, sessionsSear
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -19,7 +20,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { SessionSources } from './session-sources.ts'
 
 /**
- * Settings › Past sessions (channel parity rank 7): the sessions Claude Code, Codex, opencode and pi already recorded,
+ * The Past sessions panel (channel parity rank 7): the sessions Claude Code, Codex, opencode and pi already recorded,
  * found with `sessions.search`, read again with `sessions.show`, and turned into a real notrecode thread by
  * `sessions.import` behind a confirmation. Until this section the archive had a CLI and an agent surface only, so a
  * browser could not reach a session it had recorded in another tool.
@@ -36,7 +37,7 @@ const hitLimit = 20
 /** One page of a session's messages: enough to recognize it, short enough to draw on a phone. */
 const pageSize = 50
 
-/** Settings › Past sessions' own URL state (`p.past-sessions.q`, `.session`): the search and the session a link opens. */
+/** The Past sessions panel's own URL state (`p.past-sessions.q`, `.session`): the search and the session a link opens. */
 export const pastSessionsUrl = PanelUrl.make({
   plugin: 'past-sessions',
   fields: { q: Schema.String, session: Schema.String },
@@ -393,9 +394,12 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'past-sessions-panel')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Past sessions')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Past sessions' }),
         model.error === ''
           ? h.p.attr('id', 'past-sessions-error')
           : h.p.attrs({ id: 'past-sessions-error', role: 'alert' }).class(inlineError).children(model.error),

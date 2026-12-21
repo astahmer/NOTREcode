@@ -1,6 +1,6 @@
 import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Layouts, type Panel, Rails } from '@notrecode/docklayout/tree'
+import { Layouts, type Panel, Rails } from '@notrecode/runtime-contracts/layout'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { css } from '@notrecode/design/css'
 import type { ShellRegistry } from './shell-layout.ts'

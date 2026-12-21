@@ -1,7 +1,7 @@
 ---
 readme: plugins/tools-core/README.md
 screenshots: apps/web/artifacts/desktop-04-tool-expanded.png, apps/web/artifacts/phone-04-tool-expanded.png
-recordings: apps/cli/artifacts/mode.txt
+recordings: plugins/agent-loop/artifacts/mode.txt
 ---
 
 File and shell tools (read, write, edit, patch, glob, grep, shell) scoped to the project or the thread workspace, plus the default approval policy.

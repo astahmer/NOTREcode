@@ -4,9 +4,10 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
+import { Effect, Fiber, FileSystem, Logger, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
 import { HostRoster } from '../src/host-roster.ts'
+import { runWorker } from '../src/worker.ts'
 import { fleetPlugin } from '../src/plugin.ts'
 import { live, startCluster } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
@@ -37,6 +38,31 @@ const machinePicker = definePlugin({
   version: '1.0.0',
   operations: [secretsMachines],
   setup: Effect.succeed([contribute(secretsMachines).impl({ name: 'none', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** The landing queue's read, as integration-queue declares it: the fleet reads its running rows by id, without depending on it. */
+const landingQueue = defineOperation({
+  id: 'landing.queue',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, state: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+})
+const landingFixture = definePlugin({
+  id: 'landing-queue-fixture',
+  version: '1.0.0',
+  operations: [landingQueue],
+  setup: Effect.succeed([
+    contribute(landingQueue).impl({
+      name: 'ledger',
+      strength: 'default',
+      run: () =>
+        Effect.succeed([
+          { bookmark: 'l-port-claim', state: 'running', lane: 2, lander: 'old-mac' },
+          { bookmark: 'l-queued', state: 'queued', lane: null, lander: null },
+          { bookmark: 'l-elsewhere', state: 'running', lane: 1, lander: 'not-in-the-fleet' },
+        ]),
+    }),
+  ]),
 })
 
 describe('fleet host roster', () => {
@@ -161,6 +187,44 @@ describe('fleet host roster', () => {
     20_000,
   )
 
+  // 20 s: one in-process worker on a real coordinator beside a landing queue that runs a lane on a host with no worker.
+  it.live(
+    'a host with no worker lists the landing lane it runs',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1, plugins: [landingFixture] })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'lands over ssh' })
+          const hosts = yield* cluster.kernel.invoke(fleetHosts, {})
+          assert.deepInclude(hostOf(hosts, 'old-mac'), { connected: false, status: 'offline', landing: [{ lane: 2, bookmark: 'l-port-claim' }] })
+          assert.deepStrictEqual(hostOf(hosts, 'worker-1').landing, [])
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: one in-process worker on a real coordinator, and a host whose credential it refuses until it enrolls again.
+  it.live(
+    'a host the coordinator refused says why until it joins again',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'kept its credential' })
+          yield* Effect.flip(Effect.scoped(runWorker({ ...cluster.join('old-mac'), token: 'revoked', slots: 1 })))
+
+          const refused = hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac')
+          assert.deepInclude(refused, { connected: false, status: 'offline' })
+          assert.include(refused.denied?.reason, 'unknown')
+
+          yield* Effect.forkScoped(Effect.scoped(runWorker({ ...cluster.join('old-mac'), slots: 1 })))
+          yield* cluster.coordinator.awaitWorkers(2)
+          assert.deepInclude(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'old-mac'), { connected: true, denied: null })
+        }),
+      ),
+    20_000,
+  )
+
   // 20 s: one in-process worker on a real coordinator, and a host a person named before it ever joined.
   it.live(
     'a host takes a name people read, and forgetting it previews first, refuses a connected host and drops the record once confirmed',
@@ -241,6 +305,33 @@ describe('fleet host roster', () => {
           const second = yield* HostRoster.make({ file })
           const spare = (yield* second.list).find(host => host.id === 'wsl-box')
           assert.deepInclude(spare, { id: 'wsl-box', note: 'at most one suite; never lands', weight: 1 })
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'hosts seen at the same moment all reach the file without a failed write',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hosts-' }), 'fleet', 'hosts.json')
+          const warnings: Array<string> = []
+          const roster = yield* HostRoster.make({ file })
+          const ids = Array.from({ length: 16 }, (_, index) => `host-${index}`)
+          yield* Effect.forEach(ids, id => roster.seen({ id, platform: 'linux', arch: 'x64', cpus: 8, slots: 2 }, 10), { concurrency: 'unbounded' }).pipe(
+            Effect.provideService(Logger.CurrentLoggers, new Set([Logger.make(options => warnings.push(String(options.message)))])),
+          )
+
+          assert.deepEqual(warnings, [])
+          const reloaded = yield* HostRoster.make({ file })
+          assert.sameMembers(
+            (yield* reloaded.list).map(host => host.id),
+            ids,
+          )
+          assert.deepEqual(yield* fs.readDirectory(path.dirname(file)), ['hosts.json'])
         }),
       ),
     10_000,

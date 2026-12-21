@@ -19,7 +19,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
-    "psychoscript": "0.12.0",
+    "psychoscript": "0.20.0",
     "quickjs-emscripten-core": "0.32.0"
   }
 }

@@ -19,12 +19,16 @@
     "./testing/recording": "./src/testing-recording.ts",
     "./testing/checkout": "./src/testing-checkout.ts",
     "./testing/tui": "./src/testing-tui.ts",
-    "./testing/tui-registry": "./src/testing-tui-registry.ts"
+    "./testing/tui-registry": "./src/testing-tui-registry.ts",
+    "./testing/scenes/contracts": "./src/testing-scenes-contracts.ts",
+    "./testing/scenes/kernel": "./src/testing-scenes-kernel.ts",
+    "./testing/scenes/discovery": "./src/testing-scenes-discovery.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"
   },

@@ -7,6 +7,12 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'accounts.list',
     // `accounts` is an everyday `notre --help` entry: ai-accounts says so here, on its own exposure.
     cli: { capabilities: ['ai-accounts'], featured: true },
+    completes: {
+      fields: ['account'],
+      value: 'account.id',
+      label: 'account.displayName',
+      mark: { kind: 'account.kind', provider: 'account.provider' },
+    },
     render: {
       _tag: 'Table',
       columns: [
@@ -20,6 +26,19 @@ export const entries: ReadonlyArray<Exposure> = [
       ],
       empty: 'no accounts; `notre setup` adopts the CLI logins it finds, or add one with `notre accounts add --kind <kind>`.',
       after: [{ status: '[[{@count|unless:0} account(s); `notre accounts status <id>` checks a login, `notre models list` shows which models they serve]]' }],
+    },
+    // What an orchestrator choosing an account needs on one line: what is left of each plan window, when it comes back.
+    brief: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          empty: 'no accounts',
+          lines: [
+            '{account.id|pad:18} {account.enabled|map:true=on,*=off|pad:3} session [[{left.session.percent}%]]{left.session|missing:-}[[ {left.session.resetsAt|until}]] · week [[{left.week.percent}%]]{left.week|missing:-}[[ {left.week.resetsAt|until}]]{quota.exhausted|yes: · exhausted}[[ · back {quota.exhaustedUntil|until}]] · [[read {quota.checkedAt|ago}]]{quota|missing:never read}',
+          ],
+        },
+      ],
     },
   },
 

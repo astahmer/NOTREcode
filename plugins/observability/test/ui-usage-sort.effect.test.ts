@@ -250,6 +250,32 @@ describe('Usage tables sort by their headers', () => {
     }),
   )
 
+  it.effect('Tools sorts failures by how many and by how often, each its own column', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=tools')
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      // Many failures among many calls, against few failures that are most of a rare operation's calls.
+      const flaky = [
+        { operationId: 'usage.record', plugin: 'observability', calls: 1_000, failures: 40, callers: { agent: 1 }, p50Ms: 1, p95Ms: 2 },
+        { operationId: 'runs.start', plugin: 'runs', calls: 4, failures: 3, callers: { agent: 1 }, p50Ms: 1, p95Ms: 2 },
+        { operationId: 'threads.list', plugin: 'threads', calls: 50, failures: 0, callers: { agent: 1 }, p50Ms: 1, p95Ms: 2 },
+      ]
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadTools, UsageMessage.LoadedTools({ key: UsageUrl.toolsKey(defaultFilters), operations: flaky }))
+      const view = { tab: 'tools', filters: defaultFilters, requests: requestFilters } as const
+      s.click(Locator.attr('data-sort', 'failures'))
+      assert.include(shown(s, 'usage-tool')[0] ?? '', 'usage.record')
+      writeBack(s, view, { ...opening, tools: { column: 'failures', direction: 'desc' } })
+      s.click(Locator.attr('data-sort', 'fail-rate'))
+      assert.include(shown(s, 'usage-tool')[0] ?? '', 'runs.start')
+      assert.include(shown(s, 'usage-tool')[0] ?? '', '75%')
+      writeBack(s, view, { ...opening, tools: { column: 'fail-rate', direction: 'desc' } })
+      assert.strictEqual(sortOf('p.usage.toolsSort'), 'fail-rate:desc')
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
   it.effect('Quota orders its accounts by the column it shows, and the shown arrow says which way', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=quota')

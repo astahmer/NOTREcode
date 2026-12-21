@@ -2,6 +2,7 @@ import { Context, Effect, Layer } from 'effect'
 import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequests, UsageRequestsQuery } from './usage-contracts.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageDashboardRows } from './usage-dashboard.ts'
+import { modelKeyOf } from './usage-model-key.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {
@@ -106,7 +107,7 @@ const keyOf = (entry: UsageEntry, groupBy: UsageQuery['groupBy']): string | null
     case 'participant':
       return entry.participant
     case 'model':
-      return entry.model
+      return modelKeyOf(entry)
     case 'provider':
       return entry.provider
     case 'account':

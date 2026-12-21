@@ -3,6 +3,7 @@ import { checkout } from '@notrecode/web-testing/checkout'
 import { registerWebBoot, type WebSceneCapture, type WebPaletteTools } from '@notrecode/web-plugin/testing-registry'
 import { seePopoverContract } from '@notrecode/web-testing/popover-contract'
 import { Effect, Schema } from 'effect'
+import { scriptedTurns } from './scripted.ts'
 import { captureLink, capturePicture, captureViewport, capturing, sceneClock } from './scene-captures.ts'
 
 const paletteTools: WebPaletteTools = {
@@ -30,4 +31,4 @@ const sceneCapture: WebSceneCapture = {
  * the first import of it loads this module by path. It is not imported statically by anything, which is the point
  * (knip.jsonc lists it as an entry): the app keeps its own assembly, and no package depends on it.
  */
-registerWebBoot({ ...WebTesting, checkout, paletteTools, sceneCapture, seePopoverContract })
+registerWebBoot({ ...WebTesting, checkout, scriptedTurns, paletteTools, sceneCapture, seePopoverContract })

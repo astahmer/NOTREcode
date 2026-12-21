@@ -4,10 +4,10 @@
     {
       "id": "ssh-workers",
       "title": "A worker on one of your own hosts, reached over ssh",
-      "summary": "The `ssh` provider picks a host from `compute.ssh.hosts` by the spec's region, quotes every word of the worker command, and reads the one-time token from stdin into the remote environment so it never appears on a command line. Release stops the worker by its pid file and removes only the machine directory, and `installCommand` runs once per machine to install `notre` or warm a cache.",
+      "summary": "The `ssh` provider picks a host from `compute-ssh.hosts` by the spec's region, quotes every word of the worker command, and reads the one-time token from stdin into the remote environment so it never appears on a command line. Release stops the worker by its pid file and removes only the machine directory, and `installCommand` runs once per machine to install `notre` or warm a cache.",
       "surfaces": ["agent"],
       "operations": ["compute.provision", "compute.release"],
-      "settings": ["compute.ssh.hosts", "compute.ssh.sshPath", "compute.ssh.connectTimeoutSeconds", "compute.ssh.tools"],
+      "settings": ["compute-ssh.hosts", "compute-ssh.sshPath", "compute-ssh.connectTimeoutSeconds", "compute-ssh.tools"],
       "proof": [
         {
           "kind": "unit",

@@ -44,6 +44,32 @@ describe('LanderRedLine', () => {
     assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'fmt', log: 'checking\nsrc/a.ts\n\n  \n' }), 'src/a.ts')
   })
 
+  it('names a knip cap red by its cap and first finding, never by the green oxlint summary that heads the lint log', () => {
+    const log = [
+      '[lint red 13.8 s]',
+      'Found 0 warnings and 0 errors.',
+      'Finished in 13.0s on 7448 files with 152 rules using 10 threads.',
+      'lint steps: oxlint 13.1 s, cycles 9.1 s, unused 2.4 s',
+      '',
+      'over cap: apps/web exports 1 > 0',
+      '  apps/web/src/web/views/context-card-folds.ts:9 unused exports CardFold',
+      'Delete the unused file, export, type or dependency listed above (each names its file and line).',
+      'lint: 1 of 7 steps red: unused. Each red step’s own findings are above; fix them all before landing.',
+    ].join('\n')
+    assert.strictEqual(
+      LanderRedLine.of({ ...empty, gate: 'lint', log }),
+      'over cap: apps/web exports 1 > 0; apps/web/src/web/views/context-card-folds.ts:9 unused exports CardFold',
+    )
+  })
+
+  it('skips the green oxlint summary for a lint red in another step', () => {
+    const log = 'Found 0 warnings and 0 errors.\n[16:28:50.763] ERROR (#1): UnusedWorkspaceDependencies: 1 workspace dependency no source references.\n'
+    assert.strictEqual(
+      LanderRedLine.of({ ...empty, gate: 'lint', log }),
+      '[16:28:50.763] ERROR (#1): UnusedWorkspaceDependencies: 1 workspace dependency no source references.',
+    )
+  })
+
   it.effect('answers land-git.sh from the command line: red-line reads the gate files', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

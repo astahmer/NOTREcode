@@ -24,7 +24,7 @@ import {
 } from './contracts.ts'
 import { decodeAccountViews, decodeQuota, makeEngine } from './engine.ts'
 import { makeStore } from './store.ts'
-import { budgetChipItem, budgetPageCommands, budgetStatusItem, budgetsSettingsSection } from './ui-metadata.ts'
+import { budgetChipItem, budgetPageCommands, budgetStatusItem, budgetsPanel } from './ui-metadata.ts'
 
 export interface BudgetsOptions {
   /** Budgets as config; `budgets.set` stores more (a stored budget shadows a config one with the same id). */
@@ -55,7 +55,7 @@ const humansOnly = Effect.fn('humans only')(function* (what: string) {
   if (invocation.participant.kind === 'human') return
   return yield* new BudgetsRefused({
     message: `only a person can ${what}; ${invocation.participant.id} is a ${invocation.participant.kind}`,
-    hint: 'Ask the user to run `notre budgets …` or change it in Settings › Budgets.',
+    hint: 'Ask the user to run `notre budgets …` or change it in the Budgets panel.',
   })
 })
 
@@ -274,7 +274,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             ],
           }),
         ].map(whenLoaded),
-        contributeUi({ plugin: 'budgets', entries: [budgetsSettingsSection, budgetChipItem, budgetStatusItem, ...budgetPageCommands] }),
+        contributeUi({ plugin: 'budgets', entries: [budgetsPanel, budgetChipItem, budgetStatusItem, ...budgetPageCommands] }),
       ]
     }),
   })

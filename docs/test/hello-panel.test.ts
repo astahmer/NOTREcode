@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { uiModule } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'

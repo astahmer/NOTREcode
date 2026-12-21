@@ -15,6 +15,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "effect": "catalog:"
   }
 }

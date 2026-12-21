@@ -10,7 +10,9 @@
     "@effect/vitest": "catalog:",
     "@notrecode/backup": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"

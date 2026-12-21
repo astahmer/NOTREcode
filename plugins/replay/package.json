@@ -13,11 +13,15 @@
     "./tui/frames": "./src/tui/frames.ts",
     "./tui/player": "./src/tui/player.ts",
     "./tui/recorder": "./src/tui/recorder.ts",
-    "./tui/viewer": "./src/tui/viewer.ts"
+    "./tui/viewer": "./src/tui/viewer.ts",
+    "./page/replay": "./src/web/replay-route.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
     "@notrecode/goals": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
@@ -27,6 +31,7 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/tui-mcp": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

@@ -4,14 +4,17 @@ The runtime's leaf contracts: what a plugin needs from the runtime without depen
 loads every built-in plugin and so sits above them in the workspace graph. Depends only on `@notrecode/kernel` and
 `effect`. `@notrecode/runtime` re-exports every module, so existing imports keep working.
 
-| Entry              | What                                                                                                                                                                                                |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `./approvals`      | `ApprovalMode` (`ask`, `auto-edit`, `full-auto`, `full-access`) and `ApprovalModes.isFullAccess`.                                                                                                   |
-| `./config-resolve` | The `config.resolve` operation contract and `resolveSetting`, a plugin's read of one setting through the kernel.                                                                                    |
-| `./exposure`       | The exposure SDK: `Exposure` entries, `exposeTools` (a finalize on `tools.exposed`), and `toolsList` with `ToolDescriptor`. The mcp plugin implements both operations.                              |
-| `./notifications`  | The neutral notification contract: `NotificationEvent`, the `notify.publish`/`notify.resolve`/`notify.reconcile` operations, `NotificationKinds.define`/`register` and `NotificationKinds.publish`. |
-| `./secrets`        | The `Secrets` service (`secret:ALIAS` references) and `layerEnvSecrets`.                                                                                                                            |
-| `./settings`       | `runtimeSettings`: how a running runtime applies each runtime key (`live`, `reconnect`, `restart`).                                                                                                 |
+| Entry                 | What                                                                                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./approvals`         | `ApprovalMode` (`ask`, `auto-edit`, `full-auto`, `full-access`) and `ApprovalModes.isFullAccess`.                                                                                                   |
+| `./config-resolve`    | The `config.resolve` operation contract and `resolveSetting`, a plugin's read of one setting through the kernel.                                                                                    |
+| `./exposure`          | The exposure SDK: `Exposure` entries, `exposeTools` (a finalize on `tools.exposed`), and `toolsList` with `ToolDescriptor`. The mcp plugin implements both operations.                              |
+| `./layout`            | The dock layout model: the layout Schemas, `LayoutDocument`, the pure `Layouts`/`Rails` operations and `Documents` (versioned reading).                                                             |
+| `./layout-operations` | The `docklayout.*` operation contracts (a device's layout, named presets) and their errors. The docklayout plugin implements them.                                                                  |
+| `./notifications`     | The neutral notification contract: `NotificationEvent`, the `notify.publish`/`notify.resolve`/`notify.reconcile` operations, `NotificationKinds.define`/`register` and `NotificationKinds.publish`. |
+| `./slot-order`        | `orderContributions`/`resolveSlot`: `before`/`after`/`rank` ordering of slot contributions, cycles reported.                                                                                        |
+| `./secrets`           | The `Secrets` service (`secret:ALIAS` references) and `layerEnvSecrets`.                                                                                                                            |
+| `./settings`          | `runtimeSettings`: how a running runtime applies each runtime key (`live`, `reconnect`, `restart`).                                                                                                 |
 
 A plugin below the runtime (`@notrecode/mcp`, `@notrecode/agent-loop`) imports these entries; it reads runtime state by
 invoking operations (`config.resolve`, `approvals.getMode`), never through `RuntimeConfig`. `pnpm run lint:cycles`

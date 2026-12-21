@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { InboxActions, inboxAct, InboxItem, inboxList } from '@notrecode/inbox/contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../../../plugins/inbox/ui/scenes.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneIndex } from '@notrecode/web-testing/scenes/discovery'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 
 /**
  * The Inbox from its scenes (`plugins/inbox/ui/scenes.ts`, plans/sandbox.md chunk A): the rows the Notifications island

@@ -18,6 +18,10 @@ Record a terminal session to a `.notrereplay` and play one back offline, with no
 2. `src/cli/replay.ts`: the two `cli` rows of the manifest, the file and the messages.
 3. `src/tui/`: the recorder (`recorder.ts`, `connection.ts`, `writer.ts`), the fold (`player.ts`, `archive-connection.ts`),
    the full-screen player (`viewer.ts`) and the frames they draw (`frames.ts`).
+4. `src/web/`: the offline web player, the `./page/replay` route (`?replay=<url>` loads a served archive, a bare
+   `?replay` asks for a file). `player.ts` folds the archive through `threads`' real thread view, `transport.ts` answers
+   its calls from the recording, `scene.ts` names the operations a web session decodes through, and `recorded-reads.ts`
+   gives the thread view the agent-loop reads the shell would have named. Its tests and recordings are `test/web/`.
 
 ## What the shells still hold
 
@@ -26,6 +30,3 @@ through `TuiLoopHost` (`@notrecode/cli-plugin/tui`): the loop as data (`step`, `
 the painter, the input decoder), the live TUI on a kernel with the recorder's taps, and the raw terminal. The tests that
 fold a real session live in `test/replay*.test.ts` and drive the app's own loop through the TUI test boot
 (`@notrecode/cli-plugin/testing/tui`, registered by `apps/tui/test/tui-boot.ts`).
-
-The offline web player (`?replay`) stays in `apps/web/src/web/replay/` until the thread view it folds through
-(`ThreadViewPart`, `Recording`, the timeline and the scrubber) is lent to plugins (composition plan, 4f-panel).

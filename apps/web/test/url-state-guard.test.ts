@@ -12,10 +12,10 @@ import { PageUrl } from '../src/web/url-state.ts'
 
 /**
  * The modules that may touch the address bar themselves: how the page *reaches a server*, not what a view shows. A
- * link that reloads must keep `?relay=1` or `?replay=`; a plugin's page route (`./page/*`, `page-routes.gen.ts`) reads
+ * link that reloads must keep `?relay=1`; a plugin's page route (`./page/*`, `page-routes.gen.ts`) reads
  * its own address, and the login link's code is stripped by the sign-in route before anything awaits.
  */
-const bootModules: ReadonlyArray<string> = ['connection-choice.ts', 'entry.ts', 'replay/page.ts']
+const bootModules: ReadonlyArray<string> = ['connection-choice.ts', 'entry.ts']
 
 /** What only the typed module may do: read or write the address bar. */
 const addressBar = /\b(?:history\.(?:pushState|replaceState)|location\.(?:search|assign|replace))\b/u

@@ -54,13 +54,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/agent-toolkit.system.test.ts",
+          "file": "plugins/agent-toolkit/test/panel.system.test.ts",
           "test": "opens on a thread, lists its tools by source, filters them and switches tab, on desktop and phone"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/agent-toolkit/panel-desktop.png",
-          "phone": "apps/web/artifacts/agent-toolkit/panel-phone.png"
+          "desktop": "plugins/agent-toolkit/artifacts/panel-desktop.png",
+          "phone": "plugins/agent-toolkit/artifacts/panel-phone.png"
         }
       ]
     }

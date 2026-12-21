@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { SourceStatus } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { pastSessionsSettingsSection } from '../src/ui-metadata.ts'
+import { pastSessionsPanel } from '../src/ui-metadata.ts'
 import { EnableSource, IndexSource, LoadSources, SessionSourcesMessage, SessionSourcesNoDeps } from '../src/ui/session-sources.ts'
 
 /** Past sessions' sources (owner r17-img11): one line per source with its switch, not a nested form per source. */
@@ -58,7 +58,7 @@ describe('Past sessions › Sources', () => {
     }),
   )
 
-  it('the section names the setting its list draws, so the form under it leaves it out', () => {
-    assert.deepStrictEqual(pastSessionsSettingsSection.draws, ['sessions.sources'])
+  it('the panel takes no setting away from Settings, so Settings › Sessions still draws the sources in its form', () => {
+    assert.notProperty(pastSessionsPanel, 'draws')
   })
 })

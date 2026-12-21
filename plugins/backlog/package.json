@@ -37,6 +37,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*",
     "graphql": "17.1.0"
   },
   "notrecode": {

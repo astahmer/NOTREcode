@@ -43,6 +43,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

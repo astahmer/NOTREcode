@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
@@ -127,7 +127,13 @@ describe('Update NOTREcode', () => {
         })
         // The rail item counts the revisions waiting, as every badged panel's does: `installation.updates`'s `behind`.
         assert.deepInclude(panel, {
-          badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' }, watch: 'installation.watch' },
+          badge: {
+            operation: 'installation.updates',
+            field: 'behind',
+            otherwise: { field: 'restart', tone: 'success' },
+            watch: 'installation.watch',
+            watchSnapshot: false,
+          },
         })
         const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'notrecode-update.chip')
         assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' } })

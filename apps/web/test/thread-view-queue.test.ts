@@ -84,7 +84,7 @@ describe('a message with pictures sent while a turn runs', () => {
       const answered = send(
         again.model,
         first.commands[0]?.name === 'QueueTurn'
-          ? ThreadViewMessage.QueuedMessage()
+          ? ThreadViewMessage.QueuedMessage({})
           : ThreadViewMessage.Steered({ runId: 'run-1', delivered: 'next-step', messageId: 'm9', mode: 'next-step' }),
       )
       assert.strictEqual(answered.model.draft, '', `${press._tag}: the answer brings nothing back`)
@@ -96,13 +96,67 @@ describe('a message with pictures sent while a turn runs', () => {
     const typedOnly: ThreadViewModel = { ...running(), draft: 'check the subagents', pending: [] }
     const pressed = send(typedOnly, ThreadViewMessage.SubmittedQueue())
     assert.deepStrictEqual(pressed.model.queuing, [{ text: 'check the subagents', files: [], settled: false }], 'shown at the press')
-    const answered = send(pressed.model, ThreadViewMessage.QueuedMessage())
+    const answered = send(pressed.model, ThreadViewMessage.QueuedMessage({}))
     assert.deepStrictEqual(answered.model.queuing, [{ text: 'check the subagents', files: [], settled: true }], 'kept until the card read it')
     assert.deepStrictEqual(send(answered.model, ThreadViewMessage.ReadQueue()).model.queuing, [], 'the stored row takes its place')
 
     const refused = send(pressed.model, ThreadViewMessage.SteerFailed({ message: 'Could not queue it: the queue is offline' }))
     assert.deepStrictEqual(refused.model.queuing, [], 'a refused draft leaves the card')
     assert.strictEqual(refused.model.draft, 'check the subagents', 'and goes back into the composer')
+  })
+
+  // Owner 2026-12-16: under host load a queue press that landed while the previous press was still unanswered was
+  // dropped or lost its pending row, so the words looked sent while the server's queue row said Sending….
+  it('a queue press while the last send is unanswered queues its own message, shows its pending row, and leaves the send’s ack alone', () => {
+    const first: ThreadViewModel = { ...running(), draft: 'first', pending: [] }
+    const pressed = send(first, ThreadViewMessage.SubmittedQueue())
+    assert.strictEqual(pressed.commands[0]?.name, 'QueueTurn')
+    const typed = send(pressed.model, ThreadViewMessage.UpdatedDraft({ value: 'second' })).model
+    const second = send(typed, ThreadViewMessage.SubmittedQueue())
+    assert.strictEqual(second.commands[0]?.name, 'QueueTurn', 'the press is queued, not dropped')
+    assert.deepInclude(argsOf(second.commands[0]), { threadId: 't1', text: 'second', files: [], whileSending: true })
+    assert.strictEqual(second.model.draft, '', 'only its own words leave the field')
+    assert.deepStrictEqual(
+      second.model.queuing.map(entry => [entry.text, entry.settled]),
+      [
+        ['first', false],
+        ['second', false],
+      ],
+      'both presses show as pending rows',
+    )
+    assert.deepInclude(second.model.sending, { draft: 'first' }, 'the first press keeps its own ack')
+
+    const firstAnswered = send(second.model, ThreadViewMessage.QueuedMessage({ text: 'first' }))
+    assert.isNull(firstAnswered.model.sending)
+    assert.deepStrictEqual(
+      firstAnswered.model.queuing.map(entry => [entry.text, entry.settled]),
+      [
+        ['first', true],
+        ['second', false],
+      ],
+      'its answer settles its row alone',
+    )
+    assert.strictEqual(firstAnswered.model.queued, second.model.queued + 1)
+
+    const secondAnswered = send(firstAnswered.model, ThreadViewMessage.QueuedMore({ text: 'second' }))
+    assert.deepStrictEqual(
+      secondAnswered.model.queuing.map(entry => [entry.text, entry.settled]),
+      [
+        ['first', true],
+        ['second', true],
+      ],
+    )
+    assert.strictEqual(secondAnswered.model.queued, firstAnswered.model.queued + 1)
+    assert.deepStrictEqual(send(secondAnswered.model, ThreadViewMessage.ReadQueue()).model.queuing, [], 'the stored rows take their place')
+
+    const refused = send(second.model, ThreadViewMessage.QueuedMoreFailed({ message: 'Could not queue it: Disconnected', text: 'second', files: [] }))
+    assert.deepStrictEqual(
+      refused.model.queuing.map(entry => entry.text),
+      ['first'],
+      'a refused press leaves only its own pending row out',
+    )
+    assert.strictEqual(refused.model.draft, 'second', 'its words come back to the composer')
+    assert.deepInclude(refused.model.sending, { draft: 'first' }, 'the send in flight keeps its ack')
   })
 
   it('a refused steer puts the draft and its picture back, with the reason', () => {

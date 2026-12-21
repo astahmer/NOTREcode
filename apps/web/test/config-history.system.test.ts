@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { openSession, openSettings, platform, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import { openPanel, openSession, platform, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner ask 2026-12-07 (r66): "do we have a history of changes? easy revert would be nice." On the real app, Settings ›
@@ -40,7 +40,7 @@ const changes: ReadonlyArray<Schema.Json> = [
   { key: 'backlog.leaseMinutes', value: 45 },
 ]
 
-describe('Settings › History lists settings changes and reverts one (r66)', () => {
+describe('the History panel lists settings changes and reverts one (r66)', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'every change has its key, before and after and who; Revert is a new change and the history keeps both',
@@ -52,8 +52,7 @@ describe('Settings › History lists settings changes and reverts one (r66)', ()
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             if (viewport.name === 'desktop') yield* Effect.forEach(changes, input => call(page, 'config.set', input), { discard: true })
-            yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'History')
+            yield* openPanel({ page, kind: 'history' })
             yield* seeFirst(page, '[data-change-key="backlog.leaseMinutes"]')
             yield* seeFirst(page, '[data-change-key="activity.limit"] [data-value="before"]')
             yield* paths.shoot(page, `${dir}/history-${viewport.name}-01-list.png`)
@@ -72,7 +71,7 @@ describe('Settings › History lists settings changes and reverts one (r66)', ()
             yield* Effect.promise(() => page.locator('#config-history-key').fill('activity'))
             yield* seeFirst(page, '[data-change-key="activity.limit"]')
             yield* Effect.promise(() => page.locator('[data-change-key="backlog.leaseMinutes"]').first().waitFor({ state: 'detached', timeout: 15_000 }))
-            assert.include(page.url(), 'p.history.key=activity')
+            assert.match(page.url(), /p\.history\.(?:[^.=&]+\.)?key=activity/)
             yield* paths.shoot(page, `${dir}/history-${viewport.name}-03-filtered.png`)
             yield* Effect.promise(() => page.close())
           }

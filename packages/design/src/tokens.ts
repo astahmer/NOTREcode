@@ -260,6 +260,11 @@ const defaultColors = {
   'info-subtle': ['colors.$cyan-50', 'colors.$cyan-950'],
   'info-ink': ['colors.$cyan-600', 'colors.$cyan-400'],
   focus: ['colors.$indigo-500', 'colors.$indigo-300'],
+  // Selected text (`::selection`), as a browser's Highlight / HighlightText pair paints it: the accent itself, 3:1 off
+  // every surface a passage sits on, with the accent's own label ink on it. A 12 % wash (`accent-subtle`) vanished on
+  // the composer and the messages (issue #40).
+  selection: ['colors.$indigo-500', 'colors.$indigo-300'],
+  'selection-fg': ['colors.$tone-0', 'colors.$tone-dark-0'],
   // A model maker's brand colour, for its mark beside an account or a model; the same in every theme.
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
@@ -328,6 +333,8 @@ const warmColors = {
   'accent-subtle': ['colors.$clay-50', 'colors.$clay-950'],
   'accent-ink': ['colors.$clay-700', 'colors.$clay-300'],
   focus: ['colors.$clay-600', 'colors.$clay-300'],
+  selection: ['colors.$clay-600', 'colors.$clay-300'],
+  'selection-fg': ['colors.$stone-0', 'colors.$umber-950'],
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
@@ -370,6 +377,8 @@ const contrastColors = {
   'danger-ink': ['colors.$red-800', 'colors.$red-300'],
   'info-ink': ['colors.$cyan-800', 'colors.$cyan-300'],
   focus: ['colors.$cobalt-700', 'colors.$cobalt-200'],
+  selection: ['colors.$cobalt-700', 'colors.$cobalt-200'],
+  'selection-fg': ['colors.$ink-0', 'colors.$ink-1000'],
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
@@ -429,6 +438,8 @@ export const opaqueSemanticColorNames = [
   'info-subtle',
   'info-ink',
   'focus',
+  'selection',
+  'selection-fg',
   'maker-anthropic',
   'maker-openai',
   'maker-mistral',
@@ -463,6 +474,9 @@ export const opaqueSemanticColorNames = [
   'kind-file-subtle',
 ] as const
 export type OpaqueSemanticColor = (typeof opaqueSemanticColorNames)[number]
+
+/** The pair selected text paints (`::selection`): its background and its text, in every theme a page shows. */
+export const selectionColors = { background: 'selection', text: 'selection-fg' } as const satisfies Readonly<Record<string, OpaqueSemanticColor>>
 
 const colorByToken = new Map<string, string>(Object.entries(colorTokens))
 const resolveColor = (reference: string): string => colorByToken.get(reference.replace(/^colors\./, '')) ?? reference

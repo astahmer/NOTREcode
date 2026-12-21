@@ -88,6 +88,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'View',
+    operation: 'serve.hot',
+    reason: 'page-only: the web shell follows a --hot server web rebuilds beside its connection dot; runtime.info carries the same state for a one-shot read',
+  },
+
+  {
+    _tag: 'View',
     operation: 'http.streams',
     reason: 'page-only: the web app reads the plugin HTTP streams it mounts on its origin and their input fields; not an operator command',
   },

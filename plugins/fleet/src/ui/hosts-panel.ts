@@ -356,6 +356,9 @@ const statusOf = (host: FleetHost, now: number): HostStatus => {
   // A pause is a person's decision, so it shows even on a host that is not connected right now.
   if (host.paused) return { tone: 'warning', label: host.pausedUntil === null ? 'Paused until resumed' : `Paused · ${left(host.pausedUntil, now)}` }
   if (host.status === 'draining') return { tone: 'warning', label: 'Draining' }
+  if (host.status === 'offline' && host.denied !== null) return { tone: 'warning', label: `Needs enrolling · refused ${ago(host.denied.at, now)}` }
+  if (host.status === 'offline' && host.landing.length > 0)
+    return { tone: 'accent', label: `Landing · lane ${host.landing.map(gate => gate.lane).join(', ')} · no worker` }
   if (host.status === 'offline') return { tone: 'muted', label: host.lastSeenAt === 0 ? 'Never connected' : `Offline · seen ${ago(host.lastSeenAt, now)}` }
   if (host.status === 'busy') return { tone: 'accent', label: `Busy · ${host.outstanding}/${host.slots}` }
   return { tone: 'success', label: 'Online' }

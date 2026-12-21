@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Secrets page's scenes (`plugins/secret-sharing/src/ui/secrets.ts`): what `secrets.list` and `secrets.grants.list`

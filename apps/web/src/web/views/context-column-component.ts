@@ -4,7 +4,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
-import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/ui'
+import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/context-cards'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
@@ -562,14 +562,20 @@ const styles = {
     fontSize: 'sm',
     phone: { minHeight: '44px' },
   }),
-  factLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  factValue: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg' }),
+  // The label is a size smaller than its value: both sit on the value's baseline, as each centred alone would land a
+  // rounded pixel apart (owner 2026-12-19).
+  factLabel: css.class({ alignSelf: 'baseline', color: 'fg-muted', fontSize: 'xs' }),
+  factValue: css.class({ display: 'flex', alignItems: 'center', alignSelf: 'baseline', gap: 0.75, minWidth: 0, color: 'fg' }),
+  factWords: css.class({ alignSelf: 'baseline' }),
   factOpen: css.class({
     display: 'flex',
     alignItems: 'center',
+    alignSelf: 'baseline',
     gap: 0.75,
     minWidth: 0,
     minHeight: '24px',
+    // Its words fill the press's 24px height (sm type), so they stay centred on its icon while they set the row's baseline.
+    lineHeight: 1.715,
     // Its hover pad sits outside the value column, so its icon and words line up with the facts that do not open.
     paddingInline: 0.5,
     marginInlineStart: '-4px',
@@ -1437,7 +1443,10 @@ const cardView = (
 const factView = (h: H, fact: Cards[number]['facts'][number], options: { readonly copied: string; readonly actions: Cards[number]['actions'] }) => {
   const copied = options.copied
   const icon = iconOf(fact.icon)
-  const value = [icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), h.span.class(truncate).children(fact.value)]
+  const value = [
+    icon === undefined ? null : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+    h.span.class(classes(truncate, styles.factWords)).children(fact.value),
+  ]
   const tip = fact.tip ?? fact.value
   const openFact = fact.open
   return h.div

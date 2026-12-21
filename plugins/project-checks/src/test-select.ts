@@ -457,7 +457,7 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
   }
   // Tables a check reads by name, never imports: a plugin's feature list, a ratchet's caps, the scene index, a generated
   // table no unit test loads. 2026-12-06 sent 14 landings to the whole project for these alone.
-  if (base === 'features.json' || base === 'caps.json' || path === 'tooling/ui-scenes/index.json' || base.endsWith('.gen.ts'))
+  if (base === 'features.json' || base === 'caps.json' || path === 'packages/ui-scenes/index.json' || base.endsWith('.gen.ts'))
     return [[literal(base === 'index.json' ? 'ui-scenes' : base), readsCheckout]]
   if (manifest(path) && fields.length > 0) return [[/package\.json/u, new RegExp(`\\b(${fields.join('|')})\\b`, 'u'), readsCheckout]]
   return []
@@ -513,7 +513,7 @@ const webBuildInputs: ReadonlyArray<RegExp> = [
   /^apps\/web\/src\//u,
   /^apps\/web\/sandbox\//u,
   /^apps\/web\/index\.html$/u,
-  /^tooling\/ui-scenes\//u,
+  /^packages\/ui-scenes\//u,
   /^plugins\/[^/]+\/ui\/scenes\.ts$/u,
 ]
 

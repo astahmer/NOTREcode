@@ -24,7 +24,7 @@ export const queuePanel: UiContribution = {
   aliases: ['integration-queue-fleet'],
   multiple: true,
   // The integrations still in flight, read again on each queue change.
-  badge: { operation: 'integrations.list', input: { status: ['queued', 'running'], limit: 100 }, watch: 'integrations.watch' },
+  badge: { operation: 'integrations.list', input: { status: ['queued', 'running'], limit: 100 }, watch: 'integrations.watch', watchSnapshot: false },
   source: { _tag: 'Island', module: '@notrecode/integration-queue/ui/landing' },
 }
 

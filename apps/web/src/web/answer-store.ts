@@ -2,7 +2,7 @@ import type { AnswerStore } from '@notrecode/transport/conditional-reads'
 import { Effect, Option, Schema } from 'effect'
 
 /** Outside `notrecode-shell*`, the names the service worker's activate sweeps, so a new build keeps the answers. */
-export const answerCacheName = 'notrecode-answers-v1'
+const answerCacheName = 'notrecode-answers-v1'
 
 const StoredAnswer = Schema.Struct({ etag: Schema.String, value: Schema.Json })
 const decodeStoredAnswer = Schema.decodeUnknownOption(StoredAnswer)

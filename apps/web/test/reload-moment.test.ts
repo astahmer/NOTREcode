@@ -10,6 +10,7 @@ const quiet = {
   unkeptText: false,
   reloadedRecently: false,
   waited: 0,
+  afterOutage: false,
 }
 
 describe('the moment a newer build reloads the page', () => {
@@ -29,6 +30,15 @@ describe('the moment a newer build reloads the page', () => {
     assert.strictEqual(ReloadMoment.decide({ ...reading, waited: ReloadMoment.longestWaitMs }), 'ask')
   })
 
+  it('reloads a tab in front of the person onto a build that changed while the server was down, unless it would lose something', () => {
+    const back = { ...quiet, away: false, sinceActivity: 0, afterOutage: true }
+    assert.strictEqual(ReloadMoment.decide(back), 'now')
+    assert.strictEqual(ReloadMoment.decide({ ...back, overlayOpen: true }), 'wait')
+    assert.strictEqual(ReloadMoment.decide({ ...back, busy: true }), 'wait')
+    assert.strictEqual(ReloadMoment.decide({ ...back, unkeptText: true }), 'ask')
+    assert.strictEqual(ReloadMoment.decide({ ...back, reloadedRecently: true }), 'ask', 'a reload that did not fix the skew asks')
+  })
+
   it('counts text typed before the wait began and never a ticked box; a sheet hidden by visibility is no overlay', () => {
     ReloadMoment.followInput()
     document.body.innerHTML = `
@@ -41,11 +51,11 @@ describe('the moment a newer build reloads the page', () => {
     title.dispatchEvent(new Event('input', { bubbles: true }))
     document.getElementById('agree')?.dispatchEvent(new Event('input', { bubbles: true }))
     ReloadMoment.followInput()
-    const page = ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0 })
+    const page = ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs: 0, afterOutage: false })
     assert.isTrue(page.unkeptText, 'typed before the wait')
     assert.isFalse(page.overlayOpen, 'visibility: hidden')
     title.value = ''
-    assert.isFalse(ReloadMoment.read({ document, startedAt: 0, wallClockMs: 0 }).unkeptText, 'a ticked box holds no text')
+    assert.isFalse(ReloadMoment.read({ document, startedAt: 0, wallClockMs: 0, afterOutage: false }).unkeptText, 'a ticked box holds no text')
   })
 
   it('reads the page: activity from the start of the wait, every field typed in, only visible overlays, its last reload', () => {
@@ -54,7 +64,7 @@ describe('the moment a newer build reloads the page', () => {
       <input id="rename" type="text" value="">
       <div role="dialog" style="display: none"></div>`
     const wallClockMs = 1_797_600_000_000
-    const read = () => ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs })
+    const read = () => ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs, afterOutage: false })
     ReloadMoment.followInput()
     assert.isBelow(read().sinceActivity, ReloadMoment.awayPauseMs, 'the first look waits one pause: the person may be mid-keystroke')
 

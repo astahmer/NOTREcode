@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Layouts } from '@notrecode/docklayout/tree'
+import { Layouts } from '@notrecode/runtime-contracts/layout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { pageActions } from '../src/web/shell-actions.ts'

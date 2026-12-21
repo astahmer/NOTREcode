@@ -12,7 +12,7 @@ const fixture = new URL('./fixtures/serve-exit-child.ts', import.meta.url)
  * timer referenced on the event loop (a referenced one would hold the child past this test's timeout).
  */
 describe('a stopping server process ends within its exit grace', () => {
-  const run = (options: { readonly teardown: 'stuck' | 'clean'; readonly graceMs: number }) =>
+  const run = (options: { readonly teardown: 'stuck' | 'clean' | 'lingering'; readonly graceMs: number }) =>
     Effect.gen(function* () {
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -37,6 +37,14 @@ describe('a stopping server process ends within its exit grace', () => {
       const ended = yield* run({ teardown: 'stuck', graceMs: 50 })
       assert.include(ended.stdout, 'stopped')
       assert.include(ended.stderr, 'run-held')
+      assert.include(ended.stderr, 'forcing the exit')
+    }),
+  )
+
+  it.live('forces the exit of a process whose teardown ended while a fiber outside it keeps running', () =>
+    Effect.gen(function* () {
+      const ended = yield* run({ teardown: 'lingering', graceMs: 50 })
+      assert.include(ended.stdout, 'stopped')
       assert.include(ended.stderr, 'forcing the exit')
     }),
   )

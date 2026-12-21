@@ -1,8 +1,8 @@
 import { type Cause, Deferred, Effect, Exit, Fiber, Queue, Stream } from 'effect'
 import type { FileSystem, Path, PlatformError } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { SceneIndex, type SceneIndexEntry, type SceneIndexError } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneIndex, type SceneIndexEntry, type SceneIndexError } from '@notrecode/cli-plugin/testing/scenes/discovery'
+import { SceneKernel } from '@notrecode/cli-plugin/testing/scenes/kernel'
 
 export { SceneIndex, SceneKernel }
 import type { Model } from '../src/app/model.ts'

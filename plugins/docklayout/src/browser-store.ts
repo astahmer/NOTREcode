@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { LayoutDocument } from './layout/document.ts'
+import { LayoutDocument } from '@notrecode/runtime-contracts/layout'
 import { describe, type LayoutStoreFailure, type LayoutStoreShape } from './store.ts'
 
 /** The layout in `localStorage`, for a page without a kernel (the package demo). */
@@ -7,7 +7,7 @@ const encode = Schema.encodeEffect(Schema.fromJsonString(LayoutDocument))
 const parse = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
 /** The failure class lives with the contracts, which the entry chunk does not carry: a store loads it on first use. */
-const contracts = Effect.promise(() => import('./contracts.ts'))
+const contracts = Effect.promise(() => import('@notrecode/runtime-contracts/layout-operations'))
 
 /**
  * Browser storage refused the layout, with the browser's own words: the write threw (a full quota, a private window) or
@@ -30,7 +30,7 @@ export const browserStore = (options: { readonly key: string; readonly storage: 
   load: Effect.gen(function* () {
     const text = options.storage.getItem(options.key)
     if (text === null) return null
-    const { Documents } = yield* Effect.promise(() => import('./layout/migrate.ts'))
+    const { Documents } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/layout'))
     return yield* parse(text).pipe(Effect.flatMap(Documents.decodeDocument))
   }).pipe(Effect.catch(error => storageFailure(describe(error)))),
   save: document =>

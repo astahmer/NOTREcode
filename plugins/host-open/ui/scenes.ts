@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The header's Open in editor split button (`plugins/host-open/src/ui/picker.ts`): no editor found and a failed read draw

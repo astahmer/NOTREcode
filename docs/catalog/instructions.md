@@ -1,6 +1,6 @@
 ---
 readme: plugins/instructions/README.md
-recordings: apps/cli/artifacts/context.txt
+recordings: plugins/agent-loop/artifacts/context.txt
 ---
 
 Finds which AGENTS.md, CLAUDE.md and rule files apply to work in a directory and to the files touched, in a fixed order, with the reason each one loaded.

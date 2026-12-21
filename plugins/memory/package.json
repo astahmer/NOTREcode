@@ -27,6 +27,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

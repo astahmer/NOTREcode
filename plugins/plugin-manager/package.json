@@ -38,7 +38,6 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/design": "workspace:*",
@@ -55,10 +54,11 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "@notrecode/workspace": "workspace:*",
     "effect": "catalog:"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
   "notrecode": {
     "id": "plugin-manager",
     "extends": [

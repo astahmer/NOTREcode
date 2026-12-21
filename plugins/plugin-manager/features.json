@@ -7,7 +7,7 @@
       "summary": "plugins.install takes a local directory, a git URL at a ref or an npm spec, locks its integrity, loads it live and returns its onboarding; plugins.sync reinstalls exactly what the lockfile holds and refuses content that changed, and plugins.update refetches a branch or npm range. plugins.list shows every plugin with its status, version, source, operations, permissions and unmet requirements, plugins.info opens one, and plugins.remove deletes files, lock entry and settings only with an explicit confirm.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["plugins.install", "plugins.sync", "plugins.update", "plugins.remove", "plugins.list", "plugins.info", "plugins.permissions"],
-      "settings": ["plugin-manager.config"],
+      "settings": [],
       "proof": [
         {
           "kind": "unit",
@@ -283,7 +283,7 @@
       "summary": "The first run offers the plugins worth having that are off by default (a catalog page says `recommended: yes`, or the public catalog marks them), one row each with its name and pitch, ticked by default. `notre setup` asks it as a multiple choice and the web first-run card as a checklist; answering turns the ticked ones on, installs the index ones from their source, and the step stays answered even when nothing was ticked. `notre plugins recommended` lists them and `notre plugins apply-recommended <ids>` answers from a terminal.",
       "surfaces": ["agent"],
       "operations": ["plugins.recommended", "plugins.applyRecommended"],
-      "settings": ["plugins.builtin.plugin-manager.config.recommended"],
+      "settings": ["plugin-manager.recommended"],
       "proof": [
         {
           "kind": "unit",
@@ -582,7 +582,7 @@
       "summary": "Discover also lists the plugins the public catalog (a static notrecode.catalog.json in the NOTREcode repository) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `catalog.enabled: false` turns it off.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset"],
-      "settings": ["plugins.builtin.plugin-manager.config.catalog"],
+      "settings": ["plugin-manager.catalog"],
       "proof": [
         {
           "kind": "unit",
@@ -638,7 +638,7 @@
       "summary": "Discover reads plugins from 1..N catalogs that anyone can host: a notrecode.catalog.json at any https URL or in a GitHub repository (github:owner/repo[#ref][:path]). Each catalog is fetched and cached on its own, the first one in the list wins when two list the same plugin and the others report it as shadowed, every card names its catalog once there are several, and a catalog that is down is one quiet row. `notre plugins catalog sources`, `add-source` and `remove-source`, an agent and Discover's Catalogs group list, add and remove them.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog.sources", "plugins.catalog.addSource", "plugins.catalog.removeSource"],
-      "settings": ["plugins.builtin.plugin-manager.config.catalog"],
+      "settings": ["plugin-manager.catalog"],
       "proof": [
         {
           "kind": "unit",

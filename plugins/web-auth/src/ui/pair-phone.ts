@@ -18,17 +18,18 @@ import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
  * Pair a phone (owner round 9, dshfiles' sidebar QR): a person's press mints a one-time sign-in link to this server's web
  * UI (`web.login`), drawn as a QR code the phone's camera opens. Nothing is minted until the press, so a panel restored
  * with the layout lets nobody in; the code works once and lives ten minutes. The link opens on an origin a phone reaches
- * (`web.origins`: Wi-Fi, Tailscale or a public URL, never loopback). Wi-Fi is the default choice (owner, 2026-12-19) and
- * the picker always offers Tailscale beside it: a kind not reachable yet draws the button that turns it on
+ * (`web.origins`: Wi-Fi, Tailscale or a public URL, never loopback). Tailscale is the default choice when the tailnet
+ * reaches this server now, since only it keeps working once the phone leaves the Wi-Fi; else Wi-Fi (owner, 2026-12-20). The
+ * picker always offers both: a kind not reachable yet draws the button that turns it on
  * (`web.listenOnLan`, `tailscale.serve.start`), and that press is the consent, never the open or the pick.
  */
 
-const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
+export const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
 const enableLabels = { tailnet: 'Turn on Tailscale', lan: 'Listen on Wi-Fi', internet: 'Turn on' } satisfies Record<OriginReach, string>
 /** Tailscale's choice while its plugin is off: the press turns the plugin on, then its serve. */
 const tailscalePlugin = 'plugins.enable'
 const publicUrlSetting = 'web-auth.publicUrl'
-/** The picker's order, and the default pick: the first one. */
+/** The picker's order; the default pick is `defaultReach`'s. */
 const choiceOrder: ReadonlyArray<OriginReach> = ['lan', 'tailnet', 'internet']
 
 const PairingChoice = Schema.Struct({
@@ -93,9 +94,13 @@ const pairingChoices = (listed: typeof webOrigins.output.Type) => {
   return { choices, origins }
 }
 
+/** Tailscale when a phone reaches it now, else the first choice: a tailnet pairing keeps working away from the Wi-Fi. */
+const defaultReach = (choices: ReadonlyArray<typeof PairingChoice.Type>): OriginReach | null =>
+  choices.find(choice => choice.reach === 'tailnet' && choice.operation === null)?.reach ?? choices[0]?.reach ?? null
+
 const mintPairing = Effect.fn('pairing mint')(function* (client: typeof KernelClient.Service, reach: OriginReach | null) {
   const { choices, origins } = pairingChoices(yield* client.invoke(webOrigins, {}))
-  const picked = choices.find(choice => choice.reach === reach)?.reach ?? choices[0]?.reach ?? null
+  const picked = choices.find(choice => choice.reach === reach)?.reach ?? defaultReach(choices)
   const now = yield* Clock.currentTimeMillis
   const origin = picked === null ? undefined : origins.get(picked)
   if (picked === null || origin === undefined) return { pairing: { choices, picked, code: null }, now }
@@ -131,6 +136,7 @@ const mintOnceReachable = (client: typeof KernelClient.Service, reach: OriginRea
 export class PairingFlow {
   static readonly mint = mintPairing
   static readonly choices = pairingChoices
+  static readonly defaultReach = defaultReach
   /**
    * A person's press on "Listen on Wi-Fi" or "Turn on Tailscale": the plugin's own operation, then a code on that kind.
    * With the Tailscale plugin off, the one press turns the plugin on and then its serve.

@@ -33,6 +33,10 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   revoked or goes `deviceDays` (90 by default) without a call. Each authenticated call pushes its end out from now, it has
   no idle window and no `sessionMaxDays` cap, and `web.sessions` marks its row `paired`. Settings › Signed-in browsers
   names every other row (`Chrome on Android`) with its own Sign out, so a lost phone ends from any signed-in browser.
+  A device link for a plain-HTTP origin outside loopback and the tailnet pairs nothing: it signs in an ordinary session
+  and its `warnings` say so. On a paired device, Settings offers Sign in on Tailscale (or Internet) for each other https
+  or tailnet origin `web.origins` lists; the session that link makes records the device that minted it (`paired_by`), and
+  `web.revoke` of any of them ends the whole device, with its unredeemed links.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
   `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `notre web requests` (or the Access

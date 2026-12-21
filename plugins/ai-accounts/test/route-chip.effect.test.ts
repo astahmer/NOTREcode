@@ -10,7 +10,7 @@ import { Load, LoadRoutes, Message, RouteChipNoDeps } from '../src/ui/route-chip
 /**
  * The thread header's account, model and effort (owner rounds 8 and 11), and the list of every route the thread used.
  * The wide list is the kit's Menu, a child a scene does not run: `childEmit` stands in for its open and its pick; the
- * browser test (`apps/web/test/route-chip.system.test.ts`) presses the real menu.
+ * browser test (`route-chip.system.test.ts`) presses the real menu.
  */
 const vibe = { model: 'vibe/deepseek-v4-1-flash', provider: 'vibe', effort: 'high', account: 'Mistral Vibe 1', accountId: 'vibe-1', others: 0 }
 

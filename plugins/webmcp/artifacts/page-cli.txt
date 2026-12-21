@@ -578,11 +578,6 @@ $ notre page tools --remote --pairing <pairing>
                                   in progress, built, landed, closed), what
                                   waits for your close or decision, and the
                                   landed Changelog lines. Read-only.
-  page.threads.holds              read — Shows what keeps the focused thread
-                                  from archiving: one row per plugin that holds
-                                  it, what it holds for and how to release it
-                                  (`threads.archiveHolds` is the same list). The
-                                  thread is not changed.
   page.threadnotify.subscriptions read — Open the Subscriptions panel on one
                                   thread: what it hears, who hears it, and
                                   subscribing it to another thread.

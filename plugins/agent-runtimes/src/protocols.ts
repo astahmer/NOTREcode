@@ -78,6 +78,18 @@ const ClaudeModelUsage = Schema.Struct({
   costUSD: Schema.optionalKey(Schema.Number),
 })
 
+type ClaudeModelUsage = typeof ClaudeModelUsage.Type
+
+/**
+ * The full id of the model a result spent the most tokens on: a turn whose `system` init line was not read (a warm or
+ * resumed session) has no other name for it than the `--model` alias it was started with.
+ */
+const mainModelOf = (usage: Readonly<Record<string, ClaudeModelUsage>> | undefined): string | null => {
+  const tokens = (entry: ClaudeModelUsage) => entry.inputTokens + entry.outputTokens + (entry.cacheReadInputTokens ?? 0) + (entry.cacheCreationInputTokens ?? 0)
+  const ranked = Object.entries(usage ?? {}).toSorted(([, left], [, right]) => tokens(right) - tokens(left))
+  return ranked[0]?.[0] ?? null
+}
+
 /** A message another session sent this one, as Claude Code hands it to the model: `<cross-session-message from="…">…`. */
 const crossSessionPattern = /^\s*<cross-session-message\b[^>]*>([\s\S]*?)(?:<\/cross-session-message>\s*)?$/u
 
@@ -400,7 +412,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
-      model: null,
+      model: mainModelOf(value.model_usage_since_last_result),
       inputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens), cached + cacheWrite),
       outputTokens: sinceLast.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
       cachedTokens: cached,
@@ -413,7 +425,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     events.push({
       _tag: 'Usage',
       provider: claudeCodeProtocolId,
-      model: null,
+      model: mainModelOf(value.modelUsage),
       inputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.inputTokens), cached + cacheWrite),
       outputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0),
       cachedTokens: cached,

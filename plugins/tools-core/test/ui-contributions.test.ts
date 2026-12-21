@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect } from 'effect'
 import { workspace } from './harness.ts'
 

@@ -15,4 +15,4 @@ hands each item `{ threadId, language, text }`; this plugin fills `markdown.code
 code until its closing fence arrives.
 
 Proof: `test/diagrams.test.ts`, `test/diagram-frame.test.ts`, `apps/web/test/markdown-view.effect.test.ts` (off: code)
-and `apps/web/test/markdown-mermaid.system.test.ts` (on the real page).
+and `plugins/diagrams/test/markdown-mermaid.system.test.ts` (on the real page).

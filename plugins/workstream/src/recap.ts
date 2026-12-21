@@ -1,5 +1,5 @@
 import type { ChangelogLine, RecapItem } from './contracts.ts'
-import type { Audience, WorkFile, WorkId, WorkItem } from './markdown.ts'
+import type { Audience, WorkFile, WorkId } from './markdown.ts'
 import { type RevisionLinks, WorkstreamTrailers } from './trailers.ts'
 
 /**
@@ -88,19 +88,40 @@ const linkState = (links: ItemLinks | undefined): 'done' | 'partial' | 'open' =>
 }
 
 interface Placed {
-  readonly item: WorkItem & { readonly id: WorkId }
-  /** The file the checklist line is in. */
+  readonly kind: RecapItem['kind']
+  readonly item: { readonly id: WorkId; readonly text: string; readonly checked: boolean; readonly audience: Audience | null }
+  /** The file the checklist or ask line is in. */
   readonly file: WorkFile
   readonly workstream: WorkFile | undefined
 }
 
-/** Where each item id sits; files are visited by path, so an id duplicated across files (a `work.check` error) resolves the same way every time. */
+/**
+ * Where each item or ask id sits: `workstream.link` takes asks, so the lander stamps their ids too. A checklist item
+ * wins over an ask with its id, and files are visited by path, so an id duplicated across files (a `work.check` error)
+ * resolves the same way every time.
+ */
 const placeAll = (files: ReadonlyArray<WorkFile>): ReadonlyMap<WorkId, Placed> => {
   const workstreams = new Map(files.filter(file => file.kind === 'workstream').map(file => [file.id, file]))
+  const sorted = [...files].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
   const placed = new Map<WorkId, Placed>()
-  for (const file of [...files].sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0)))
+  for (const file of sorted)
     for (const item of file.items)
-      if (item.id !== null && !placed.has(item.id)) placed.set(item.id, { item: { ...item, id: item.id }, file, workstream: workstreams.get(file.workstream) })
+      if (item.id !== null && !placed.has(item.id))
+        placed.set(item.id, {
+          kind: 'item',
+          item: { id: item.id, text: item.text, checked: item.checked, audience: item.audience },
+          file,
+          workstream: workstreams.get(file.workstream),
+        })
+  for (const file of sorted)
+    for (const ask of file.asks)
+      if (!placed.has(ask.id))
+        placed.set(ask.id, {
+          kind: 'ask',
+          item: { id: ask.id, text: ask.text, checked: ask.checked, audience: null },
+          file,
+          workstream: workstreams.get(file.workstream),
+        })
   return placed
 }
 
@@ -181,6 +202,7 @@ const compute = (input: {
     if (!changed) continue
     items.push({
       id,
+      kind: placed.kind,
       text: placed.item.text,
       workstream: placed.file.workstream,
       workstreamTitle: placed.workstream?.title ?? placed.file.workstream,

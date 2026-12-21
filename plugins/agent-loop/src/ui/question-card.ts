@@ -5,8 +5,10 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Duration, Effect, Option, Result, Schema, Stream } from 'effect'
+import { QuestionLine } from '../question-board.ts'
 import { Question, questionsAnswer, questionsBatch, questionsPending, questionsWatch } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
@@ -606,7 +608,14 @@ export const QuestionCardNoDeps = Def.make({
       const eyebrow = [
         ...origin(question),
         ...(question.header === undefined ? [] : [h.span.class(styles.header).attr('data-question-header', '').children(question.header)]),
-        ...(model.dock && model.folded ? [h.span.class(styles.foldedLine).attr('data-question-line', question.id).children(question.question)] : []),
+        ...(model.dock && model.folded
+          ? [
+              h.span
+                .class(styles.foldedLine)
+                .attr('data-question-line', question.id)
+                .children(...InlineMarkdown(h, QuestionLine.of(question.question))),
+            ]
+          : []),
       ]
       if (eyebrow.length === 0 && progress === null && !model.dock) return []
       return [

@@ -6,7 +6,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { rowSubagentsItem } from '../src/ui-metadata.ts'
-import { LoadRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
+import { RecallRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
 
 /**
  * A working thread's running subagents under its opened row in the thread list (owner 2026-12-11, dshfiles' list),
@@ -38,11 +38,11 @@ const rows: ReadonlyArray<TurnChild> = [
 const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild>; readonly now?: number }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
-
-    s.expectHas(LoadRowSubagents.make()).resolve(
-      LoadRowSubagents,
+    s.expectHas(RecallRowSubagents.make()).resolve(
+      RecallRowSubagents,
       RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: input.now ?? 0 }),
     )
+
     return s
   })
 
@@ -67,7 +67,7 @@ describe('the running subagents under a thread row', () => {
       s.expect(row('crashed')).toBeAbsent()
       s.expect(Locator.inside(row('cli-map'), Locator.text('haiku'))).toExist()
       s.expect(Locator.attr('data-row-subagents-toggle')).toBeAbsent()
-      assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 'parent'), 'poll'], 'it reads again while a child runs')
+      assert.includeMembers([...s.subscriptions], [Subscription.keyOf('subagents', 'parent'), 'tick'], 'it follows the page’s one watch while a child runs')
     }),
   )
 

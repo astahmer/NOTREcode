@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -43,7 +43,7 @@ describe('server clients web surface', () => {
         operation: 'inbox.list',
         input: { kind: 'server-clients.new', limit: 100 },
         field: 'items',
-        watch: 'inbox.watch',
+        watch: 'inbox.changes',
         watchInput: { kind: 'server-clients.new' },
         tone: 'accent',
       })

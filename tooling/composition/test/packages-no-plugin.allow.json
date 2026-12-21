@@ -23,7 +23,6 @@
     "packages/runtime → @notrecode/compute",
     "packages/runtime → @notrecode/docklayout",
     "packages/runtime → @notrecode/drafts",
-    "packages/runtime → @notrecode/dsh-compat",
     "packages/runtime → @notrecode/events-bus",
     "packages/runtime → @notrecode/external-hooks",
     "packages/runtime → @notrecode/federation",
@@ -31,17 +30,13 @@
     "packages/runtime → @notrecode/goals",
     "packages/runtime → @notrecode/inbox",
     "packages/runtime → @notrecode/integration-queue",
-    "packages/runtime → @notrecode/leftovers",
     "packages/runtime → @notrecode/mcp",
     "packages/runtime → @notrecode/members",
     "packages/runtime → @notrecode/models",
-    "packages/runtime → @notrecode/notification-os",
     "packages/runtime → @notrecode/notification-routing",
     "packages/runtime → @notrecode/observability",
     "packages/runtime → @notrecode/pairing",
-    "packages/runtime → @notrecode/plans",
     "packages/runtime → @notrecode/portals",
-    "packages/runtime → @notrecode/references",
     "packages/runtime → @notrecode/relay",
     "packages/runtime → @notrecode/reviews",
     "packages/runtime → @notrecode/runs",
@@ -64,9 +59,6 @@
     "packages/sdk → @notrecode/plugin-manager",
     "packages/sdk → @notrecode/presence",
     "packages/sdk → @notrecode/runs",
-    "packages/sdk → @notrecode/threads",
-    "packages/web-testing → @notrecode/artifacts",
-    "packages/web-testing → @notrecode/models",
-    "packages/web-testing → @notrecode/webmcp"
+    "packages/sdk → @notrecode/threads"
   ]
 }

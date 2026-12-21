@@ -29,6 +29,9 @@
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
   "notrecode": {
     "id": "drop",
     "extends": [

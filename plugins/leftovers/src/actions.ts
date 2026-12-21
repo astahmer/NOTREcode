@@ -28,6 +28,8 @@ const stableFacts = (item: Leftover) =>
     String(item.commits ?? 0),
     String(item.ignoredFiles ?? 0),
     String(item.sizeBytes ?? -1),
+    item.detail ?? '',
+    item.blocker ?? '',
   ].join(':')
 
 /** One receipt over a selection, by action, from the list as it is now. */

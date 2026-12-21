@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./notification": "./src/notification.ts",
     "./tui/mail": "./src/tui/mail.ts",
+    "./ui/mail-card": "./src/ui/mail-card.ts",
     "./ui/messages": "./src/ui/messages.ts"
   },
   "dependencies": {
@@ -26,6 +27,9 @@
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "agent-mail",

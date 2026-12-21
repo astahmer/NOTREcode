@@ -166,11 +166,11 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 | S6a | Verdict recording (`record_verdicts`, `host_failed`, `timed_out`) | Built (`src/landing-verdicts.ts`, `test/fleet-verdicts.test.ts`) |
 | S6b | One batch on one lane (`lane_land`: gate, FULL upgrade, deadline, host failure, push, re-gate) | Built (`src/landing-lane.ts`, `test/fleet-lane.test.ts`) |
 | S9b | The consumer (`run`: lease, heartbeat, take-over requeue, reaping, first lane, second-lane admission, stop rule) | Built (`src/landing-consumer.ts`, `test/fleet-consumer.test.ts`) |
-| Launcher | Every slice above runs clean live | Built, queued (`tooling/land-queue/landq.sh`, `src/landing-config.ts`, `src/landing-host-steps.ts`, `test/fleet-launcher.test.ts`; `test/landq-stub.sh` and `test/landq-guard-stub.sh` retired into the fleet tests) |
-| S2 | Independent adapter | Planned |
-| S5–S8 | Contracts below; no registration | Planned |
-| S9 | S1–S8, deploy/drift parity from lead-tools S5 | Planned |
-| S10 | S9 and operator approval | Blocked until rehearsal |
+| Launcher | Every slice above runs clean live | Landed `77f1c46f` (`tooling/land-queue/landq.sh`, `src/landing-config.ts`, `src/landing-host-steps.ts`, `test/fleet-launcher.test.ts`; `test/landq-stub.sh` and `test/landq-guard-stub.sh` retired into the fleet tests) |
+| S2 | Independent adapter | Partial: `src/landing-config.ts` reads landq.conf (`8f3d3e43` lanes); the plugin-settings schema is one-landing-path R2, not landed |
+| S5–S8 | Contracts below; no registration | Built under other names: gates in `src/lander-main.ts` (one-landing-path P16, `test/fleet-gates.system.test.ts`), intake in `src/landing-staging.ts` (P15, `test/fleet-intake.system.test.ts`), dispatch is S8a/S8b |
+| S9 | S1–S8, deploy/drift parity from lead-tools S5 | Partial: `landing.{enqueue,queue,history,log,entry,requeue,drop,reorder,fleetSetup}` registered; `landing.run`, `cancel`, `wait`, `landers`, `stats` not |
+| S10 | S9 and operator approval | Not started: `landq.sh`, `land-git.sh` and `tooling/land/` remain (one-landing-path R8) |
 
 1. **S1 State files** — `src/landing-mirror.ts`, `test/fleet-mirror.test.ts`:
    `heals a missing failover map without exporting gate logs`. Pull nested test-map and gate-logs plus

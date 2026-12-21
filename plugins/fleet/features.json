@@ -191,6 +191,11 @@
           "kind": "unit",
           "file": "plugins/fleet/test/fleet-watch.test.ts",
           "test": "says when a person pauses or resumes a host"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/hosts-narrow-pane.test.ts",
+          "test": "folds the meters under each host and labels them in their cells, asking the list container and not the window"
         }
       ]
     }

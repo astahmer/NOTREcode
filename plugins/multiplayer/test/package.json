@@ -11,6 +11,7 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/multiplayer": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:",

@@ -9,8 +9,8 @@ import { Effect, Option, Schema, Struct } from 'effect'
  */
 
 /** `<kind>:<key>`, the kind being a short lowercase word a plugin contributes under (`run`, `artifact`, `jj-workspace`). */
-export const LeftoverId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*:.+$/))
-export type LeftoverId = typeof LeftoverId.Type
+const LeftoverId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*:.+$/))
+type LeftoverId = typeof LeftoverId.Type
 
 /**
  * Who started a thing an owner records, so a leftover can name its owner and say when that owner is gone: the thread
@@ -147,6 +147,12 @@ export type KindState = typeof KindState.Type
 
 export const leftoverKinds = ['process', 'workspace', 'unlanded-thread', 'jj-workspace', 'run', 'artifact', 'owned', 'worker-run'] as const
 
+/** The declared kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
+export const releasedByOwnerKinds = ['bookmark', 'remote-branch', 'trigger', 'notification'] as const
+
+/** An id its owner releases (`owned:trigger/…`): only a person's removal, with the preview token, reaches it. */
+export const isReleasedThroughOwner = (id: string): boolean => id.startsWith('owned:') && releasedByOwnerKinds.some(kind => id.startsWith(`owned:${kind}/`))
+
 /**
  * The read half of the seam. Each owner contributes an `impl` matched on the kind key and lists only its own leftover
  * state; the operation is internal (`@notrecode` plugins call it, `leftovers.list` fans out over it).
@@ -185,7 +191,7 @@ export const leftoversReap = defineOperation({
  * scratch home, and — for a move — the port, route, spool handle and reservation it took, plus the wake reference that
  * kept the machine awake while it worked.
  */
-export const ownedKinds = [
+const ownedKinds = [
   'process',
   'server',
   'daemon',
@@ -281,7 +287,7 @@ export const leftoversDeclare = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Idempotent per kind and key. Pass `revision` for a ref (the commit it points at) and `path` + `marker` for a folder whose marker file holds the returned id.",
+    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Idempotent per kind and key. Pass a ref with `revision` (the commit it points at) and `path` (its repository), keyed `<branch>` for a bookmark and `<remote>/<branch>` for a remote branch: its release deletes it once those commits are on main. Pass `path` + `marker` for a folder whose marker file holds the returned id.",
   input: DeclareInput,
   output: OwnedRecord,
   error: LeftoverFailure,
@@ -346,6 +352,46 @@ export const leftoversOwnerGone = defineOperation({
   matchKey: input => (input.thread === null ? 'pid' : 'thread'),
 })
 
+/** What the plugin that owns a declared resource would do to release it, or why it will not. */
+const ReleaseCheck = Schema.Struct({
+  /** Why release is refused now, in a sentence a person can act on; null when it would act. */
+  blocker: Schema.NullOr(Schema.String),
+  /** What release would do, said so the preview explains itself: "forget bookmark feat/x", "disable trigger t-1". */
+  action: Schema.String,
+})
+
+/**
+ * The preview half of the release port: a ledger row of a kind only its owner can release (a bookmark, a remote branch,
+ * a trigger, a notification) is judged by the plugin that owns that resource. A kind nobody contributes stays blocked.
+ */
+export const leftoversReleaseCheck = defineOperation({
+  id: 'leftovers.releaseCheck',
+  kind: 'query',
+  description:
+    'Internal seam: what releasing one declared resource would do, or why it is refused, judged by the plugin that owns its kind (bookmark, remote-branch, trigger, notification). Read-only.',
+  seam: true,
+  input: Schema.Struct({ record: OwnedRecord }),
+  output: ReleaseCheck,
+  error: LeftoverFailure,
+  matchKey: input => input.record.kind,
+})
+
+/**
+ * The apply half: the owner re-checks everything `releaseCheck` checked and acts through a compare-and-swap where it
+ * has one. `released: true` (an already gone resource included) is what lets the ledger forget the row.
+ */
+export const leftoversRelease = defineOperation({
+  id: 'leftovers.release',
+  kind: 'mutation',
+  description:
+    'Internal seam: releases one declared resource through the plugin that owns its kind, after re-checking what the preview checked. A bookmark is forgotten, a merged remote branch deleted, a trigger disabled (never deleted), a notification archived. Runs only when the user asked.',
+  seam: true,
+  input: Schema.Struct({ record: OwnedRecord }),
+  output: Schema.Struct({ released: Schema.Boolean, message: Schema.String }),
+  error: LeftoverFailure,
+  matchKey: input => input.record.kind,
+})
+
 /** What `leftovers.list` answers per configured kind, beside the items: one kind never hides the others. */
 export const KindReport = Schema.Struct({
   kind: Schema.String,
@@ -400,6 +446,7 @@ export const leftoversRemove = defineOperation({
       description: 'The grace period the preview used. Default: the configured threshold.',
     }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread the preview was narrowed to, if any.' }),
     idempotencyKey: idempotencyKeyField,
   }),
   output: Schema.Struct({
@@ -520,6 +567,7 @@ const confirmed = {
     description: 'The grace period the preview used. Default: the configured threshold.',
   }),
   project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
+  thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread the preview was narrowed to, if any.' }),
   idempotencyKey: idempotencyKeyField,
 } as const
 

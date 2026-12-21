@@ -13,8 +13,9 @@ export interface ServeExitArm {
  *
  * Once the server stops (a stop signal, a finished drain, the drain cap, its owner gone) the guard is armed: past the
  * grace it writes one line naming the runs still held, then sends this process SIGKILL; the next server resumes those
- * runs from the journal. A teardown that ends disarms it, which interrupts its sleep and clears its timer, so a clean
- * exit is never held up by it.
+ * runs from the journal. A teardown that ends trades it for an unreferenced timer: a clean exit is never held up by it,
+ * and a process a fiber outside the teardown keeps alive still ends (2026-12-20: pid 28064 wrote "stopped" and lived 6
+ * hours on its delegation follower's retry loop, the guard disarmed by the teardown that had ended).
  */
 export class ServeExit {
   /** How long a stopping server may take to end: `NOTRECODE_SERVE_EXIT_GRACE_MS`, else 30 s. */
@@ -30,10 +31,9 @@ export class ServeExit {
   }): Effect.Effect<A, E, R> =>
     Effect.gen(function* () {
       const host = yield* Host
-      const armed = yield* Ref.make(Option.none<Fiber.Fiber<void>>())
+      const armed = yield* Ref.make(Option.none<{ readonly held: Effect.Effect<ReadonlyArray<string>>; readonly guard: Fiber.Fiber<void> }>())
       const force = (held: Effect.Effect<ReadonlyArray<string>>) =>
         Effect.gen(function* () {
-          yield* Effect.sleep(options.grace)
           // The kernel may be half torn down: a read that does not answer at once is not worth another wait.
           const runs = yield* held.pipe(Effect.timeoutOption('2 seconds'))
           const named = Option.match(runs, {
@@ -52,12 +52,23 @@ export class ServeExit {
             Effect.gen(function* () {
               if (Option.isSome(yield* Ref.get(armed))) return
               // Detached: the guard has to outlive the very scope whose teardown it bounds.
-              yield* Ref.set(armed, Option.some(yield* Effect.forkDetach(force(held))))
+              yield* Ref.set(armed, Option.some({ held, guard: yield* Effect.forkDetach(Effect.andThen(Effect.sleep(options.grace), force(held))) }))
             }),
           ),
       }
-      const disarm = Effect.flatMap(Ref.get(armed), Option.match({ onNone: () => Effect.void, onSome: Fiber.interrupt }))
+      const unreferenced = Effect.flatMap(
+        Ref.get(armed),
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: guard =>
+            Effect.andThen(
+              Fiber.interrupt(guard.guard),
+              // oxlint-disable-next-line notrecode/no-unscoped-timer -- it outlives every scope on purpose, and unref'd it never holds a clean exit
+              Effect.sync(() => setTimeout(() => Effect.runFork(force(guard.held)), Duration.toMillis(options.grace)).unref()),
+            ),
+        }),
+      )
 
-      return yield* options.serving(exit).pipe(Effect.ensuring(disarm))
+      return yield* options.serving(exit).pipe(Effect.ensuring(unreferenced))
     })
 }

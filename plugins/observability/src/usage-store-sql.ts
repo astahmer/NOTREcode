@@ -4,7 +4,9 @@ import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
+import { usageArchiveMigrations } from './usage-archive.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
+import { modelKeySql } from './usage-model-key.ts'
 import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -112,6 +114,15 @@ const migrations: ReadonlyArray<Migration> = [
       // reads and writes back, as usage.import now does. DSH's Vibe route already wrote the whole prompt.
       yield* sql`UPDATE usage_entries SET input_tokens = input_tokens + cached_tokens + cache_write_tokens
         WHERE source = 'dsh' AND provider <> 'vibe-cli'`
+    }),
+  },
+  {
+    id: '013_usage_claude_code_opus_alias',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // A warm Claude Code turn was filed under the `--model` alias it started with until its result named the model;
+      // every such row ran while `opus` meant Opus 5.5.
+      yield* sql`UPDATE usage_entries SET model = 'claude-opus-5-5' WHERE provider = 'claude-code' AND model = 'opus'`
     }),
   },
 ]
@@ -236,7 +247,7 @@ const TimingRow = Schema.Struct({
 const groupColumns = {
   participant: 'participant',
   thread: 'thread',
-  model: 'model',
+  model: modelKeySql,
   provider: 'provider',
   account: 'account',
   project: 'project',
@@ -266,8 +277,14 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
   UsageStore,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    yield* migrate({ plugin: 'observability', migrations })
+    yield* migrate({ plugin: 'observability', migrations: [...migrations, ...usageArchiveMigrations] })
 
+    // A day whose calls were all pruned and none restored reads from its rollup, under usage_entries' column names.
+    const prunedDaily = sql`SELECT CAST(strftime('%s', hour) AS INTEGER) * 1000 AS at, provider, model, NULLIF(account, '') AS account,
+        NULLIF(project, '') AS project, calls, model_calls, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens,
+        cost_micros, estimated_calls
+      FROM usage_hourly
+      WHERE substr(hour, 1, 10) IN (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0)`
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
     // Only the filters a query sets: `(? IS NULL OR thread = ?)` cannot use an index and scanned every entry.
     const filterOf = (query: UsageQuery) =>
@@ -286,20 +303,21 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       Result: UsageGroup,
       execute: query => {
         const column = groupExpression(query.groupBy)
-        return sql`SELECT ${column} AS "key",
-            COUNT(*) AS "calls",
-            SUM(model_calls) AS "modelCalls",
-            SUM(input_tokens) AS "inputTokens",
-            SUM(output_tokens) AS "outputTokens",
-            SUM(cached_tokens) AS "cachedTokens",
-            SUM(cache_write_tokens) AS "cacheWriteTokens",
-            SUM(reasoning_tokens) AS "reasoningTokens",
-            SUM(cost_micros) AS "costMicros",
-            SUM(1 - measured) AS "estimatedCalls"
-          FROM usage_entries
-          WHERE ${filterOf(query)}
-          GROUP BY ${column}
-          ORDER BY ${column}`
+        const recent = sql`SELECT ${column} AS "key", COUNT(*) AS "calls", SUM(model_calls) AS "modelCalls", SUM(input_tokens) AS "inputTokens",
+            SUM(output_tokens) AS "outputTokens", SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens",
+            SUM(reasoning_tokens) AS "reasoningTokens", SUM(cost_micros) AS "costMicros", SUM(1 - measured) AS "estimatedCalls"
+          FROM usage_entries WHERE ${filterOf(query)} GROUP BY ${column}`
+        // A rollup has no thread or participant: those reports cover the calls still stored, the last 30 days by default.
+        const rolledUp = query.groupBy !== 'thread' && query.groupBy !== 'participant' && query.thread === undefined && query.participant === undefined
+        const calls = rolledUp
+          ? sql`${recent} UNION ALL SELECT ${column}, SUM(calls), SUM(model_calls), SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens),
+              SUM(cache_write_tokens), SUM(reasoning_tokens), SUM(cost_micros), SUM(estimated_calls)
+            FROM (${prunedDaily}) AS pruned WHERE ${filterOf(query)} GROUP BY ${column}`
+          : recent
+        return sql`SELECT "key", SUM("calls") AS "calls", SUM("modelCalls") AS "modelCalls", SUM("inputTokens") AS "inputTokens",
+            SUM("outputTokens") AS "outputTokens", SUM("cachedTokens") AS "cachedTokens", SUM("cacheWriteTokens") AS "cacheWriteTokens",
+            SUM("reasoningTokens") AS "reasoningTokens", SUM("costMicros") AS "costMicros", SUM("estimatedCalls") AS "estimatedCalls"
+          FROM (${calls}) AS calls GROUP BY "key" ORDER BY "key"`
       },
     })
     const findCalls = SqlSchema.findAll({
@@ -405,9 +423,13 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         Effect.gen(function* () {
           const known = yield* sql<{ readonly source_id: string }>`SELECT source_id FROM usage_entries WHERE source = ${input.source} AND source_id IS NOT NULL`
           const taken = new Set(known.map(row => row.source_id))
+          // A pruned call left no source id behind: a day once pruned is closed, or a re-import would count its calls twice.
+          const [pruned] = yield* sql<{ readonly until: number | null }>`SELECT (CAST(strftime('%s', MAX(day)) AS INTEGER) + 86400) * 1000 AS "until"
+            FROM usage_archive_segments WHERE pruned_at IS NOT NULL`
+          const closedUntil = pruned?.until ?? 0
           const fresh: Array<ImportedUsageEntry> = []
           for (const each of input.entries) {
-            if (taken.has(each.sourceId)) continue
+            if (taken.has(each.sourceId) || each.entry.at < closedUntil) continue
             taken.add(each.sourceId)
             fresh.push(each)
           }

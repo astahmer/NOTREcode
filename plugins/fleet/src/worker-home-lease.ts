@@ -8,10 +8,18 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * owners that both believe they hold it lose work — a second join overwrote the pid of a worker that was still serving,
  * and a clear that started during a launch deleted the blobs a shard was reading (G26, M13).
  *
- * The fence is an atomically created directory under the canonical home: `mkdir` is the one operation the file system
- * makes exclusive, so two processes that name the home differently — through a symlinked parent, a `..` segment — still
- * meet on one directory once both resolve the real path. The winner writes its nonce, its pid and its role, and releases
- * only a record whose nonce is its own.
+ * The fence is one directory under the canonical home, so two processes that name the home differently — through a
+ * symlinked parent, a `..` segment — still meet on it once both resolve the real path. A lease is published whole: the
+ * owner record (nonce, pid, role) is written in a private `worker-home.lease.new-<nonce>` directory, which is then renamed
+ * onto `worker-home.lease`. A directory rename onto a path that is missing (or an empty directory) succeeds and onto a
+ * lease with a record in it fails, so no process ever sees, moves or fills a lease directory another one is still
+ * writing. A process releases only a record whose nonce is its own, by renaming it away and deleting the moved copy.
+ *
+ * Taking over a dead owner's lease first creates `worker-home.lease.takeover-<dead nonce>` with `mkdir`, the one
+ * exclusive step: only the process holding that marker moves the dead lease away, so two joins can never both resume
+ * it. A TLA+ model of this protocol (TLA-ts, 2026-12-20) checked that one home has at most one holder, that a holder's
+ * record is the one at the lease path, and that a home is never left parked once every racer settled; the earlier
+ * `mkdir`-then-write lease failed the first and the last.
  *
  * A record that cannot be read, or names a pid this account may still signal, is not an invitation to take over: it parks
  * with the file to inspect and the directory to remove. That is deliberate for `cache clear`, the destructive side,
@@ -84,15 +92,15 @@ const readOwner = Effect.fn('fleet worker home lease read owner')(function* (fil
   return decodeOwner(read.text)
 })
 
-/** Writes the owner record through a temporary file and a rename, so a crash never leaves half a record to parse. */
-const writeOwner = Effect.fn('fleet worker home lease write owner')(function* (input: {
-  readonly file: string
-  readonly owner: LeaseOwner
-  readonly temporary: string
-}) {
+/**
+ * Builds a whole lease in a private directory nobody else names: the record is in place before the directory is renamed
+ * onto the lease path, so no reader ever finds a lease without its owner.
+ */
+const buildLease = Effect.fn('fleet worker home lease build')(function* (input: { readonly directory: string; readonly owner: LeaseOwner }) {
   const fs = yield* FileSystem.FileSystem
-  yield* fs.writeFileString(input.temporary, encodeOwner(input.owner), { mode: 0o600 })
-  yield* fs.rename(input.temporary, input.file).pipe(Effect.tapError(() => fs.remove(input.temporary, { force: true }).pipe(Effect.ignore)))
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(input.directory)
+  yield* fs.writeFileString(path.join(input.directory, ownerFileName), encodeOwner(input.owner), { mode: 0o600 })
 })
 
 /**
@@ -166,37 +174,38 @@ export class WorkerHomeLease {
     const file = ownerFile(path, home)
     const nonce = WallClock.randomId()
     const owner: LeaseOwner = { version: 1, nonce, pid: host.pid, role: input.role, acquiredAt: new Date().toISOString() }
-    const temporary = path.join(directory, `${ownerFileName}.tmp-${nonce}`)
+    /** This acquisition's whole lease, built here and renamed onto the lease path; nobody else names it. */
+    const fresh = `${directory}.new-${nonce}`
     const action = input.role === 'join' ? 'notre worker join' : 'notre worker cache clear'
 
     const releaseOf = (held: { readonly home: string; readonly nonce: string }): Effect.Effect<void> =>
       Effect.gen(function* () {
         const current = yield* readOwner(ownerFile(path, held.home))
         if (!Option.exists(current, found => found.nonce === held.nonce)) return
-        yield* fs.remove(leaseDirectory(path, held.home), { recursive: true, force: true }).pipe(Effect.ignore)
+        // One rename takes the whole lease off the path, so the home is free the moment it returns and a lease published
+        // next never shares a directory with this delete.
+        const released = `${leaseDirectory(path, held.home)}.released-${held.nonce}`
+        const moved = yield* fs.rename(leaseDirectory(path, held.home), released).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        )
+        if (moved) yield* fs.remove(released, { recursive: true, force: true }).pipe(Effect.ignore)
       }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
 
-    /** Writes this acquisition's marker and hands back what releases it. */
-    const claim = () =>
-      Effect.gen(function* () {
-        yield* writeOwner({ file, owner, temporary }).pipe(
-          Effect.mapError(
-            error =>
-              new WorkerHomeLeaseError({
-                message: `the worker home ${home} cannot hold a lease (${error.reason._tag})`,
-                hint: `Make ${home} writable by this user and run ${action} again.`,
-              }),
-          ),
-          // A directory this acquisition created and could not fill is not a lease any process holds: remove it rather
-          // than leave a home that parks every later visit behind a record that was never written.
-          Effect.tapError(() => fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore)),
-        )
+    /** Renames the private lease onto the lease path: true when this process now holds the home. */
+    const publish = fs.rename(fresh, directory).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    )
+    const held = (): HeldWorkerHome => ({ home, nonce, release: releaseOf({ home, nonce }) })
 
-        return { home, nonce, release: releaseOf({ home, nonce }) } satisfies HeldWorkerHome
-      })
+    const changed = new WorkerHomeLeaseError({
+      message: `the worker home ${home} changed while its lease was inspected`,
+      hint: `Run ${action} again: another process took or freed the lease a moment ago.`,
+    })
 
     /** The refusal a lease this process does not own gets: what holds it, and how to inspect it offline. */
-    const park = (found: LeaseOwner, reason: 'running' | 'gone' | 'unknown'): WorkerHomeLeaseError => {
+    const park = (found: LeaseOwner, reason: 'running' | 'gone'): WorkerHomeLeaseError => {
       if (reason === 'running')
         return new WorkerHomeLeaseError({
           // A join names the lease in the line itself: what a person reading a worker log has to inspect, not only a hint
@@ -208,74 +217,86 @@ export class WorkerHomeLease {
           hint: `Stop it first (\`notre fleet drain ${input.drainTarget ?? input.subject}\`, or kill ${found.pid}), then run this again: a blob a shard is reading cannot be removed, and a home is served by one process at a time.`,
         })
       return new WorkerHomeLeaseError({
-        message:
-          reason === 'gone'
-            ? `the worker home ${home} is leased by pid ${found.pid}, which is not running (${directory})`
-            : `the worker home ${home} is leased (${directory}) and its owner record cannot be read`,
+        message: `the worker home ${home} is leased by pid ${found.pid}, which is not running (${directory})`,
         hint: `Inspect ${file} offline, confirm that process is gone (ps -p ${found.pid}), then remove ${directory} and run ${action} again: a crashed worker's children may still be reading the blobs under this home.`,
       })
     }
 
-    const taken = yield* fs.makeDirectory(directory).pipe(
-      Effect.match({
-        onSuccess: () => ({ _tag: 'Claimed' as const }),
-        onFailure: error => (error.reason._tag === 'AlreadyExists' ? { _tag: 'Held' as const } : { _tag: 'Failed' as const, reason: error.reason._tag }),
-      }),
-    )
-    if (taken._tag === 'Failed')
-      return yield* Effect.fail(
-        new WorkerHomeLeaseError({
-          message: `the worker home ${home} cannot be leased (${taken.reason})`,
-          hint: `Make ${home} writable by this user and run ${action} again.`,
-        }),
-      )
-    if (taken._tag === 'Claimed') return yield* claim()
-
-    const found = yield* readOwner(file)
-    if (Option.isNone(found))
-      return yield* Effect.fail(
-        new WorkerHomeLeaseError({
-          message: `the worker home ${home} is leased (${directory}) and its owner record cannot be read`,
-          hint: `Inspect ${file} offline: a record that is not the one this build writes is never taken over. Confirm no process serves this home, remove ${directory}, then run ${action} again.`,
-        }),
-      )
-    const current = found.value
-    if (yield* processRuns(current.pid)) return yield* Effect.fail(park(current, 'running'))
-    if (input.role === 'cache-clear') return yield* Effect.fail(park(current, 'gone'))
-
-    // A join resumes a home whose recorded owner is provably gone. Renaming the stale directory is the compare-and-swap:
-    // one process wins the rename, and the record it moved is checked before a new lease replaces it.
-    const stale = `${directory}.stale-${nonce}`
-    yield* fs.rename(directory, stale).pipe(
-      Effect.mapError(
-        () =>
+    /**
+     * Resumes the lease of an owner that is provably gone, holding `marker`: the only process that may move that lease.
+     * The record is read again under the marker, because another join may have resumed and released it in between.
+     */
+    const resume = (gone: LeaseOwner) =>
+      Effect.gen(function* () {
+        const again = yield* readOwner(file)
+        if (!Option.exists(again, record => record.nonce === gone.nonce)) return yield* Effect.fail(changed)
+        const stale = `${directory}.stale-${nonce}`
+        yield* fs.rename(directory, stale).pipe(Effect.mapError(() => changed))
+        yield* fs.remove(stale, { recursive: true, force: true }).pipe(Effect.ignore)
+        if (yield* publish) return held()
+        return yield* Effect.fail(
           new WorkerHomeLeaseError({
-            message: `the worker home ${home} changed while its lease was inspected`,
-            hint: `Run ${action} again: another process took or freed the lease a moment ago.`,
+            message: `the worker home ${home} was taken by another process while its stale lease was resumed`,
+            hint: `Run ${action} again with a different --home, or stop the process that owns this one (notre fleet workers lists it).`,
           }),
-      ),
-    )
-    const moved = yield* readOwner(path.join(stale, ownerFileName))
-    if (!Option.exists(moved, candidate => candidate.nonce === current.nonce)) {
-      // The rename caught a lease another process had just taken: put it back and park rather than serve one home twice.
-      yield* fs.rename(stale, directory).pipe(Effect.ignore)
-      return yield* Effect.fail(park(current, 'unknown'))
-    }
-    yield* fs.remove(stale, { recursive: true, force: true }).pipe(Effect.ignore)
-    const reclaimed = yield* fs.makeDirectory(directory).pipe(
-      Effect.match({
-        onSuccess: () => true,
-        onFailure: () => false,
-      }),
-    )
-    if (!reclaimed)
-      return yield* Effect.fail(
-        new WorkerHomeLeaseError({
-          message: `the worker home ${home} was taken by another process while its stale lease was resumed`,
-          hint: `Run ${action} again with a different --home, or stop the process that owns this one (notre fleet workers lists it).`,
+        )
+      })
+
+    const attempt = Effect.gen(function* () {
+      yield* buildLease({ directory: fresh, owner }).pipe(
+        Effect.mapError(
+          error =>
+            new WorkerHomeLeaseError({
+              message: `the worker home ${home} cannot be leased (${error.reason._tag})`,
+              hint: `Make ${home} writable by this user and run ${action} again.`,
+            }),
+        ),
+      )
+      if (yield* publish) return held()
+
+      const found = yield* readOwner(file)
+      if (Option.isNone(found)) {
+        // The rename refused and no record is readable: a lease that was released in between, or one this build did not write.
+        const there = yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => true))
+        if (!there) return yield* Effect.fail(changed)
+        return yield* Effect.fail(
+          new WorkerHomeLeaseError({
+            message: `the worker home ${home} is leased (${directory}) and its owner record cannot be read`,
+            hint: `Inspect ${file} offline: a record that is not the one this build writes is never taken over. Confirm no process serves this home, remove ${directory}, then run ${action} again.`,
+          }),
+        )
+      }
+      const current = found.value
+      if (yield* processRuns(current.pid)) return yield* Effect.fail(park(current, 'running'))
+      if (input.role === 'cache-clear') return yield* Effect.fail(park(current, 'gone'))
+
+      // A join resumes a home whose recorded owner is provably gone, once it holds that lease's takeover marker.
+      const marker = `${directory}.takeover-${current.nonce}`
+      const marked = yield* fs.makeDirectory(marker).pipe(
+        Effect.match({
+          onSuccess: () => ({ _tag: 'Marked' as const }),
+          onFailure: error => (error.reason._tag === 'AlreadyExists' ? { _tag: 'Taken' as const } : { _tag: 'Failed' as const, reason: error.reason._tag }),
         }),
       )
-    return yield* claim()
+      if (marked._tag === 'Taken')
+        return yield* Effect.fail(
+          new WorkerHomeLeaseError({
+            message: `another process is resuming the lease pid ${current.pid} left on ${home} (${marker})`,
+            hint: `Run ${action} again in a moment. If no ${action} is starting on this home, remove ${marker} and run it again.`,
+          }),
+        )
+      if (marked._tag === 'Failed')
+        return yield* Effect.fail(
+          new WorkerHomeLeaseError({
+            message: `the worker home ${home} cannot be leased (${marked.reason})`,
+            hint: `Make ${home} writable by this user and run ${action} again.`,
+          }),
+        )
+      return yield* resume(current).pipe(Effect.ensuring(fs.remove(marker, { recursive: true, force: true }).pipe(Effect.ignore)))
+    })
+
+    // A published lease was renamed away from `fresh`; every other ending leaves it behind, and nothing else names it.
+    return yield* attempt.pipe(Effect.ensuring(fs.remove(fresh, { recursive: true, force: true }).pipe(Effect.ignore)))
   })
 
   /**

@@ -1,5 +1,5 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import { faceFixtures } from '../../../tooling/ui-scenes/faces.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import { faceFixtures } from '@notrecode/ui-scenes/faces'
 import type { Comment, ThreadComments } from '../src/contracts.ts'
 
 /**

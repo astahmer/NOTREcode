@@ -42,7 +42,9 @@ export const threadPullRequestOpen = defineOperation({
     thread: ThreadId,
     repository: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Member repository name inside a multi-repository workspace.' }),
     title: Title,
-    body: Schema.optionalKey(Schema.String).annotate({ description: 'Pull request body, markdown. Empty by default.' }),
+    body: Schema.optionalKey(Schema.String).annotate({
+      description: 'Pull request body, markdown. Defaults to the repository pull request template on the published branch, else empty.',
+    }),
     head: Schema.optionalKey(Ref).annotate({ description: 'Branch to publish. Defaults to the workspace current bookmark.' }),
     base: Base,
     confirm: Schema.Literal(true).annotate({

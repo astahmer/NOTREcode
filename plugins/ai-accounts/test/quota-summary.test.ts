@@ -78,6 +78,17 @@ describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
     assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 10, now - minute)] }, now), { reset: null })
   })
 
+  // Owner 2026-12-20: the bar read "M1 limit · 11d 7h" for an account whose API credit was gone and whose Vibe &
+  // Studio allowance still had 179.51 EUR. `limit` claims the whole account, so a partly spent reading says the percent.
+  it('says limit only once every lane a reading names is spent, and the spent lane alone otherwise', () => {
+    const fresh = { enabled: true, exhausted: false, signedOut: false }
+    const api = { ...window('api-credit', 100, now + 11 * day, 'monthly'), label: 'API credit', gates: ['mistral/*'] }
+    const vibe = { ...window('vibe-studio', 29.6, now + 11 * day, 'other'), label: 'Vibe & Studio allowance', gates: ['vibe'] }
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [api, vibe] }, now), { words: '0%', tone: 'low', reset: '11d 0h' })
+    // Both lanes spent: the account itself is out, and the bar says so.
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [api, { ...vibe, usedPercent: 100 }] }, now), { words: 'limit', tone: 'critical' })
+  })
+
   it('never reads a window whose reset passed as spent: its period is over until the next reading (r35, 6-day-old Codex)', () => {
     const fresh = { enabled: true, exhausted: false, signedOut: false }
     const overSession = window('session', 100, now - 149 * hour, 'session')

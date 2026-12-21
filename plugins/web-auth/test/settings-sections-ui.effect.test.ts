@@ -27,7 +27,7 @@ describe('web-auth’s Settings sections', () => {
       const first = yield* HtmlScene.make(SessionsNoDeps, {})
       const second = yield* HtmlScene.make(SessionsNoDeps, {})
       first.resolve(LoadSessions, SessionsMessage.Failed({ message: 'boom' }))
-      second.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [], current: null }))
+      second.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [], current: null, elsewhere: [] }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('id', 'sessions-none')).toBeAbsent()
       second.expect(Locator.attr('id', 'sessions-none')).toExist().expect(HtmlLocator.role('alert')).toBeAbsent()
     }),

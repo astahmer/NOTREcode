@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
-import { Layouts } from '../src/layout/index.ts'
+import { Layouts } from '@notrecode/runtime-contracts/layout'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
 import { makeLayoutPart } from '../src/ui/update.ts'

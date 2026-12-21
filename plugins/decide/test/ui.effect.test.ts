@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { decisionsSettingsSection } from '../src/ui-metadata.ts'
+import * as decideUi from '../src/ui-metadata.ts'
 import DecisionsIsland, { Decisions, DecisionsMessage, DecisionsNoDeps, decisionsUrl, LoadDecisions, SetJudgeModel } from '../src/ui/decisions.ts'
 
 /**
@@ -37,16 +37,31 @@ const opened = Effect.gen(function* () {
   return s.resolve(decisionsUrl.reading, decisionsUrl.defaults).resolve(LoadDecisions, loaded)
 })
 
-describe('Settings › Decisions', () => {
-  it('is a Settings section of the decide plugin, under Agents & models, drawn by its own island', () => {
-    assert.deepInclude(decisionsSettingsSection, {
+describe('the Decisions panel', () => {
+  it('is a rail panel of the decide plugin drawn by its own island, and is no Settings section any more', () => {
+    assert.deepInclude(decideUi.decisionsPanel, {
+      _tag: 'PanelKind',
       plugin: 'decide',
       title: 'Decisions',
-      category: 'models',
+      rail: true,
+      opensIn: 'main',
       source: { _tag: 'Island', module: '@notrecode/decide/ui/decisions' },
     })
+    assert.deepStrictEqual(Object.keys(decideUi), ['decisionsPanel'])
     assert.strictEqual(DecisionsIsland.component, Decisions)
   })
+
+  it.effect('draws the shared panel page: the Decisions header above who asks the judge', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Decisions')))
+        .toExist()
+        .expect(caller('plans/judge-step'))
+        .toExist()
+    }),
+  )
 
   it.effect('scene: names the judge and lists every caller with its state', () =>
     Effect.gen(function* () {

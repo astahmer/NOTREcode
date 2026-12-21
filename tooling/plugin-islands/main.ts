@@ -14,7 +14,9 @@ import {
   renderPluginIslands,
   renderPluginWebApi,
   renderThemeDecorations,
+  renderWebClients,
   themeDecorationsFile,
+  webClientsFile,
 } from './generate.ts'
 
 class IslandTableStale extends Schema.TaggedError<IslandTableStale>()('IslandTableStale', { message: Schema.String }) {}
@@ -35,6 +37,7 @@ const program = Effect.gen(function* () {
     [path.join(root, pluginWebApiFile), renderPluginWebApi()],
     [path.join(root, lentMembersFile), renderLentMembers()],
     [path.join(root, pageRoutesFile), yield* renderPageRoutes(options)],
+    [path.join(root, webClientsFile), yield* renderWebClients(options)],
   ] as const
   for (const [file, generated] of outputs) {
     if (!args.includes('--check')) yield* fs.writeFileString(file, generated)

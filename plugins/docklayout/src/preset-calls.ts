@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
-import { layoutPresetsGet, layoutPresetsList, layoutPresetsRemove, layoutPresetsSave } from './contracts.ts'
-import type { LayoutDocument } from './layout/document.ts'
+import { layoutPresetsGet, layoutPresetsList, layoutPresetsRemove, layoutPresetsSave } from '@notrecode/runtime-contracts/layout-operations'
+import type { LayoutDocument } from '@notrecode/runtime-contracts/layout'
 import type { Invoke } from './store.ts'
 
 /** `docklayout.presets.*` for `kernelStore`, loaded on the first use of a preset (the group menu opening). */

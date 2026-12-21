@@ -27,6 +27,7 @@ import {
   QuotaWindow,
 } from '../contracts.ts'
 import { AccountNames } from '../account-names.ts'
+import { QuotaLanes } from '../quota-lanes.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
@@ -1053,7 +1054,11 @@ const quotaCard = <M>(
   },
 ) => {
   const each = input.chip
-  const full = each.exhausted || each.windows.some(window => QuotaSummary.isSpent(window, input.now))
+  // `Limit reached` and the red border claim the whole account is out, so they read only once every lane the provider
+  // bills is spent. A reading that spends one lane (`API credit`) names that lane instead: the Vibe allowance beside it
+  // still answers, and painting the account blocked hid exactly that (owner, 2026-12-20).
+  const full = each.exhausted || QuotaLanes.spentEverywhere({ windows: each.windows }, input.now)
+  const lanes = full ? [] : each.windows.filter(window => QuotaSummary.isSpent(window, input.now) && QuotaLanes.lanesOf(window).length > 0)
   return h.article
     .key(each.id)
     .class(styles.card)
@@ -1075,6 +1080,16 @@ const quotaCard = <M>(
                 .children(planLabel(each.plan)),
             ]),
         ...(full && each.enabled ? [h.span.class(styles.badge).attr('data-part', 'account-limit').children('Limit reached')] : []),
+        ...(!full && each.enabled
+          ? lanes.map(window =>
+              h.span
+                .key(`${window.id}-limit`)
+                .class(styles.badge)
+                .attr('data-part', 'account-limit-lane')
+                .attr('data-lane', window.id)
+                .children(`${QuotaWindowView.labelOf(window)} limited`),
+            )
+          : []),
         AccountParts.switchControl(h, {
           id: `account-enable-${each.id}`,
           label: each.enabled ? `Turn off ${each.name}` : `Turn on ${each.name}`,

@@ -21,7 +21,12 @@ interface PluginVersions {
 }
 
 const importModules = () =>
-  Promise.all([import('@notrecode/runtime-contracts/ui'), import('@notrecode/plugin-manager/contracts'), import('@notrecode/docklayout/sources')])
+  Promise.all([
+    import('@notrecode/runtime-contracts/ui-contribution'),
+    import('@notrecode/runtime-contracts/ui'),
+    import('@notrecode/plugin-manager/contracts'),
+    import('@notrecode/docklayout/sources'),
+  ])
 
 export const makePluginContributions = (registry: ShellRegistry) => {
   // Fetched while the socket connects, not once it has: the first load waited on these chunks after connecting. A
@@ -32,7 +37,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
   return (generation: PluginVersions) =>
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const [{ uiContributions, uiOperations }, { pluginsList }, { PluginUi }] = yield* Effect.promise(loaded)
+      const [{ uiContributions }, { uiOperations }, { pluginsList }, { PluginUi }] = yield* Effect.promise(loaded)
       // The page needs each plugin's status and grants, not its setup checks: those are Settings' to run. A guest may
       // not read `plugins.list`, so the loaded operation ids come from `ui.operations` there.
       const [entries, plugins, operations] = yield* Effect.all(

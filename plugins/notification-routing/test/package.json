@@ -13,6 +13,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }

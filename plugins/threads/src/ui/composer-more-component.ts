@@ -1,7 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
-import { type ComposerCommand, uiContributions } from '@notrecode/runtime-contracts/ui'
+import type { ComposerCommand } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Record, Schema } from 'effect'
 import { classes, popupHeight } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -87,7 +88,7 @@ const OpenFolder = Command.make('composer-more/OpenFolder', { args: { pickerId: 
 const entryOf = (command: ComposerCommand): Entry => ({
   id: command.id,
   title: command.title,
-  icon: command.icon ?? 'dots',
+  icon: command.icon,
   section: command.section,
   needsThread: command.needsThread === true,
   run: command.run,

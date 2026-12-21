@@ -1,6 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { AddMachineDraft } from './add-machine-draft.ts'
+import type { KernelClient } from './client.ts'
 
 /**
  * The two add dialogs a page draws over its new-thread view: Clone a repository… (`page.composer.clone`) and Add a
@@ -90,7 +91,7 @@ interface MachineAdd<M> {
 
 /** The dialogs as the page names them, or `null` where the page names none (a view drawn outside a page). */
 export interface AddFlowView {
-  readonly clone: <M>(h: Html.H<M>, input: CloneAdd<M>) => View.Children<M>[number]
+  readonly clone: <M>(h: Html.H<M>, input: CloneAdd<M>) => View.Children<M, KernelClient>[number]
   readonly machine: <M>(h: Html.H<M>, input: MachineAdd<M>) => View.Children<M>[number]
 }
 

@@ -126,4 +126,51 @@ describe.concurrent('content-addressed file snapshots', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     10_000,
   )
+
+  // Ask rsp719ch (2026-12-21): an automatic checkpoint runs every turn of a project without JJ; listing a whole home
+  // folder before checking maxFiles made each turn walk the tree.
+  it.live(
+    'a capture over maxFiles stops walking once the limit is passed',
+    () =>
+      Effect.gen(function* () {
+        const realFs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const digest = yield* digestService
+        const root = yield* realFs.makeTempDirectoryScoped()
+        yield* Effect.forEach(
+          Array.from({ length: 200 }, (_, index) => index),
+          index =>
+            Effect.gen(function* () {
+              const directory = path.join(root, `d${String(index).padStart(3, '0')}`)
+              yield* realFs.makeDirectory(directory)
+              yield* Effect.forEach(
+                Array.from({ length: 10 }, (_, file) => file),
+                file => realFs.writeFileString(path.join(directory, `f${file}.txt`), 'x'),
+                { discard: true },
+              )
+            }),
+          { concurrency: 16, discard: true },
+        )
+        let listed = 0
+        const fs: FileSystem.FileSystem = {
+          ...realFs,
+          readDirectoryEntries: directory => {
+            listed++
+            return realFs.readDirectoryEntries(directory)
+          },
+        }
+        const limits = { ...defaultLimits, maxFiles: 50 }
+
+        yield* Effect.flip(captureTree({ fs, path, digest, limits }, root, { requireComplete: true }))
+        assert.isAtMost(listed, 8, `the automatic capture listed ${listed} directories`)
+
+        listed = 0
+        const partial = yield* captureTree({ fs, path, digest, limits }, root)
+        assert.isTrue(partial.truncated)
+        assert.strictEqual(partial.files.length, 50)
+        assert.strictEqual(partial.files[0]?.path, 'd000/f0.txt')
+        assert.isAtMost(listed, 8, `the manual capture listed ${listed} directories`)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
 })

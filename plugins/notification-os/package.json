@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
@@ -14,5 +15,8 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "notification-os"
   }
 }

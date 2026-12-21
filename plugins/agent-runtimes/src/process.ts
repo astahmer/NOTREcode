@@ -294,7 +294,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
    */
   readonly askPermission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
   /** The person answers the questions the CLI asks mid-turn (Codex's app-server, Claude's AskUserQuestion); absent when no questions plugin is loaded. */
-  readonly askQuestion?: ((questions: ReadonlyArray<CliQuestion>) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
+  readonly askQuestion?: ((questions: ReadonlyArray<CliQuestion>, callId?: string) => Effect.Effect<ReadonlyArray<CliAnswer>>) | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
@@ -512,10 +512,11 @@ export const runExternalProcess = <E>(
                     'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
                 })
               // A question on the permission channel (Claude Code's AskUserQuestion) is a notrecode question, answered as
-              // the tool's own result: the request's permission reply carries the answers map.
+              // the tool's own result: the request's permission reply carries the answers map. The questions are stored under
+              // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.
               const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked.value)
               if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
-                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions))
+                const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.value.callId))
                 if (yield* Deferred.isDone(cliGone)) return yield* cut()
                 yield* Queue.offer(answers, prompt.answerQuestion(asked.value, decided))
                 return
@@ -804,6 +805,10 @@ export const runExternalProcess = <E>(
               yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.liveEnd(keeperId, keeper.runId)))
             }
           }
+          // Held before the keeper starts: a hand-over marked while it starts must reach this turn, or leaving it stops the
+          // CLI the next server re-attaches to (#58).
+          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
+          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           const record =
             keeper.existing ??
             Option.getOrUndefined(warm) ??
@@ -833,9 +838,7 @@ export const runExternalProcess = <E>(
             lastSeq = seq
             if (session !== undefined) ClaudeSessions.read({ keeperId, token: record.token, seq })
           }
-          KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
-          yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           // `onAttached` registers the CLI's kill, which closes over these options and, through `authorize`, over the
           // turn's whole history: kept past the turn, every turn's history stayed alive.
           yield* Effect.addFinalizer(() => Effect.sync(request.unregister))

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import { starterSuggestions } from '../src/ui-metadata.ts'
 

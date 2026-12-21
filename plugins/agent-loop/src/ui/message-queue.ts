@@ -218,7 +218,12 @@ const action = css.class({
 })
 
 const styles = {
-  headerRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, width: '100%', paddingInline: 1.5 }),
+  /**
+   * The card's fold line: the whole card wide, its 12 px inset on each side inside that width. Without `border-box` the
+   * width is the content's and the padding adds 24 px of its own, which reaches past the card into the composer stack's
+   * vertical scroller and gives the whole stack a sideways pan (owner 2026-12-20).
+   */
+  headerRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, boxSizing: 'border-box', width: '100%', paddingInline: 1.5 }),
   header: css.class({
     display: 'flex',
     flex: 1,

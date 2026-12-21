@@ -24,6 +24,7 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
@@ -31,6 +32,9 @@
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "triggers",

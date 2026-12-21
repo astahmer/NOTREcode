@@ -4,6 +4,8 @@ import { type ArchiveFile, BackupArchive } from './backup-archive.ts'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type BackupResult, Migration, type RestorePlan, Skipped } from './backup-contracts.ts'
 import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { ChildProcessSpawner } from 'effect/process'
 
 const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json']
 const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
@@ -63,6 +65,40 @@ const readError = (what: string) => (reason: ArchiveInvalid | PlatformError.Plat
   reason._tag === 'ArchiveInvalid'
     ? reason
     : failed(`could not ${what}: ${reason.message}`, 'Check the permissions and free space of the target directory, then retry.')
+
+/**
+ * What `<archive>.verified.json` holds: the sha256 of the archive as it was written or last checked in full, and the
+ * size and mtime it had then. A gate trusts an archive whose stat still matches instead of rereading gigabytes.
+ */
+const ArchiveRecord = Schema.Struct({ sha256: Schema.String, bytes: Schema.Number, mtime: Schema.Number, createdAt: Schema.Number })
+const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(ArchiveRecord))
+const recordOf = (archive: string) => `${archive}.verified.json`
+
+const statOf = Effect.fn('archive stat')(function* (archive: string) {
+  const fs = yield* FileSystem.FileSystem
+  const info = yield* fs.stat(archive)
+
+  return { bytes: Number(info.size), mtime: Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() }) }
+})
+
+const record = Effect.fn('archive record')(function* (options: { readonly archive: string; readonly sha256: string; readonly createdAt: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const stat = yield* statOf(options.archive)
+  const value: typeof ArchiveRecord.Type = { sha256: options.sha256, bytes: stat.bytes, mtime: stat.mtime, createdAt: options.createdAt }
+  yield* fs.writeFileString(recordOf(options.archive), `${JSON.stringify(value)}\n`)
+})
+
+/** The recorded creation time, when the archive's size and mtime still match its record. */
+const trusted = Effect.fn('archive trusted')(function* (archive: string) {
+  const fs = yield* FileSystem.FileSystem
+  const recorded = yield* fs.readFileString(recordOf(archive)).pipe(Effect.flatMap(decodeRecord), Effect.option)
+  if (Option.isNone(recorded)) return Option.none<number>()
+  const stat = yield* statOf(archive).pipe(Effect.option)
+
+  return Option.isSome(stat) && stat.value.bytes === recorded.value.bytes && stat.value.mtime === recorded.value.mtime
+    ? Option.some(recorded.value.createdAt)
+    : Option.none<number>()
+})
 
 /**
  * Writes the archive. `VACUUM INTO` runs on the runtime's own connection, so the snapshot is consistent even while
@@ -146,6 +182,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
     entries: [{ path: 'manifest.json', bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) }, ...sources],
   }).pipe(Effect.mapError(readError('write the archive')))
   yield* fs.rename(staged, archive).pipe(Effect.mapError(io('could not write the archive')))
+  yield* record({ archive, sha256: written.sha256, createdAt }).pipe(Effect.mapError(io('could not record the archive checksum')))
   yield* Effect.annotateCurrentSpan({ files: files.length, bytes: written.bytes })
 
   return {
@@ -345,8 +382,138 @@ const restore = Effect.fn('installation restore')(function* (options: {
   } satisfies RestorePlan
 }, Effect.scoped)
 
+const archiveName = /^notrecode-\d{8}T\d{6}Z\.tar\.gz$/u
+/** Gate backups kept once a new one verifies: the new one and the one before it. */
+const gateKept = 2
+/** A gate backup needs room for the snapshot, the staged archive and the backups kept beside it. */
+const roomFactor = 3
+
+/** Free bytes on the file system holding `directory`, or its nearest existing parent. */
+const freeBytes = (directory: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const { statfs } = await import('node:fs/promises')
+      const info = await statfs(directory)
+      return info.bavail * info.bsize
+    },
+    catch: error => failed(`could not read the free space of ${directory}: ${String(error)}`, 'Check that the backups directory is readable, then retry.'),
+  })
+
+/** Every entry checked against the manifest, and the archive's own sha256: the full check behind a missing or stale record. */
+const check = Effect.fn('installation check')(function* (options: { readonly archive: string; readonly home: string; readonly sqlite: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const checked = yield* preview({ archive: options.archive, home: options.home, current: { home: options.home, sqlite: options.sqlite } })
+  const sha256 = yield* BackupArchive.hash(fs.stream(options.archive, { chunkSize: BackupArchive.chunkSize })).pipe(
+    Effect.mapError(error => failed(`could not read ${options.archive}: ${error.message}`, 'Retry.')),
+  )
+
+  return { createdAt: checked.createdAt, sha256 }
+})
+
+const Checked = Schema.Struct({ createdAt: Schema.Number, sha256: Schema.String })
+const decodeChecked = Schema.decodeUnknownEffect(Schema.fromJsonString(Checked))
+
+/** `check` in a child under `nice -n 19`, so a full reread never competes with the server for CPU. */
+const nicedCheck = Effect.fn('installation niced check')(function* (options: {
+  readonly archive: string
+  readonly home: string
+  readonly sqlite: string
+  readonly execPath: string
+}) {
+  const path = yield* Path.Path
+  const script = yield* path
+    .fromFileUrl(new URL('./check-archive-main.ts', import.meta.url))
+    .pipe(Effect.mapError(error => failed(`could not locate the archive check: ${error.message}`, 'Reinstall NOTREcode.')))
+  const run = yield* captureProcess({
+    command: 'nice',
+    args: ['-n', '19', options.execPath, '--no-warnings', script, options.archive, options.home, options.sqlite],
+    timeout: '2 hours',
+    maxBytes: 16_384,
+  }).pipe(Effect.mapError(error => failed(`could not start the check of ${options.archive}: ${error.message}`, 'Check that `nice` is on PATH, then retry.')))
+  if (run.exitCode !== 0)
+    return yield* new ArchiveInvalid({
+      message: `${options.archive} failed its full check: ${run.stderr.trim().split('\n').at(-1) ?? `exit ${String(run.exitCode)}`}`,
+      hint: 'A new backup is taken in its place; restore from another copy if this one was the only one.',
+    })
+
+  return yield* decodeChecked(run.stdout.trim()).pipe(
+    Effect.mapError(error => failed(`the check of ${options.archive} answered unreadably: ${error.message}`, 'Retry.')),
+  )
+})
+
+/**
+ * The newest `notrecode-*.tar.gz` in `<home>/backups` or the gate's own `<home>/backups/gate`, when it verifies and was
+ * created within `maxAgeMillis`; else a new backup into `backups/gate`, after which only the newest `gateKept` gate
+ * backups stay. A backup a person took is never removed. An archive whose size and mtime match its record is trusted:
+ * checking a 1.7 GB archive costs minutes, and the daily passes ask once each. The rest get `check`, in a niced
+ * child when the plugin can spawn one.
+ */
+const recent = Effect.fn('installation recent backup')(function* (options: {
+  readonly home: string
+  readonly dataDir: string
+  readonly sqlite: string
+  readonly maxAgeMillis: number
+  /** Runs the full check in a niced child; without it the check runs in this process. */
+  readonly spawner?: { readonly service: ChildProcessSpawner.ChildProcessSpawner['Service']; readonly execPath: string } | undefined
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(options.home, 'backups')
+  const gate = path.join(directory, 'gate')
+  const archivesIn = (folder: string) =>
+    Effect.map(fs.readDirectory(folder).pipe(Effect.orElseSucceed(() => [])), names =>
+      names.filter(name => archiveName.test(name)).map(name => ({ name, file: path.join(folder, name) })),
+    )
+  const byName = (a: { readonly name: string }, b: { readonly name: string }) => a.name.localeCompare(b.name)
+  const verify = (archive: string) =>
+    Effect.gen(function* () {
+      const known = yield* trusted(archive)
+      if (Option.isSome(known)) return known.value
+      const checked = yield* options.spawner === undefined
+        ? check({ archive, home: options.home, sqlite: options.sqlite })
+        : nicedCheck({ archive, home: options.home, sqlite: options.sqlite, execPath: options.spawner.execPath }).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.spawner.service),
+          )
+      yield* Effect.ignore(record({ archive, sha256: checked.sha256, createdAt: checked.createdAt }))
+
+      return checked.createdAt
+    })
+  const gated = (yield* archivesIn(gate)).toSorted(byName)
+  const newest = [...(yield* archivesIn(directory)), ...gated].toSorted(byName).at(-1)
+  const now = yield* Clock.currentTimeMillis
+  if (newest !== undefined) {
+    const createdAt = yield* Effect.option(verify(newest.file))
+    if (Option.isSome(createdAt) && now - createdAt.value < options.maxAgeMillis) return { archive: newest.file, createdAt: createdAt.value, taken: false }
+  }
+  const databaseBytes = Number(
+    (yield* fs.stat(options.sqlite).pipe(Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')))).size,
+  )
+  yield* fs
+    .makeDirectory(gate, { recursive: true })
+    .pipe(Effect.mapError(error => failed(`could not create ${gate}: ${error.message}`, 'Check the permissions of the home directory.')))
+  const free = yield* freeBytes(gate)
+  if (free < roomFactor * databaseBytes)
+    return yield* failed(
+      `only ${free} bytes are free beside ${gate}; a backup of the ${databaseBytes}-byte database needs ${roomFactor * databaseBytes}`,
+      'Free disk space or remove old archives under backups/, then retry.',
+    )
+  const written = yield* backup({
+    home: options.home,
+    dataDir: options.dataDir,
+    sqlite: options.sqlite,
+    input: { out: path.join(gate, `notrecode-${timestamp(now)}.tar.gz`) },
+  })
+  const createdAt = yield* verify(written.archive)
+  const stale = gated.filter(each => each.file !== written.archive).slice(0, Math.max(0, gated.length + 1 - gateKept))
+  yield* Effect.forEach(stale, each => Effect.ignore(Effect.andThen(fs.remove(each.file), fs.remove(recordOf(each.file), { force: true }))), { discard: true })
+
+  return { archive: written.archive, createdAt, taken: true }
+})
+
 export class InstallationBackup {
   static readonly backup = backup
   static readonly preview = preview
   static readonly restore = restore
+  static readonly recent = recent
+  static readonly check = check
 }

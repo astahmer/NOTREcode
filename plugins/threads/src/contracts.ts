@@ -746,6 +746,10 @@ export const messagesList = defineOperation({
     cursor: Schema.optionalKey(Seq),
     order: Schema.optionalKey(Schema.Literals(['asc', 'desc'])),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+    maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000_000 }))).annotate({
+      description:
+        'The page stops once it reaches this many JSON bytes, keeping at least one message; `next` continues from the last one it kept. A message heavier than this still answers on its own page. Default: as many messages as `limit` asks for.',
+    }),
     correlationId: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the messages posted under this correlation id (an idempotency key).',
     }),

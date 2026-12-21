@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { UiContribution } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /**
  * What a file path an answer links to opens with (opencode's `LinkHandler`, matched by data): the page command it runs,

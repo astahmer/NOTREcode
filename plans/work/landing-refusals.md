@@ -108,6 +108,11 @@ and S2 to stop main reds at the source and S4b to move conflicts before the queu
 
 ## Resume here
 
+2026-12-21 (main `b3683c8a`): C1 is on main as `3c060b24` (hold ordinary lines on a confirmed red main) and `40c25f7b` (the
+hold is a landq.conf key); S1b is on main as `2c96c46c` (a static step refuses only on a diagnostic the base does not
+show) and `926956bd` (main-check records the base diagnostics). The rows above still say `OPEN` for both. Left: S4a and T2
+(`DEFERRED`), the ≤ 15 % re-measure on the cohort after C1.
+
 2026-12-18: T1 built (system step deadline, pessimistic system plan, lone timeout refused at once). Next: read the next
 20 system gates against T1's falsifier, then T2 in shadow.
 

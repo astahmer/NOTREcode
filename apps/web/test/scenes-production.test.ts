@@ -6,7 +6,7 @@ import { buildTimeout, productionBuild } from './production-build.ts'
 import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
 
 /**
- * The scene tooling and its viewer are development-only (`tooling/ui-scenes`, `apps/web/sandbox`, plans/sandbox.md §4.9):
+ * The scene tooling and its viewer are development-only (`packages/ui-scenes`, `apps/web/sandbox`, plans/sandbox.md §4.9):
  * a plugin's `ui/scenes.ts`, the fake kernel and the viewer that lists them answer tests, a person looking at a scene and
  * the screenshot runner — never a person using the app. This is the explicit check the plan asks for, next to the bundle
  * budget: no production chunk — lazy ones included, since an island's `load` is a dynamic import a chunk holds all the
@@ -18,7 +18,7 @@ import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
  */
 
 /** A module id of the scene tooling, a plugin's declaration, or the viewer. */
-const sceneModule = /\/tooling\/ui-scenes\/|\/plugins\/[^/]+\/ui\/scenes\.ts$|\/apps\/web\/sandbox\//u
+const sceneModule = /\/packages\/ui-scenes\/|\/plugins\/[^/]+\/ui\/scenes\.ts$|\/apps\/web\/sandbox\//u
 
 const modulesByChunk = (measured: Effect.Success<ReturnType<typeof measureBuild>>) =>
   measured.chunks.flatMap(chunk => chunk.modules.map(module => `${chunk.fileName} <- ${module.id}`))
@@ -26,7 +26,7 @@ const modulesByChunk = (measured: Effect.Success<ReturnType<typeof measureBuild>
 describe('the production bundle holds no scene tooling', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'no chunk, initial or lazy, renders tooling/ui-scenes, a plugin scene declaration or the viewer',
+      'no chunk, initial or lazy, renders packages/ui-scenes, a plugin scene declaration or the viewer',
       () =>
         Effect.gen(function* () {
           const measured = yield* productionBuild.pipe(Effect.flatMap(measureBuild))
@@ -63,7 +63,7 @@ describe('the production bundle holds no scene tooling', () => {
           )
           // And the declarations travel as data: the page holds the index, never the tooling that produced it.
           assert.deepStrictEqual(
-            code.filter(text => text.includes('/tooling/ui-scenes/')),
+            code.filter(text => text.includes('/packages/ui-scenes/')),
             [],
             'the viewer imported the scene tooling: it is handed the index as data',
           )

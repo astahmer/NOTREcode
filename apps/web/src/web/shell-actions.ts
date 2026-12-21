@@ -1,4 +1,4 @@
-import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@notrecode/docklayout/tree'
+import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@notrecode/runtime-contracts/layout'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'

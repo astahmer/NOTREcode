@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { slotCatalog, UiContribution } from '../src/ui.ts'
+import { slotCatalog } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /**
  * A button on a fenced code block (opencode's `CodeBlockAction`, a page command instead of a function), and the slot a

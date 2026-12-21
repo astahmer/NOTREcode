@@ -326,7 +326,7 @@ the server.
     throwaway VAPID P-256 JWK exported as `NOTRECODE_SECRET_VAPID` for that run only (never committed; the section loads
     only when the config is present, and `push.publicKey` reads the same secret server-side). Playwright's Chromium
     refuses the notification permission whatever it is granted, so the honest state is the blocked line with the switch
-    disabled: `apps/web/artifacts/notifications-{desktop,phone}-03-push.png`. The row is 44 px at both widths and the
+    disabled: `plugins/inbox/artifacts/notifications-{desktop,phone}-03-push.png`. The row is 44 px at both widths and the
     section does not overflow at 390 (the switch itself is a 20 px checkbox inside the labelled 44 px row, as designed).
 18. Replies (`test/replies.test.ts`, multiplayer M27): a writer's reply reaches each person already in its discussion as a
     `replied` row under the `reply` category, carrying its anchor, never its author and never someone `threads.get` now
@@ -335,8 +335,8 @@ the server.
 
 ## Proof
 
-| ![](../../apps/web/artifacts/notifications-desktop-03-push.png) | ![](../../apps/web/artifacts/notifications-phone-03-push.png) |
-| --------------------------------------------------------------- | ------------------------------------------------------------- |
+| ![](../../plugins/inbox/artifacts/notifications-desktop-03-push.png) | ![](../../plugins/inbox/artifacts/notifications-phone-03-push.png) |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
 
 Settings › Notifications at 1280 and 390, with `inbox.webPush` configured on a scratch installation (the section exists
 only then): the blocked state Playwright's Chromium really reports, with the switch disabled rather than a silent no-op.

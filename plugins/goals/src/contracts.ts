@@ -79,14 +79,18 @@ export type GoalVerdict = typeof GoalVerdict.Type
 
 /**
  * Opt-in self-heal (plan 32 §7.5): when a `Guard` condition is not met or a `Checks` condition is red, a judge gives a
- * second opinion. It is journaled on the goal (and beside the guard), and a disagreement names the condition for review;
- * it never completes the goal.
+ * second opinion. It is journaled on the goal (and beside the guard), and a disagreement names the condition for review.
+ * It completes the goal only when `complete` is on too.
  */
 export const SelfHeal = Schema.Struct({
   model: Schema.optionalKey(Schema.String).annotate({ description: 'The judge model; the decide plugin’s default when omitted.' }),
   reviewAfter: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
     description:
       'Probes in a row the judge may call the work done beside a failing condition before the goal pauses (`disputed`) and its owner is told to review the condition; default 2.',
+  }),
+  complete: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Let the judge alone complete the goal: when it calls the work done beside every failing guard and red checks, the goal completes with its reasons as the evidence. Never overrules a Judge, Approval or Event condition. Off by default.',
   }),
 })
 export type SelfHeal = typeof SelfHeal.Type
@@ -398,6 +402,22 @@ export const goalsProgress = defineOperation({
   error: GoalsError,
 })
 
+/**
+ * Internal: the `<goals>` block a turn of this thread opens with. A CLI runtime gets no agent-loop context injection, so
+ * this is how an open goal — and a goal nothing moved for `staleAfterMinutes` — reaches a turn that runs on one. It reads
+ * the thread's open goal and the open goals of the threads it delegated to (`agent.children` by id, when that plugin is
+ * loaded), and answers `text: null` when it has none.
+ */
+export const goalsBrief = defineOperation({
+  id: 'goals.brief',
+  kind: 'query',
+  description:
+    'Internal: the `<goals>` block a turn of this thread opens with (its open goal, then its delegated threads’), or null when none is open. Read-only.',
+  input: Schema.Struct({ threadId: Schema.NonEmptyString }),
+  output: Schema.Struct({ text: Schema.NullOr(Schema.String) }),
+  error: GoalsError,
+})
+
 export const operations = [
   goalsCreate,
   goalsGet,
@@ -411,4 +431,5 @@ export const operations = [
   goalsWatch,
   goalsContinue,
   goalsProgress,
+  goalsBrief,
 ]

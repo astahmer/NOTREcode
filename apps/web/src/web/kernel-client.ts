@@ -1,10 +1,12 @@
 import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
+import { syncProbe } from '@notrecode/transport/sync-snapshot'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'
 import { cacheAnswerStore } from './answer-store.ts'
+import { webClients } from './web-clients.gen.ts'
 import { followSettingReads } from './web-settings.ts'
-import { type Effect as EffectType, Effect, Layer, type Option, Predicate, Stream } from 'effect'
+import { Array, type Effect as EffectType, Effect, Layer, type Option, Predicate, Stream } from 'effect'
 
 export { KernelClient } from '@notrecode/web-plugin/client'
 
@@ -77,22 +79,47 @@ export const kernelClientLayer = (options: {
   readonly token: string
   /** A new credential when a server that took this one's place refuses the old one (`ConnectOptions.renewToken`). */
   readonly renewToken?: EffectType.Effect<Option.Option<string>>
-}) =>
-  Layer.effect(
+}) => {
+  const answers = makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) })
+  return Layer.effect(
     KernelClient,
-    connect(options.url, {
-      token: options.token,
-      ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
-      client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
-      // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
-      // 2026-12-04 #11).
-      heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
-      // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
-      catalogs: pageCatalogs,
+    Effect.gen(function* () {
+      const parts = Array.getSomes(yield* Effect.all(webClients))
+      const probe = yield* syncProbe
+      const socketClient = yield* connect(options.url, {
+        token: options.token,
+        ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
+        client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
+        // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
+        // 2026-12-04 #11).
+        heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
+        // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
+        catalogs: pageCatalogs,
+        // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
+        probe,
+      }).pipe(
+        Effect.tapErrorTag('Unauthenticated', () =>
+          Effect.andThen(
+            Effect.forEach(parts, part => part.forget, { discard: true }),
+            answers.clear,
+          ),
+        ),
+      )
+      const client: TransportClient = { ...socketClient, inspect: probe.inspect }
+
+      const kept = yield* Effect.reduce(
+        parts,
+        () => client,
+        (wrapped, part) => part.wrap(wrapped),
+      )
+
+      // Signing this device out drops the kept answers too, not only the thread pages.
+      return { ...kept, forget: kept.forget === undefined ? answers.clear : Effect.andThen(kept.forget, answers.clear) }
     }).pipe(
-      Effect.provide(makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) }).layer),
+      Effect.provide(answers.layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
       Effect.tap(followSettingReads),
       Effect.map(KernelClient.of),
     ),
   )
+}

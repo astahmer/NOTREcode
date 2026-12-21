@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Exit, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
+import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
 import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
@@ -396,7 +396,28 @@ const buildGeneration = Effect.fn('generation build')(function* (
   return registration
 })
 
-const closeGeneration = (generation: Generation) => Effect.forEach(generation.scopes, scope => Scope.close(scope, Exit.void), { discard: true })
+const defaultCloseTimeout = Duration.seconds(10)
+
+/**
+ * Closes each plugin scope of a generation in turn, waiting at most `timeout` for each. A finalizer that never finishes
+ * would otherwise hold whoever closes the generation (a reload, under the reload lock) forever: past the bound its close
+ * keeps running detached, a warning names the plugin, and the next scope closes.
+ */
+const closeGeneration = (generation: Generation, timeout: Duration.Duration) =>
+  Effect.forEach(
+    generation.scopes,
+    (scope, index) =>
+      Effect.flatMap(Effect.forkDetach(Scope.close(scope, Exit.void)), fiber =>
+        Effect.flatMap(Effect.timeoutOption(Fiber.await(fiber), timeout), closed =>
+          Option.isSome(closed)
+            ? Effect.void
+            : Effect.logWarning(
+                `plugin ${generation.info.plugins[index]?.id ?? '(unknown)'} did not close its scope of generation ${generation.id} within ${Duration.format(timeout)}: a finalizer is slow or never finishes; its close keeps running in the background`,
+              ),
+        ),
+      ),
+    { discard: true },
+  )
 
 /** Only registered levels key a plan: a contribution can only be scoped to those, so other entries cannot change it. */
 const invocationKey = (levels: ReadonlyArray<ScopeLevel>, invocation: Invocation, key: string | undefined): string => {
@@ -464,9 +485,10 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       opened,
     ).pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Effect.forEach(opened, scope => Scope.close(scope, Exit.void), { discard: true }))))
   }
+  const closeTimeout = Duration.fromInputUnsafe(options?.generationCloseTimeout ?? defaultCloseTimeout)
   const first = yield* build(plugins, undefined, ready)
   if (first.errors.length > 0) {
-    yield* closeGeneration(first.generation)
+    yield* closeGeneration(first.generation, closeTimeout)
     return yield* new GenerationRejected({
       message: generationRejectedMessage(first.errors),
       errors: first.errors,
@@ -477,15 +499,43 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   const retained = new Map<number, Generation>([[current.id, current]])
   const infoRef = yield* SubscriptionRef.make(current.info)
 
+  /** Closes of retired generations still running; each settles within the close bound. */
+  const closing = new Set<Deferred.Deferred<void>>()
+  const awaitClosing = Effect.suspend(() => Effect.forEach([...closing], Deferred.await, { discard: true }))
+
+  /**
+   * A drained retired generation closes on a fiber of its own, not on the fiber that drained it (the reload that
+   * retired it, the last in-flight call, a pin's release): that call answers, and releases the reload lock, whatever
+   * the plugins' finalizers do.
+   */
   const maybeClose = (generation: Generation) =>
     generation.retired && generation.inflight === 0 && generation.pins === 0
       ? Effect.suspend(() => {
           retained.delete(generation.id)
-          return closeGeneration(generation)
+          const settled = Deferred.makeUnsafe<void>()
+          closing.add(settled)
+          return Effect.asVoid(
+            Effect.forkDetach(
+              closeGeneration(generation, closeTimeout).pipe(
+                Effect.ensuring(
+                  Effect.suspend(() => {
+                    closing.delete(settled)
+                    return Deferred.succeed(settled, undefined)
+                  }),
+                ),
+              ),
+              { uninterruptible: true },
+            ),
+          )
         })
       : Effect.void
 
-  yield* Effect.addFinalizer(() => Effect.forEach([...retained.values()], closeGeneration, { discard: true }))
+  yield* Effect.addFinalizer(() =>
+    Effect.andThen(
+      Effect.forEach([...retained.values()], generation => closeGeneration(generation, closeTimeout), { discard: true }),
+      awaitClosing,
+    ),
+  )
 
   const resolve = (generation: Generation, operation: AnyOperation, invocation: Invocation, input: unknown): CompiledPlan | ResolutionError => {
     const contributions = generation.contributions.get(operation.id) ?? emptyList
@@ -580,6 +630,9 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
   const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
     Effect.gen(function* () {
+      // A plugin that leaves and comes back re-acquires what it held (a port, a file lock): the generation it left
+      // finishes closing first, within the close bound.
+      yield* awaitClosing
       const activated = yield* Deferred.make<KernelShape>()
       const built = yield* build(nextPlugins, current.info, activated)
       const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
@@ -594,7 +647,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         )
       }
       if (built.errors.length > 0) {
-        yield* closeGeneration(built.generation)
+        yield* closeGeneration(built.generation, closeTimeout)
         return yield* new GenerationRejected({
           message: generationRejectedMessage(built.errors),
           errors: built.errors,
@@ -609,6 +662,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       yield* SubscriptionRef.set(infoRef, current.info)
       yield* Deferred.succeed(activated, kernel)
       yield* maybeClose(previous)
+      if (options?.awaitRetired) yield* awaitClosing
 
       return current.info
     })

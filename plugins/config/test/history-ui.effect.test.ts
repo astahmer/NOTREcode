@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type ChangeRow, ConfigHistoryNoDeps, HistoryMessage, historyUrl, LoadHistory, Revert } from '../src/ui/history.ts'
 import Island, { ConfigHistory } from '../src/ui/history.ts'
-import { historySettingsSection } from '../src/ui-metadata.ts'
+import * as configUi from '../src/ui-metadata.ts'
 
 /**
  * Settings › History (owner 2026-12-07): the remembered settings changes, newest first and grouped by day, each with its
@@ -109,11 +109,24 @@ describe('Settings › History', () => {
     }),
   )
 
-  it('is listed by the plugin and drawn by its island', () => {
-    assert.deepInclude(historySettingsSection, { plugin: 'config', id: 'history', title: 'History' })
-    assert.deepStrictEqual(historySettingsSection.source, { _tag: 'Island', module: '@notrecode/config/ui/history' })
+  it('is listed by the plugin as a rail panel drawn by its island, and is no Settings section any more', () => {
+    assert.deepInclude(configUi.historyPanel, { _tag: 'PanelKind', plugin: 'config', id: 'history', title: 'History', rail: true, opensIn: 'main' })
+    assert.deepStrictEqual(configUi.historyPanel.source, { _tag: 'Island', module: '@notrecode/config/ui/history' })
+    assert.notProperty(configUi, 'historySettingsSection')
     assert.strictEqual(Island.component, ConfigHistory)
   })
+
+  it.effect('draws the shared panel page: the History header above the changes', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-panel-header', ''))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('History')))
+        .toExist()
+        .expect(Locator.attr('data-change', 'c1'))
+        .toExist()
+    }),
+  )
 
   // Writing-plugins rule 7: the Settings dialog and a Settings tab are two instances; each keeps its own read.
   it.effect('two instances keep their own state: a failed read in one leaves the other’s list alone', () =>

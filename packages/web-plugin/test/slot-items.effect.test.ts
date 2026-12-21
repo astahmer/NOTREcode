@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { KernelClient } from '../src/client.ts'
 import { IslandEvents, type IslandModule } from '../src/island.ts'
 import { pageSlots, slotSource } from '../src/page-sources.ts'
 import { slotItems } from '../src/slot-items.ts'
@@ -28,6 +29,20 @@ const body: IslandModule = {
   }),
   events: IslandEvents,
 }
+
+/** The page connection the slot's items run on; neither body here calls it. */
+const idleClient = KernelClient.of({
+  participant: { id: 'alice', kind: 'human' },
+  invoke: () => Effect.die('no slot body here calls an operation'),
+  invokeById: () => Effect.die('no slot body here calls an operation'),
+  stream: () => Stream.die('no slot body here follows a watch'),
+  generations: Stream.empty,
+  status: Stream.empty,
+  nextAttempt: Stream.empty,
+  retryNow: Effect.void,
+  protocol: Effect.succeed(2),
+  backlog: Effect.succeed({ streams: 0, queued: 0 }),
+})
 
 const Host = Html.component({ name: 'SlotHost', model: Schema.String, message: Schema.Never }).make({
   init: $ => $.set(''),
@@ -58,7 +73,7 @@ describe('slotItems', () => {
         Effect.sync(() => document.body.appendChild(document.createElement('div'))),
         created => Effect.sync(() => created.remove()),
       )
-      yield* BrowserHost.mountEffect(Host, {}, element, { head: false })
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(Effect.provideService(KernelClient, idleClient))
       const pending = yield* appeared(element, '[data-slot-item="item"] [data-pending]')
       assert.strictEqual(pending.textContent, 'rows the host already has')
       release(body)

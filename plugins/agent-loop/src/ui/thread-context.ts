@@ -547,6 +547,7 @@ const plusButton = (h: Html.H<ThreadContextMessage>, model: ThreadContextModel) 
   h.button
     .attr('type', 'button')
     .attr('id', headerId(model.facts, 'attach'))
+    .attr('aria-controls', headerId(model.facts, 'mentions'))
     .attr('aria-label', 'Commands, skills and files')
     .attr('data-tip', 'Commands, skills and files')
     .class(classes(styles.plus, phoneTargets))

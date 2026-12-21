@@ -182,14 +182,15 @@ export const queueContributions = Effect.gen(function* () {
     })
 
   /**
-   * Takes one row for sending: only the caller whose UPDATE moved it to `sending` sends it. The follower takes the first
-   * `queued` row; Send now takes the named one in any state but `sending`, because a person may resend a failed or
-   * uncertain message.
+   * Takes one row for sending: only the caller whose UPDATE moved it to `sending` sends it, and only when no other row
+   * of the thread is already being sent. The follower takes the first `queued` row; Send now takes the named one in any
+   * state but `sending`, because a person may resend a failed or uncertain message. One send per thread at a time: two
+   * completions, or an add racing one, must never post two queued messages side by side.
    */
   const claim = (threadId: string, id: string | undefined) =>
     (id === undefined
-      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', error = NULL, held_by = NULL WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING id, thread_id, text, created_at, state, error, attachments, sender, held_by`
     ).pipe(Effect.map(rows => Option.fromUndefinedOr(rows[0])))
 
   /** Removes a row a person took out; one being sent stays, so a send in flight is never cut in half. */
@@ -578,6 +579,12 @@ export const queueContributions = Effect.gen(function* () {
             const last = yield* lastTurn(input.threadId)
             if (Option.isSome(last) && activeStates.includes(last.value.state)) return queued
             if (yield* isPaused(input.threadId)) return queued
+            // Only the queue's head goes out, and only once nothing else on the thread waits or is being sent: a press
+            // that lands while the previous row is still posting (under host load the turn has not started yet, so
+            // `lastTurn` still reads the old completed turn) must wait for its own turn instead of going out with it.
+            const [ahead] =
+              yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND state IN ('queued', 'sending') LIMIT 1`
+            if (ahead !== undefined) return queued
             // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
             // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
             // that fails marks the row `failed` with the reason, as the follower's does.
@@ -613,9 +620,20 @@ export const queueContributions = Effect.gen(function* () {
           Effect.gen(function* () {
             const claimed = yield* claim(input.threadId, input.id)
 
-            if (Option.isNone(claimed)) return { sent: null }
-            return { sent: yield* send(claimed.value) }
-          }).pipe(Effect.mapError(failure('sending the message'))),
+            if (Option.isNone(claimed)) {
+              const [row] = yield* sql<{ readonly state: string }>`SELECT state FROM message_queue WHERE thread_id = ${input.threadId} AND id = ${input.id}`
+              if (row !== undefined && row.state !== 'sending')
+                return yield* new QueueFailure({
+                  message: 'another queued message of this thread is being sent now; this one stays in its place',
+                  hint: 'Wait for it to post, then press Send now again.',
+                })
+
+              return { sent: null }
+            }
+            const sent = yield* send(claimed.value)
+
+            return { sent }
+          }).pipe(Effect.mapError(error => (error._tag === 'QueueFailure' ? error : failure('sending the message')(error)))),
       }),
       contribute(agentQueuePause).impl({
         name: 'native',

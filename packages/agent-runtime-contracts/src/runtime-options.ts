@@ -86,6 +86,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * one follow-up turn in strict quota mode that parks until the earliest reset, then runs the same input. Off by default.
    */
   quotaResume: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What happens to a turn that failed as `delivery uncertain` (a serve handover or drain stopped its CLI, its keeper died):
+   * `manual` leaves it failed until Retry resumes it; `auto` resumes it once in its session on its own. Default manual.
+   */
+  handoverRetry: Schema.optionalKey(Schema.Literals(['manual', 'auto'])),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 

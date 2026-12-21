@@ -9,6 +9,9 @@
  * stopped reading; VS Code and Chrome show a pending update instead). The "Reload to update" card takes over when a
  * field they typed in still holds text, when the wait runs past `longestWaitMs`, or when this tab already reloaded for an
  * update a moment ago (a server still answering the old contract would otherwise reload it in a loop).
+ * A newer build found on coming back from a drop is the exception (owner 2026-12-20: "the reconnect must reload the page
+ * if the web build changed while down"): the person just watched the page lose its server, so the tab reloads in front
+ * of them too, at once, unless it would lose text, an open overlay or a gesture.
  */
 export type ReloadVerdict = 'now' | 'wait' | 'ask'
 
@@ -28,6 +31,8 @@ export interface PageQuiet {
   readonly reloadedRecently: boolean
   /** Milliseconds since this wait began. */
   readonly waited: number
+  /** The newer build was found when the connection came back from a drop. */
+  readonly afterOutage: boolean
 }
 
 /** A person who left a tab this long without input is not coming back mid-gesture. */
@@ -38,7 +43,7 @@ const loopGuardMs = 60_000
 
 const decide = (quiet: PageQuiet): ReloadVerdict => {
   if (quiet.unkeptText || quiet.reloadedRecently) return 'ask'
-  const blocked = quiet.overlayOpen || quiet.busy || !quiet.away || quiet.sinceActivity < awayPauseMs
+  const blocked = quiet.overlayOpen || quiet.busy || (!quiet.afterOutage && (!quiet.away || quiet.sinceActivity < awayPauseMs))
   if (!blocked) return 'now'
   return quiet.waited >= longestWaitMs ? 'ask' : 'wait'
 }
@@ -93,7 +98,7 @@ const playing = (document: Document) => [...document.querySelectorAll('audio, vi
 const reloadedAt = () => Number(globalThis.sessionStorage.getItem(reloadedAtKey) ?? Number.NEGATIVE_INFINITY)
 
 /** The page as `decide` reads it now: `startedAt` is when the wait began (`performance.now()`), `wallClockMs` the time now. */
-const read = (options: { readonly document: Document; readonly startedAt: number; readonly wallClockMs: number }): PageQuiet => {
+const read = (options: { readonly document: Document; readonly startedAt: number; readonly wallClockMs: number; readonly afterOutage: boolean }): PageQuiet => {
   for (const field of edited) if (!field.isConnected) edited.delete(field)
   const now = globalThis.performance.now()
   return {
@@ -104,6 +109,7 @@ const read = (options: { readonly document: Document; readonly startedAt: number
     unkeptText: [...edited].some(unkept),
     reloadedRecently: options.wallClockMs - reloadedAt() < loopGuardMs,
     waited: now - options.startedAt,
+    afterOutage: options.afterOutage,
   }
 }
 

@@ -11,6 +11,8 @@ export interface ToolLimits {
   /** fs.grep skips files larger than this. */
   readonly grepFileBytes: number
   readonly globResults: number
+  /** Files fs.glob, fs.grep and fs.mentions walk at most: past it the answer says it is cut instead of listing a whole home folder. */
+  readonly walkFiles: number
   /** Paths fs.mentions offers a composer's `@` completion: a menu, not a listing. */
   readonly mentionResults: number
   /** Entries fs.list returns for one folder: a tree draws them all, so the cap only stops a runaway folder. */
@@ -31,6 +33,7 @@ export const defaultLimits: ToolLimits = {
   fileBytes: 10 * 1024 * 1024,
   grepFileBytes: 1024 * 1024,
   globResults: 100,
+  walkFiles: 100_000,
   mentionResults: 50,
   listEntries: 2000,
   grepMatches: 100,

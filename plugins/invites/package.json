@@ -31,6 +31,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
     "happy-dom": "catalog:"
   }

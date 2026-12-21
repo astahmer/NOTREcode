@@ -135,7 +135,7 @@ Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`.
    SubagentHeaderLineage and Claude Code's agent fold before landing.
 
 **S6 — the web proof from a recorded Claude turn** ✓ (after S2, S5). Files: new
-`apps/web/test/turn-subagents-claude.system.test.ts`, new `apps/web/artifacts/turn-subagents/claude-nested-*.png`.
+`plugins/delegation/test/turn-subagents-claude.system.test.ts`, new `plugins/delegation/artifacts/turn-subagents/claude-nested-*.png`.
 
 1. Boot as `plugins/agent-runtimes/test/claude-live-fake.system.test.ts` does, with `fake-claude-warm.mjs` replaying
    R2; drive one thread turn; assert the outer row, its live step, the nested inner row once opened, and the answer.

@@ -310,20 +310,6 @@ const drawn = {
         if (scene === 'leftovers-panel') yield* pressWhenDrawn(element, '[data-leftover="jj-workspace:/dev/notrecode|agent-x"] [data-row-action="expand"]')
       }),
   },
-  threads: {
-    draw: ({ element, client }: SceneDraw) =>
-      Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/threads/ui/holds'))
-        yield* mountIsland({
-          component: module.Holds,
-          events: module.HoldsEvents,
-          props: {},
-          element,
-          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
-          onEvent: () => {},
-        })
-      }),
-  },
   checkpoints: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

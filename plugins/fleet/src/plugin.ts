@@ -135,6 +135,11 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
    * enrollment token after a restart. The runtime passes the installation's `dataDir`.
    */
   readonly stateDirectory?: string | undefined
+  /**
+   * Where installations of this user record which one owns a pinned fleet port (`port-claim.ts`). The installation that
+   * claims a port first keeps it: a coordinator with another `stateDirectory` does not listen there. Unset skips the claim.
+   */
+  readonly portClaimDirectory?: string | undefined
 }
 
 /** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
@@ -196,7 +201,12 @@ const summaryOf = (worker: WorkerInfo) => {
 }
 
 /** One roster record joined with the live session holding its id, if any. */
-const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, now: number): FleetHost => {
+const hostOf = (
+  record: HostRecord,
+  worker: WorkerInfo | undefined,
+  denied: { readonly reason: string; readonly at: number } | undefined,
+  now: number,
+): FleetHost => {
   const pausedUntil = record.pause?.until ?? null
   const paused = record.pause !== null && (pausedUntil === null || now < pausedUntil)
   const status = (): FleetHost['status'] => {
@@ -224,8 +234,27 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, now: number)
     paused,
     pausedUntil: paused ? pausedUntil : null,
     note: record.note,
+    denied: worker === undefined && denied !== undefined ? { reason: denied.reason, at: denied.at } : null,
+    landing: [],
   }
 }
+
+/** The landing queue's running rows (integration-queue's `landing.queue`), read by id so the fleet needs no dependency on it. */
+const decodeLandingRows = Schema.decodeUnknownOption(
+  Schema.Array(Schema.Struct({ bookmark: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+)
+
+/** Each lane the landing queue runs now, by the lander it names; none when no landing queue is installed or it fails. */
+const landingLanes = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('landing.queue')))) return []
+  const rows = Option.flatMap(yield* Effect.option(kernel.invokeEncoded('landing.queue', {})), decodeLandingRows)
+
+  return Option.match(rows, {
+    onNone: () => [],
+    onSome: each => each.flatMap(row => (row.lane === null || row.lander === null ? [] : [{ lander: row.lander, lane: row.lane, bookmark: row.bookmark }])),
+  })
+})
 
 /** A byte count as a placement refusal reads it: whole GB with one decimal, which is what a person compares to a floor. */
 const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
@@ -1030,6 +1059,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             hostOf(
               record,
               live.find(worker => worker.id === record.id),
+              coordinator.denialOf(record.id),
               now,
             ),
           )
@@ -1049,7 +1079,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         },
       ).pipe(
         Stream.mapEffect(() => hostList),
-        Stream.map(hosts => hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note].join(' ')).join('\n')),
+        Stream.map(hosts =>
+          hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.denied?.reason].join(' ')).join('\n'),
+        ),
         Stream.changes,
         Stream.drop(1),
         Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
@@ -1072,7 +1104,24 @@ export const fleetPlugin = (options: FleetOptions) =>
           strength: 'default',
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
-        contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        contribute(fleetHosts).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const hosts = yield* hostList
+              const lanes = yield* landingLanes
+
+              return {
+                hosts: hosts.map(host => ({
+                  ...host,
+                  landing: lanes
+                    .filter(lane => lane.lander === host.id || lane.lander === host.name)
+                    .map(lane => ({ lane: lane.lane, bookmark: lane.bookmark })),
+                })),
+              }
+            }),
+        }),
         contribute(fleetWatch).impl({ name: 'coordinator', strength: 'default', run: () => hostChanges }),
         contribute(fleetReadHost).impl({
           name: 'coordinator',
@@ -1130,6 +1179,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               return hostOf(
                 record,
                 live.find(worker => worker.id === input.host),
+                coordinator.denialOf(input.host),
                 now,
               )
             }),
@@ -1256,6 +1306,7 @@ interface HostedShape {
   readonly minFreeDiskBytes: number | undefined
   /** Where the rejoin tokens are kept between processes; `undefined` keeps them in memory. */
   readonly stateDirectory: string | undefined
+  readonly portClaimDirectory: string | undefined
   /** `server.port`, where a browser opening the coordinator's address is sent; not part of the listener's identity. */
   readonly webPort: number | undefined
 }
@@ -1296,6 +1347,7 @@ const hostedShape = (options: HostedFleetOptions): HostedShape => ({
   blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
   minFreeDiskBytes: options.minFreeDiskMb === undefined ? undefined : Math.round(options.minFreeDiskMb * 1024 * 1024),
   stateDirectory: options.stateDirectory,
+  portClaimDirectory: options.portClaimDirectory,
   webPort: undefined,
 })
 
@@ -1332,6 +1384,10 @@ const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
         webPort: shape.webPort,
         rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
+        portClaim:
+          shape.stateDirectory === undefined || shape.portClaimDirectory === undefined
+            ? undefined
+            : { directory: shape.portClaimDirectory, owner: shape.stateDirectory },
       }),
       crypto,
     ).pipe(Scope.provide(scope))

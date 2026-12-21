@@ -2,11 +2,20 @@ import { Command, Subscription } from '@effect/ui'
 import { Duration, Effect, Layer, Match, Queue, Record, Schema, Stream } from 'effect'
 import { stepGesture } from '../gesture.ts'
 import { type GestureState, idleGesture, type PanelSource } from '../gesture-schema.ts'
-import { documentVersion, LayoutDocument } from '../layout/document.ts'
-import { Layouts } from '../layout/ops.ts'
-import { Rail } from '../layout/rail.ts'
-import { Rails } from '../layout/rail-ops.ts'
-import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
+import {
+  documentVersion,
+  LayoutDocument,
+  Layouts,
+  Rail,
+  Rails,
+  type DockSide,
+  type DropTarget,
+  emptyLayout,
+  type Layout,
+  minimumFraction,
+  type Panel,
+  type SplitNode,
+} from '@notrecode/runtime-contracts/layout'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
@@ -52,15 +61,25 @@ const scrollableAround = (element: HTMLElement): HTMLElement | undefined => {
  * Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation runs. The control is
  * scrolled into view by hand (`preventScroll`): the browser's own reveal scrolls every ancestor, the page included.
  */
-export const FocusSelector = Command.make('FocusSelector', { args: { selector: Schema.String } }, ({ selector }) =>
-  Effect.sync(() => {
-    const element = document.querySelector(selector)
-    if (element instanceof HTMLElement) {
-      element.focus({ preventScroll: true })
-      revealInside(element)
-    }
-    return LayoutMessage.FocusedElement()
-  }),
+export const FocusSelector = Command.make(
+  'FocusSelector',
+  { args: { selector: Schema.String, opened: Schema.optionalKey(Schema.String) } },
+  ({ selector, opened }) =>
+    Effect.gen(function* () {
+      const body = opened === undefined ? null : document.querySelector(`[data-wb-body="${opened}"]`)
+      // A view that took the focus as it drew (the launcher's search, cached after its first tab) keeps it.
+      if (body?.contains(document.activeElement) === true) return LayoutMessage.FocusedElement()
+      const element = document.querySelector(selector)
+      if (element instanceof HTMLElement) {
+        element.focus({ preventScroll: true })
+        revealInside(element)
+      }
+      if (opened === undefined || !(element instanceof HTMLElement)) return LayoutMessage.FocusedElement()
+      const firstField = yield* Effect.promise(() => import('../first-field.ts'))
+      yield* firstField.focusFirstField({ panel: opened, tab: element })
+
+      return LayoutMessage.FocusedElement()
+    }),
 )
 
 /** Brings a control into view without taking the focus: a narrower window moves a strip's edge, not the keyboard. */
@@ -275,6 +294,10 @@ const deviceDocumentOf = (model: { readonly layout: Layout; readonly preset: str
  * the tab there would leave the keyboard where it was).
  */
 const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch="${panel}"]` : `[data-wb-tab="${panel}"]`)
+
+/** The focus an open runs: the panel's tab, then on a desktop the view's first field once drawn (a phone's keyboard would cover it). */
+const focusOpened = (panel: string, phone: boolean) =>
+  phone ? FocusSelector.make({ selector: tabSelector(panel, phone) }) : FocusSelector.make({ selector: tabSelector(panel, phone), opened: panel })
 
 /**
  * A dock's width resize and its stacked groups' resize ride the splitter gesture under negative paths, so the FSM needs
@@ -839,7 +862,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const params = merges ? { ...existing.params, ...message.params, reopened } : message.params
       const retarget = merges || (Object.keys(params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(params))
       const shown = retarget ? Layouts.retargetPanel(kept, { panel: existing.id, params }) : kept
-      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
+      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [focusOpened(existing.id, model.phone)])
     }
     const into = openTarget(model)
     const aside = message.beside === true && !model.phone && into !== undefined ? into : undefined
@@ -878,7 +901,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const previewId = Layouts.nextPanelId(model.layout)
       const previewPlaced = { kind: message.kind, params: message.params, to: destination ?? fallbackTarget(into), preview: true }
       const previewLayout = Layouts.openPanel(model.layout, message.title === undefined ? previewPlaced : { ...previewPlaced, title: message.title })
-      return commit(model, evict(model, previewLayout, previewId), [FocusSelector.make({ selector: tabSelector(previewId, model.phone) })])
+      return commit(model, evict(model, previewLayout, previewId), [focusOpened(previewId, model.phone)])
     }
     // A pinned tab is never retargeted (a browser's pinned tab, VS Code's pinned editor): another thread opens in a
     // tab of its own instead, leaving the pinned one on what it showed.
@@ -904,7 +927,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           ? placed
           : { ...placed, title: message.title },
     )
-    return commit(model, evict(model, layout, id), message.background === true ? [] : [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
+    return commit(model, evict(model, layout, id), message.background === true ? [] : [focusOpened(id, model.phone)])
   }
 
   /**

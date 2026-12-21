@@ -31,7 +31,7 @@ export const reviewCard = {
   title: 'Review',
   icon: 'branch',
   rank: 300,
-  query: { operation: 'reviews.waiting', input: { threadId: '{threadId}' }, watch: 'inbox.watch' },
+  query: { operation: 'reviews.waiting', input: { threadId: '{threadId}' }, watch: 'inbox.changes' },
   has: { field: 'review' },
   needs: { field: 'review', reason: ['{review.agent} · round {review.round} · {review.files} files · {review.comments} comments'] },
   summary: ['{review.files} files · {review.comments} comments'],

@@ -165,7 +165,7 @@ describe('Usage overview over the real store', () => {
         .expect(Locator.text('UsageFormat.'))
         .toBeAbsent()
         // Costliest first: opus's $4.00 above gpt's $0.50, each with its share of the window.
-        .expect(Locator.attr('data-key', 'anthropic/opus'))
+        .expect(Locator.attr('data-key', 'opus'))
         .toExist()
         .expect(Locator.text('Port the usage page'))
         .toExist()
@@ -174,7 +174,7 @@ describe('Usage overview over the real store', () => {
     }).pipe(Effect.provide(store)),
   )
 
-  it.effect('draws cache hit per model, account and harness from the window’s usage reports', () =>
+  it.effect('draws cache hit per model, account and harness from the window’s usage reports, one tab each', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/')
       const kernel = yield* realKernel
@@ -185,13 +185,21 @@ describe('Usage overview over the real store', () => {
         .resolve(LoadDashboard, yield* dashboardOf(kernel))
         .expect(Locator.attr('id', 'usage-cache-hit'))
         .toExist()
-        .expect(Locator.attr('data-part', 'usage-cache-row'))
-        .toExist()
+        // One table at a time, behind a tab per group: Model first.
+        .expect(HtmlLocator.role('tab', { name: 'Model' }))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(Locator.attr('data-group', 'account'))
+        .toBeAbsent()
         .expect(Locator.attr('data-group', 'model'))
         .toExist()
-        .expect(Locator.text('Harness'))
-        .toExist()
         .expect(Locator.text('60%'))
+        .toExist()
+        .click(HtmlLocator.role('tab', { name: 'Harness' }))
+        .expect(HtmlLocator.role('tab', { name: 'Harness' }))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(Locator.attr('data-group', 'model'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-group', 'harness'))
         .toExist()
     }).pipe(Effect.provide(store)),
   )
@@ -261,6 +269,32 @@ describe('Usage overview over the real store', () => {
       assert.isAtLeast(window.from, 0)
       assert.deepStrictEqual(window, { from: now - 7 * day, to: now })
       s.resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('keeps the amount a reader types in Custom’s span until the edit is committed', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=tools&p.usage.range=custom&p.usage.last=24h')
+      const scene = yield* HtmlScene.make(UsageNoDeps, {})
+      const amount = Locator.attr('id', 'usage-span-amount')
+      scene
+        .resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+        .type(amount, '4')
+        .expect(amount)
+        .toHaveValue('4')
+        .type(amount, '48')
+        .expect(amount)
+        .toHaveValue('48')
+        .change(amount, '48')
+        .expect(amount)
+        .toHaveValue('48')
+        .resolve(usageUrl.writing, undefined)
+        .resolve(LoadTools, UsageMessage.FailedLoad({ part: 'tools', key: 'settled', message: '' }))
+      // The span keeps 48 once the edit lands: a value it cannot take goes back to it.
+      scene.type(amount, '0').change(amount, '0').expect(amount).toHaveValue('48')
       globalThis.history.replaceState(null, '', '/')
     }),
   )

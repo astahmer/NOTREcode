@@ -85,7 +85,7 @@
     "@notrecode/project-scripts": "workspace:*",
     "@notrecode/prompt-stash": "workspace:*",
     "@notrecode/relay": "workspace:*",
-    "@notrecode/replay": "workspace:*",
+    "@notrecode/replay-plugin": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",

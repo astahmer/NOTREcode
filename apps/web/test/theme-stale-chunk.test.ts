@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { themeCatalog } from '@notrecode/themes'
 import { Effect, Exit } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { paintTheme } from '@notrecode/web-plugin/theme-painter'
 

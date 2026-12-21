@@ -85,6 +85,8 @@ export const MediaMessage = UiSchema.TaggedEnum({
   Settled: {},
   /** Take one card out of this panel's list (`thread\nuri`): a file that cannot be read stays out until its link is gone. */
   RemoveAsked: { id: Schema.String },
+  /** A picture the browser could not fetch (`thread\nuri`): its file is gone, so its tile leaves the grid. */
+  BrokeImage: { key: Schema.String },
   Failed: { message: Schema.String },
 })
 type MediaMessage = typeof MediaMessage.Type
@@ -220,6 +222,8 @@ const Model = Schema.Struct({
   asked: Schema.Array(Schema.String),
   /** The cards this panel removed, by `thread\nuri`. */
   removed: Schema.Array(Schema.String),
+  /** The pictures whose fetch failed, by `thread\nuri`: never drawn as a broken image. */
+  broken: Schema.Array(Schema.String),
   notice: Schema.String,
   error: Schema.String,
 })
@@ -281,7 +285,7 @@ const keepServedSrcs = (before: ReadonlyArray<MediaItem>, after: ReadonlyArray<M
 /** The items the filters keep, oldest first: the order the grid groups them in. */
 const visibleOf = (model: Model): ReadonlyArray<MediaItem> =>
   model.items
-    .filter(item => !model.removed.includes(thumbKey(item)))
+    .filter(item => !model.removed.includes(thumbKey(item)) && !model.broken.includes(thumbKey(item)))
     .filter(
       item =>
         (model.kind === '' || item.kind === model.kind) &&
@@ -711,6 +715,7 @@ const initial: Model = {
   unreadable: {},
   asked: [],
   removed: [],
+  broken: [],
   notice: '',
   error: '',
 }
@@ -840,6 +845,7 @@ export const MediaNoDeps = Def.make({
       const removed = [...$.model.removed, key]
       return $.evolve({ removed, open: $.model.open === id ? '' : $.model.open }).run(mediaUrl.save({ removed: JSON.stringify(removed) }, 'push'))
     },
+    BrokeImage: ($, { key }) => ($.model.broken.includes(key) ? $.evolve({}) : $.evolve({ broken: [...$.model.broken, key] })),
     Settled: $ => $.evolve({}),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
   },
@@ -868,7 +874,14 @@ const pictureOf = Def.fragment((h, model: Model, item: MediaItem) => {
       .attr('data-tip', why)
       .children(h.span.class(styles.plainName).children(item.name), h.span.class(styles.plainNote).children(`Cannot read this file: ${why}`))
   if (src === '') return h.span.class(styles.image).attr('data-media-pending', item.id)
-  return h.img.class(styles.image).attr('src', src).attr('alt', '').attr('loading', 'lazy').attr('decoding', 'async').attr('draggable', 'false')
+  return h.img
+    .class(styles.image)
+    .attr('src', src)
+    .attr('alt', '')
+    .attr('loading', 'lazy')
+    .attr('decoding', 'async')
+    .attr('draggable', 'false')
+    .on('error', MediaMessage.BrokeImage({ key: thumbKey(item) }))
 })
 
 const captionOf = Def.fragment((h, item: MediaItem) =>

@@ -64,6 +64,11 @@ import { RunStates } from '@notrecode/runs/contracts'
 const day = 24 * 60 * 60 * 1_000
 const threadGrantTtlMs = 60 * 60 * 1_000
 
+/** How far a shared run's reply read looks back from the thread's end: 3 pages of 20 messages, under 80 kB each. */
+const replyPage = 20
+const replyPages = 3
+const replyPageBytes = 80_000
+
 const agentInvoke = ['federation.agents.remote.describe', 'federation.agents.remote.run', 'federation.agents.remote.events'] as const
 const agentObserve = ['federation.agents.remote.describe', 'federation.agents.remote.events'] as const
 const workerInvoke = ['workers.remote.describe', 'workers.remote.run'] as const
@@ -296,18 +301,30 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
       return found
     })
 
+  /**
+   * The thread's newest agent text, read from its end: clipped to text, a page at a time, so the reply to a shared run
+   * never walks a whole history (`messages.list` answered 12 MB for one answer on a 600 × 20 kB thread).
+   */
   const lastAgentText = (thread: string, agent: string, as: Participant) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const page = yield* threadStep(thread, kernel.invoke(messagesList, { thread })).pipe(
-        withInvocation({ participant: as, scope: {}, correlationId: `reply-${agent}` }),
-      )
+      let cursor: number | undefined
+      for (let page = 0; page < replyPages; page++) {
+        const request = { thread, order: 'desc' as const, limit: replyPage, maxBytes: replyPageBytes, view: 'text' as const }
+        const read = yield* threadStep(thread, kernel.invoke(messagesList, cursor === undefined ? request : { ...request, cursor })).pipe(
+          withInvocation({ participant: as, scope: {}, correlationId: `reply-${agent}` }),
+        )
+        const own = read.messages.filter(message => message.author.id === `agent:${agent}` || message.author.kind === 'agent')
+        const last = own[0]
+        if (last !== undefined) {
+          const text = last.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+          return text.length === 0 ? null : redactor.text(text).text
+        }
+        if (read.next === null) return null
+        cursor = read.next
+      }
 
-      const own = page.messages.filter(message => message.author.id === `agent:${agent}` || message.author.kind === 'agent')
-      const last = own.at(-1)
-      if (last === undefined) return null
-      const text = last.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-      return text.length === 0 ? null : redactor.text(text).text
+      return null
     })
 
   const hostRunAgent = (input: typeof agentsRemoteRun.input.Type, agent: string) =>

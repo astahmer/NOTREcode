@@ -28,6 +28,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "vite": "catalog:"
   }
 }

@@ -207,9 +207,13 @@ A subscription is not a model route: its turns run through the official CLI as a
    its strict lease reads its status first (bounded by `probeDeadlineMs`) and needs a sign-in owned by that profile.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
-3. An account is exhausted when a plan window (session, weekly, monthly; never a model-scoped one) is at 100% and the
-   user did not allow billed extra usage (`allowExtraUsage`, default false), until that window's reset; or when a runtime
-   reported a quota refusal, until the fullest window's reset, else `exhaustedCooldownMs` (15 minutes). It lifts by itself.
+3. An account is exhausted when every lane its reading names is spent, and the user did not allow billed extra usage
+   (`allowExtraUsage`, default false), until the last spent window's reset; or when a runtime reported a quota refusal,
+   until the fullest window's reset, else `exhaustedCooldownMs` (15 minutes). It lifts by itself. A window may declare the
+   routes it gates (`QuotaWindow.gates`), and only those block: Mistral bills `api-credit` (`mistral/*`) and
+   `vibe-studio` (the `vibe` lane) on one account, so a spent API credit holds `mistral/*` calls and leaves `vibe` turns
+   alone (`Quota.limitedRoutes` names what is spent, and every surface reads the same rules in `quota-lanes.ts`). A
+   window that names no lane is a plan window and holds the whole account, as it always did.
 4. External turns: agent-runtimes asks `agent.external.account` for a lease (`{ account, environment, host }`), spawns
    the CLI with that environment (or streams it on `host` when the account's profile lives on a fleet worker, see
    [Turns on a remote worker](#turns-on-a-remote-worker)), and on a quota or sign-in refusal _before any output_ reports `agent.external.accountFailed`
@@ -261,7 +265,8 @@ Cheapest source first ([plans/09-decisions.md](../../plans/09-decisions.md), "Ac
    admitted again. An account in active use never needs a probe. `codex exec --json` reports no rate limits, so Codex
    readings come only from the probe and refusals.
 2. **Staleness.** A quota reading is stale after `quotaTtlMs` (5 minutes) or as soon as one of its plan windows resets;
-   a status after `statusTtlMs` (5 minutes), an API key that resolved after `keyStatusTtlMs` (6 hours). An exhausted account is never re-read before its reset, and a signed-out
+   a status after `statusTtlMs` (5 minutes), an API key that resolved after `keyStatusTtlMs` (6 hours). An exhausted account is never re-read before its reset, except the one a
+   lane reading keeps current (a spent API credit beside a live Vibe allowance still re-reads), and a signed-out
    one gets no quota read.
 3. **Probe on select, bounded (`probeOnSelect`, default on).** `accounts.select` starts the reads its stale candidates
    need, concurrently (at most 4 processes), and waits at most `probeDeadlineMs` (2 s). Past it, routing uses the
@@ -450,5 +455,6 @@ NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
    falling back.
 8. **Mistral billing stays separate.** Notrecode cannot read quota from a Vibe sign-in; use its interactive footer or the
    Mistral console. For a local `api` account with provider `mistral`, `accounts.quota` reads both buckets at Mistral's
-   billing endpoint with the account's own key. A missing bucket is reported as unavailable; only API credit affects
-   whether routing skips that API-key account. The Vibe account never uses that key.
+   billing endpoint with the account's own key. A missing bucket is reported as unavailable; each bucket names the lane
+   it gates, so only API credit decides whether routing skips that account's `mistral/*` calls, and its Vibe & Studio
+   bucket never blocks them. The Vibe account never uses that key.

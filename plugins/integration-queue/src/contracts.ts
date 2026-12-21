@@ -208,6 +208,10 @@ export const LandingQueueEntry = Schema.Struct({
   status: LandingStatus,
   /** The last event's time (`YYYY-MM-DD HH:MM:SS`, the ledger's own), null when it never saw the line. */
   since: Schema.NullOr(Schema.String),
+  /** `since` as epoch milliseconds, read in this machine's time zone as the ledger writes it; null with it. */
+  sinceAt: Schema.NullOr(Schema.Number),
+  /** The ledger seq of its newest `queued` event, the number `landq.sh enqueue` printed and `landq.sh wait` takes. */
+  seq: Schema.NullOr(Schema.Int),
   /** The last event's detail: a refusal's reason, a batch's size, who queued it. */
   detail: Schema.NullOr(Schema.String),
   /** The gate lane it runs in, when its last event is `running`: 1 or 2. */

@@ -197,5 +197,7 @@ export const probeDoneWhen = (input: { readonly goal: Goal; readonly memo: Judge
       at: yield* Clock.currentTimeMillis,
     }
 
-    return { verdict, memo, asked, waiting }
+    const waitsHeld = waits.every(wait => wait.outcome.status === 'met')
+
+    return { verdict, memo, asked, waiting, waitsHeld }
   }).pipe(Effect.withSpan('goal probe', { attributes: { goalId: input.goal.id } }))

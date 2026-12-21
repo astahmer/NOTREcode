@@ -98,9 +98,12 @@ const cardDetailOf = (row: QuestionRow): string => {
 
 const fencedBlock = /^```[^\n]*\n[\s\S]*?\n```[ \t]*$/gmu
 
-const cardTextOf = (text: string): string => {
-  const words = text.replace(fencedBlock, ' ').replace(/\s+/gu, ' ').trim()
-  return words === '' ? text : words
+export class QuestionLine {
+  /** A question's one line, as the card, a folded panel row and the folded dock read it: its words, its fenced blocks (a preview, code) left to the open body. */
+  static readonly of = (text: string): string => {
+    const words = text.replace(fencedBlock, ' ').replace(/\s+/gu, ' ').trim()
+    return words === '' ? text : words
+  }
 }
 
 /**
@@ -266,7 +269,7 @@ export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { rea
     text: textOf(row),
     updatedAt: row.updatedAt ?? row.askedAt,
     cardDetail: cardDetailOf(row),
-    cardText: cardTextOf(row.text),
+    cardText: QuestionLine.of(row.text),
     age: ageOfRow(row, now),
   }))
   // Who asked and when, the card row's meta line under its question ("coder · 40m"), as the panel's rows say it.

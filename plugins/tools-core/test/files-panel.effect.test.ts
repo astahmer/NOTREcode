@@ -30,7 +30,7 @@ import { FilesPackage } from '../src/ui/files-package.ts'
 import { FilesText } from '../src/ui/files-text.ts'
 import { filesGoToFileCommand, filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { pathOpening } from '@notrecode/web-plugin/path-openers'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 

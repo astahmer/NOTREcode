@@ -168,6 +168,7 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 /** Stored rows go through the contract, so a hand-edited row cannot enter the state machine. */
 const decodeGoal = Schema.decodeUnknownEffect(Goal)
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(GoalEventSchema))
+const decodeLastRounds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ goal_id: Schema.String, at: Schema.Number })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new GoalsStorageFailure({
@@ -219,6 +220,9 @@ const toStored = Effect.fn('goal decode')(function* (row: Row) {
   } satisfies StoredGoal
 })
 
+/** The history lines that mark a goal taking a step: the brief measures a stall from the newest of them. */
+const roundEvents = ['created', 'round', 'resumed', 'extended'] as const
+
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const read = (rows: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
     rows.pipe(
@@ -255,6 +259,32 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       ),
       rows => rows.map(row => row.goal),
     )
+
+  /**
+   * The open goals (active or paused) of these threads, newest first: one per thread, since a thread holds one open goal.
+   * The brief reads its own thread's goal and every delegated thread's in one query rather than one query per child.
+   */
+  const open = (threadIds: ReadonlyArray<string>) =>
+    threadIds.length === 0
+      ? Effect.succeed<ReadonlyArray<Goal>>([])
+      : Effect.map(
+          read(
+            sql`SELECT * FROM goals WHERE ${sql.in('thread_id', threadIds)} AND phase IN ('active', 'paused')
+              ORDER BY created_at DESC, rowid DESC LIMIT ${threadIds.length * 2}`,
+          ),
+          rows => rows.map(row => row.goal),
+        )
+
+  /** The newest round each goal took (`created`, `round`, `resumed`, `extended`): how long the brief says it stood still. */
+  const lastRound = (goalIds: ReadonlyArray<string>) =>
+    goalIds.length === 0
+      ? Effect.succeed(new Map<string, number>())
+      : sql`SELECT goal_id, MAX(at) AS at FROM goal_events WHERE ${sql.in('goal_id', goalIds)}
+          AND ${sql.in('kind', [...roundEvents])} GROUP BY goal_id`.pipe(
+          Effect.flatMap(decodeLastRounds),
+          Effect.map(rows => new Map(rows.map(row => [row.goal_id, row.at] as const))),
+          Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
+        )
 
   const put = (stored: StoredGoal) => {
     const goal = stored.goal
@@ -297,7 +327,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { byId, latest, list, matching, save, events }
+  return { byId, latest, list, matching, open, lastRound, save, events }
 }
 
 export type Store = ReturnType<typeof makeStore>

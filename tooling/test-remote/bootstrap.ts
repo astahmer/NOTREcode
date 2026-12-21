@@ -34,15 +34,19 @@ export const bootstrap = (input: { readonly port: string; readonly workerId: str
     'home=$(mktemp -d "$runs/run.XXXXXXXX")',
     `case "$home" in "$runs"/run.????????) trap 'rm -rf -- "$home"' EXIT;; *) exit 1;; esac`,
     'head -c "$bytes" > "$home/worker.mjs"',
+    // A sender that goes away stops the worker's whole process tree, children first: the shard's bash, its sleep
+    // inhibitor and every test process under it, including ones that left the worker's process group. Killing only the
+    // worker pid left a running shard or a helper like caffeinate behind as orphans (2026-12-21).
+    'tree_pids() { local c; for c in $(pgrep -P "$1" 2>/dev/null || true); do tree_pids "$c"; done; printf "%s\\n" "$1"; }',
     'exec 3<&0',
     `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --one-shot --home "$home" --blob-cache "$blobs" </dev/null 3<&- &`,
     'worker=$!',
-    '{ while IFS= read -r -u 3 _; do :; done; kill -TERM "$worker" 2>/dev/null || true; } &',
+    '{ while IFS= read -r -u 3 _; do :; done; tree_pids "$worker" > "$home/tree.pids"; while IFS= read -r p; do kill -TERM "$p" 2>/dev/null || true; done < "$home/tree.pids"; sleep 1; while IFS= read -r p; do kill -KILL "$p" 2>/dev/null || true; done < "$home/tree.pids"; } &',
     'sender=$!',
     'exec 3<&-',
     'code=0',
     'wait "$worker" || code=$?',
-    'kill "$sender" 2>/dev/null || true',
+    'if [ -e "$home/tree.pids" ]; then wait "$sender" 2>/dev/null || true; else kill "$sender" 2>/dev/null || true; fi',
     'exit "$code"',
   ].join('\n')
 

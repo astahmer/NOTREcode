@@ -103,6 +103,7 @@ import { type FederationDeps, RemoteThreads } from './remote.ts'
 import { FederationEvents, LocalInstallation } from './services.ts'
 import { migrations, makeFederationStore } from './store.ts'
 import { ThreadsMirror } from './threads-mirror.ts'
+import { storageFailure } from './storage-errors.ts'
 import { encodeSignedBundle, encodeSignedRevocation } from './wire.ts'
 
 const decodeWireError = Schema.decodeUnknownOption(WireError)
@@ -1031,6 +1032,9 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                       })
               const liftUnlessResend = resend ? Effect.void : lift
               const prepared = yield* Effect.gen(function* () {
+                // A page read runs threads' restore of messages moved to a cold segment; the table alone holds only the newest.
+                const kernel = yield* Kernel
+                yield* kernel.invoke(messagesList, { thread: parsed.thread, limit: 1 }).pipe(Effect.mapError(storageFailure))
                 const messages = yield* ThreadsMirror.readMessages({ sql, thread: parsed.thread })
                 const revoked = yield* store.revokedFor(input.resource)
                 const carried = yield* ThreadCarry.collect({ thread: parsed.thread, messages })

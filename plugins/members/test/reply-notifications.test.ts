@@ -10,7 +10,7 @@ import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect, Queue } from 'effect'
+import { Effect, Option, Queue } from 'effect'
 import { membersAdd, membersRemove, orgsCreate, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
 import { alice, bob, carol, createThread, database, root, send } from './harness.ts'
@@ -53,26 +53,28 @@ describe('reply notifications under membership (M27)', () => {
       const add = (who: Invocation, text: string, replyTo?: string) =>
         kernel.invoke(commentsAdd, replyTo === undefined ? { thread, message, text } : { thread, message, text, replyTo }).pipe(withInvocation(who))
 
+      // The inbox records a reply from an observer of `comments.add`, after the write answers: each step waits for the
+      // rows of the one before, so Carol is still a member when the replies to her comment are recorded.
+      const next = Effect.map(Queue.take(delivered), input => `${input.item.participant.id} ${input.item.kind}: ${input.item.title}`).pipe(
+        Effect.timeout('5 seconds'),
+      )
+      const seen: Array<string> = []
       const opened = yield* add(carol, 'why not a lock?')
       yield* add(guest, 'a lock blocks the loop', opened.id).pipe(guestGrant)
+      seen.push(yield* next)
       yield* add(bob, 'agreed', opened.id)
+      seen.push(yield* next)
       // Carol leaves the organization: the thread is no longer hers to read.
       yield* kernel.invoke(membersRemove, { org: 'acme', participant: 'carol', confirm: true }).pipe(withInvocation(root))
       yield* add(alice, '@carol shall we close this?', opened.id)
-
-      const seen: Array<string> = []
-      yield* Effect.gen(function* () {
-        for (;;) {
-          const input = yield* Queue.take(delivered)
-          seen.push(`${input.item.participant.id} ${input.item.kind}: ${input.item.title}`)
-          if (input.item.participant.id === 'bob' && input.item.title.startsWith('alice')) return
-        }
-      }).pipe(Effect.timeout('5 seconds'))
+      seen.push(yield* next)
       assert.deepStrictEqual(seen, [
         'carol replied: guest:inv_c:1 replied to your comment',
         'carol replied: bob replied to your comment',
         'bob replied: alice replied in a discussion you are in',
       ])
+      // Nothing else arrives: no row for Carol after she left, for the guest, or for the replier.
+      assert.isTrue(Option.isNone(yield* Effect.timeoutOption(Queue.take(delivered), '300 millis')))
     }).pipe(Effect.provide(database)),
   )
 })

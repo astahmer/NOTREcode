@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Schema } from 'effect'
+import { makeStagedFile } from './staged-file.ts'
 
 /**
  * Every machine that ever joined this coordinator, and what a person decided about each: the dshfiles Hosts page's
@@ -94,7 +95,6 @@ const pauseOf = (current: HostPause | null, change: HostChange, now: number): Ho
 
 const make = Effect.fn('fleet host roster load')(function* (options: { readonly file: string | undefined }) {
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const records = new Map<string, HostRecord>()
   const file = options.file
 
@@ -105,13 +105,11 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
     else if (Option.isSome(text)) yield* Effect.logWarning(`fleet: ${file} holds no readable host roster; hosts start unpaused with no notes`)
   }
 
-  /** Through a temporary file and a rename, like the rejoin tokens: best effort, a read-only directory keeps memory only. */
+  const write = file === undefined ? undefined : yield* makeStagedFile({ file })
+  /** Like the rejoin tokens: best effort, a read-only directory keeps memory only. */
   const keep = Effect.suspend(() => {
-    if (file === undefined) return Effect.void
-    const temporary = `${file}.tmp`
-    return fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
-      Effect.andThen(fs.writeFileString(temporary, encodeHostsFile({ version: 1, hosts: [...records.values()] }), { mode: 0o600 })),
-      Effect.andThen(fs.rename(temporary, file)),
+    if (write === undefined) return Effect.void
+    return write(encodeHostsFile({ version: 1, hosts: [...records.values()] })).pipe(
       Effect.catch(error => Effect.logWarning(`fleet: could not write the host roster to ${file} (${error.reason._tag}); it lasts until this server stops`)),
     )
   })

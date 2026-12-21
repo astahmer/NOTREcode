@@ -2,7 +2,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { KeyHints } from '../src/keys.ts'
-import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '../src/layout/index.ts'
+import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '@notrecode/runtime-contracts/layout'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
 import { ApplyPreset, byName, type LayoutStep, makeLayoutPart } from '../src/ui/update.ts'

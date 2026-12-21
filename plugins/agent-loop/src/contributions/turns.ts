@@ -152,11 +152,14 @@ export class Turns {
     )
 }
 
-/** The agent's newest own message, read from the thread's end: a long thread is never loaded whole to find it. */
+/**
+ * The agent's newest own message, read from the thread's end: a long thread is never loaded whole to find it. The first
+ * page is 4 messages, where the answer usually sits: 25 of them weigh 500 kB on a thread whose messages are 20 kB.
+ */
 const lastOwnSeq = Effect.fn('agent-loop last own seq')(function* (threadId: string, agent: ResolvedAgent) {
   const kernel = yield* Kernel
   let cursor: number | undefined
-  let limit = 25
+  let limit = 4
   while (true) {
     const page = yield* kernel.invoke(
       messagesList,

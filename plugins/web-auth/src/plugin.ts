@@ -1,5 +1,5 @@
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { CallerGrant, CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CallerSession, CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -175,6 +175,9 @@ const plainHttpRefusal = (url: URL) =>
 const insecureWarning = (url: URL) =>
   `plain HTTP over ${url.host}: the session token travels in the clear and the page shows a warning bar. Serve https (set plugins.builtin.web-auth.config.publicUrl) when you can.`
 
+const unpairedWarning = (origin: string) =>
+  `not paired over ${new URL(origin).host}: plain HTTP would carry a long-lived token in the clear, so this device gets an ordinary browser session that signs out when idle. Pair it over Tailscale or https to keep it signed in.`
+
 const wildcardRefusal = () =>
   failure(
     'the server bound a wildcard address (0.0.0.0 or ::), which is not an origin a browser can open',
@@ -185,7 +188,7 @@ const wildcardRefusal = () =>
 const resolveOrigin = Effect.fn('origin resolve')(function* (
   origin: string,
   allowInsecure: { readonly origins: ReadonlyArray<string>; readonly lan: boolean },
-): Effect.fn.Return<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> {
+): Effect.fn.Return<{ readonly origin: string; readonly clear: boolean; readonly warnings: ReadonlyArray<string> }, WebFailure> {
   const url = yield* Effect.try({
     try: () => new URL(origin),
     catch: cause =>
@@ -194,12 +197,12 @@ const resolveOrigin = Effect.fn('origin resolve')(function* (
         'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
       ),
   })
-  const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
+  const accepted = (warnings: ReadonlyArray<string>, clear = false) => ({ origin: url.origin, clear, warnings })
   if (url.protocol !== 'http:' && url.protocol !== 'https:')
     return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
   if (url.protocol === 'https:') return accepted([])
   if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
-  if (namedInsecureOrigin(url, allowInsecure.origins) || (allowInsecure.lan && localNetwork(url.hostname))) return accepted([insecureWarning(url)])
+  if (namedInsecureOrigin(url, allowInsecure.origins) || (allowInsecure.lan && localNetwork(url.hostname))) return accepted([insecureWarning(url)], true)
   return yield* plainHttpRefusal(url)
 })
 
@@ -606,6 +609,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         return { restarted: true }
       }).pipe(Effect.withSpan('web listen on lan'))
 
+      /** The browser session this call arrived on, as the transport proves it; null from the CLI or an in-process caller. */
+      const callerLogin = Effect.gen(function* () {
+        const caller = yield* CallerSession
+        if (caller === undefined) return null
+        const checked = yield* Effect.option(caller.check(webLogin.id))
+
+        return Option.isSome(checked) ? (checked.value.login ?? null) : null
+      })
+
       const mintLink = (input: {
         readonly ttlSeconds?: number | undefined
         readonly sessionDays?: number | undefined
@@ -616,6 +628,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const invocation = yield* CurrentInvocation
           const at = yield* now
           const resolved = yield* originOf(input)
+          // A device credential outlives the idle window by months: never hand one out where it would travel in the clear.
+          const paired = input.device === true && !resolved.clear
           const ttlSeconds = input.ttlSeconds ?? settings.loginTtlSeconds
           const expiresAt = at + ttlSeconds * 1000
           const code = yield* randomToken(32)
@@ -629,7 +643,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             participantPrefix: null,
             ceiling: null,
             maxUses: 1,
-            deviceDays: input.device === true ? settings.deviceDays : null,
+            deviceDays: paired ? settings.deviceDays : null,
+            mintedBy: paired ? yield* callerLogin : null,
           })
 
           const link = `${resolved.origin}/#login=${code}`
@@ -638,7 +653,11 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             link,
             qr: renderUnicodeCompact(link, qrOptions),
             expiresAt,
-            warnings: [...(yield* exposureWarnings(invocation.participant)), ...resolved.warnings],
+            warnings: [
+              ...(yield* exposureWarnings(invocation.participant)),
+              ...resolved.warnings,
+              ...(input.device === true && !paired ? [unpairedWarning(resolved.origin)] : []),
+            ],
             ...(resolved.warnings.includes(plainHttp) ? { plainHttp } : {}),
           }
         }).pipe(Effect.withSpan('web login'))
@@ -702,6 +721,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             ceiling: consumed.ceiling,
             browserHash: input.browser === undefined || consumed.prefix === null ? null : yield* hash(input.browser),
             deviceDays: consumed.deviceDays,
+            pairedBy: consumed.pairedBy,
           })
 
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
@@ -863,6 +883,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             sharer: input.sharer ?? null,
             thread: input.thread,
             deviceDays: null,
+            mintedBy: null,
           })
 
           const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
@@ -1094,6 +1115,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                   address: found.row.address,
                   ceiling: claim.ceiling,
                   deviceDays: null,
+                  pairedBy: null,
                 })
 
                 return { participant: claim.participant, sessionId, expiresAt, thread: claim.thread }
@@ -1159,6 +1181,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
                     sharer: claim.row.sharer,
                     thread: claim.row.thread,
                     deviceDays: null,
+                    pairedBy: null,
                   },
                   input: { userAgent: claim.row.user_agent ?? undefined, address: claim.row.address ?? undefined },
                   at: input.at,

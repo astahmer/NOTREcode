@@ -430,14 +430,15 @@ export class QueueConfigRules {
         heavySelected: positive('LANDQ_HEAVY_SELECTED', 1000),
         grace: positive('LANDQ_GRACE', 60),
         poll: positive('LANDQ_POLL', 30),
-        batch: positive('LANDQ_BATCH', 8),
+        // Every queued line by default (owner, 2026-12-20): the gate-time budget cuts a batch, and a red one bisects.
+        batch: positive('LANDQ_BATCH', Number.POSITIVE_INFINITY),
         batchSeconds: positive('LANDQ_BATCH_SECONDS', 900),
         lanes: Option.getOrElse(
           Option.filter(Option.map(value('LANDQ_LANES', 'lanes'), Number), n => Number.isInteger(n) && n > 0),
           () => 2,
         ),
         laneMinPending: count('LANDQ_LANE_MIN_PENDING', 1),
-        laneScan: positive('LANDQ_LANE_SCAN', 16),
+        laneScan: positive('LANDQ_LANE_SCAN', Number.POSITIVE_INFINITY),
         laneTry: count('LANDQ_LANE_TRY', 30),
         lanePoll: positive('LANDQ_LANE_POLL', 5),
         probeTtl: positive('LANDQ_PROBE_TTL', 600),

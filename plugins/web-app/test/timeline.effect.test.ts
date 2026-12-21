@@ -373,6 +373,46 @@ describe('a tool row drawn by the plugin that owns the tool', () => {
   )
 })
 
+describe("a tool Codex calls by NOTREcode's MCP spelling", () => {
+  it.effect('nha0zz64: notrecode/agents.send reads the view and the card of agents.send', () =>
+    Effect.gen(function* () {
+      const dispose = registerToolView({
+        _tag: 'ToolView',
+        plugin: 'agent-mail',
+        id: 'agent-mail.view.agents.send',
+        tool: 'agents.send',
+        label: 'Mail',
+        row: 'hidden',
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: slot => (slot === 'timeline.card:agents.send' ? [{ id: 'agent-mail.mail-card' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const s = yield* opened('t-codex-mail', {
+        items: [
+          {
+            _tag: 'Tool',
+            key: 'c1',
+            callId: 'c1',
+            tool: 'notrecode/agents.send',
+            input: { to: 'agent:coder', body: 'hi' },
+            result: { output: { to: 'agent:coder', body: 'hi', state: 'delivered' }, isError: false },
+            status: 'done',
+            at: 0,
+          },
+        ],
+      })
+      s.expect(Locator.attr('data-slot-item', 'agent-mail.mail-card')).toExist()
+      s.expect(Locator.attr('data-part', 'tool-head')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+})
+
 /** dshfiles' subagent rows (owner 2026-12-14): a launch reads as its task, and its own meta says how it ended. */
 describe('a tool whose view titles its row and leaves its outcome to its own meta', () => {
   const subagent = (callId: string, status: 'done' | 'failed'): Extract<Item, { _tag: 'Tool' }> => ({

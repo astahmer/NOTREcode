@@ -151,6 +151,8 @@ export const RunSummary = Schema.Struct({
   pendingWait: Schema.NullOr(PendingWait),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
+  /** When it last reported a step it had not reported before (its start until then); a re-drive leaves it. */
+  lastActivityAt: Schema.optionalKey(Schema.Number),
   /** The run that started this one with `runChild`; absent for a top-level run. */
   parentRunId: Schema.optionalKey(Schema.String),
   /** The saga compensation of a failed, cancelled or explicitly compensated run; absent when none was decided. */
@@ -205,7 +207,15 @@ export const RunEventBody = Schema.Union([
     /** 1 for the first attempt; a `retry` schedule adds attempts. Absent on events journaled before retries existed. */
     attempt: Schema.optionalKey(Schema.Number),
   }),
-  Schema.TaggedStruct('Progress', { key: Schema.String, label: Schema.NullOr(Schema.String), phase: Schema.Literals(['started', 'succeeded', 'failed']) }),
+  Schema.TaggedStruct('Progress', {
+    key: Schema.String,
+    label: Schema.NullOr(Schema.String),
+    phase: Schema.Literals(['started', 'succeeded', 'failed']),
+    /** A started call that runs in the background: the hung-call watchdog never waits on it. */
+    background: Schema.optionalKey(Schema.Boolean),
+    /** A started call's own time limit: the hung-call watchdog waits at least this long. */
+    timeoutMillis: Schema.optionalKey(Schema.Number),
+  }),
   Schema.TaggedStruct('Compensation', { state: CompensationState, steps: Schema.Number, error: Schema.NullOr(Schema.String) }),
 ])
 export type RunEventBody = typeof RunEventBody.Type
@@ -960,7 +970,7 @@ export const runsPrune = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Deletes settled runs (completed, failed or cancelled, no saga pending) with their journal, records and child runs: the runs named in `runIds`, or every one last updated more than `olderThanDays` ago except the `keepLatest` most recent settled ones. What they held (a recorded system prompt) is released and deleted once nothing else holds it. Where the journal is a file, the rows of each run are first written to a verified zstd segment under `archive/runs` beside it and counted in `runs_daily`; the runs leave every list and read either way. Cannot be undone from here: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({
     runIds: Schema.optionalKey(Schema.Array(Schema.String)),
     olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -1260,7 +1270,12 @@ export const runsStatusLines = defineOperation({
   description:
     'What runs on this machine, one row per thread (or per run that names no thread): the run that needs a person first, its state in words, its age and the command that attaches to it. The Activity rows of `notre status`. Read-only.',
   input: Schema.Struct({}),
-  output: StatusLines,
+  output: Schema.Struct({
+    ...StatusLines.fields,
+    working: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+      description: 'How many of those threads a run works in or waits its turn in; absent when none does.',
+    }),
+  }),
 })
 
 /**

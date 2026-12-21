@@ -20,7 +20,7 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { BudgetForm, formMetrics, formScopes, formWindows, type FormDraft } from './budget-form.ts'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
-import { classes, settingsPanel, truncate } from '@notrecode/web-plugin/design'
+import { classes, truncate } from '@notrecode/web-plugin/design'
 import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -39,7 +39,7 @@ const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
 type DraftField = typeof DraftField.Type
 
 /**
- * Settings › Budgets, the budgets plugin's `SettingsSection` (listed while the plugin is on): every budget's spend in its
+ * The Budgets panel, the budgets plugin's `PanelKind` (listed while the plugin is on): every budget's spend in its
  * window, held runs, and the form that creates one, over `budgets.list`, `budgets.status`, `budgets.set`, `budgets.remove`
  * and `budgets.resume`. It reads and writes through the page's connection, and tells the header chip when a write moved
  * what it shows (`SpendChanges`, page-local).
@@ -779,8 +779,11 @@ export const BudgetsNoDeps = BudgetsDef.make({
     const nothing = model.entries.length === 0 && model.statuses.length === 0
     return h.section
       .attr('id', 'budgets')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'Budgets')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, { title: 'Budgets' }),
         // The page's one primary, GitHub's "New budget" at the end of the bar over the list.
         h.div.class(styles.bar).children(
           h.p

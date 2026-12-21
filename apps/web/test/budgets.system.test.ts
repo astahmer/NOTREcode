@@ -6,18 +6,17 @@ import {
   fill,
   modKey,
   notreCli,
+  openPanel,
   openSession,
-  openSettings,
   platform,
   press,
   pressKey,
-  scriptedTurns,
   seeAttached,
   seeText,
   seeVisible,
-  settingsTab,
   type Viewport,
 } from '@notrecode/web-testing'
+import { scriptedTurns } from './scripted.ts'
 
 const phoneView: Viewport = { name: 'phone', width: 390, height: 844 }
 const viewports: ReadonlyArray<Viewport> = [desktopView, phoneView]
@@ -33,27 +32,25 @@ const script = scriptedTurns([
 describe('web: budgets', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Settings › Budgets sets the first budget; the thread header shows how full it is',
+      'the Budgets panel sets the first budget; the thread header shows how full it is',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession(script)
-          // Settings opens as a tab by default; this walk is the dialog's (`settingsTab` reads the dialog's tabs).
-          yield* notreCli(home, ['config', 'set', 'web.settingsOpensIn', 'overlay'])
-          // Settings › Budgets is listed only while the plugin is on (N1): Settings › Plugins or the CLI turns it on.
+          // The Budgets panel is listed only while the plugin is on (N1): Settings › Plugins or the CLI turns it on.
           yield* notreCli(home, ['plugins', 'enable', 'budgets'])
           // Presence is off in the shipped profile (fdd717fa76f6); the phone header's settled state waits on its chip.
           yield* notreCli(home, ['plugins', 'enable', 'presence'])
           for (const viewport of viewports) {
-            const page = yield* open(viewport)
-            const shoot = (name: string) => paths.shoot(page, `budgets-${viewport.name}-${name}.png`)
-            const openBudgets = Effect.gen(function* () {
-              yield* openSettings(page, viewport)
-              yield* settingsTab(page, 'Budgets')
-              yield* seeAttached(page, '#budgets')
-            })
+            const openBudgets = (on: Page) =>
+              Effect.gen(function* () {
+                yield* openPanel({ page: on, kind: 'budgets' })
+                yield* seeAttached(on, '#budgets')
+              })
 
             if (!phone(viewport)) {
-              yield* openBudgets
+              // The panel opens in the main area: the first budget is set on a page of its own, then the thread's page turns.
+              const page = yield* open(viewport)
+              yield* openBudgets(page)
               // The plugin is on and holds no budget yet: the first one is set here.
               yield* seeText(page, '[data-budgets-empty]', 'No budgets')
               yield* Effect.promise(() => page.locator('[data-budgets-empty] button').click())
@@ -71,8 +68,11 @@ describe('web: budgets', () => {
               yield* seeText(page, '#budget-sentence', '100,000 tokens')
               yield* Effect.promise(() => page.locator('#budget-save').click())
               yield* seeText(page, '#budgets-list [data-budget="web-tokens"]', '100,000 tokens')
-              yield* press(page, '#budgets', 'Escape')
+              yield* Effect.promise(() => page.close())
             }
+
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `budgets-${viewport.name}-${name}.png`)
 
             yield* fill(page, '#message-draft', `Spend some tokens (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
@@ -96,7 +96,7 @@ describe('web: budgets', () => {
             } else yield* seeText(page, '[data-wb-tab]', 'Spend some tokens')
             yield* shoot('01-header')
 
-            yield* openBudgets
+            yield* openBudgets(page)
             yield* seeText(page, '#budgets-list', `${phone(viewport) ? '84,000' : '42,000'} tokens of 100,000 tokens today`)
             yield* seeText(page, '#budgets-list [data-budget-percent]', expected)
             yield* shoot('02-settings')

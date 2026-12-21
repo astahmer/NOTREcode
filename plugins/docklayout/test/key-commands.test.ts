@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
-import { documentVersion, emptyLayout, Layouts } from '../src/layout/index.ts'
+import { documentVersion, emptyLayout, Layouts } from '@notrecode/runtime-contracts/layout'
 import { commandFor } from '../src/keys.ts'
 import { createRegistry } from '../src/ui/body.ts'
 import { appeared, mounted, registerDemoKinds } from './ui-host.ts'

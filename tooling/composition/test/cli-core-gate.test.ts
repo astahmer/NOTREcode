@@ -1,24 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { readDistribution } from '../distribution.ts'
 import { CompositionImports } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
-
-/**
- * A distribution is an envelope, not a new format: shipped plugin packages, the plugin packages the CLI core names by
- * hand, and a default profile in the profile format.
- */
-const DistributionFile = Schema.Struct({
-  format: Schema.Literal('notrecode.distribution'),
-  version: Schema.Literal(1),
-  packages: Schema.Array(Schema.String),
-  /**
-   * The plugin packages the `notre` core still names itself, rather than through a generated table: the ones a boot cannot
-   * defer. A distribution without it is invalid — a release that omits one ships a client whose own boot cannot run.
-   */
-  core: Schema.NonEmptyArray(Schema.String),
-  profile: Schema.Json,
-})
 
 /** One package manifest of the workspace, as this check needs it: the name its imports and declarations are written with. */
 const WorkspaceManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.String }))
@@ -49,19 +34,16 @@ describe('the plugin set the CLI core names by hand', () => {
     'the distribution declares the core packages, each one a package this workspace holds',
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const allow = yield* CompositionWorkspace.allowlist(root)
         const context = yield* CompositionWorkspace.context(root)
-        const distribution = yield* fs
-          .readFileString(path.join(root, allow.manifest))
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
-        // The core: the plugin packages the `notre` core still names itself. It is required and non-empty (the schema above
-        // decodes it), each name is a package this workspace holds, and a plugin among them is one the release ships —
-        // otherwise the client would name a package the distribution does not install.
+        const distribution = yield* readDistribution({ root })
+        // The core: the plugin packages the `notre` core still names itself (`packages/runtime/profiles/core.json`). It is
+        // required and non-empty, each name is a package this workspace holds, and a plugin among them is one the release
+        // ships — otherwise the client would name a package the distribution does not install.
         const workspace = yield* workspacePackageNames(root)
         const plugins = new Set(context.plugins.map(plugin => plugin.name))
+        assert.isNotEmpty(distribution.core, 'a release that names no core ships a client whose own boot cannot run')
         assert.strictEqual(new Set(distribution.core).size, distribution.core.length, 'a core package appears once')
         assert.deepStrictEqual(
           distribution.core.filter(name => !workspace.has(name)),
@@ -69,7 +51,7 @@ describe('the plugin set the CLI core names by hand', () => {
           'the core names packages this workspace holds',
         )
         assert.deepStrictEqual(
-          distribution.core.filter(name => plugins.has(name) && !distribution.packages.includes(name)),
+          distribution.core.filter(name => plugins.has(name) && !distribution.packages.has(name)),
           [],
           'a plugin the core names is one the distribution ships',
         )
@@ -82,15 +64,11 @@ describe('the plugin set the CLI core names by hand', () => {
     'the CLI reaches a plugin through a generated table, or from a package the distribution calls core',
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const allow = yield* CompositionWorkspace.allowlist(root)
         const context = yield* CompositionWorkspace.context(root)
         const files = yield* CompositionWorkspace.sources(root)
-        const distribution = yield* fs
-          .readFileString(path.join(root, allow.manifest))
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        const distribution = yield* readDistribution({ root })
         // A `*.gen.ts` table is the one place a plugin module may be named: a build writes it from the distribution, so a
         // release with another plugin set has another table and this client is unchanged. Every other file that reaches a
         // plugin's runtime code names a package the distribution must call core — the plugins a boot cannot defer.
@@ -101,7 +79,7 @@ describe('the plugin set the CLI core names by hand', () => {
             .filter(crossing => !distribution.core.includes(crossing.packageName))
             .map(CompositionImports.describe),
           [],
-          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `notrecode.cli` rows and a `./cli/*` module) so a generated table loads it, or record in packages/runtime/distribution.json why the core itself must name it',
+          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `notrecode.cli` rows and a `./cli/*` module) so a generated table loads it, or add it to packages/runtime/profiles/core.json with why the core itself must name it',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,

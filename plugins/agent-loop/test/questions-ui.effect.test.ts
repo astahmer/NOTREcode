@@ -344,6 +344,16 @@ describe('Questions panel', () => {
     }),
   )
 
+  it.effect("scene: a folded row reads the question's words, never its preview fence markup", () =>
+    Effect.gen(function* () {
+      const fenced = rows.map(each =>
+        each.id === 'q:bbbbbbbb' ? { ...each, text: 'Ship on **Friday**?\n\n```html preview Plan\n<p>Release plan mock</p>\n```' } : each,
+      )
+      const s = yield* opened({}, { ...board, rows: fenced })
+      s.expect(Locator.attr('data-question-row', 'q:bbbbbbbb')).toHaveText(/^(?!.*(?:```|<p>|Release plan mock)).*Friday/su)
+    }),
+  )
+
   it.effect('scene: the three tabs carry their counts, and a tab holds one list, not a second set of sections', () =>
     Effect.gen(function* () {
       const s = yield* opened()

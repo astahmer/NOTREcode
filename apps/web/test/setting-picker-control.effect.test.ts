@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { idPickerControl } from '../src/web/views/id-picker-control.ts'

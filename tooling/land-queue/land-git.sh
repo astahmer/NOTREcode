@@ -648,7 +648,10 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
     if [ $ok = 0 ]; then
       files=$(git diff --name-only --diff-filter=U)
       git rebase --abort >/dev/null 2>&1; git checkout -q -f _lander
-      echo "VERDICT agent-imp-$b CONFLICTS $(conflict_peers "$b" $files | cut -c1-300)"
+      # Every file clashing only with lines staged before it: the queue requeues it to stage on main once they land.
+      peers=$(conflict_peers "$b" $files) kind=CONFLICTS
+      [ -n "$files" ] && [[ $peers != *"(with main "* ]] && kind=PEER_CONFLICT
+      echo "VERDICT agent-imp-$b $kind $(cut -c1-300 <<<"$peers")"
       continue
     fi
     git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
@@ -666,7 +669,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
 # Tests that only read a generated file: their red is the generator's too (2026-12-08: l-r70-ui's stale operations
 # tables failed `regen --check` and these readers together, and the repair refused because a test was red).
 # A features red beside a generator red is the generator's too (2026-12-13: two lines were refused at features for a
-# web scene "in no declaration of tooling/ui-scenes/index.json", a generated index regen rewrites): derived_fix
+# web scene "in no declaration of packages/ui-scenes/index.json", a generated index regen rewrites): derived_fix
 # regenerates, then checks features again. A features red with every generator green still refuses.
 derived_owned() { lander derived-owned "$G"; } # the only red steps are the ones derived_fix owns → 0
 derived_fix() { # regenerate, format, write the map's registry columns, commit what changed, re-check the three

@@ -19,6 +19,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@playwright/test": "catalog:",

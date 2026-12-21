@@ -1,6 +1,6 @@
 import type { ScreenAvailability } from '@notrecode/cli-plugin/tui'
-import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+import type { PluginScenes } from '@notrecode/cli-plugin/testing/scenes/contracts'
+import type { SceneIndexEntry } from '@notrecode/cli-plugin/testing/scenes/discovery'
 import type { ScreenSpec } from '../src/app/screens/spec.ts'
 import { Text } from '../src/render/text.ts'
 

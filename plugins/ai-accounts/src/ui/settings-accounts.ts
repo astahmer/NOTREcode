@@ -405,6 +405,10 @@ export const AccountsNoDeps = AccountsDef.make({
     /** What opens under a card: usage, the last check's words, the sign-in line with Copy, and Check again. */
     const detailsPane = (view: AccountView) => {
       const account = view.account
+      const laneNote = (entry: AccountView) => {
+        const note = AccountParts.laneNote({ quota: entry.quota, now: model.now })
+        return note === null ? null : h.p.class(styles.note).attr('data-state', 'limited-lane').children(note)
+      }
       const line = loginLine(account, model.instructions[account.id])
       const windows = view.quota?.windows ?? []
       const prose = line === '' ? '' : (model.instructions[account.id]?.instructions ?? '')
@@ -435,6 +439,7 @@ export const AccountsNoDeps = AccountsDef.make({
               .attr('data-state', 'exhausted')
               .class(styles.note)
               .children(exhaustedText(view.quota.exhaustedUntil)),
+          view.quota?.exhausted !== true && laneNote(view),
           !(checked === null || checked === '') && h.p.class(styles.note).children(checked),
           prose !== '' && h.p.class(styles.note).children(prose),
           line !== '' && h.pre.class(styles.shell).children(h.code.attr('id', id(`login-${account.id}`)).children(line)),

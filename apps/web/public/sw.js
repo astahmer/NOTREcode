@@ -12,8 +12,10 @@
 // 5. One cache per build: the page registers `/sw.js?build=<id>` (its `notrecode-build` meta tag), so a new build is a
 //    new worker with its own cache. Activating it carries the offline shell and the chunks it names over and drops every
 //    other build's cache, so the cache holds one build's chunks, never every build `notre serve --hot` ever wrote. A page with no build (a dev server) registers plain `/sw.js`.
+//    Only `notrecode-shell*` caches are ours to drop: another thing served from the same origin owns its own.
+const shellPrefix = 'notrecode-shell'
 const build = new URL(self.location.href).searchParams.get('build')
-const version = build === null ? 'notrecode-shell' : `notrecode-shell-${build}`
+const version = build === null ? shellPrefix : `${shellPrefix}-${build}`
 const shellUrl = '/'
 const icons = [
   '/icons/icon-192.png',
@@ -104,7 +106,7 @@ self.addEventListener('activate', event => {
       const cache = await caches.open(version)
       await carryShell(keys, cache)
       // Only builds' caches: `notrecode-answers-v1` (the page's conditional reads) outlives a build.
-      await Promise.all(keys.filter(key => key !== version && key.startsWith('notrecode-shell')).map(key => caches.delete(key)))
+      await Promise.all(keys.filter(key => key !== version && key.startsWith(shellPrefix)).map(key => caches.delete(key)))
       const requests = await cache.keys()
       await Promise.all(requests.map(async request => ((await kept(request, cache)) ? undefined : cache.delete(request))))
       await self.clients.claim()

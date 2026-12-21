@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { bothViewports, desktop, openThreads, platform, servedSession, shootInto, type Viewport, waitStep } from '@notrecode/web-testing'
+import { scriptedTurns } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
@@ -46,7 +47,7 @@ describe('web: reading marks in the timeline', () => {
           const path = yield* Path.Path
           const { call, loginLink, open, pageErrors } = yield* servedSession({
             guests: ['mate'],
-            turns: [{ text: ['Noted: the pairing plan is in the thread.'] }],
+            script: scriptedTurns([{ text: ['Noted: the pairing plan is in the thread.'] }]),
             plugins: {
               // Off in the shipped profile (fdd717fa76f6); a one-second heartbeat, so a mark hears a reader arrive, move and hide within the waits.
               presence: { enabled: true, config: { heartbeatMillis: 1_000 } },

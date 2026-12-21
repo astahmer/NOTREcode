@@ -229,6 +229,22 @@ const stateTool = <State>(state: () => State): ModelContextTool => ({
   execute: () => Promise.resolve(answer(Option.getOrElse(toJson(state()), () => null))),
 })
 
+/** The page tool `notre sync status` calls: every read the tab's connection holds (`TransportClient.inspect`). */
+export const syncStatusTool = `${pageToolPrefix}syncStatus`
+
+/** `page.syncStatus`: the tab's sync state from its own memory, read-only and with no call of its own. */
+const syncTool = <Snapshot>(inspect: Effect.Effect<Snapshot>): ModelContextTool => ({
+  name: syncStatusTool,
+  title: 'Sync status',
+  description:
+    'Every read this tab holds by its canonical key (operation and input): subscribers, requests open on the wire, kernel generation, revision, bytes over the last minute and the last write or invalidate that dropped it. Read from the tab’s memory; read-only.',
+  inputSchema: { type: 'object', properties: {} },
+  annotations: { readOnlyHint: true },
+  // One line rather than `answer`'s indented text: a page holds up to a few hundred keys, and a tab answer stops at 64 kB.
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- `execute` is the WebMCP draft's own callback: the page must answer a Promise
+  execute: () => Effect.runPromise(Effect.map(inspect, snapshot => ({ ...answer(snapshot), content: [{ type: 'text', text: JSON.stringify(snapshot) }] }))),
+})
+
 /**
  * The registered set, kept in step with what the page should offer: a tool whose definition changed is registered
  * again, one that disappeared is unregistered, the rest stay. Each registration has its own `AbortController`, the
@@ -274,4 +290,4 @@ const makeRegistry = (modelContext: ModelContext) => {
 }
 
 /** The bridge's entry points, for the page glue (`web/page-agent.ts`) and its tests. */
-export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, makeRegistry, answer, refusal }
+export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, syncTool, makeRegistry, answer, refusal }

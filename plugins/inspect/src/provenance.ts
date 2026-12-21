@@ -1,6 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { configResolve, type ResolvedSource } from '@notrecode/runtime-contracts/config-resolve'
-import { type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Option, Schema } from 'effect'
 import { dockRegion, HideFailed, type ItemProvenance, type RegionProvenance } from './contracts.ts'
 

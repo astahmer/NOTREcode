@@ -244,6 +244,9 @@ const viaEnvelope = (call: ToolCallRecord, as: Invocation) =>
   }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the approval envelope check failed; the call asks as usual', cause), undefined)))
 
 /** Plan mode is read-only: a mutation the model calls anyway (by name, from an older step) is refused with what to do instead. */
+/** How a message names a call's tool: a provider stream that lost the name leaves it empty, which must not read as a blank. */
+const unknownToolName = (toolName: string) => (toolName === '' ? 'a tool without a name' : toolName)
+
 const planRefusal = (operationId: string): ToolOutcome => ({
   _tag: 'Done',
   output: {
@@ -269,7 +272,7 @@ const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invoc
   if (call.operationId === null)
     return {
       _tag: 'Done',
-      output: { error: `unknown tool ${call.toolName}; call one of the offered tools, or find it with tools_search when offered` },
+      output: { error: `unknown tool: ${unknownToolName(call.toolName)}; call one of the offered tools, or find it with tools_search when offered` },
       isError: true,
     } satisfies ToolOutcome
   if (mode === 'plan') {
@@ -775,7 +778,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         if (operation === undefined)
           return {
             _tag: 'Done' as const,
-            output: { error: `unknown tool ${call.toolName}; call one of the offered tools` },
+            output: { error: `unknown tool: ${unknownToolName(call.toolName)}; call one of the offered tools` },
             isError: true,
           } satisfies ToolOutcome
         const rememberKey = [input.threadId, operation.id, personOf(as.participant)].join('\u0000')
@@ -1106,7 +1109,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
       }
       if (unknownToolLimit > 0 && unknownToolStreak >= unknownToolLimit) {
-        const notice = `The model called ${lastUnknownTool}, a tool it was not offered, ${unknownToolStreak} times in a row. Parked the turn as resumable: call one of the offered tools, or find one with tools_search, then Continue.`
+        const called = lastUnknownTool === '' ? unknownToolName(lastUnknownTool) : `${lastUnknownTool}, a tool it was not offered,`
+        const notice = `The model called ${called} ${unknownToolStreak} times in a row. Parked the turn as resumable: call one of the offered tools, or find one with tools_search, then Continue.`
         yield* activity(
           `step:${step}:loop-guard`,
           ({ idempotencyKey }) =>

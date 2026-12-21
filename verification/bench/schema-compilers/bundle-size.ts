@@ -31,7 +31,7 @@ const entries: ReadonlyArray<{ readonly name: string; readonly source: string }>
     source: `import { Schema } from 'effect'
 import { ClientFrame, ServerFrame } from '${repo}packages/transport/src/protocol.ts'
 import { Hello, PluginFrame } from '${repo}packages/language-host/src/protocol.ts'
-import { LayoutDocument } from '${repo}plugins/docklayout/src/layout/document.ts'
+import { LayoutDocument } from '${repo}packages/runtime-contracts/src/layout/document.ts'
 import { ConformanceReport } from '${repo}packages/conformance/src/report.ts'
 const all = [ClientFrame, ServerFrame, Hello, PluginFrame, LayoutDocument, ConformanceReport]
 export const decode = all.map(codec => Schema.decodeUnknownSync(codec))
@@ -45,7 +45,7 @@ import * as JIT from 'effect/schema/SchemaJITCompiler'
 import { Schema } from 'effect'
 import { ClientFrame, ServerFrame } from '${repo}packages/transport/src/protocol.ts'
 import { Hello, PluginFrame } from '${repo}packages/language-host/src/protocol.ts'
-import { LayoutDocument } from '${repo}plugins/docklayout/src/layout/document.ts'
+import { LayoutDocument } from '${repo}packages/runtime-contracts/src/layout/document.ts'
 import { ConformanceReport } from '${repo}packages/conformance/src/report.ts'
 const all = [ClientFrame, ServerFrame, Hello, PluginFrame, LayoutDocument, ConformanceReport]
 export const decode = all.map(codec => Schema.decodeUnknownSync(codec))
@@ -60,7 +60,7 @@ export const enable = JIT.enable
 import { Schema } from 'effect'
 import { ClientFrame, ServerFrame } from '${repo}packages/transport/src/protocol.ts'
 import { Hello, PluginFrame } from '${repo}packages/language-host/src/protocol.ts'
-import { LayoutDocument } from '${repo}plugins/docklayout/src/layout/document.ts'
+import { LayoutDocument } from '${repo}packages/runtime-contracts/src/layout/document.ts'
 import { ConformanceReport } from '${repo}packages/conformance/src/report.ts'
 const all = [ClientFrame, ServerFrame, Hello, PluginFrame, LayoutDocument, ConformanceReport]
 for (const codec of all) JIT.enable(codec.ast)
@@ -74,7 +74,7 @@ export const isValid = Schema.is(ClientFrame)
 import { install } from '${repo}verification/bench/schema-compilers/.generated/decoders.js'
 import { ClientFrame, ServerFrame } from '${repo}packages/transport/src/protocol.ts'
 import { Hello, PluginFrame } from '${repo}packages/language-host/src/protocol.ts'
-import { LayoutDocument } from '${repo}plugins/docklayout/src/layout/document.ts'
+import { LayoutDocument } from '${repo}packages/runtime-contracts/src/layout/document.ts'
 import { ConformanceReport } from '${repo}packages/conformance/src/report.ts'
 const all = [ClientFrame, ServerFrame, Hello, PluginFrame, LayoutDocument, ConformanceReport]
 install(all.map(codec => codec.ast))

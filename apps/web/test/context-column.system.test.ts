@@ -129,6 +129,26 @@ const foldKept = (page: Page, card: string) =>
 const visible = (page: Page, selector: string) =>
   Effect.promise(() => page.evaluate(query => [...document.querySelectorAll(query)].some(element => element.getClientRects().length > 0), selector))
 
+/** How far each fact's value words sit below its label's baseline, in CSS pixels. */
+const factBaselineGaps = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.evaluate(query => {
+      const baselineOf = (node: Element) => {
+        const probe = document.createElement('span')
+        probe.style.cssText = 'display:inline-block;width:0;height:0'
+        node.append(probe)
+        const at = probe.getBoundingClientRect().top
+        probe.remove()
+        return at
+      }
+      return [...document.querySelectorAll(`${query} [data-context-fact]`)].map(fact => {
+        const label = fact.firstElementChild
+        const words = fact.querySelector('[data-context-fact-value] > span:last-child')
+        return label === null || words === null ? Number.NaN : baselineOf(words) - baselineOf(label)
+      })
+    }, selector),
+  )
+
 const card = (thread: string, id: string) => `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="${id}"]`
 
 describe("web: the thread's context column", () => {
@@ -156,6 +176,8 @@ describe("web: the thread's context column", () => {
               yield* Effect.promise(() => page.locator(`${card(thread, 'workspace.changes')} [data-part="context-card-head"][aria-expanded="false"]`).click())
               yield* seeText(page, `${card(thread, 'workspace.changes')} [data-part="context-card-body"]`, 'To land')
               yield* seeAttached(page, `${card(thread, 'workspace.changes')} [data-context-action="land"]`)
+              // A fact's smaller label sits on its value's baseline, not a rounded pixel above it (owner 2026-12-19).
+              for (const gap of yield* factBaselineGaps(page, card(thread, 'workspace.changes'))) assert.isBelow(Math.abs(gap), 0.05)
               assert.isFalse(yield* visible(page, `[data-thread-panel="${thread}"] [data-part="context-strip"] button`), 'no strip beside the column')
               yield* paths.shoot(page, 'context-column/desktop-01-column.png')
               // A fold is the page's command and this device keeps it: Where, untouched, opens, then folds.

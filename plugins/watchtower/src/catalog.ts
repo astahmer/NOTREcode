@@ -1612,7 +1612,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     operations: ['webmcp.page', 'page.tools', 'page.call'],
     curated: {
       notrecode: yes(
-        'plugins/webmcp: every exposed operation and page action registered on `document.modelContext`; `page.tools`/`page.call` attach over the Chrome DevTools protocol (`notre page …`)',
+        'plugins/webmcp: a paired tab over `webmcp.tab`, not CDP: `page.tools`/`page.call` (`notre page …`) list and run its page actions and exposed operations; `document.modelContext` registration is opt-in (polyfill switch) and those callbacks refuse',
       ),
       cmux: yes('`sites` REPL exposes WebMCP site tools to its agent (`docs/browser-repl/site-tools.md`, `Resources/browser-repl/sites/webmcp.js`)'),
     },

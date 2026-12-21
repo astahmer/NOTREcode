@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { type DockSide, emptyLayout, type Layout, layoutProblem, Layouts, ValidLayout as LayoutSchema } from '../src/layout/index.ts'
+import { type DockSide, emptyLayout, type Layout, layoutProblem, Layouts, ValidLayout as LayoutSchema } from '@notrecode/runtime-contracts/layout'
 
 const valid = (layout: Layout) => {
   expect(layoutProblem(layout)).toBeUndefined()

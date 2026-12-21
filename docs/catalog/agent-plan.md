@@ -1,6 +1,6 @@
 ---
 readme: plugins/agent-plan/README.md
-recordings: apps/cli/artifacts/todos-write.txt, apps/cli/artifacts/todos-get.txt
+recordings: plugins/agent-plan/artifacts/todos-write.txt, plugins/agent-plan/artifacts/todos-get.txt
 ---
 
 An agent's step-by-step plan per thread, pinned in the thread header: "Step 2 of 3 · Fix the rounding bug · 12s". On by default, like the todo tool of Claude Code and Codex; the plan is written by the agent as it works and kept as rows, so it survives a restart and shows on a reopened thread.

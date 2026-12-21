@@ -1,0 +1,436 @@
+{
+  "format": "notrecode.profile",
+  "version": 1,
+  "name": "standard",
+  "description": "The shipped default: mostly minimal, plus the conveniences one person needs daily without an account, another machine or a second person — thread history, runs, usage, the inbox with OS notifications, goals, plans, reviews, self-improvement, skills, prompts, artifacts, backup, doctor, activity, catch-up, side chat, the web app and its panels, and the members and invitations sign-in and guest links need. Presence, fleet, the landing queue, evals, bridges, tunnel and vision stay off.",
+  "config": {
+    "plugins": {
+      "builtin": {
+        "threads": {
+          "source": "notrecode:standard"
+        },
+        "runs": {
+          "source": "notrecode:standard"
+        },
+        "inbox": {
+          "source": "notrecode:standard"
+        },
+        "notification-routing": {
+          "source": "notrecode:standard"
+        },
+        "mcp": {
+          "source": "notrecode:standard"
+        },
+        "usage": {
+          "source": "notrecode:standard"
+        },
+        "decisions": {
+          "source": "notrecode:standard"
+        },
+        "tracing": {
+          "source": "notrecode:standard"
+        },
+        "health": {
+          "source": "notrecode:standard"
+        },
+        "budgets": {
+          "source": "notrecode:standard"
+        },
+        "triggers": {
+          "source": "notrecode:standard"
+        },
+        "delegation": {
+          "source": "notrecode:standard"
+        },
+        "goals": {
+          "source": "notrecode:standard"
+        },
+        "decide": {
+          "source": "notrecode:standard"
+        },
+        "plans": {
+          "source": "notrecode:standard"
+        },
+        "handoff": {
+          "source": "notrecode:standard"
+        },
+        "host-open": {
+          "source": "notrecode:standard"
+        },
+        "project-scripts": {
+          "source": "notrecode:standard"
+        },
+        "host-monitor": {
+          "source": "notrecode:standard"
+        },
+        "branch-map": {
+          "source": "notrecode:standard"
+        },
+        "guards": {
+          "source": "notrecode:standard"
+        },
+        "advisor": {
+          "source": "notrecode:standard"
+        },
+        "reviews": {
+          "source": "notrecode:standard"
+        },
+        "relay": {
+          "source": "notrecode:standard"
+        },
+        "replay": {
+          "source": "notrecode:standard"
+        },
+        "carrier-lan": {
+          "source": "notrecode:standard"
+        },
+        "carrier-iroh": {
+          "source": "notrecode:standard"
+        },
+        "backlog": {
+          "source": "notrecode:standard"
+        },
+        "best-of": {
+          "source": "notrecode:standard"
+        },
+        "evals": {
+          "source": "notrecode:standard"
+        },
+        "workflows": {
+          "source": "notrecode:standard"
+        },
+        "swarm": {
+          "source": "notrecode:standard"
+        },
+        "agent-browser": {
+          "source": "notrecode:standard"
+        },
+        "integration-queue": {
+          "source": "notrecode:standard"
+        },
+        "cache": {
+          "source": "notrecode:standard"
+        },
+        "agent-mail": {
+          "source": "notrecode:standard"
+        },
+        "thread-notify": {
+          "source": "notrecode:standard"
+        },
+        "thread-titles": {
+          "source": "notrecode:standard"
+        },
+        "vision": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "bubblify": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "workstream": {
+          "source": "notrecode:standard"
+        },
+        "workstream-github": {
+          "source": "notrecode:standard"
+        },
+        "fleet": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "compute": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "compute-local": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "compute-ssh": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "compute-hetzner": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "compute-microvm": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "federation": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "task-collab": {
+          "source": "notrecode:standard"
+        },
+        "skills": {
+          "source": "notrecode:standard"
+        },
+        "prompt-stash": {
+          "source": "notrecode:standard"
+        },
+        "whiteboard": {
+          "source": "notrecode:standard"
+        },
+        "ui-kit": {
+          "source": "notrecode:standard"
+        },
+        "launcher": {
+          "source": "notrecode:standard"
+        },
+        "web-tools": {
+          "source": "notrecode:standard"
+        },
+        "artifacts": {
+          "source": "notrecode:standard"
+        },
+        "share-links": {
+          "source": "notrecode:standard"
+        },
+        "portals": {
+          "source": "notrecode:standard"
+        },
+        "team": {
+          "source": "notrecode:standard"
+        },
+        "chat-bridge": {
+          "source": "notrecode:standard"
+        },
+        "backup": {
+          "source": "notrecode:standard"
+        },
+        "doctor": {
+          "source": "notrecode:standard"
+        },
+        "secrets": {
+          "source": "notrecode:standard"
+        },
+        "secret-stores": {
+          "source": "notrecode:standard"
+        },
+        "secret-vaults": {
+          "source": "notrecode:standard"
+        },
+        "secret-sharing": {
+          "source": "notrecode:standard"
+        },
+        "pr-steward": {
+          "source": "notrecode:standard"
+        },
+        "pools": {
+          "source": "notrecode:standard"
+        },
+        "federation-discovery": {
+          "source": "notrecode:standard"
+        },
+        "drafts": {
+          "source": "notrecode:standard"
+        },
+        "spaces": {
+          "source": "notrecode:standard"
+        },
+        "members": {
+          "source": "notrecode:standard"
+        },
+        "presence": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "participants": {
+          "source": "notrecode:standard"
+        },
+        "server-clients": {
+          "source": "notrecode:standard"
+        },
+        "ui-host": {
+          "source": "notrecode:standard"
+        },
+        "docklayout": {
+          "source": "notrecode:standard"
+        },
+        "webmcp": {
+          "source": "notrecode:standard"
+        },
+        "tui-mcp": {
+          "source": "notrecode:standard"
+        },
+        "web": {
+          "source": "notrecode:standard"
+        },
+        "web-app": {
+          "source": "notrecode:standard"
+        },
+        "web-auth": {
+          "source": "notrecode:standard"
+        },
+        "notification-os": {
+          "source": "notrecode:standard"
+        },
+        "invites": {
+          "source": "notrecode:standard"
+        },
+        "multiplayer": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "drop": {
+          "source": "notrecode:standard"
+        },
+        "tweet-context": {
+          "source": "notrecode:standard"
+        },
+        "compositions": {
+          "source": "notrecode:standard"
+        },
+        "external-hooks": {
+          "source": "notrecode:standard"
+        },
+        "dsh-compat": {
+          "source": "notrecode:standard"
+        },
+        "policies": {
+          "source": "notrecode:standard"
+        },
+        "references": {
+          "source": "notrecode:standard"
+        },
+        "agent-plan": {
+          "source": "notrecode:standard"
+        },
+        "project-checks": {
+          "source": "notrecode:standard"
+        },
+        "self-improve": {
+          "source": "notrecode:standard"
+        },
+        "agent-presets": {
+          "source": "notrecode:standard"
+        },
+        "agents": {
+          "source": "notrecode:standard"
+        },
+        "agent-toolkit": {
+          "source": "notrecode:standard"
+        },
+        "timestamps": {
+          "source": "notrecode:standard"
+        },
+        "diagrams": {
+          "source": "notrecode:standard"
+        },
+        "fork-sync": {
+          "source": "notrecode:standard"
+        },
+        "inspect": {
+          "source": "notrecode:standard"
+        },
+        "annotations": {
+          "source": "notrecode:standard"
+        },
+        "cli-repl": {
+          "source": "notrecode:standard"
+        },
+        "comments": {
+          "source": "notrecode:standard"
+        },
+        "keep-awake": {
+          "source": "notrecode:standard"
+        },
+        "starters": {
+          "source": "notrecode:standard"
+        },
+        "side-chat": {
+          "source": "notrecode:standard"
+        },
+        "leftovers": {
+          "source": "notrecode:standard"
+        },
+        "activity": {
+          "source": "notrecode:standard"
+        },
+        "catch-up": {
+          "source": "notrecode:standard"
+        },
+        "themes": {
+          "source": "notrecode:standard"
+        },
+        "tailscale": {
+          "source": "notrecode:standard"
+        },
+        "tunnel": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "disk": {
+          "source": "notrecode:standard"
+        },
+        "models": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "tools": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "instructions": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "memory": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "checkpoints": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "processes": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "processes-supervisor": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "terminal": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "code-intel": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "agent-loop": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "codemode": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "watchtower": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "sessions": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "ai-accounts": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "agent-runtimes": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
+        "workspace": {
+          "source": "notrecode:standard",
+          "enabled": false
+        }
+      }
+    }
+  }
+}

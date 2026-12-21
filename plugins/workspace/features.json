@@ -261,7 +261,7 @@
       "summary": "thread.pullRequest.open publishes the workspace branch on GitHub after confirm: true, thread.pullRequest.list shows the repository pull requests, and workspaces.forgeInspection reports the origin, the branch and whether the working copy is clean. Off until the installation sets workspace.pullRequests.secret to a secret:ALIAS: without it both operations refuse with that config command. The token is resolved server-side, never returned, and no test reaches the network.",
       "surfaces": ["agent"],
       "operations": ["thread.pullRequest.open", "thread.pullRequest.list", "workspaces.forgeInspection"],
-      "settings": ["workspace.pullRequests.secret", "workspace.pullRequests.apiBase"],
+      "settings": ["workspace.pullRequests"],
       "proof": [
         {
           "kind": "unit",

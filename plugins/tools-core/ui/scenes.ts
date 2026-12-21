@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Files panel (`plugins/tools-core/src/ui/files.ts`): an empty workspace, the first listing in flight, a refused

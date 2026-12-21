@@ -208,6 +208,22 @@ describe('the Media panel', () => {
     }),
   )
 
+  it.effect('a picture the browser cannot fetch leaves the grid instead of drawing a broken image', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MediaNoDeps, {})
+      s.resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, loaded('', [other, card]))
+        .resolve(ScrollToNewest, MediaMessage.Settled())
+        .expect(Locator.attr('data-media-tile'))
+        .toHaveCount(2)
+        .fire(Locator.inside(Locator.attr('data-media-tile', 'n1:0'), Locator.tag('img')), 'error')
+        .expect(Locator.attr('data-media-tile', 'n1:0'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-media-tile'))
+        .toHaveCount(1)
+    }),
+  )
+
   it.effect('a link names the filters, the order and the open item, and a panel with no thread is All media', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MediaNoDeps, {})

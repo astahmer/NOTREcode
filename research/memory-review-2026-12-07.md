@@ -33,7 +33,7 @@ without spending tokens.
 
 ## Captures
 
-`apps/web/artifacts/r66-memory/` (from `apps/web/test/memory-review.system.test.ts`): `*-01-notes`, `*-02-review`,
+`apps/web/artifacts/r66-memory/` (from `plugins/memory/test/memory-review.system.test.ts`): `*-01-notes`, `*-02-review`,
 `*-03-applied`, `*-04-archived` at 1280 and 390, and the contact sheets `sheet-review-1280.png`, `sheet-review-390.png`,
 `sheet-archived-1280.png`, `sheet-archived-390.png` (main | after | reference).
 

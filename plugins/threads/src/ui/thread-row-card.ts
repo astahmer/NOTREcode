@@ -2,6 +2,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Schema } from 'effect'
 import type { Thread } from '../contracts.ts'
 import type { ThreadFacts } from '../facts-contracts.ts'
+import { ThreadSections } from '../thread-sections.ts'
 import { ThreadRow } from './thread-list-helpers.ts'
 
 /**
@@ -44,7 +45,9 @@ const turnLine = (input: { readonly facts: ThreadFacts | undefined; readonly upd
   const since = startedAt === null ? [] : [TextKit.elapsed({ since: startedAt, now: input.now })]
   const doing = (words: string) => (words === '' ? [] : [words])
   const state = input.facts?.state ?? 'idle'
+  if (ThreadSections.stalled({ state, facts: input.facts })) return line('failed', ['Stalled', ...doing(input.facts?.activity ?? ''), ...since])
   if (state === 'working') return line('running', ['Running', ...doing(input.facts?.activity ?? ''), ...since])
+  if (state === 'waiting' && input.facts?.waitingOn === 'quota') return line('waiting', [ThreadRow.quotaWords(input.facts.resumesAt, input.now), ...since])
   if (state === 'waiting') return line('waiting', ['Waiting for you', ...doing(input.facts?.waitingOn ?? ''), ...since])
   const took = startedAt === null || endedAt === null ? [] : [TextKit.duration({ millis: endedAt - startedAt })]
   const ago = TextKit.age({ at: endedAt ?? input.updatedAt, now: input.now, style: 'detail' })

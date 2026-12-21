@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The TUI Memory screen's scenes (`plugins/memory/src/tui/memory.ts`, plans/sandbox.md chunk A): a first installation with

@@ -2,8 +2,8 @@ import { Component } from '@effect/ui'
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Exit, Layer, Option } from 'effect'
-import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import type { PluginScenes } from '@notrecode/ui-scenes/contracts'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 
 /** The scene kernel, from this package so a test and the helpers name one copy of it (a lander clone reached through two paths saw two). */
 export { SceneKernel }

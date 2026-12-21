@@ -5,6 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { StatusItem } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
+import { hoverIntent } from '../src/hover-intent.ts'
 import { IslandEvents } from '../src/island.ts'
 import { StatusItemMessage, statusItemComponent } from '../src/status-item.ts'
 
@@ -51,6 +52,7 @@ describe('a status item on the web status bar', () => {
 
   it.effect('opens a hover card listing the rows its answer names, once the pointer rests on it', () =>
     Effect.gen(function* () {
+      yield* hoverIntent.loadPreviewCard
       const s = yield* HtmlScene.make(statusItemComponent({ ...item, lines: 'lines' }), {})
       s.subscription('answers', StatusItemMessage.Answered({ text: '2 at work', rows: ['thread “Fix rail” running · 2m', 'thread “Docs” waiting · 5m'] }))
         .fire(Locator.attr('data-status-item', 'watchtower.new'), 'mouseenter')

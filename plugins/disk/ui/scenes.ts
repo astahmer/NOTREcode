@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Storage panel (`plugins/disk/src/ui/panel.ts`): claiming a root, a failed walk, and a disk that is nearly full with

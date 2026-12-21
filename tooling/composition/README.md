@@ -60,9 +60,17 @@ A distribution is not a new format. It is two things, and the file keeps them se
 
 1. `packages`: the plugin packages this build ships or makes installable, a minimal list of names. The inventory compares
    it with the bundle's own plugin packages, so the list cannot claim a set the binary does not contain or leave one out.
-2. `profile`: the default profile, a `notrecode.profile` document — the format `notre --profile` reads and
-   `packages/runtime/src/config.ts` defines. Its `plugins.builtin` record names the built-in set (a profile already
-   treats that record's keys as the built-in ids it switches), each entry keeping its own default.
+2. `profiles`: one `notrecode.profile` document per surface, by path under `packages/runtime` — the format
+   `notre --profile` reads and `packages/runtime/src/config.ts` defines, so each one loads on its own:
+   1. `default` (`profiles/standard.json`): the default profile. Its `plugins.builtin` record names the built-in set (a
+      profile already treats that record's keys as the built-in ids it switches), each entry keeping its own default.
+   2. `core`, `bootstrap`, `offline`: the plugin packages the `notre` core names by hand, the ones that boot and install
+      the rest (S1), and what the binary carries beyond them (S15), each under the document's `packages`.
+   3. `minimal-distribution`: core ∪ bootstrap, the smallest set that boots every surface. `node apps/cli/build.ts
+      --no-binaries --profile <surface> --out-dir <dir>` builds any slim surface: its built-in entries and plugin index name
+      only that surface's packages, and every other plugin package stays out of the bundle (`slimDistribution` in
+      `distribution-entries.ts`). `test/slim-distribution.system.test.ts` boots each one beside the full build and fails
+      when it is slower or heavier than the noise band allows.
 
 `packages/runtime/src/builtins.ts` declares the runtime's own entries and reads that profile; the entries a plugin
 package carries (`./builtin`) come from the plugin index (`packages/runtime/src/distribution-entries.ts`): a source run
@@ -77,8 +85,8 @@ that writes a package root by hand.
 
 ## The generators read the distribution
 
-`distribution.ts` is the one reader: `readDistribution({ root, file? })` decodes the file (default
-`packages/runtime/distribution.json`) into the plugin packages a build ships. Both table generators go through it, and
+`distribution.ts` is the one reader: `readDistribution({ root })` decodes `packages/runtime/distribution.json` and the
+profile document of each surface into the plugin packages a build ships and each surface's set. Both table generators go through it, and
 each takes it as an argument and returns text instead of writing its own file:
 
     renderPluginSurfaces({ root, distribution })   # apps/cli/src/*.gen.ts, apps/tui/src/app/screens.gen.ts
@@ -88,7 +96,7 @@ A plugin package the distribution leaves out is not read at all: it has no comma
 and no core loader. That is the difference the release distribution hides — every workspace plugin is in it, so
 `regen --check` stays byte-identical — and a build with a smaller one shows.
 
-`tooling/regen` lists `packages/runtime/distribution.json` as an input of both generators, so changing what a build ships
+`tooling/regen` lists `packages/runtime/distribution.json` and `packages/runtime/profiles/*.json` as inputs of both generators, so changing what a build ships
 reruns them instead of trusting a cached verdict.
 
 The profile is also the defaults every boot starts from (`UserProfiles.overlay`): the distribution's settings first, the

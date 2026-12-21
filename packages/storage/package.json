@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./settings": "./src/settings.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./cold-segments": "./src/cold-segments.ts"
   },
   "dependencies": {
     "@effect/sql-sqlite-bun": "catalog:",

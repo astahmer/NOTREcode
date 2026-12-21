@@ -69,6 +69,6 @@ cd "$T/dev" && git checkout -q main
 git checkout -q -b line-peer-a && printf 'a\n' >plugins/demo/src/ui/peer.ts && git add -A && git commit -qm a && git push -q origin line-peer-a
 git checkout -q main && git checkout -q -b line-peer-b && printf 'b\n' >plugins/demo/src/ui/peer.ts && git add -A && git commit -qm b && git push -q origin line-peer-b
 out=$(stage_lines line-peer-a line-peer-b)
-check "a conflict with an earlier batch member names that member and the file" 'echo "$out" | grep -qF "VERDICT agent-imp-line-peer-b CONFLICTS plugins/demo/src/ui/peer.ts (with line-peer-a)"'
+check "a conflict only with an earlier batch member is a peer conflict naming that member and the file" 'echo "$out" | grep -qF "VERDICT agent-imp-line-peer-b PEER_CONFLICT plugins/demo/src/ui/peer.ts (with line-peer-a)"'
 echo "--- $pass ok, $fail failed"
 [ "$fail" = 0 ]

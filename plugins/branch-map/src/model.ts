@@ -96,6 +96,18 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
     markers.set(commit, found)
     return found
   }
+  const isLive = (thread: string | null) => thread !== null && (input.facts.working?.has(thread) === true || input.facts.waiting?.has(thread) === true)
+  // A workspace whose working copy the land queue already put on main is no work of its own, but while its thread works
+  // or waits it is live work all the same: it shows as a branch of that one revision.
+  const landedUnder = new Map<string, GraphRevision>()
+  for (const revision of input.revisions) {
+    if (work.has(revision.commitId)) continue
+    const workspace = revision.workspaces.find(each => isLive(each.thread))
+    if (workspace === undefined) continue
+    landedUnder.set(revision.commitId, revision)
+    mark(revision.commitId).workspace = workspace
+  }
+  const tipOf = (commit: string) => work.get(commit) ?? landedUnder.get(commit)
   for (const revision of work.values()) {
     const bookmarks = revision.bookmarks.filter(bookmark => bookmark.remote === null && !trunkNames.has(bookmark.name)).map(bookmark => bookmark.name)
     if (bookmarks.length > 0) mark(revision.commitId).bookmarks.push(...bookmarks)
@@ -106,8 +118,7 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
       let at: GraphRevision | undefined = revision
       while (at !== undefined && isFresh(at) && at.bookmarks.length === 0) at = firstParent(at)
       const thread = workspace.thread
-      const live = thread !== null && (input.facts.working?.has(thread) === true || input.facts.waiting?.has(thread) === true)
-      const tip = at ?? (live ? revision : undefined)
+      const tip = at ?? (isLive(thread) ? revision : undefined)
       if (tip === undefined) continue
       const marker = mark(tip.commitId)
       if (marker.workspace === null || (marker.workspace.thread === null && workspace.thread !== null)) marker.workspace = workspace
@@ -126,7 +137,7 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
   for (const tip of ordered) {
     const revisions: Array<GraphRevision> = []
     let parent: string | null = null
-    for (let at = work.get(tip); at !== undefined; at = firstParent(at)) {
+    for (let at = tipOf(tip); at !== undefined; at = firstParent(at)) {
       const claimed = owner.get(at.commitId)
       if (claimed !== undefined) {
         parent = claimed
@@ -143,11 +154,11 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
     chains.set(tip, { revisions, parent })
   }
 
-  const idOf = (commit: string) => work.get(commit)?.changeId ?? commit
+  const idOf = (commit: string) => tipOf(commit)?.changeId ?? commit
   return ordered.flatMap(tip => {
     const chain = chains.get(tip)
     const marker = markers.get(tip)
-    const tipRevision = work.get(tip)
+    const tipRevision = tipOf(tip)
     if (chain === undefined || marker === undefined || tipRevision === undefined || chain.revisions.length === 0) return []
     const revisions: ReadonlyArray<BranchRevision> = chain.revisions.map(revision => ({
       changeId: revision.changeId,

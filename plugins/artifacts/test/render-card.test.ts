@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { Effect } from 'effect'
 import { artifactsKernel, scratch } from './harness.ts'

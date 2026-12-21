@@ -235,7 +235,7 @@ export const triggersGet = defineOperation({
   exposure: ['ui'],
   description: 'One trigger with its fire count and last fire.',
   input: Id,
-  output: Trigger,
+  output: ListedTrigger,
   error: TriggerError,
 })
 

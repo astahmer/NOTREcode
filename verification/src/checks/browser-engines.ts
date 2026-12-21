@@ -37,7 +37,7 @@ const targets: ReadonlyArray<Target> = [
     title: 'the pairing page completes the relay handshake in the browser (X25519 and Ed25519 in WebCrypto)',
   },
   {
-    file: 'apps/web/test/replay-phone.system.test.ts',
+    file: 'plugins/replay/test/web/replay-phone.system.test.ts',
     ledger: 'SR2',
     title: 'a finger plays, steps and copies a recording at 390 px',
   },

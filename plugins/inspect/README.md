@@ -19,13 +19,13 @@ phone the tab shows in place of the page, and still reads the item's provenance)
 
 Picking again retargets the one Inspect tab; Escape ends the mode, and the tab closes like any tab. Off by default (a proof of concept): `notre plugins enable inspect`.
 
-| Desktop: hover outline and infobar                                              | Desktop: the Inspect tab in the right dock                                      |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-01-hover.png) | ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-02-panel.png) |
+| Desktop: hover outline and infobar                                      | Desktop: the Inspect tab in the right dock                              |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| ![](../../plugins/inspect/artifacts/inspect/after-desktop-01-hover.png) | ![](../../plugins/inspect/artifacts/inspect/after-desktop-02-panel.png) |
 
-| Phone: the Inspect tab                                                        |
-| ----------------------------------------------------------------------------- |
-| ![](../../apps/web/artifacts/poc-2026-12-05/inspect/after-phone-01-sheet.png) |
+| Phone: the Inspect tab                                                |
+| --------------------------------------------------------------------- |
+| ![](../../plugins/inspect/artifacts/inspect/after-phone-01-sheet.png) |
 
 ## Every channel
 
@@ -47,4 +47,4 @@ One island in `shell.overlays` (`ui/inspector.ts`) listens on the whole page and
 shell already draws around every slot item, so no view knows about it; a pick runs `page.panel.open { kind: 'inspect' }`, and the `inspect` panel kind
 (`ui/inspect-panel.ts`, `opensIn: 'right'`, one instance) draws the rest. Proof: `test/slot-tree.test.ts` (breadcrumbs,
 rows, keys), `test/provenance.test.ts` (the goals plugin behind `thread.composer.dock`) and
-`apps/web/test/inspect.system.test.ts` (hover, pin, keys, Escape, Hide/Undo, Disable/Undo, phone sheet).
+`plugins/inspect/test/inspect.system.test.ts` (hover, pin, keys, Escape, Hide/Undo, Disable/Undo, phone sheet).

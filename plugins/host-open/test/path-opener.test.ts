@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { menuEntries } from '@notrecode/web-plugin/menu-items'
 import { pathOpening } from '@notrecode/web-plugin/path-openers'
 import { Schema } from 'effect'

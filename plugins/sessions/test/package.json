@@ -18,6 +18,7 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/threads": "workspace:*"
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*"
   }
 }

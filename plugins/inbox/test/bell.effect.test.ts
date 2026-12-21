@@ -14,7 +14,7 @@ import { notificationsLauncher } from '../src/ui-metadata.ts'
  * For you and Needs action rows, never the agents' runs, a press lists For you, Needs action or Agents (multiplayer
  * M10) grouped by day, a row opens its thread and reads it, its hover actions read or archive it, and "Open in a tab"
  * opens the Notifications panel. The wide list is the kit's Menu, a child a scene does not run: `childEmit` stands in for
- * its open and its pick; `apps/web/test/inbox-popover.system.test.ts` presses it.
+ * its open and its pick; `plugins/inbox/test/inbox-popover.system.test.ts` presses it.
  */
 
 /** The moment the list was read: noon on a fixed day, so Today and Yesterday never straddle a test's midnight. */

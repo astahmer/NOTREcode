@@ -5,7 +5,7 @@ import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { LoadSecrets, SecretsNoDeps } from '../src/ui/secrets.ts'
 import scenes from '../ui/scenes.ts'
 

@@ -303,6 +303,19 @@ composer's auto-retry chip writes that thread layer, and the turn reads it with 
 starts, so one thread waits for a reset while another fails as before. With no layer set the value the plugin's generation
 was built with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
 
+## A turn lost to a restart (`delivery uncertain`)
+
+A turn whose CLI may have run but whose receipt never committed (a serve drain past its cap killed a keeperless CLI, a
+keeper died before its CLI) fails as `delivery uncertain`: a re-drive reads the same dispatch intent and starts nothing.
+Retry (`runs.retry`) on such a run resumes it as a new run, `agent.run { retry: true }` on the same thread and agent: the
+thread's stored session is resumed, so the model sees the tool calls that completed, and the latest input is sent again.
+A run whose keeper still runs is re-driven instead (it re-attaches), and a run with a later turn on its thread is refused:
+that turn already resumed the session, and its message must not be sent twice.
+
+`plugins.builtin.agent-runtimes.config.handoverRetry` is `manual` by default; `auto` resumes such a turn once on its own
+(run id `handover-resume-<lost run>`, never resumed again). Quota, sign-in and provider failures settle with their own
+reason, so neither mode resumes them. Design: `plans/work/handover-cli-retry.md`.
+
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
 after three in a row. A turn a person starts begins a new chain. A person's message sent through `agent.run` while a
 follow-up is still `waiting` cancels it and runs a turn of its own, which reads both messages. A run settled by

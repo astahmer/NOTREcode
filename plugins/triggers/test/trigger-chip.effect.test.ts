@@ -8,7 +8,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { triggerCodeChip, triggerIdChip, triggersPanel } from '../src/ui-metadata.ts'
 import TriggerChipIsland, { Message, ReadParams, Resolve, TriggerChipNoDeps } from '../src/ui/trigger-chip.ts'
-import { LoadHistory, LoadThreadTitles, LoadTriggers, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
+import { LoadHistory, LoadThreadTitles, LoadTrigger, LoadTriggers, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
 
 /**
  * Owner, 2026-12-18: a trigger id a message names (`trg_ae18f58e`) was raw text. The timeline offers a bare prefixed id
@@ -101,6 +101,52 @@ describe('a trigger id in a message', () => {
         .resolve(triggersUrl.writing, undefined)
       panel.send(TriggersMessage.Loaded({ triggers: [], now: 1, focus: 'trg_ae18f58e' }))
       assert.strictEqual(panel.model.open, '')
+    }),
+  )
+
+  // Owner, 2026-12-21: a chip pressed while `triggers.list` failed opened a Triggers panel that showed only the failure.
+  it.effect('the Triggers panel opened on a trigger whose list cannot be read still opens that trigger, and says the list failed', () =>
+    Effect.gen(function* () {
+      const timer = {
+        id: 'trg_773b8c78',
+        name: 'wake ae2be877 on timer 45m',
+        source: { type: 'timer', config: { every: '30m' } },
+        where: [],
+        action: { _tag: 'Wake' as const, threadId: 't-here' },
+        dedupKey: null,
+        rateLimit: { max: 1, perSeconds: 60 },
+        onMissed: 'latest' as const,
+        once: false,
+        enabled: true,
+        origin: 'api' as const,
+        file: null,
+        createdBy: 'web-dev',
+        createdAt: 1,
+        updatedAt: 1,
+        summary: 'every 30 minutes',
+        fires: 0,
+        lastFiredAt: null,
+        title: 'wake ae2be877 on timer 45m',
+        nextAt: null,
+        nextText: null,
+      }
+      const listFailure = 'triggers.list: the server failed unexpectedly'
+      const panel = yield* Story.make(TriggersNoDeps, {})
+      panel
+        .resolve(triggersUrl.reading, triggersUrl.defaults)
+        .resolve(LoadTriggers, TriggersMessage.Failed({ message: listFailure, focus: 'trg_773b8c78' }))
+        .expectExact(LoadTrigger.make({ id: 'trg_773b8c78', failed: listFailure }))
+        .resolve(LoadTrigger, TriggersMessage.Loaded({ triggers: [timer], now: 1, focus: 'trg_773b8c78', failed: listFailure }))
+        .expectExact(LoadThreadTitles.make({ ids: ['t-here'] }), triggersUrl.save({ trigger: 'trg_773b8c78' }), LoadHistory.make({ id: 'trg_773b8c78' }))
+        .resolve(LoadThreadTitles, TriggersMessage.ReadThreadTitles({ titles: {} }))
+        .resolve(triggersUrl.writing, undefined)
+      panel.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 'trg_773b8c78', fires: [] }))
+      assert.strictEqual(panel.model.open, 'trg_773b8c78')
+      assert.deepStrictEqual(
+        panel.model.triggers.map(trigger => trigger.id),
+        ['trg_773b8c78'],
+      )
+      assert.strictEqual(panel.model.listFailure, listFailure)
     }),
   )
 })

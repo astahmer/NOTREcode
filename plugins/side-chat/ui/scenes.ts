@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The TUI Side chat screen's scenes (`plugins/side-chat/src/tui/side-chat.ts`, plans/sandbox.md chunk A): a side chat

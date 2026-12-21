@@ -283,7 +283,8 @@ const liveSession = (options: {
       const disconnected = yield* Effect.sync(() => options.connection?.active === false)
       if (disconnected) return yield* denied()
 
-      return { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
+      const checked = { participant: authenticated.participant, scope: authenticated.scope, owner: authenticated.owner === true, grant }
+      return authenticated.login === undefined ? checked : { ...checked, login: authenticated.login }
     }),
 })
 
@@ -727,7 +728,13 @@ const serveConnection = (options: {
       const effect =
         frame._tag === 'Invoke'
           ? invoke(dispatch, requestOf(frame)).pipe(
-              Effect.catchCause(cause => (Cause.hasDies(cause) ? socketDefect(frame.operation, cause) : Effect.failCause(cause))),
+              Effect.catchCause(cause =>
+                Cause.hasDies(cause)
+                  ? socketDefect(frame.operation, cause)
+                  : Cause.hasInterruptsOnly(cause)
+                    ? socketInterrupted(frame.operation)
+                    : Effect.failCause(cause),
+              ),
               Effect.matchEffect({
                 onSuccess: output =>
                   ifNoneMatch === undefined
@@ -736,7 +743,10 @@ const serveConnection = (options: {
                 onFailure: fail(frame.id),
               }),
             )
-          : streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }))
+          : streamed(frame).pipe(
+              Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? socketInterrupted(frame.operation) : Effect.failCause(cause))),
+              Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }),
+            )
       return FiberMap.run(
         running,
         frame.id,
@@ -851,6 +861,16 @@ const socketDefect = Effect.fn('socket invoke defect')(function* (operationId: s
     }),
   )
 })
+
+/**
+ * The socket's answer to a call something on the server interrupted, such as a fiber it joined or a scope that closed
+ * under it. An interrupt-only cause matches neither branch of the answer, so without this the caller waited for good. A
+ * client `Cancel` interrupts the call's own fiber, which stops this answer before it is sent: the caller asked for none.
+ */
+const socketInterrupted = (operationId: string) => {
+  const hint = 'Call it again; the server stopped this call before it finished.'
+  return Effect.fail(new OperationFailed({ operationId, error: encodeStopped(new StreamStopped({ message: 'the server interrupted this call', hint })), hint }))
+}
 
 const statusOf = (error: WireError): number =>
   Match.valueTags(error, {

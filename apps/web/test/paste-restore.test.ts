@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Effect } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { restoredFiles } from '@notrecode/threads/web/paste-restore'
 import { providePageViews } from './fixtures/page-views.ts'
 

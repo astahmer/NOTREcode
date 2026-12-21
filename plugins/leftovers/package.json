@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./reason": "./src/reason.ts",
     "./settings": "./src/settings.ts",
@@ -25,6 +26,9 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "leftovers",

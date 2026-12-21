@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Review island's scenes (`plugins/reviews/src/ui/review.ts`): one thread's whole change set as

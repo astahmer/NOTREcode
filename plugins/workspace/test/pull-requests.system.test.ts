@@ -26,7 +26,9 @@ const withSecrets = (secrets: SecretsShape) => Layer.merge(services, Layer.succe
  * A thread workspace on a repository with a GitHub origin, one described change and its bookmark pushed as `topic`:
  * the state a thread is in just before its pull request is opened.
  */
-const publishable = (options: { readonly secret?: string; readonly http?: HttpClient.HttpClient; readonly withRemote?: boolean } = {}) =>
+const publishable = (
+  options: { readonly secret?: string; readonly http?: HttpClient.HttpClient; readonly withRemote?: boolean; readonly template?: string } = {},
+) =>
   Effect.gen(function* () {
     const { root, jj } = yield* initRepo
     const fs = yield* FileSystem.FileSystem
@@ -37,6 +39,10 @@ const publishable = (options: { readonly secret?: string; readonly http?: HttpCl
     const kernel = yield* workspaceKernel(kernelOptions)
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'pr', project: root })
     yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'thread work\n')
+    if (options.template !== undefined) {
+      yield* fs.makeDirectory(path.join(workspace.path, '.github'), { recursive: true })
+      yield* fs.writeFileString(path.join(workspace.path, '.github', 'pull_request_template.md'), options.template)
+    }
     yield* jj.text(['describe', '-m', 'Publish the thread change'], { cwd: workspace.path })
     yield* jj.text(['new'], { cwd: workspace.path })
     yield* jj.text(['bookmark', 'create', 'topic', '-r', '@-'], { cwd: workspace.path })
@@ -55,6 +61,10 @@ describe.concurrent('thread pull requests', () => {
         assert.strictEqual(opened.number, 7)
         assert.strictEqual(opened.url, 'https://github.com/example/project/pull/7')
         assert.strictEqual(opened.head, 'topic')
+        assert.deepStrictEqual(
+          recording.posted.map(post => post.body),
+          [''],
+        )
         assert.deepStrictEqual(recording.requests, [
           'GET https://api.github.com/repos/example/project/pulls?state=open&per_page=50&head=example%3Atopic',
           'POST https://api.github.com/repos/example/project/pulls',
@@ -63,6 +73,34 @@ describe.concurrent('thread pull requests', () => {
         assert.deepStrictEqual(
           listed.pullRequests.map(pullRequest => pullRequest.number),
           [7],
+        )
+      }).pipe(Effect.provide(withSecrets(token))),
+    30_000,
+  )
+
+  it.live(
+    'starts a pull request opened without a body from the workspace pull request template',
+    () =>
+      Effect.gen(function* () {
+        const recording = replayGitHub(yield* fixture)
+        const template = '## TL;DR\n\n**Why:**\n\n**How:**\n'
+        const { kernel } = yield* publishable({ secret: 'secret:GITHUB', http: recording.client, template })
+        yield* kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish the thread change', confirm: true })
+        assert.deepStrictEqual(recording.posted, [{ title: 'Publish the thread change', body: template, head: 'topic', base: 'main' }])
+      }).pipe(Effect.provide(withSecrets(token))),
+    30_000,
+  )
+
+  it.live(
+    'sends a given body as written even when the workspace has a template',
+    () =>
+      Effect.gen(function* () {
+        const recording = replayGitHub(yield* fixture)
+        const { kernel } = yield* publishable({ secret: 'secret:GITHUB', http: recording.client, template: '## TL;DR\n' })
+        yield* kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish', body: 'Written by hand.', confirm: true })
+        assert.deepStrictEqual(
+          recording.posted.map(post => post.body),
+          ['Written by hand.'],
         )
       }).pipe(Effect.provide(withSecrets(token))),
     30_000,

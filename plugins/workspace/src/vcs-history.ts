@@ -223,7 +223,9 @@ const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null
 /**
  * The work revisions the land queue already landed under a new commit id: a revision `copies` names (its first
  * description line and its change are on the trunk, `makeLandedCopies`' rule), or an empty one with no description standing on landed revisions only (an idle workspace parked on a
- * landed copy or on an older trunk revision; one on the trunk's head is a fresh workspace and stays). One leaves only
+ * landed copy or on an older trunk revision; one on the trunk's head is a fresh workspace and stays). An empty described
+ * revision a workspace has checked out is never a copy: its matching empty trunk commit shares only the title, and that
+ * workspace's thread may be working on it. One leaves only
  * when every descendant the view lists leaves too, so unlanded work keeps the revisions it builds on and the graph stays
  * connected; the trunk's heads and the current working copy always stay. `revisions` is jj's log order, every descendant
  * before its ancestors; a parent the view does not list is the trunk's.
@@ -238,8 +240,10 @@ const landedCopies = (input: {
   for (const revision of input.revisions.toReversed()) {
     const description = revision.description.trim()
     const standsOnLanded = revision.parents.every(parent => !listed.has(parent) || landed.has(parent))
+    const checkedOutEmpty = revision.empty && revision.workspaces.length > 0
     const isLanded =
-      !input.trunkHeads.has(revision.commitId) && (description.length > 0 ? input.copies.has(revision.commitId) : revision.empty && standsOnLanded)
+      !input.trunkHeads.has(revision.commitId) &&
+      (description.length > 0 ? input.copies.has(revision.commitId) && !checkedOutEmpty : revision.empty && standsOnLanded)
     if (isLanded) landed.add(revision.commitId)
   }
   const kept = new Set<string>()

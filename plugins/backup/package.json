@@ -11,9 +11,11 @@
     "./ui/backup": "./src/ui/backup.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/transport": "workspace:*",

@@ -28,6 +28,12 @@ const recordOf = (options: { readonly path: Path.Path; readonly home: string; re
 /** The keeper's spool for a run (`SpoolEntry` lines), beside its record; it outlives the keeper until the turn settles. */
 const spoolOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.spool.jsonl')
 
+/**
+ * Where a CLI that reports in a file (Vibe's `--output-dir`) writes it under a keeper, beside its record: a fixed path,
+ * so the server that re-attaches after a handover reads the report the CLI wrote for the server that launched it.
+ */
+const reportOf = (options: { readonly path: Path.Path; readonly home: string; readonly runId: string }) => keeperFile(options, '.report')
+
 /** What a server may do on its keeper connection. */
 interface KeeperControls {
   /** How many lines the CLI had printed when this server attached: a warm session's turn starts after them. */
@@ -394,6 +400,7 @@ const finish = Effect.fn('keeper finish')(function* (options: { readonly home: s
     ).pipe(Effect.timeout('10 seconds'), Effect.ignore)
   }
   yield* fs.remove(spoolOf({ path, home: options.home, runId: options.runId })).pipe(Effect.ignore)
+  yield* fs.remove(reportOf({ path, home: options.home, runId: options.runId }), { recursive: true }).pipe(Effect.ignore)
   if (Option.isNone(yield* find(options))) yield* fs.remove(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.ignore)
 })
 
@@ -427,4 +434,4 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
   )
 })
 
-export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf } as const
+export const KeeperClient = { start, find, attach, stop, finish, reap, readSpool, readSpoolFile, recordOf, spoolOf, reportOf } as const

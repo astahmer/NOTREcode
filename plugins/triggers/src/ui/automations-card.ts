@@ -178,7 +178,8 @@ const styles = {
   }),
   glyph: css.class({ flex: 'none', color: 'fg-subtle' }),
   title: css.class({ flex: 1, minWidth: 0 }),
-  when: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }),
+  /** A watcher's line ("landing verdict for l-…") can outgrow the row: it shortens before the title does (owner 2026-12-19). */
+  when: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '50%', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   outcome: css.class({
     flex: 'none',
     width: '12px',
@@ -329,7 +330,7 @@ export const AutomationsCardNoDeps = Def.make({
               h.span.class(classes(iconMasks.clock, styles.glyph)).attr('aria-hidden', 'true'),
               h.span.class(classes(styles.title, truncate)).children(trigger.title),
               h.span
-                .class(styles.when)
+                .class(classes(styles.when, truncate))
                 .attr('data-automation-when', trigger.id)
                 .attr('data-tip', when.at === null ? undefined : TextKit.fullDate({ at: when.at }))
                 .children(when.text),

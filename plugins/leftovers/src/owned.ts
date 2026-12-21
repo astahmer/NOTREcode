@@ -1,10 +1,11 @@
 import type { HostShape } from '@notrecode/host'
 import { type InvokeError } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
-import { leftoversOwnerGone } from './contracts.ts'
+import { isReleasedThroughOwner, leftoversOwnerGone, leftoversRelease, leftoversReleaseCheck, releasedByOwnerKinds } from './contracts.ts'
 import type { Owners } from './owners.ts'
 
 /**
@@ -63,14 +64,53 @@ const whereOf = (record: OwnedRecord): string =>
 /** Why the preview calls a record blocked: nothing removal could prove it started. */
 const unprovedBlocker = 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.'
 
-/** The kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
-const releasedByOwner: ReadonlySet<OwnedRecord['kind']> = new Set(['bookmark', 'remote-branch', 'trigger', 'notification'])
+const releasedByOwner: ReadonlySet<string> = new Set(releasedByOwnerKinds)
 
-/** Why a record is kept, or null when its own proof lets removal act. */
-const blockerOf = (record: OwnedRecord): string | null => {
-  if (releasedByOwner.has(record.kind))
-    return `No plugin releases a ${record.kind} yet: release it yourself (a remote branch only once its commits are on trunk, a notification by archiving it).`
-  return hasRemovalProof(record) ? null : unprovedBlocker
+/** A rank whose failure stops every later one: a trigger or process still running could recreate or use what follows. */
+const stopsLaterRanks = 1
+
+/**
+ * The order a thread's release runs in, lowest first: nothing re-arms (triggers), then nothing runs (processes), then
+ * the folders they ran in, then the refs, the scratch files, and the notifications last so the person still reads them.
+ */
+const releaseRank = {
+  trigger: 0,
+  process: 1,
+  server: 1,
+  daemon: 1,
+  job: 1,
+  port: 1,
+  route: 1,
+  spool: 1,
+  reservation: 1,
+  wake: 1,
+  workspace: 2,
+  scratch: 2,
+  bookmark: 3,
+  'remote-branch': 4,
+  tmp: 5,
+  notification: 6,
+} satisfies Record<OwnedRecord['kind'], number>
+
+const noReleaser = (kind: OwnedRecord['kind']) =>
+  `No plugin releases a ${kind} here: release it yourself (a remote branch only once its commits are on trunk, a notification by archiving it).`
+
+type Judgement = { readonly blocker: string | null; readonly action: string }
+
+/** What the owner of a resource would do to release it; a kind nobody contributes, or a failed check, is blocked. */
+const releaseCheckOf = (record: OwnedRecord): Effect.Effect<Judgement, never, Kernel> =>
+  Kernel.pipe(
+    Effect.flatMap(kernel => kernel.invoke(leftoversReleaseCheck, { record })),
+    Effect.catchTag('ResolutionError', () => Effect.succeed({ blocker: noReleaser(record.kind), action: 'nothing' })),
+    Effect.catch(error => Effect.succeed({ blocker: `Checking ${record.title} failed: ${leftoverFailure(error).message}`, action: 'nothing' })),
+  )
+
+/** Why a record of a gone owner is kept, or null when its proof (or its owner) lets removal act, and what removal would do; null for an owner not gone. */
+const judgeOf = (record: OwnedRecord, state: OwnerState): Effect.Effect<Judgement | null, never, Kernel> => {
+  if (state.state !== 'gone') return Effect.succeed(null)
+  return releasedByOwner.has(record.kind)
+    ? releaseCheckOf(record)
+    : Effect.succeed({ blocker: hasRemovalProof(record) ? null : unprovedBlocker, action: removalOf(record) })
 }
 
 /**
@@ -100,31 +140,35 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
     const cutoff = now - criteria.olderThanDays * dayMillis
     const thread = criteria.thread ?? null
     const records = (yield* deps.owners.list).filter(record => thread === null || record.owner.thread === thread)
-    const judged = yield* Effect.forEach(records, record => Effect.map(ownerStateOf(record.owner), state => ({ record, state })), { concurrency: 8 })
-
+    const owned = yield* Effect.forEach(records, record => Effect.map(ownerStateOf(record.owner), state => ({ record, state })), { concurrency: 8 })
     // A thread's cleanup lists every row it owns at any age; a row whose owner is not gone is listed blocked, never removed.
-    return judged
-      .filter(({ record, state }) => (thread === null ? state.state === 'gone' && record.startedAt <= cutoff : true))
-      .map(({ record, state }): Leftover => {
-        const gone = state.state === 'gone'
-        const blocker = gone
-          ? blockerOf(record)
-          : `Thread ${thread} is not gone (${state.reason}): archive it first; nothing of an open or unreadable thread is released.`
-        return {
-          id: record.id,
-          kind: 'owned',
-          title: record.title,
-          detail: gone
-            ? `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${removalOf(record)}`
-            : `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}`,
-          owner: record.owner,
-          ownerGone: gone,
-          since: record.startedAt,
-          path: record.path,
-          removable: blocker === null,
-          blocker,
-        }
-      })
+    const listed = owned.filter(({ record, state }) => (thread === null ? state.state === 'gone' && record.startedAt <= cutoff : true))
+    const judged = yield* Effect.forEach(listed, ({ record, state }) => Effect.map(judgeOf(record, state), judgement => ({ record, state, judgement })), {
+      concurrency: 4,
+    })
+
+    return judged.map(({ record, state, judgement }): Leftover => {
+      const gone = judgement !== null
+      const blocker =
+        judgement === null
+          ? `Thread ${thread} is not gone (${state.reason}): archive it first; nothing of an open or unreadable thread is released.`
+          : judgement.blocker
+      return {
+        id: record.id,
+        kind: 'owned',
+        title: record.title,
+        detail:
+          judgement === null
+            ? `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}`
+            : `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${judgement.action}`,
+        owner: record.owner,
+        ownerGone: gone,
+        since: record.startedAt,
+        path: record.path,
+        removable: blocker === null,
+        blocker,
+      }
+    })
   }).pipe(Effect.withSpan('leftovers scan owned'), Effect.mapError(leftoverFailure))
 
 /** The command line the operating system reports for `pid`, or `None` when it no longer runs (or cannot be read). */
@@ -207,6 +251,8 @@ const removeRecordedPath = (
   const path = deps.path.value
   return Effect.gen(function* () {
     const root = path.resolve(record.path)
+    if (path.dirname(path.resolve(record.marker)) !== root)
+      return { removed: false, message: `The marker ${record.marker} is not inside ${root}, so it proves nothing about that folder. Nothing was deleted.` }
     if (record.processGroup !== null && Option.isSome(deps.host) && (yield* deps.host.value.isGroupAlive(record.processGroup)))
       return {
         removed: false,
@@ -234,40 +280,80 @@ const removeRecordedPath = (
   )
 }
 
-/** Removes only the ids a fresh scan still lists as removable, and only once the record's own proof holds. */
+/** Releases one record through the plugin that owns its kind; it re-checks what the preview checked. */
+const releaseThroughOwner = (record: OwnedRecord): Effect.Effect<{ removed: boolean; message: string }, never, Kernel> =>
+  Kernel.pipe(
+    Effect.flatMap(kernel => kernel.invoke(leftoversRelease, { record })),
+    Effect.map(result => ({ removed: result.released, message: result.message })),
+    Effect.catchTag('ResolutionError', () => Effect.succeed({ removed: false, message: noReleaser(record.kind) })),
+    Effect.catch(error => Effect.succeed({ removed: false, message: `Releasing ${record.title} failed: ${leftoverFailure(error).message}` })),
+  )
+
+/** What removal does to one record its fresh scan listed: its own proof, or its owner's release. */
+const removeRecord = (deps: OwnedDeps, record: OwnedRecord) => {
+  if (releasedByOwner.has(record.kind)) return releaseThroughOwner(record)
+  if (record.pid !== null && record.command !== null) return stopRecordedPid(deps, { id: record.id, pid: record.pid, command: record.command })
+  if (record.pid === null && record.path !== null && record.marker !== null)
+    return removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker, processGroup: record.processGroup })
+  return Effect.succeed({ removed: false, message: unprovedBlocker })
+}
+
+/**
+ * Removes only the ids a fresh scan still lists as removable, and only once the record's own proof holds, one rank of
+ * `releaseRank` after the other: every item answers its own outcome and nothing is rolled back.
+ */
 export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
   Effect.gen(function* () {
     const fresh = yield* ownedScan(deps)(input)
     const listed = new Set(fresh.filter(item => item.removable).map(item => item.id))
-    return yield* Effect.forEach(
-      input.ids,
-      id =>
-        Effect.gen(function* () {
-          if (!listed.has(id))
-            return {
-              id,
-              removed: false,
-              message: 'Not a current leftover: run leftovers.list again (a record whose owner is gone is listed after the grace period).',
-            }
-          const records = yield* deps.owners.list
-          const record = records.find(entry => entry.id === id)
-          if (record === undefined) return { id, removed: false, message: 'The ledger no longer holds this record: nothing was removed.' }
-          const state = yield* ownerStateOf(record.owner)
-          if (state.state !== 'gone') return { id, removed: false, message: `The owner is ${state.state} (${state.reason}): nothing was removed.` }
-          const proof =
-            record.pid !== null && record.command !== null
-              ? yield* stopRecordedPid(deps, { id: record.id, pid: record.pid, command: record.command })
-              : record.pid === null && record.path !== null && record.marker !== null
-                ? yield* removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker, processGroup: record.processGroup })
-                : {
-                    removed: false,
-                    message: 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.',
-                  }
-          if (!proof.removed) return { id, removed: false, message: proof.message }
-          yield* deps.owners.forget(id).pipe(Effect.ignore)
+    const ledger = new Map((yield* deps.owners.list).map(record => [record.id, record]))
+    const rankOf = (id: string) => {
+      const record = ledger.get(id)
+      return record === undefined ? 0 : releaseRank[record.kind]
+    }
+    const ranks = [...new Set(input.ids.map(rankOf))].toSorted((left, right) => left - right)
+    const caller = (yield* CurrentInvocation).participant
+    const held: Array<string> = []
 
-          return { id, removed: true, message: proof.message }
-        }).pipe(Effect.catch((error): Effect.Effect<Outcome> => Effect.succeed({ id, removed: false, message: leftoverFailure(error).message }))),
-      { concurrency: 2 },
+    const reapOne = (id: string) =>
+      Effect.gen(function* () {
+        if (held.length > 0)
+          return { id, removed: false, message: `Not released: ${held.join(', ')} could not be released first, and it runs before this. Nothing was removed.` }
+        if (isReleasedThroughOwner(id) && caller.kind !== 'human')
+          return { id, removed: false, message: 'Only a person’s leftovers.remove releases a thread’s declared resource: nothing was removed.' }
+        if (!listed.has(id))
+          return {
+            id,
+            removed: false,
+            message: 'Not a current leftover: run leftovers.list again (a record whose owner is gone is listed after the grace period).',
+          }
+        const record = (yield* deps.owners.list).find(entry => entry.id === id)
+        if (record === undefined) return { id, removed: false, message: 'The ledger no longer holds this record: nothing was removed.' }
+        const state = yield* ownerStateOf(record.owner)
+        if (state.state !== 'gone') return { id, removed: false, message: `The owner is ${state.state} (${state.reason}): nothing was removed.` }
+        const proof = yield* removeRecord(deps, record)
+        if (!proof.removed) return { id, removed: false, message: proof.message }
+        yield* deps.owners.forget(id, { expected: record }).pipe(Effect.ignore)
+
+        return { id, removed: true, message: proof.message }
+      }).pipe(Effect.catch((error): Effect.Effect<Outcome> => Effect.succeed({ id, removed: false, message: leftoverFailure(error).message })))
+
+    const outcomes = yield* Effect.forEach(ranks, rank =>
+      Effect.gen(function* () {
+        const done = yield* Effect.forEach(
+          input.ids.filter(id => rankOf(id) === rank),
+          reapOne,
+          { concurrency: 2 },
+        )
+        if (rank <= stopsLaterRanks) held.push(...done.filter(outcome => !outcome.removed).map(outcome => ledger.get(outcome.id)?.title ?? outcome.id))
+
+        return done
+      }),
     )
+    const byId = new Map(outcomes.flat().map(outcome => [outcome.id, outcome]))
+
+    return input.ids.flatMap(id => {
+      const outcome = byId.get(id)
+      return outcome === undefined ? [] : [outcome]
+    })
   }).pipe(Effect.withSpan('leftovers reap owned'), Effect.mapError(leftoverFailure))

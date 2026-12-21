@@ -212,7 +212,7 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A palette form's picker reads the list operation its field's completion source names (`tools.list`, by id).
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'source.list') ||
   // The replay player's transport forwards whichever operation the page calls to the recording; it calls nothing itself.
-  (file === 'apps/web/src/web/replay/transport.ts' && argument === 'operation') ||
+  (file === 'plugins/replay/src/web/transport.ts' && argument === 'operation') ||
   // The page's client forwards every call to the transport, holding the ones a newer server's contract refuses.
   (file === 'apps/web/src/web/kernel-client.ts' && argument === 'operation') ||
   // `client.stream(operation, input, { linger })` names its linger key; the key is not an operation id.

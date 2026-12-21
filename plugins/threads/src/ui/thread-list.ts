@@ -5,7 +5,7 @@ import { ListKeys } from '@notrecode/web-plugin/list-keys'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, MenuTrigger, PreviewCard } from '@effect/ui-kit'
+import { Button, MenuTrigger } from '@effect/ui-kit'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import {
   Thread,
@@ -103,6 +103,7 @@ const Facts = Schema.Struct({
   empty: Schema.Boolean,
   host: Schema.String,
   waitingOn: Schema.String,
+  resumesAt: Schema.NullOr(Schema.Number),
   startedAt: Schema.NullOr(Schema.Number),
   endedAt: Schema.NullOr(Schema.Number),
   model: Schema.String,
@@ -237,6 +238,7 @@ const watchCounts = (input: readonly [string, string]) =>
     Stream.map(counts => ThreadListMessage.LoadedCounts({ counts })),
     // A server that cannot count draws the presets without counts, never a count of zero it did not read.
     Stream.catch(() => Stream.make(ThreadListMessage.LoadedCounts({ counts: null }))),
+    Stream.prepend([ThreadListMessage.ReadingCounts()]),
   )
 
 /**
@@ -361,12 +363,19 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     facts: Schema.optionalKey(Schema.Array(Facts)),
   },
   ChildrenFailed: { parent: Schema.String, message: Schema.String },
-  /** The active subagents and their ancestors no page held, read for the Active section. */
-  LoadedActiveSubagents: { threads: Schema.Array(Thread) },
+  /** The active subagents and their ancestors read for the Active section: this read holds the key until it answers. */
+  ReadingActiveSubagents: { ids: Schema.String },
+  /**
+   * The active subagents and their ancestors no page held, and the ids the server answered not found for: those are
+   * asked once, never again while the list is open.
+   */
+  LoadedActiveSubagents: { threads: Schema.Array(Thread), gone: Schema.Array(Schema.String) },
   SubagentWindow: { shown: Schema.Number, more: Schema.Number },
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
   ResetList: {},
+  /** The counts watch opened: until it sends, the state sections wait for the counts as they wait for the facts. */
+  ReadingCounts: {},
   /** `threads.countsWatch` sent: every thread's count per preset and section, not only the loaded page's. */
   LoadedCounts: { counts: Schema.NullOr(Counts) },
   /** `participants.resolve` named the creators of the rows on the page: their names, colours and pictures' hashes. */
@@ -691,14 +700,36 @@ const readChildPage = (input: { readonly parent: string; readonly limit: number;
 }
 
 /**
- * The threads `threads.counts` names as active subagents, or as their ancestors, that no page loaded: read one by one,
- * a thread gone since is left out.
+ * The threads no page loaded that the list names (`missingThreads`): read one by one, a thread gone since is left out
+ * and its id is not asked for again. The read holds the key (`ReadingActiveSubagents`) until it answers, so a counts
+ * change during it neither cancels it nor asks the same ids twice; a read that fails answers with none, so the first
+ * paint never waits on it again.
  */
 const readActiveSubagents = (ids: string) =>
-  Stream.fromEffect(
-    KernelClient.use(client => Effect.forEach(ids.split(','), thread => client.invoke(threadsGet, { thread }).pipe(Effect.option), { concurrency: 4 })).pipe(
-      Effect.map(read => ThreadListMessage.LoadedActiveSubagents({ threads: read.flatMap(thread => Option.toArray(thread)) })),
-      Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+  Stream.concat(
+    Stream.succeed(ThreadListMessage.ReadingActiveSubagents({ ids })),
+    Stream.fromEffect(
+      KernelClient.use(client =>
+        Effect.forEach(
+          ids.split(','),
+          thread =>
+            client.invoke(threadsGet, { thread }).pipe(
+              Effect.map(found => ({ id: thread, found: Option.some(found), gone: false })),
+              Effect.catchTag('ThreadNotFound', () => Effect.succeed({ id: thread, found: Option.none(), gone: true })),
+              Effect.catch(() => Effect.succeed({ id: thread, found: Option.none(), gone: false })),
+            ),
+          { concurrency: 4 },
+        ),
+      ).pipe(
+        Effect.map(read =>
+          ThreadListMessage.LoadedActiveSubagents({
+            threads: read.flatMap(entry => Option.toArray(entry.found)),
+            gone: read.filter(entry => entry.gone).map(entry => entry.id),
+          }),
+        ),
+        // A read nobody asked a person for draws the section without it, as the facts read answers instead.
+        Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedActiveSubagents({ threads: [], gone: [] }))),
+      ),
     ),
   )
 
@@ -759,12 +790,16 @@ const opensByItself = (model: ChildFolds, threadId: string) => !model.expandedPa
 const childPageLimit = (model: ChildFolds & { readonly runningSubagentsOnly: boolean; readonly subagentsShown: number }, threadId: string) =>
   !opensByItself(model, threadId) || model.runningSubagentsOnly ? childPageMax : model.subagentsShown
 
-/** The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. */
-const openedParents = (model: ChildFolds & { readonly threads: ReadonlyArray<Thread> }): ReadonlyArray<string> => {
-  const withChildren = new Set(model.threads.flatMap(thread => [model.facts[thread.id]?.parent ?? null].filter(parent => parent !== null)))
-  return model.threads
-    .map(thread => thread.id)
-    .filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id) || model.expandedParents.includes(id)) && opensChildren(model, id))
+/**
+ * The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. The list
+ * pages root threads only, so a sub-thread comes from its parent's subagent page and opens from there too.
+ */
+const openedParents = (
+  model: ChildFolds & { readonly threads: ReadonlyArray<Thread>; readonly childPages: ActiveInput['childPages'] },
+): ReadonlyArray<string> => {
+  const ids = [...new Set([...model.threads, ...Object.values(model.childPages).flatMap(page => page.threads)].map(thread => thread.id))]
+  const withChildren = new Set(ids.flatMap(id => [model.facts[id]?.parent ?? null].filter(parent => parent !== null)))
+  return ids.filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id) || model.expandedParents.includes(id)) && opensChildren(model, id))
 }
 
 /** The picker's \"No project\" (`?project=none`, never a path): `threads.list` reads `''` as the threads with none. */
@@ -1444,6 +1479,10 @@ type ActiveInput = {
   readonly threads: ReadonlyArray<Thread>
   readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread> }>>
   readonly activeThreads: ReadonlyArray<Thread>
+  /** The active subagent ids the server answered not found for: read once, never asked again while the list is open. */
+  readonly activeGone: ReadonlyArray<string>
+  /** The ids the active subagents read in flight serves; `null` when none runs. */
+  readonly activeReading: string | null
 } & ChildFolds
 
 /** Every thread the list holds: its pages, the opened rows' subagent pages and the active subagents read for Active. */
@@ -1471,15 +1510,28 @@ const activeSubagentRows = (model: ActiveInput): ReadonlyArray<{ readonly thread
   })
 }
 
-/** The active subagents and their ancestors the list holds no thread of yet, sorted: what the Active section reads. */
-const missingActive = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' | 'activeThreads'>): string => {
+/**
+ * The threads the list names but holds none of yet, sorted: the active subagents and their ancestors the Active section
+ * draws, and the parents a subagent group is named by (owner 2026-12-20: "Parent thread 48359446" named a raw id).
+ */
+const missingThreads = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone' | 'facts'>): string => {
   const known = new Set(knownThreads(model).map(thread => thread.id))
-  const wanted = (model.counts?.activeSubagents ?? []).flatMap(entry => [entry.thread, ...entry.ancestors])
+  const gone = new Set(model.activeGone)
+  const parents = model.threads.flatMap(thread => Option.toArray(Option.fromNullishOr(model.facts[thread.id]?.parent)))
+  const wanted = [...(model.counts?.activeSubagents ?? []).flatMap(entry => [entry.thread, ...entry.ancestors]), ...parents]
   return [...new Set(wanted)]
-    .filter(id => !known.has(id))
+    .filter(id => !known.has(id) && !gone.has(id))
     .sort()
     .join(',')
 }
+
+/**
+ * The ids the Active section asks for now: a read that runs holds the key, as the facts read beside it does, so a counts
+ * push while it runs neither cancels it nor asks its ids again (each restart cancelled every `threads.get` of the last
+ * one before it answered), and an id the server says is gone is not asked for again.
+ */
+const activeKey = (model: Pick<ActiveInput, 'counts' | 'threads' | 'childPages' | 'activeThreads' | 'activeGone' | 'activeReading' | 'facts'>): string =>
+  model.activeReading ?? missingThreads(model)
 
 /** What decides which loaded rows the list draws: its presets, grouping, folds, opened rows and search. */
 type DrawnInput = SettleInput &
@@ -1585,6 +1637,31 @@ const wantedFacts = (model: DrawnInput & { readonly factsVersion: number; readon
     .sort()
     .join(',')
 }
+
+/** Whether a row counts more subagents than the pages loaded: what its own subagent page brings is not drawn yet. */
+const countsUnloadedChildren = (model: Pick<DrawnInput, 'threads' | 'facts'>, parent: string) =>
+  (model.facts[parent]?.subagents ?? 0) > model.threads.filter(thread => model.facts[thread.id]?.parent === parent).length
+
+type PaintInput = DrawnInput & { readonly countsReading: boolean; readonly threadsAsked: string; readonly painted: boolean }
+
+/**
+ * Whether a first read the state sections draw from has not answered: the rows' facts, the counts (Running's subagents),
+ * the threads those name, and each drawn opened row's subagent page. Drawn before them, the sections re-arranged for
+ * seconds after a reload as each landed (owner 2026-12-20, :7340).
+ */
+const firstPaintPending = (model: PaintInput) => {
+  const missing = missingThreads(model)
+  const drawn = drawnRows(model)
+  return (
+    !model.factsRead ||
+    (model.counts === null && model.countsReading) ||
+    (missing !== '' && missing !== model.threadsAsked) ||
+    openedParents(model).some(parent => model.childPages[parent] === undefined && drawn.has(parent) && countsUnloadedChildren(model, parent))
+  )
+}
+
+/** The `painted` an update leaves: once drawn, the sections never go back to the skeleton. */
+const paintedAfter = (model: PaintInput) => model.painted || !firstPaintPending(model)
 
 /** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
 const selectableThreads = (model: RenderedList): ReadonlyArray<Thread> => renderedThreads(model).filter(thread => thread.archivedAt === null)
@@ -2830,8 +2907,14 @@ const ThreadListDef = Html.component({
     foldedParents: Schema.Array(Schema.String),
     /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
     childPages: Schema.Record(Schema.String, ChildPage),
-    /** The active subagents and their ancestors read for the Active section (`threads.counts`' `activeSubagents`). */
+    /** The threads `missingThreads` named that were read: the Active section's subagents, a subagent group's parent. */
     activeThreads: Schema.Array(Thread),
+    /** The ids the active subagents read in flight serves; `null` when none runs. */
+    activeReading: Schema.NullOr(Schema.String),
+    /** The active subagent ids the server answered not found for: read once, never asked again while the list is open. */
+    activeGone: Schema.Array(Schema.String),
+    /** The ids the last `missingThreads` read asked for: one that found nothing is not waited on again. */
+    threadsAsked: Schema.String,
     /** The opened rows that draw their finished subagents too; folding the row hides them again. */
     finishedShown: Schema.Array(Schema.String),
     subagentsShown: Schema.Number,
@@ -2847,10 +2930,13 @@ const ThreadListDef = Html.component({
     /** The rows and version the `threads.facts` read in flight serves; `null` when none runs. */
     factsReading: Schema.NullOr(FactsRead),
     /**
-     * `threads.facts` answered once (or failed): until then a row's state is unknown, and the state sections wait rather
-     * than draw a run waiting on the person under Idle.
+     * `threads.facts` answered once (or failed) for the rows a page loaded: until then a row's state is unknown, and the
+     * state sections wait rather than draw a run waiting on the person under Idle.
      */
     factsRead: Schema.Boolean,
+    countsReading: Schema.Boolean,
+    /** The state sections drew once every first read answered (`firstPaintPending`); later reads move rows in place. */
+    painted: Schema.Boolean,
     hits: Schema.Array(ThreadSearchHit),
     searching: Schema.Boolean,
     loadingMore: Schema.Boolean,
@@ -2944,7 +3030,6 @@ const makeThreadList = (compact: boolean) =>
         compact,
         startsThreads: !viewer.guest(),
         threads: [],
-        firstPage: [],
         next: null,
         lastPage: [],
         feed: ThreadFeed.empty,
@@ -2988,6 +3073,9 @@ const makeThreadList = (compact: boolean) =>
         foldedParents: readListFolds().foldedParents,
         childPages: {},
         activeThreads: [],
+        activeReading: null,
+        activeGone: [],
+        threadsAsked: '',
         finishedShown: [],
         subagentsShown: defaultSubagentsShown,
         subagentsMore: defaultSubagentsMore,
@@ -2997,6 +3085,8 @@ const makeThreadList = (compact: boolean) =>
         factsAt: {},
         factsReading: null,
         factsRead: false,
+        countsReading: false,
+        painted: false,
         hits: [],
         searching: ListUrl.read().q !== '',
         loadingMore: false,
@@ -3044,7 +3134,10 @@ const makeThreadList = (compact: boolean) =>
           const limit = childPageLimit($.model, parent)
           return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit })))
         }),
-      ...(missingActive($.model) === '' ? [] : [Subscription.make('active-subagents', missingActive($.model), readActiveSubagents)]),
+      // A read that runs holds this key, so a counts push during it neither cancels it nor asks its ids again: each
+      // restart cancelled every `threads.get` it had sent before any answered. An id the server says is gone leaves the
+      // key for good (`activeGone`), so a later counts push that still names it asks nothing.
+      ...(activeKey($.model) === '' ? [] : [Subscription.make('active-subagents', activeKey($.model), readActiveSubagents)]),
       // The server counts after each burst and pushes: a read per turn step cost 30 reads in 5 idle minutes (scratch
       // 2026-12-20), each the same input, and a restart on every step cancelled them (owner 2026-12-19, :7340).
       Subscription.make('counts', [soleProject($.model.project), openThreads($.model).join(',')] as const, watchCounts),
@@ -3304,12 +3397,17 @@ const makeThreadList = (compact: boolean) =>
         // `LoadThreadsPage` is a `switch` group: this read, issued while a next page loaded, cut that page's run, which
         // delivers nothing. Ask for it again, or the list stays at "Loading…" with its later pages never read.
         const cutMore = !append && $.model.loadingMore
+        const rows = append
+          ? mergePage($.model.threads, threads)
+          : keeps
+            ? refreshedRows({ current: $.model.threads, page: threads, firstPage: $.model.firstPage ?? [], full: read.length >= pageSize })
+            : threads
+        // An empty list has no facts to wait for, also when the read started before it landed already answered.
+        const factsRead = $.model.factsRead || (rows.length === 0 && $.model.factsReading === null)
         const landed = $.evolve({
-          threads: append
-            ? mergePage($.model.threads, threads)
-            : keeps
-              ? refreshedRows({ current: $.model.threads, page: threads, firstPage: $.model.firstPage ?? [], full: read.length >= pageSize })
-              : threads,
+          threads: rows,
+          factsRead,
+          painted: paintedAfter({ ...$.model, threads: rows, factsRead }),
           firstPage: append ? ($.model.firstPage ?? []) : threads.map(thread => thread.id),
           // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
           empty: [...new Set([...keptEmpty, ...empty])],
@@ -3545,12 +3643,13 @@ const makeThreadList = (compact: boolean) =>
         const others = (ids: ReadonlyArray<string>) => ids.filter(id => id !== threadId)
         const expandedParents = open ? others($.model.expandedParents) : [...others($.model.expandedParents), threadId].slice(-maxOpenedParents)
         const foldedParents = open ? [...others($.model.foldedParents), threadId].slice(-maxOpenedParents) : others($.model.foldedParents)
-        // A fold drops the row's page and an opening reads a fresh one: what changed while it was folded shows.
-        const childPages = Record.remove($.model.childPages, threadId)
+        // A fold only hides the row's page (owner 2026-12-20: dropped, its subagents left Running and came back seconds
+        // later); an opening draws it at once and reads it again behind, so what changed while it was folded shows.
         const finishedShown = $.model.finishedShown.filter(id => id !== threadId)
-        return $.evolve({ expandedParents, foldedParents, childPages, finishedShown }).run(
-          RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } }),
-        )
+        const remember = RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })
+        const folded = $.evolve({ expandedParents, foldedParents, finishedShown })
+        if (open || $.model.childPages[threadId] === undefined) return folded.run(remember)
+        return folded.run(remember, LoadChildren.make({ parent: threadId, limit: childPageLimit({ ...$.model, expandedParents, foldedParents }, threadId) }))
       },
       ToggledFinishedChildren: ($, { threadId }) =>
         $.evolve({
@@ -3569,36 +3668,43 @@ const makeThreadList = (compact: boolean) =>
         const page = $.model.childPages[parent]
         // The page's facts count as this facts version's read, so the list's own read does not ask for them again.
         const fresh = facts.filter(fact => $.model.factsAt[fact.thread] !== factsStale)
-        return $.evolve({
+        const read = {
           childPages: {
             ...$.model.childPages,
             [parent]: { threads: mergePage(page?.threads ?? [], threads), next, shown: page?.shown ?? $.model.subagentsShown, loading: false },
           },
           facts: { ...$.model.facts, ...Object.fromEntries(fresh.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])) },
           factsAt: { ...$.model.factsAt, ...Object.fromEntries(fresh.map(fact => [fact.thread, $.model.factsVersion])) },
-        })
+        }
+        return $.evolve({ ...read, painted: paintedAfter({ ...$.model, ...read }) })
       },
-      LoadedActiveSubagents: ($, { threads }) => {
+      ReadingActiveSubagents: ($, { ids }) => $.evolve({ activeReading: ids }),
+      LoadedActiveSubagents: ($, { threads, gone }) => {
         const read = new Set(threads.map(thread => thread.id))
-        return $.evolve({ activeThreads: [...$.model.activeThreads.filter(thread => !read.has(thread.id)), ...threads] })
+        const loaded = {
+          activeThreads: [...$.model.activeThreads.filter(thread => !read.has(thread.id)), ...threads],
+          activeGone: [...new Set([...$.model.activeGone, ...gone])],
+          activeReading: null,
+          threadsAsked: $.model.activeReading ?? $.model.threadsAsked,
+        }
+        return $.evolve({ ...loaded, painted: paintedAfter({ ...$.model, ...loaded }) })
       },
       ChildrenFailed: ($, { parent, message }) => {
         if (!opensChildren($.model, parent)) return $.evolve({})
         const page = $.model.childPages[parent]
-        return $.evolve({
-          error: message,
-          childPages: {
-            ...$.model.childPages,
-            [parent]: { threads: page?.threads ?? [], next: page?.next ?? null, shown: page?.shown ?? $.model.subagentsShown, loading: false },
-          },
-        })
+        const childPages = {
+          ...$.model.childPages,
+          [parent]: { threads: page?.threads ?? [], next: page?.next ?? null, shown: page?.shown ?? $.model.subagentsShown, loading: false },
+        }
+        return $.evolve({ error: message, childPages, painted: paintedAfter({ ...$.model, childPages }) })
       },
       SubagentWindow: ($, { shown, more }) => $.evolve({ subagentsShown: shown, subagentsMore: more }),
       ArchiveGroup: ($, { threadIds }) => {
         const picked = [...new Set(threadIds)].slice(0, maxSelected)
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
       },
-      LoadedCounts: ($, { counts }) => $.evolve({ counts }),
+      ReadingCounts: $ => $.evolve({ countsReading: true }),
+      LoadedCounts: ($, { counts }) => $.evolve({ counts, countsReading: false, painted: paintedAfter({ ...$.model, counts, countsReading: false }) }),
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
       PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
@@ -3700,8 +3806,11 @@ const makeThreadList = (compact: boolean) =>
           factsReading: read,
           factsAt: Record.filter($.model.factsAt, (at, thread) => at !== factsStale || !read.wanted.split(',').includes(thread)),
         }),
-      LoadedFacts: ($, { facts }) =>
-        $.evolve({
+      LoadedFacts: ($, { facts }) => {
+        // A read that started before the first page landed asked about no row: it places none of them.
+        const coversRows =
+          $.model.firstPage !== undefined && ($.model.factsReading === null || $.model.factsReading.wanted !== '' || $.model.threads.length === 0)
+        const read = {
           facts: {
             ...$.model.facts,
             ...Object.fromEntries(facts.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])),
@@ -3715,8 +3824,10 @@ const makeThreadList = (compact: boolean) =>
             ),
           },
           factsReading: null,
-          factsRead: true,
-        }),
+          factsRead: $.model.factsRead || coversRows,
+        }
+        return $.evolve({ ...read, painted: paintedAfter({ ...$.model, ...read }) })
+      },
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: list again from the first page as this
         // view asks it. A re-read of the first page alone would lose the rows that slid from it onto a page already loaded.
@@ -3983,6 +4094,8 @@ const makeThreadList = (compact: boolean) =>
       /** The opened rows that read a subagent page (`openedParents`): until it answers, a count past the loaded rows is a guess. */
       const readsChildren = new Set(openedParents(model))
       const subagentRows = activeSubagentRows(model)
+      /** A subagent the Active section draws is drawn there alone, never also as a row of its own (owner 2026-12-20). */
+      const subagentIds = new Set(subagentRows.map(entry => entry.thread.id))
       const titles = new Map(knownThreads(model).map(each => [each.id, each.title]))
       const ancestorsOf = new Map(subagentRows.map(entry => [entry.thread.id, entry.ancestors]))
       /** A running subagent drawn in its section, away from its parents: the chain it runs under, root first. */
@@ -3994,6 +4107,7 @@ const makeThreadList = (compact: boolean) =>
         const state = stateOf(thread.id)
         if (state === 'waiting') {
           const tool = facts?.waitingOn ?? ''
+          if (tool === 'quota') return ThreadRow.quotaWords(facts?.resumesAt ?? null, model.now)
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
           return tool === '' ? 'Waiting for you' : `Wants to run ${tool}`
         }
@@ -5061,6 +5175,8 @@ const makeThreadList = (compact: boolean) =>
           remote: lives !== '',
           now: model.now,
         })
+        const PreviewCard = hoverIntent.previewCard()
+        if (PreviewCard === undefined) return null
         const open = !model.compact && model.menu === '' && model.renaming === null && !model.selecting
         return PreviewCard(h, {
           key: 'row-card',
@@ -5662,7 +5778,11 @@ const makeThreadList = (compact: boolean) =>
           }
         const drafts = threads.filter(thread => placeOf(thread) === 'draft')
         return [
-          ...[...orphans].map(([parent, children]) => ({ key: `parent:${parent}`, title: `Parent thread ${parent.slice(0, 8)}`, threads: children })),
+          ...[...orphans].map(([parent, children]) => ({
+            key: `parent:${parent}`,
+            title: titles.get(parent) || `Parent thread ${parent.slice(0, 8)}`,
+            threads: children,
+          })),
           ...(drafts.length === 0 ? [] : [{ key: 'drafts', title: 'Empty drafts', threads: drafts }]),
         ]
       }
@@ -5840,10 +5960,10 @@ const makeThreadList = (compact: boolean) =>
                 sections.reduce((sum, section) => sum + (section === 'archived' ? 0 : counted.sections[section]), 0),
               )
         return {
-          sections: !model.factsRead
+          sections: !model.painted
             ? []
             : stateGroups.flatMap(group => {
-                const roots = ordered.filter(thread => group.sections.includes(sectionOf(thread)))
+                const roots = ordered.filter(thread => !subagentIds.has(thread.id) && group.sections.includes(sectionOf(thread)))
                 // A running subagent at any depth joins Active (owner 2026-12-20), or Needs you when it waits on the owner.
                 const subagents = subagentRows
                   .map(entry => entry.thread)
@@ -5871,7 +5991,7 @@ const makeThreadList = (compact: boolean) =>
                       ? model.known.filter(path => model.layoutProjects === null || model.layoutProjects.includes(path))
                       : [],
                   ),
-          extras: extraLists(threads),
+          extras: extraLists(threads.filter(thread => !subagentIds.has(thread.id))),
         }
       }
 
@@ -5946,7 +6066,7 @@ const makeThreadList = (compact: boolean) =>
                 .attr('role', 'list')
                 .attr('aria-label', 'Search results')
                 .children(...model.hits.map(hitRow))
-        const stateUnread = model.group === 'state' && !model.factsRead && listed.sections.length === 0
+        const stateUnread = model.group === 'state' && !model.painted && listed.sections.length === 0
         const sectionItems = () => {
           if (stateUnread)
             return [
@@ -6003,7 +6123,7 @@ const makeThreadList = (compact: boolean) =>
        * list, so a 200-thread list keeps its density under them.
        */
       const summaryView = () => {
-        if (model.compact || model.group !== 'state' || searchActive || !model.factsRead) return null
+        if (model.compact || model.group !== 'state' || searchActive || !model.painted) return null
         const countIn = (section: StateGroup) => listed.sections.find(entry => entry.key === section)?.count ?? 0
         // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
         const card = (section: 'needs-you' | 'running' | 'earlier', label: string) => {

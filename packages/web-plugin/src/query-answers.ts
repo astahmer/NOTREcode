@@ -23,6 +23,7 @@ export const queryAnswers = (query: {
   readonly input?: Readonly<Record<string, Schema.Json>> | undefined
   readonly watch?: string | undefined
   readonly watchInput?: Readonly<Record<string, Schema.Json>> | undefined
+  readonly watchSnapshot?: boolean | undefined
 }): Stream.Stream<Schema.Json | null, never, KernelClient> =>
   Stream.unwrap(
     KernelClient.use(client => {
@@ -33,8 +34,10 @@ export const queryAnswers = (query: {
       if (query.watch === undefined) return Effect.succeed(poll.pipe(Stream.mapEffect(() => read)))
       const watch = query.watch
       return Effect.gen(function* () {
-        // The watch opens before the mount read, so its first event (the subscribe snapshot) is what that read answers. A
-        // later event before the answer may postdate what the read saw, so it earns one read once the answer is in.
+        // The watch opens before the mount read, so its subscribe snapshot (`watchSnapshot`, default true) is what that
+        // read answers. Any other event before the answer may postdate what the read saw: it earns one read once the
+        // answer is in.
+        const snapshots = query.watchSnapshot === false ? 0 : 1
         const opened = yield* Latch.make(false)
         const mountRead = yield* Ref.make({ answered: false, early: 0 })
         const news = client.stream(encodedOperation(watch, 'subscription'), query.watchInput ?? {}).pipe(
@@ -47,7 +50,7 @@ export const queryAnswers = (query: {
         const mount = Stream.fromEffect(opened.await.pipe(Effect.andThen(read))).pipe(
           Stream.concat(
             Stream.unwrap(
-              Ref.modify(mountRead, state => [state.early > 1, { answered: true, early: state.early }]).pipe(
+              Ref.modify(mountRead, state => [state.early > snapshots, { answered: true, early: state.early }]).pipe(
                 Effect.map(missed => (missed ? Stream.fromEffect(read) : Stream.empty)),
               ),
             ),

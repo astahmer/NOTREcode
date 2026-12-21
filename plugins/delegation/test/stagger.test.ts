@@ -21,26 +21,43 @@ const NoConfig = Schema.Struct({})
 /** Every call answers at once: these tests measure when a child is *started*, never what it answers. */
 const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => (_request: ModelRequest) => ({ text: ['done'] }))
 
-/** A provider that takes `delay` to answer: its first response is what releases the next sibling. */
-const slowFirstResponse = (delay: '500 millis' | '10 seconds') =>
+/**
+ * A loaded lander: a child's turn takes many scheduler hops (storage reads and writes) between `agent.run` returning and
+ * its model call, more than a test may yield before it moves the clock.
+ */
+const loadedTurn = Effect.yieldNow.pipe(Effect.repeat({ times: 500 }))
+
+/** The oldest admitted child leaves the in-flight set: children reach their model call in the order they started. */
+const parked = (inFlight: InFlight) => SubscriptionRef.update(inFlight, runs => new Set([...runs].slice(1)))
+
+/**
+ * A provider that takes `delay` to answer: its first response is what releases the next sibling. A call marks its child
+ * parked right before the delay's sleep registers, with no scheduler hop between them.
+ */
+const slowFirstResponse = (delay: '500 millis' | '10 seconds', inFlight: InFlight) =>
   definePlugin({
     id: 'fixture-slow-provider',
     version: '1.0.0',
     setup: Effect.succeed([
       contribute(modelsInvoke).around({
         name: 'slow',
-        wrap: next => input => Stream.unwrap(Effect.delay(Effect.succeed(next(input)), delay)),
+        wrap: next => input =>
+          Stream.unwrap(loadedTurn.pipe(Effect.andThen(parked(inFlight)), Effect.andThen(Effect.delay(Effect.succeed(next(input)), delay)))),
       }),
     ]),
   })
 
-/** The child runs whose `agent.run` call was admitted and has not returned yet: real storage work the clock must wait for. */
+/**
+ * The child runs admitted whose model call has not parked on the clock yet: `agent.run` and then the turn read and write
+ * storage before the provider's delay starts, real work the clock must wait for (2026-12-20: the clock stepped while the
+ * first child's turn was still on its way to the model, so its 500 ms answer, and the second start, came 100-1000 ms late).
+ */
 type InFlight = SubscriptionRef.SubscriptionRef<ReadonlySet<string>>
 
 /**
  * Records the instant of each `agent.run` start, on the clock the test provides, and which child starts are still in
- * flight: from admission, before the first storage write, until the call returns. A start reads and writes SQLite, which
- * no scheduler hop accounts for, so the clock only moves while this set is empty.
+ * flight: from admission, before the first storage write, until its model call parks (the provider below) or the start
+ * fails. A start reads and writes SQLite, which no scheduler hop accounts for, so the clock only moves while this set is empty.
  */
 const startRecorder = (starts: Ref.Ref<ReadonlyArray<number>>, inFlight: InFlight) =>
   definePlugin({
@@ -69,7 +86,7 @@ const startRecorder = (starts: Ref.Ref<ReadonlyArray<number>>, inFlight: InFligh
               Effect.clockWith(clock => clock.currentTimeMillis),
               now => Ref.update(starts, times => [...times, now]),
             )
-          if (event._tag === 'Succeeded' || event._tag === 'Failed')
+          if (event._tag === 'Failed')
             return SubscriptionRef.update(inFlight, runs => {
               const rest = new Set(runs)
               rest.delete(runId)
@@ -208,7 +225,7 @@ describe('a batch of children is staggered on their model responses', () => {
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
         const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('500 millis')] },
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('500 millis', inFlight)] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
@@ -242,7 +259,7 @@ describe('a batch of children is staggered on their model responses', () => {
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
         const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds', inFlight)] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
@@ -267,7 +284,7 @@ describe('a batch of children is staggered on their model responses', () => {
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
         const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, delegation: { stagger: { enabled: false } }, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
+          { home, delegation: { stagger: { enabled: false } }, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds', inFlight)] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             yield* delegate(parent)
@@ -288,7 +305,7 @@ describe('a batch of children is staggered on their model responses', () => {
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
         const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, delegation: { stagger: { maxWaitMs: 60_000 } }, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
+          { home, delegation: { stagger: { maxWaitMs: 60_000 } }, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds', inFlight)] },
           Effect.gen(function* () {
             const parent = yield* startedThread('parent')
             const delegated = yield* delegate(parent, oneTask)
@@ -309,7 +326,7 @@ describe('a batch of children is staggered on their model responses', () => {
         const starts = yield* Ref.make<ReadonlyArray<number>>([])
         const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
         yield* session(
-          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds')] },
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('10 seconds', inFlight)] },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const parent = yield* startedThread('parent')

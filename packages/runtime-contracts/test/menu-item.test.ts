@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { UiContribution } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /**
  * An entry a plugin adds to one of the page's context menus (VS Code's `menus`, opencode's `MenuItem`): data only, so the

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import { processToolViews } from '../src/ui-metadata.ts'
 

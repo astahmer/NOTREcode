@@ -20,8 +20,8 @@
 import { Schema } from 'effect'
 import { ClientFrame, ClientInfo, GenerationInfo, ServerFrame } from '../../../packages/transport/src/protocol.ts'
 import { ContributionSpec, Hello, OperationSpec, PluginFrame, PolyglotSpec } from '../../../packages/language-host/src/protocol.ts'
-import { LayoutDocument } from '../../../plugins/docklayout/src/layout/document.ts'
-import { emptyDocks, documentVersion } from '../../../plugins/docklayout/src/layout/schema.ts'
+import { LayoutDocument } from '../../../packages/runtime-contracts/src/layout/document.ts'
+import { emptyDocks, documentVersion } from '../../../packages/runtime-contracts/src/layout/schema.ts'
 import { ConformanceReport } from '../../../packages/conformance/src/report.ts'
 
 /** How a workload feeds its schema. `json` means the schema is wrapped in `Schema.fromJsonString` already. */

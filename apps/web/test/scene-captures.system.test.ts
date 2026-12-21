@@ -3,7 +3,7 @@ import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneIndex } from '@notrecode/web-testing/scenes/discovery'
 import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
 import {

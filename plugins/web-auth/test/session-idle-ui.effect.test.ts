@@ -126,7 +126,7 @@ describe('Settings › Signed-in browsers on an installation with an idle window
     Effect.gen(function* () {
       const other = idling({ id: 'Zt7Qq0m2n4p6r8s0u2w4Y', lastSeenAt: seen + 5 * hour, idleAt: seen + 13 * hour })
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [idling(), other], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [idling(), other], current, elsewhere: [] }))
       s.expect(Locator.attr('data-session-self', 'true')).toExist()
       s.expect(Locator.text('This device')).toExist()
       s.expect(
@@ -143,7 +143,7 @@ describe('Settings › Signed-in browsers on an installation with an idle window
   it.effect('a row with no window configured says its date only, and a browser that never called says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session({ lastSeenAt: null })], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session({ lastSeenAt: null })], current, elsewhere: [] }))
       s.expect(Locator.text(`203.0.113.9 · no activity yet · ends at ${moment(start + 30 * day)} UTC`)).toExist()
     }),
   )

@@ -372,7 +372,7 @@ const withFallback = (input: {
 }
 
 const styles = {
-  /** The seat in the composer row: the picker it opens is positioned on the card, not on this. */
+  /** The seat in the composer row: the picker it opens is positioned on its chip, not on this. */
   seat: css.class({ display: 'contents' }),
   // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
   seatChip: css.class({
@@ -441,8 +441,8 @@ const styles = {
   layer: css.class({ position: 'fixed', inset: 0, pointerEvents: 'none', phone: { backgroundColor: 'backdrop', pointerEvents: 'auto' } }),
   positioner: css.class({ outline: 'none' }),
   // DSH's two panes side by side: the list on the left, the model under the pointer on the right. In the top layer above
-  // the composer card, as tall as the room above the card allows (`--available-height`, the popover's positioning), so a
-  // short pane never clips it and it never covers the composer (owner round 12, r12-img14).
+  // its chip, as tall as the room above the chip allows (`--available-height`, the popover's positioning), so a short
+  // pane never clips it (owner 2026-12-19: it hangs from the chip, not from the top of the composer card).
   panel: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)',
@@ -1463,14 +1463,13 @@ export const PickerNoDeps = PickerDef.make({
               .children(...details()),
           ]),
     ]
-    // ui-kit's Popover places it against the composer card in the top layer, so no pane clips it, and asks to close on
+    // ui-kit's Popover places it against its chip in the top layer, so no pane clips it, and asks to close on
     // a press outside or Escape (which first cancels a fallback being picked, as the picker's own Escape always did).
     const popover = Popover(h, {
       key: 'model-picker-popover',
       props: {
         open: true,
         id: 'model-picker-portal',
-        anchor: model.facts.anchor,
         triggerId: `model-chip${scope}`,
         side: 'top',
         align: 'end',

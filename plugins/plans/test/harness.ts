@@ -66,12 +66,17 @@ export interface TurnCounter {
   readonly calls: Ref.Ref<number>
   /** Set by `holdingTurns`: each turn is a real `agent.turn` run that holds until it is cancelled, announced here once it runs. */
   readonly holding?: Queue.Queue<string>
+  /** Micro-dollars each counted turn meters, so a step's own budget has something to count. */
+  readonly spendMicros?: number
 }
 
 /** What one counted turn meters: a step that ran one round reads exactly this many tokens. */
 export const turnTokens = { inputTokens: 10, outputTokens: 4 }
 
 export const turnCounter = Effect.map(Ref.make(0), calls => ({ calls }))
+
+/** The same counter, metering `spendMicros` a turn: what a scripted round costs the usage rows it writes. */
+export const spendingTurns = (spendMicros: number) => Effect.map(Ref.make(0), calls => ({ calls, spendMicros }))
 
 /** A turn counter whose turns hold like a long model call: each one runs until something cancels it. */
 export const holdingTurns = Effect.map(Effect.all([Ref.make(0), Queue.unbounded<string>()]), ([calls, holding]) => ({ calls, holding }))
@@ -132,7 +137,7 @@ const turnsCounted = (counter: TurnCounter) =>
               thread: input.threadId,
               ...turnTokens,
               cachedTokens: 0,
-              costMicros: 0,
+              costMicros: counter.spendMicros ?? 0,
               measured: true,
             })
             .pipe(

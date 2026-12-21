@@ -30,12 +30,12 @@ const DelegationConfig = Schema.Struct({
   ).annotate({ description: 'How the children of one agent.delegate call are spaced: each starts once the previous one answered. On by default.' }),
   /**
    * What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the
-   * `decide.ask` seam and resumes the child once. Off by default: one judge call per completed child the rule cannot
-   * name, plus the resumed turn.
+   * `decide.ask` seam and resumes the child once. On by default: a child that hands its task back costs a coordinator
+   * a whole turn, more than one judge call per completed child the rule cannot name.
    */
   handbackAdvice: Schema.optionalKey(Schema.Literals(HandbackAdvice.modes)).annotate({
     description:
-      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once, or `off`. Off by default (`off`), because it spends tokens on one judge call per completed child the rule cannot name, plus the resumed turn.',
+      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once, or `off`. On by default (`decide`): it spends one judge call per completed child the rule cannot name, plus the resumed turn; `off` saves those tokens.',
   }),
   /** Whether every settled child reaches its coordinator as a `child-settled` context entry. Off by default. */
   injectSettled: Schema.optionalKey(Schema.Boolean).annotate({

@@ -125,12 +125,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/context.txt"
+          "recording": "plugins/agent-loop/artifacts/context.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-context-01-breakdown.png",
-          "phone": "apps/web/artifacts/phone-context-01-breakdown.png"
+          "desktop": "plugins/agent-loop/artifacts/context/desktop-01-breakdown.png",
+          "phone": "plugins/agent-loop/artifacts/context/phone-01-breakdown.png"
         }
       ]
     },
@@ -159,17 +159,17 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/repl-plan.txt"
+          "recording": "plugins/agent-loop/artifacts/repl-plan.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-context-02-plan-mode.png",
-          "phone": "apps/web/artifacts/phone-context-02-plan-mode.png"
+          "desktop": "plugins/agent-loop/artifacts/context/desktop-02-plan-mode.png",
+          "phone": "plugins/agent-loop/artifacts/context/phone-02-plan-mode.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-context-03-approved.png",
-          "phone": "apps/web/artifacts/phone-context-03-approved.png"
+          "desktop": "plugins/agent-loop/artifacts/context/desktop-03-approved.png",
+          "phone": "plugins/agent-loop/artifacts/context/phone-03-approved.png"
         }
       ]
     },
@@ -369,13 +369,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/mention-chips.system.test.ts",
+          "file": "plugins/agent-loop/test/mention-chips.system.test.ts",
           "test": "picks a thread, a skill, an agent and a file as chips; Backspace and Undo; a reload; the sent message draws the same chips"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/follow-ups/02-context-updated-desktop.png",
-          "phone": "apps/web/artifacts/follow-ups/02-context-updated-phone.png"
+          "desktop": "plugins/agent-loop/artifacts/mention-chips/context-updated-desktop.png",
+          "phone": "plugins/agent-loop/artifacts/mention-chips/context-updated-phone.png"
         }
       ]
     },
@@ -404,13 +404,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/rate-limit-wait.system.test.ts",
+          "file": "plugins/agent-loop/test/rate-limit-wait.system.test.ts",
           "test": "counts down with Retry now and Stop, fails with the provider's reason after its attempts, and answers on Retry"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r52-timeline/ratelimit-wait-1280.png",
-          "phone": "apps/web/artifacts/r52-timeline/ratelimit-parked-390.png"
+          "desktop": "plugins/agent-loop/artifacts/rate-limit-wait/wait-1280.png",
+          "phone": "plugins/agent-loop/artifacts/rate-limit-wait/parked-390.png"
         }
       ]
     }

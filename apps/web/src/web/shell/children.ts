@@ -1,7 +1,7 @@
 import { Component } from '@effect/ui'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-sources'
-import type { Panel } from '@notrecode/docklayout/tree'
+import type { Panel } from '@notrecode/runtime-contracts/layout'
 import { Layer, Record } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 import { ThemePart } from './theme-part.ts'

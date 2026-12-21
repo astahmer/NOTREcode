@@ -249,6 +249,10 @@ export const FleetHost = Schema.Struct({
   /** When a pause ends on its own; null while it holds until resumed, or when not paused. */
   pausedUntil: Schema.NullOr(Schema.Number),
   note: Schema.String,
+  /** Why the coordinator last refused this host's credential, until it joins again: it needs `notre fleet enroll`. */
+  denied: Schema.NullOr(Schema.Struct({ reason: Schema.String, at: Schema.Number })),
+  /** The landing gates it runs now (the landing queue's running rows that name it as lander), worker or not. */
+  landing: Schema.Array(Schema.Struct({ lane: Schema.Int, bookmark: Schema.String })),
 })
 export type FleetHost = typeof FleetHost.Type
 

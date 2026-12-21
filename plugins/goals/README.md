@@ -20,24 +20,25 @@ line: [`apps/tui/test/__screens__/thread-goal-100x30.txt`](../../apps/tui/test/_
 
 ## Operations
 
-Every operation but the two internal ones is exposed (`exposeTools`): an agent tool (`goals_get`, `goals_complete`, …),
+Every operation but the three internal ones is exposed (`exposeTools`): an agent tool (`goals_get`, `goals_complete`, …),
 an MCP tool, a `notre goals …` command with a render spec, and a web palette action. `goals.get/list/watch/pause/resume`
 are in the runtime's `@default` client exposure (the goal row above the composer, `goals.row`).
 
-| Operation        | Kind         | What                                                                                                                                                                                                                      |
-| ---------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `goals.create`   | mutation     | `{ threadId?, objective, maxRounds?, maxCostMicros?, start? }`. One open (active or paused) goal per thread. A person starts round 1 at once (`start: false` waits for a turn to end); an agent continues after its turn. |
-| `goals.get`      | query        | `{ id? \| threadId? }` → `{ goal \| null, events }`: the thread's newest goal (the calling thread by default) and its last 20 history lines.                                                                              |
-| `goals.list`     | query        | Newest first; `threadId`, `phase`, `limit`.                                                                                                                                                                               |
-| `goals.update`   | mutation     | Edit `objective` / `maxRounds` (never below the rounds run); `revision` for compare-and-set. **Persons only.**                                                                                                            |
-| `goals.pause`    | mutation     | Active → paused (`reason`). Anyone, the agent included.                                                                                                                                                                   |
-| `goals.resume`   | mutation     | Paused or blocked → active, idle and block counters reset, and the next round starts when no turn runs. **Persons only**; a goal out of rounds needs `goals.extend`.                                                      |
-| `goals.complete` | mutation     | `evidence` is required (12–4000 characters): the goal is complete and its trigger stops.                                                                                                                                  |
-| `goals.block`    | mutation     | `reason` is required. A person blocks at once. An agent's report is recorded, and the goal blocks only once the agent reported in `blockedAfterRounds` (3) **consecutive rounds**; the output says `reports/needed`.      |
-| `goals.extend`   | mutation     | `{ rounds: 1–32, justification }`, never past 256 and never changing the objective. An agent may extend only on its last round or once blocked by the round limit; that reopens the goal and starts a round.              |
-| `goals.watch`    | subscription | The thread's goal, then the goal again on each change (the goal row above the composer, `goals.row`).                                                                                                                     |
-| `goals.continue` | mutation     | Internal (the goal trigger's action): account the turn that ended, then start the next round or stop.                                                                                                                     |
-| `goals.progress` | query        | Internal seam: `{ fingerprint, signals }` of what a round produced; the default reads the round's agent messages. Another plugin adds a diff or a test run with a `finalize`.                                             |
+| Operation        | Kind         | What                                                                                                                                                                                                                                                                                                                               |
+| ---------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `goals.create`   | mutation     | `{ threadId?, objective, maxRounds?, maxCostMicros?, start? }`. One open (active or paused) goal per thread. A person starts round 1 at once (`start: false` waits for a turn to end); an agent continues after its turn.                                                                                                          |
+| `goals.get`      | query        | `{ id? \| threadId? }` → `{ goal \| null, events }`: the thread's newest goal (the calling thread by default) and its last 20 history lines.                                                                                                                                                                                       |
+| `goals.list`     | query        | Newest first; `threadId`, `phase`, `limit`.                                                                                                                                                                                                                                                                                        |
+| `goals.update`   | mutation     | Edit `objective` / `maxRounds` (never below the rounds run); `revision` for compare-and-set. **Persons only.**                                                                                                                                                                                                                     |
+| `goals.pause`    | mutation     | Active → paused (`reason`). Anyone, the agent included.                                                                                                                                                                                                                                                                            |
+| `goals.resume`   | mutation     | Paused or blocked → active, idle and block counters reset, and the next round starts when no turn runs. **Persons only**; a goal out of rounds needs `goals.extend`.                                                                                                                                                               |
+| `goals.complete` | mutation     | `evidence` is required (12–4000 characters): the goal is complete and its trigger stops. An agent completes at once only when the goal has no conditions: with a structured `doneWhen` the engine probes it, and when the objective lists its items in prose (`(1)`, `(2)`, … after "Done when") the evidence must cite every one. |
+| `goals.block`    | mutation     | `reason` is required. A person blocks at once. An agent's report is recorded, and the goal blocks only once the agent reported in `blockedAfterRounds` (3) **consecutive rounds**; the output says `reports/needed`.                                                                                                               |
+| `goals.extend`   | mutation     | `{ rounds: 1–32, justification }`, never past 256 and never changing the objective. An agent may extend only on its last round or once blocked by the round limit; that reopens the goal and starts a round.                                                                                                                       |
+| `goals.watch`    | subscription | The thread's goal, then the goal again on each change (the goal row above the composer, `goals.row`).                                                                                                                                                                                                                              |
+| `goals.continue` | mutation     | Internal (the goal trigger's action): account the turn that ended, then start the next round or stop.                                                                                                                                                                                                                              |
+| `goals.progress` | query        | Internal seam: `{ fingerprint, signals }` of what a round produced; the default reads the round's agent messages. Another plugin adds a diff or a test run with a `finalize`.                                                                                                                                                      |
+| `goals.brief`    | query        | Internal: `{ threadId }` → `{ text \| null }`, the `<goals>` block a turn opens with (its open goal, then its delegated threads') or `null` when none is open. `agent-runtimes` prepends it to every CLI turn's prompt.                                                                                                            |
 
 ```sh
 notre goals create <thread> --objective 'Ship the release notes.' --max-rounds 10
@@ -51,7 +52,8 @@ notre goals block <id> --reason '…' | extend <id> --rounds 5 --justification '
 
 1. `goals.create` stores the goal and one trigger, `goal-<id>`, with the `goal.turns` source (contributed here) and the
    action `Invoke goals.continue`. Its history (`notre triggers history goal-<id>`) says why each round ran or not.
-2. Whenever an agent turn of the thread ends (completed, failed or cancelled), the trigger fires `goals.continue`:
+2. Whenever an agent turn of the thread ends (completed, failed or cancelled), the trigger fires `goals.continue`: a turn
+   a CLI runtime ran (`agent.external.<agent>`) counts too, while its session's background work does not.
    1. a turn already counted, a goal not active, or another turn still running: nothing;
    2. a cancelled turn (a person interrupted): **paused** (`cancelled`);
    3. a failed turn whose reason is a guard refusal (a budget): **paused** (`budget`);
@@ -62,7 +64,7 @@ notre goals block <id> --reason '…' | extend <id> --rounds 5 --justification '
    5. all `maxRounds` used: **blocked** (`round-limit`), notification with the `notre goals extend` command;
    6. otherwise the next `<goal_round>` prompt (objective, `Round: n/max`, the tool rules) is posted by the trigger and
       `agent.run` starts the turn with the agent and model of the thread's last turn. A refused `agent.run` pauses
-      (`budget`).
+      (`budget`); a round joined to a turn already running uses no round.
 3. A person's turn in between counts as engagement: it resets the idle counter and still continues the goal.
 4. `goals.create`, `goals.resume` and a reopening `goals.extend` start a round through `triggers.fire` on the goal's own
    trigger, so budgets, the trigger's history and its rate limit see it like any other round.
@@ -85,7 +87,8 @@ they are not loaded (once per thread: loaded tools stay loaded). An agent with i
 
 `plugins.builtin.goals.config` (built-in `goals`, on by default: two tables are migrated at boot, nothing runs until a
 goal exists): `defaultMaxRounds` (20), `blockedAfterRounds` (3, DSH `blockedAfterConsecutiveRounds`), `stallRounds` (3,
-goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit), `stallAdvice` (`off`).
+goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit), `staleAfterMinutes` (120, how long
+a goal may take no round before `goals.brief` calls it `stalled` in a turn's prompt), `stallAdvice` (`off`).
 
 `stallAdvice: 'decide'` asks `decide.ask` — by operation id, so nothing here depends on the decide plugin — whether
 meaningful progress occurred, on the round that first reaches the stall threshold and at most once per stall episode (a
@@ -119,7 +122,9 @@ default because it spends model tokens on every stall.
    (`idleRounds > 0`); a person can. A stall whose last round failed (an empty provider answer retried into a failure)
    names the failure and says to check the model route. Not ported: its two separate tools (here they are the
    existing `goals.complete` / `goals.extend` with these rules) and its session-event listener (the trigger already
-   sees every turn end).
+   sees every turn end). An objective that writes its done-when list in prose (`(1)`, `(2)`, … after "Done when") makes
+   an agent cite every item as `(k)` or `goals.complete` refuses and names the missing ones, while a person still
+   completes at once (S3 of `plans/work/goals-bind-cli-runtime.md`).
 8. **Side effects before watchers.** A transition persists, disables or enables the trigger and notifies the inbox,
    then publishes; whoever sees `paused` also finds the notification.
 

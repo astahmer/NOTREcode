@@ -52,6 +52,7 @@
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
     "happy-dom": "catalog:",
     "jsqr": "1.4.0"

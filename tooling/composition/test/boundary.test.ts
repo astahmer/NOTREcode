@@ -3,9 +3,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { distributionBuiltins } from '../../../packages/runtime/src/builtins.ts'
 import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
-import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
+import { distributionProfile, UserProfileFile } from '../../../packages/runtime/src/config.ts'
 import { bundleExternals } from '../../build-externals.ts'
 import { classifyDependencies, CliDependencies } from '../dependencies.ts'
+import { readDistribution, surfaceNames } from '../distribution.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
 
@@ -13,19 +14,13 @@ import { CompositionWorkspace } from '../workspace.ts'
 const builtinPlugins = await Effect.runPromise(distributionBuiltins().pipe(Effect.provide(NodeServices.layer)))
 
 /**
- * A distribution is an envelope, not a new format: shipped plugin packages, the plugin packages the CLI core names by
- * hand, and a default profile in the profile format.
+ * The distribution's shipped plugin packages as written, so a name listed twice shows. Its surfaces (the core, the
+ * default profile) are profile documents `readDistribution` reads.
  */
 const DistributionFile = Schema.Struct({
   format: Schema.Literal('notrecode.distribution'),
   version: Schema.Literal(1),
   packages: Schema.Array(Schema.String),
-  /**
-   * The plugin packages the `notre` core still names itself, rather than through a generated table: the ones a boot cannot
-   * defer. A distribution without it is invalid — a release that omits one ships a client whose own boot cannot run.
-   */
-  core: Schema.NonEmptyArray(Schema.String),
-  profile: Schema.Json,
 })
 
 /** One package manifest of the workspace, as this check needs it: the name its imports and declarations are written with. */
@@ -71,6 +66,22 @@ const context = {
 /** The kinds of one fixture file, one per line, so the fixture reads like the table it asserts. */
 const kindsOf = (text: string): ReadonlyArray<ImportKind> =>
   CompositionImports.classified({ file: { path: 'apps/cli/src/fixture.ts', text }, context }).map(entry => entry.kind)
+
+/**
+ * The plugin sets `packages/runtime/distribution.json` carried inline before each surface became its own profile
+ * document (plans/work/composition-from-profiles.md A9). Moving them must not change what any surface boots or ships.
+ */
+const inlineSets = {
+  core: 'agent-loop checkpoints cli-repl config federation inbox memory observability plugin-manager processes tui web-auth',
+  bootstrap: 'config events-bus mcp plugin-manager storage-sqlite toolchain',
+  offline: 'agent-loop cli-repl inbox instructions leftovers memory models observability processes runs terminal threads tools-core ui-kit web-app web-auth',
+}
+
+/** The default profile's built-in switches as they were, in order; `:off` marks one it names but turns off. */
+const inlineDefaultBuiltins =
+  'threads runs inbox notification-routing mcp usage decisions tracing health budgets triggers delegation goals decide plans handoff host-open project-scripts host-monitor branch-map guards advisor reviews relay replay carrier-lan carrier-iroh backlog best-of evals workflows swarm agent-browser integration-queue cache agent-mail thread-notify thread-titles vision:off bubblify:off workstream workstream-github fleet:off compute:off compute-local:off compute-ssh:off compute-hetzner:off compute-microvm:off federation:off task-collab skills prompt-stash whiteboard ui-kit launcher web-tools artifacts share-links portals team chat-bridge backup doctor secrets secret-stores secret-vaults secret-sharing pr-steward pools federation-discovery drafts spaces members presence:off participants server-clients ui-host docklayout webmcp tui-mcp web web-app web-auth notification-os invites drop tweet-context compositions external-hooks dsh-compat policies references agent-plan project-checks self-improve agent-presets agents agent-toolkit timestamps diagrams fork-sync inspect annotations cli-repl comments keep-awake starters side-chat leftovers activity catch-up themes tailscale tunnel:off disk models:off tools:off instructions:off memory:off checkpoints:off processes:off processes-supervisor:off terminal:off code-intel:off agent-loop:off codemode:off watchtower:off sessions:off ai-accounts:off agent-runtimes:off workspace:off'
+
+const packagesOf = (names: string) => names.split(' ').map(name => `@notrecode/${name}`)
 
 describe('composition boundary', () => {
   it('classifies a type clause, a contract subpath, a plugin entry, a test kit and a built-in registry', () => {
@@ -204,15 +215,11 @@ describe('composition boundary', () => {
     'the CLI reaches a plugin through a generated table, or from a package the distribution calls core',
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const allow = yield* CompositionWorkspace.allowlist(root)
         const context = yield* CompositionWorkspace.context(root)
         const files = yield* CompositionWorkspace.sources(root)
-        const distribution = yield* fs
-          .readFileString(path.join(root, allow.manifest))
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        const distribution = yield* readDistribution({ root })
         // A `*.gen.ts` table is the one place a plugin module may be named: a build writes it from the distribution, so a
         // release with another plugin set has another table and this client is unchanged. Every other file that reaches a
         // plugin's runtime code names a package the distribution must call core — the plugins a boot cannot defer.
@@ -223,7 +230,7 @@ describe('composition boundary', () => {
             .filter(crossing => !distribution.core.includes(crossing.packageName))
             .map(CompositionImports.describe),
           [],
-          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `notrecode.cli` rows and a `./cli/*` module) so a generated table loads it, or record in packages/runtime/distribution.json why the core itself must name it',
+          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `notrecode.cli` rows and a `./cli/*` module) so a generated table loads it, or add it to packages/runtime/profiles/core.json with why the core itself must name it',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
@@ -237,11 +244,10 @@ describe('composition boundary', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const allow = yield* CompositionWorkspace.allowlist(root)
         const context = yield* CompositionWorkspace.context(root)
         const files = yield* CompositionWorkspace.sources(root)
         const [distribution, manifest] = yield* Effect.all([
-          fs.readFileString(path.join(root, allow.manifest)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile)))),
+          readDistribution({ root }),
           fs
             .readFileString(path.join(root, 'apps/cli/package.json'))
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies)))),
@@ -274,8 +280,9 @@ describe('composition boundary', () => {
         const distribution = yield* fs
           .readFileString(path.join(root, allow.manifest))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        const surfaces = yield* readDistribution({ root })
         // The defaults a distribution ships are a profile: the same document a person writes, not a format of our own.
-        const profile = yield* Schema.decodeUnknownEffect(UserProfileFile)(distribution.profile)
+        const profile = yield* Schema.decodeUnknownEffect(UserProfileFile)(surfaces.profile)
         const ids = Object.keys(profile.config?.plugins?.builtin ?? {})
         assert.isAbove(ids.length, 40, 'the default profile names the built-in set the release ships')
         assert.strictEqual(new Set(ids).size, ids.length, 'a built-in id appears once')
@@ -290,18 +297,19 @@ describe('composition boundary', () => {
           [],
           'every shipped package is a workspace plugin',
         )
-        // The core: the plugin packages the `notre` core still names itself. It is required and non-empty (the schema above
-        // decodes it), each name is a package this workspace holds, and a plugin among them is one the release ships —
+        // The core: the plugin packages the `notre` core still names itself (`packages/runtime/profiles/core.json`). It is
+        // required and non-empty, each name is a package this workspace holds, and a plugin among them is one the release ships —
         // otherwise the client would name a package the distribution does not install.
         const workspace = yield* workspacePackageNames(root)
-        assert.strictEqual(new Set(distribution.core).size, distribution.core.length, 'a core package appears once')
+        assert.isNotEmpty(surfaces.core, 'a release that names no core ships a client whose own boot cannot run')
+        assert.strictEqual(new Set(surfaces.core).size, surfaces.core.length, 'a core package appears once')
         assert.deepStrictEqual(
-          distribution.core.filter(name => !workspace.has(name)),
+          surfaces.core.filter(name => !workspace.has(name)),
           [],
           'the core names packages this workspace holds',
         )
         assert.deepStrictEqual(
-          distribution.core.filter(name => plugins.has(name) && !distribution.packages.includes(name)),
+          surfaces.core.filter(name => plugins.has(name) && !distribution.packages.includes(name)),
           [],
           'a plugin the core names is one the distribution ships',
         )
@@ -406,5 +414,44 @@ describe('composition boundary', () => {
         }
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
+  )
+})
+
+describe('one profile document per surface', () => {
+  // reason: reads the distribution and its four profile documents once
+  it.effect(
+    'each surface keeps the plugin set the distribution carried inline',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const distribution = yield* readDistribution({ root })
+        assert.deepStrictEqual(distribution.core, packagesOf(inlineSets.core))
+        assert.deepStrictEqual(distribution.bootstrap, packagesOf(inlineSets.bootstrap))
+        assert.deepStrictEqual(distribution.offline, packagesOf(inlineSets.offline))
+        assert.deepStrictEqual(
+          distribution.surfaces.get('minimal-distribution'),
+          [...new Set([...distribution.core, ...distribution.bootstrap])].sort(),
+          'minimal-distribution is core ∪ bootstrap',
+        )
+        const profile = yield* Schema.decodeUnknownEffect(UserProfileFile)(distribution.profile)
+        const builtins = Object.entries(profile.config?.plugins?.builtin ?? {})
+        assert.strictEqual(builtins.map(([id, entry]) => (entry.enabled === false ? `${id}:off` : id)).join(' '), inlineDefaultBuiltins)
+        assert.deepStrictEqual(distributionProfile.document, profile, 'the runtime boots the default profile the distribution points at')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect('each surface profile is a profile document the loader reads on its own', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+      for (const surface of surfaceNames) {
+        const file = path.join(root, 'packages/runtime/profiles', `${surface === 'default' ? 'standard' : surface}.json`)
+        const document = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(UserProfileFile))))
+        assert.strictEqual(`${document.name}.json`, path.basename(file), 'a profile document is named after its file')
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

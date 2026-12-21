@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ElsewhereReport } from '../src/contracts.ts'
+import type { ElsewhereReport, RunSummary } from '../src/contracts.ts'
+import { StatusItems } from '@notrecode/runtime-contracts/status-items'
 import { StatusLineText } from '../src/status-lines.ts'
+import { runsStatusItem } from '../src/ui-metadata.ts'
 
 const now = 1_764_000_000_000
 
@@ -19,6 +21,25 @@ describe('runs status lines', () => {
         now,
       ),
       ['thread thread-a waiting for you (+1 more) · just now · notre chat thread-a --follow', 'run job-bbbb queued · just now · notre runs show job-bbbb'],
+    )
+  })
+
+  // Owner 2026-12-19: "18 at work" while nothing ran; a thread parked on an event is not at work.
+  it('counts at work only the threads a run works or waits its turn in, and the parked rest as waiting', () => {
+    const run = (runId: string, threadId: string, state: RunSummary['state']) => ({ runId, threadId, state, updatedAt: now })
+    const label = (runs: ReadonlyArray<ReturnType<typeof run>>) => StatusItems.text({ item: runsStatusItem, answer: StatusLineText.statusOf(runs, now) })
+    assert.strictEqual(
+      label([run('r1', 'thread-a', 'running'), run('r2', 'thread-a', 'waiting'), run('r3', 'thread-b', 'queued'), run('r4', 'thread-c', 'waiting')]),
+      '2 at work',
+    )
+    assert.strictEqual(label([run('r1', 'thread-a', 'waiting'), run('r2', 'thread-b', 'waitingApproval')]), '2 waiting')
+    assert.strictEqual(label([]), null)
+  })
+
+  it('ages a running run from its last new step, not from a re-drive that touched it', () => {
+    assert.deepStrictEqual(
+      StatusLineText.runLines([{ runId: 'run-1', threadId: 'thread-aaaaaaaa', state: 'running', updatedAt: now, lastActivityAt: now - 3 * 3_600_000 }], now),
+      ['thread thread-a running · 3h ago · notre chat thread-a --follow'],
     )
   })
 

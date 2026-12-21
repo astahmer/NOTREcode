@@ -29,15 +29,19 @@ import {
   leftoversOwnerGone,
   leftoversPreview,
   leftoversReap,
+  leftoversRelease,
+  leftoversReleaseCheck,
   leftoversRemove,
   leftoversRescue,
   leftoversScan,
+  isReleasedThroughOwner,
   leftoverKinds,
   type Outcome,
   type OwnerState,
 } from './contracts.ts'
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
+import { branchReleaser } from './branch-release.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
@@ -68,6 +72,8 @@ export interface LeftoversOptions {
    * `$HOME/.notrecode`, the same rule `packages/runtime` and the processes supervisor resolve.
    */
   readonly home?: string
+  /** The trunk a declared bookmark or remote branch must be on before its release deletes it. Default `main`. */
+  readonly trunk?: string
 }
 
 /** One kind's scan result: its report plus what it listed. */
@@ -80,7 +86,7 @@ type Criteria = { readonly olderThanDays: number; readonly project: string | nul
 interface Gated {
   readonly ready: ReadonlyMap<string, string>
   readonly refused: ReadonlyMap<string, string>
-  readonly skipped: ReadonlyArray<string>
+  readonly skipped: ReadonlyArray<readonly [string, string]>
 }
 
 const defaultOlderThanDays = 7
@@ -88,6 +94,25 @@ const defaultAutoReapAfterDays = 7
 const dayMillis = 86_400_000
 
 /** The kinds an unattended sweep may remove: their owners refuse unlanded work themselves, so no force is ever needed. */
+/**
+ * Why a thread's declaration may not carry removal proof: a pid or a folder an agent names would let a later removal
+ * signal a process group or delete a tree nobody allocated. A declared process is listed but blocked (a person stops it);
+ * a declared folder is a `tmp` folder below a `.tmp/` segment, with its marker directly inside it. A ref's `path` is
+ * only the repository it lives in: its release deletes nothing but that ref, and only once it is proven on the trunk.
+ */
+const declarationRefusal = (path: Path.Path, input: typeof leftoversDeclare.input.Type): string | undefined => {
+  if (input.pid != null || input.command != null || input.processGroup != null) return 'a declaration cannot carry a pid, command or process group'
+  if (input.path == null && input.marker == null) return undefined
+  if (input.kind === 'bookmark' || input.kind === 'remote-branch')
+    return input.marker == null ? undefined : `a ${input.kind} takes its repository as path, and no marker`
+  if (input.kind !== 'tmp') return `only a tmp folder can be declared with a path, not a ${input.kind}`
+  if (input.path == null || input.marker == null) return 'a tmp folder needs both its path and its marker file'
+  const root = path.resolve(input.path)
+  if (path.dirname(path.resolve(input.marker)) !== root) return `its marker ${input.marker} must sit directly inside ${root}`
+  if (!root.split(path.sep).slice(0, -1).includes('.tmp')) return `${root} is not inside a .tmp/ folder`
+  return undefined
+}
+
 const autoReapKinds: ReadonlyArray<string> = ['workspace', 'jj-workspace']
 
 /**
@@ -132,6 +157,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       leftoversScan,
       leftoversReap,
       leftoversDetail,
+      leftoversReleaseCheck,
+      leftoversRelease,
       leftoversList,
       leftoversPreview,
       leftoversInspect,
@@ -384,10 +411,21 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const criteria = criteriaOf(input)
           const receipt = yield* preview({ action, ids: [...input.ids], ...wire(criteria) })
 
+          const bound = input.thread !== undefined || input.ids.some(isReleasedThroughOwner)
+          if (bound && input.expectedToken === undefined)
+            return {
+              ready: new Map<string, string>(),
+              refused: new Map(
+                input.ids.map(id => [id, 'A thread’s cleanup acts only on the receipt you read: run leftovers.preview and pass its token as expectedToken.']),
+              ),
+              skipped: [],
+            } satisfies Gated
           if (input.expectedToken !== undefined && input.expectedToken !== receipt.token)
             return { ready: new Map<string, string>(), refused: new Map(input.ids.map(id => [id, staleMessage])), skipped: [] } satisfies Gated
           const refused = new Map(receipt.items.filter(item => item.outcome === 'blocked').map(item => [item.id, item.note ?? 'It cannot be acted on now.']))
-          const skipped = receipt.items.filter(item => item.outcome === 'skipped').map(item => item.id)
+          const skipped = receipt.items
+            .filter(item => item.outcome === 'skipped')
+            .map(item => [item.id, item.note ?? 'Not a current leftover: run leftovers.list again.'] as const)
           return { ready: new Map(receipt.items.filter(item => item.outcome === 'will').map(item => [item.id, ''])), refused, skipped } satisfies Gated
         })
 
@@ -522,26 +560,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             if (!configured.includes(kind))
               answered.set(id, { id, removed: false, message: `Unknown leftover kind ${kind}: leftovers.list names the kinds this installation lists.` })
           }
-          // An id the receipt did not clear still gets its owner's own words: the reap re-scans and refuses, so a person
-          // reads why instead of a generic line. Anything that would have been removed is reported instead, never
-          // touched: the receipt is the permission, and a receipt that missed an item is stale.
-          const explained = [...skipped]
-          yield* Effect.forEach(
-            Actions.groupIdsByKind(explained),
-            ([kind, ids]) =>
-              configured.includes(kind)
-                ? Effect.map(reapKind(kind, [...ids], criteria), outcomes => {
-                    for (const outcome of outcomes)
-                      answered.set(
-                        outcome.id,
-                        outcome.removed
-                          ? { id: outcome.id, removed: false, message: 'It became removable since the receipt: read the list again before removing it.' }
-                          : { id: outcome.id, removed: false, message: outcome.message },
-                      )
-                  })
-                : Effect.void,
-            { concurrency: 4, discard: true },
-          )
+          // An id the receipt did not clear keeps the receipt's own words: nothing it skipped reaches a reaper.
+          for (const [id, note] of skipped) if (!answered.has(id)) answered.set(id, { id, removed: false, message: note })
           yield* Effect.forEach(
             Actions.groupIdsByKind([...ready.keys()]),
             ([kind, ids]) =>
@@ -641,9 +661,15 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               message: 'leftovers.declare needs a thread: the declaration is released by that thread’s cleanup, and this call has none',
               hint: 'Declare from inside the thread that created the resource; a resource no thread owns is left to the leftovers sweep.',
             })
+          const refusal = Option.isNone(path) ? 'this installation has no Path service' : declarationRefusal(path.value, input)
+          if (refusal !== undefined)
+            return yield* new LeftoverFailure({
+              message: `leftovers.declare refused ${input.kind} ${input.key}: ${refusal}`,
+              hint: 'Declare a process by name only (a person stops it), a ref with its repository as path, and a folder only as a tmp folder below .tmp/, with its marker file directly inside it.',
+            })
           const owner = ownerOf({ invocation, test: false, at: yield* Clock.currentTimeMillis })
           const ledger = yield* owners
-          return yield* ledger.record({ ...input, owner: { ...owner, thread } })
+          return yield* ledger.claim({ ...input, owner: { ...owner, thread } })
         }).pipe(Effect.mapError(leftoverFailure), Effect.withSpan('leftovers declare', { attributes: { kind: input.kind } }))
 
       const disown = (input: { readonly id: string }) => Effect.flatMap(owners, ledger => ledger.forget(input.id)).pipe(Effect.mapError(leftoverFailure))
@@ -672,6 +698,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         })
 
       const ownedDeps = (ledger: Owners) => ({ owners: ledger, home: home ?? '', host, spawner, fs, path })
+      const branches = branchReleaser({ spawner, trunk: options.trunk ?? 'main' })
 
       return [
         contribute(leftoversList).impl({ name: 'fan-out', strength: 'default', run: list }),
@@ -685,6 +712,18 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversDeclare).impl({ name: 'ledger', strength: 'default', run: declare }),
         contribute(leftoversDisown).impl({ name: 'ledger', strength: 'default', run: disown }),
         contribute(leftoversOwnerGone).impl({ name: 'pid owners', match: { keys: ['pid'] }, run: ownerGone }),
+        contribute(leftoversReleaseCheck).impl({
+          name: 'git refs',
+          strength: 'default',
+          match: { keys: ['bookmark', 'remote-branch'] },
+          run: input => branches.check(input.record),
+        }),
+        contribute(leftoversRelease).impl({
+          name: 'git refs',
+          strength: 'default',
+          match: { keys: ['bookmark', 'remote-branch'] },
+          run: input => branches.release(input.record),
+        }),
         contribute(leftoversScan).impl({
           name: 'ledger',
           match: { keys: ['owned'] },

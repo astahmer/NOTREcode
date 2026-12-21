@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { slotWhenHolds } from '../src/slot-when.ts'
-import { UiContribution } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /** plugin-ui-kit S7: a slot item's `when` is data any client decodes and the shell evaluates against the slot's params. */
 

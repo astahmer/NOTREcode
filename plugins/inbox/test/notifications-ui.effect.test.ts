@@ -30,7 +30,7 @@ describe('the Notifications panel', () => {
     assert.deepStrictEqual(notificationsPanel.badge, {
       operation: 'inbox.counts',
       field: 'unread',
-      watch: 'inbox.watch',
+      watch: 'inbox.changes',
       dangerField: 'needsAction',
     })
     assert.strictEqual(Island.events, NotificationInboxEvents)

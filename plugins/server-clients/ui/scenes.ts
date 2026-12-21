@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Clients panel's scenes (`plugins/server-clients/src/ui/clients-panel.ts`): what `server.clients` and `server.history`

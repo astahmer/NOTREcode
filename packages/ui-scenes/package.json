@@ -1,0 +1,22 @@
+{
+  "name": "@notrecode/ui-scenes",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts",
+    "./discovery": "./src/discovery.ts",
+    "./faces": "./src/faces.ts",
+    "./kernel": "./src/kernel.ts"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:"
+  }
+}

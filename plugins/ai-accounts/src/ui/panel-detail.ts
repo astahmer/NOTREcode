@@ -343,6 +343,7 @@ const extraWords = (extra: ExtraUsage) =>
 const usageTab = (h: H, model: PanelModel, view: AccountView) => {
   const quota = view.quota
   const extra = quota?.extraUsage ?? null
+  const lanes = AccountParts.laneNote({ quota, now: model.now })
   return h.div.attr('data-tab-panel', 'usage').children(
     section(
       h,
@@ -374,7 +375,9 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
             .children(
               `Quota spent, so routing skips this account${quota.exhaustedUntil === null ? '' : ` until ${AccountParts.momentText(quota.exhaustedUntil)}`}.`,
             )
-        : null,
+        : lanes === null
+          ? null
+          : h.p.class(styles.note).attr('data-exhausted-lane', '').children(lanes),
       extra === null || extra.enabled ? null : h.p.class(styles.note).attr('data-extra-usage', 'false').children('Extra usage off'),
       quota === null || quota.windows.length === 0 ? h.div.children(checkButton(h, model, view.account.id, 'data-usage-check')) : null,
     ),

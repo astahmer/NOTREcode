@@ -13,6 +13,7 @@
     "@notrecode/observability": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

@@ -530,7 +530,11 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           if (hot)
             yield* Effect.forkChild(
               Effect.raceFirst(
-                (yield* Effect.promise(() => import('../hot-web.ts'))).watchHotWeb({ kernel, report: line => Effect.logWarning(line) }),
+                (yield* Effect.promise(() => import('../hot-web.ts'))).watchHotWeb({
+                  kernel,
+                  report: line => Effect.logWarning(line),
+                  update: (yield* Runtime).hotUpdate,
+                }),
                 Ref.get(draining).pipe(Effect.repeat({ until: handedOff => handedOff, schedule: Schedule.spaced('200 millis') })),
               ),
             )

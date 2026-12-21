@@ -237,7 +237,7 @@ refusal: a plugin that cannot be rebuilt is reported, never silently half-applie
 
 ### The shipped default profile
 
-[`packages/runtime/distribution.json`](../../packages/runtime/distribution.json) carries the profile a release ships
+[`packages/runtime/profiles/standard.json`](../../packages/runtime/profiles/standard.json) is the profile a release ships
 (`standard`): the base layer under every installation, user profile and project, and the record whose order a boot
 follows. It is mostly minimal — the daily core (threads, runs, the inbox and OS notifications, the web app and its
 panels, plans, reviews, skills, artifacts, backup, doctor, the backlog and project checks) — and it keeps off what needs

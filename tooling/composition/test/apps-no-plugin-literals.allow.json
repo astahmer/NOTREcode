@@ -18,16 +18,14 @@
     "apps/cli/src/shared-server/detach.ts": 5,
     "apps/cli/src/shared-server/projects.ts": 3,
     "apps/cli/src/shared-server/server-plugin.ts": 4,
-    "apps/tui/src/app/commands.ts": 2,
+    "apps/tui/src/app/commands.ts": 3,
     "apps/tui/src/app/update.ts": 15,
     "apps/web/src/dev.ts": 12,
     "apps/web/src/server/profile.ts": 5,
-    "apps/web/src/web/replay/player.ts": 1,
-    "apps/web/src/web/shell-actions.ts": 1,
+    "apps/web/src/web/kernel-client.ts": 1,
     "apps/web/src/web/shell/setting-pickers.ts": 2,
     "apps/web/src/web/shell/shell-subscriptions.ts": 1,
     "apps/web/src/web/views/id-picker-component.ts": 3,
-    "apps/web/src/web/views/palette-component.ts": 1,
-    "apps/web/src/web/views/palette-tool-catalog.ts": 2
+    "apps/web/src/web/views/palette-component.ts": 1
   }
 }

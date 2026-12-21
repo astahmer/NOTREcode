@@ -122,7 +122,7 @@ export class MentionCompletion {
 const styles = {
   /**
    * The list floats over the page above the composer card, as wide as it (DSH's menus), anchored by `place()` from the
-   * card's own box: fixed, so no pane that scrolls or clips moves it, opaque, so the timeline never reads through the
+   * card's own box, or above the `+` that opened it: fixed, so no pane that scrolls or clips moves it, opaque, so the timeline never reads through the
    * rows, and scrollable within the room the visible viewport leaves above the keyboard.
    */
   menu: css.class({
@@ -398,6 +398,11 @@ export const compose = (host: Host) =>
        * of the composer: a pane that scrolls or clips and a phone keyboard that shrinks the visible viewport both leave it
        * alone, and the rows scroll within the room above the field instead of running under the keyboard.
        */
+      /** The `+` menu hangs from its `+` (owner 2026-12-19), a typed `@` or `/` from the card. */
+      const anchorTop = () => {
+        const opener = browse ? document.querySelector(`[aria-controls="${CSS.escape(menu.id)}"]`) : null
+        return (opener ?? form.closest('[data-part="composer-card"]') ?? form).getBoundingClientRect().top
+      }
       const place = () => {
         const view = globalThis.visualViewport
         const visibleTop = view?.offsetTop ?? 0
@@ -405,11 +410,12 @@ export const compose = (host: Host) =>
         // DSH's menus sit on the composer card, as wide as it: the card's box (field and bar), not the field's, anchors
         // the list. A composer drawn outside a card falls back to its form.
         const cardBox = (form.closest('[data-part="composer-card"]') ?? form).getBoundingClientRect()
+        const bottom = anchorTop()
         const gap = 4
         menu.style.width = `${Math.min(cardBox.width, globalThis.innerWidth - gap * 4)}px`
         menu.style.left = `${Math.max(cardBox.left, gap * 2)}px`
-        menu.style.maxHeight = `${popupMaxHeight({ room: Math.min(cardBox.top - visibleTop - gap, visibleHeight - gap * 4), viewport: visibleHeight })}px`
-        menu.style.top = `${Math.max(visibleTop, cardBox.top - menu.offsetHeight - gap)}px`
+        menu.style.maxHeight = `${popupMaxHeight({ room: Math.min(bottom - visibleTop - gap, visibleHeight - gap * 4), viewport: visibleHeight })}px`
+        menu.style.top = `${Math.max(visibleTop, bottom - menu.offsetHeight - gap)}px`
       }
 
       /**
@@ -419,7 +425,7 @@ export const compose = (host: Host) =>
       let lastTop = Number.NaN
       const follow = () => {
         if (!menu.isConnected) return
-        const top = (form.closest('[data-part="composer-card"]') ?? form).getBoundingClientRect().top
+        const top = anchorTop()
         if (top !== lastTop) {
           lastTop = top
           place()

@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Cause, Clock, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Cause, Clock, Console, Effect, Exit, FileSystem, Option, Path, Ref, Schema, Stdio } from 'effect'
 import { type GateOutcome, Gates, GatesFailed } from './gates.ts'
 import { type BaseMove, type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunk, trunkBookmark } from './jj.ts'
 import { LandLockUnknown, withLock } from './queue.ts'
@@ -175,88 +175,101 @@ const removeLandedWorkspace = Effect.fn('landed workspace remove')(function* (co
   yield* fs.remove(actual, { recursive: true, force: true })
 })
 
-const land = Effect.fn('land land')(function* (options: Options, context: Context) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const started = yield* Clock.currentTimeMillis
-  yield* Land.fetchMain(context)
-  const prepared = yield* trace(
-    'prepare',
-    Land.prepareStack(context, options.workspace),
-    value => `${value.stack.length} commit(s), ${value.restored.length} generated file(s) restored`,
-  )
-  yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
-  let regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
-  const changedFiles = yield* Land.changedPaths(context, `main@origin..${prepared.tip.changeId}`)
-  const regen = yield* scriptOf(fs, path, context.cwd, 'regen')
-  const base = yield* Land.mainAtOrigin(context)
-  if (options.localHeavy) yield* Console.error(localHeavyWarning)
-  const selection = planSelection({ localHeavy: options.localHeavy, workersConfigured: yield* Orchestrator.sendsToFleet(context.cwd) })
-  const gateInput = {
-    cwd: context.cwd,
-    env: context.env,
-    files: options.testFiles,
-    changedFiles,
-    acceptFlaky: options.acceptFlaky,
-    selection,
-    budgetRange: { base, tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
-    regen: regen !== undefined,
-  }
-  const gates = yield* trace('gates', Gates.runAll(gateInput), value =>
-    value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
-  )
-  let proved = gates
-  let moved: BaseMove | undefined = undefined
-  let reran: ReadonlyArray<string> = []
-  if (options.push) {
-    // The base was read before the gates ran, and a land takes tens of minutes: read it again before pushing anything.
-    moved = yield* trace('base', Land.refetchBase(context, { tip: prepared.tip.changeId, since: base }), value =>
-      value.moved ? `main@origin moved to ${value.base}, ${value.changed.length} path(s) touched` : 'main@origin did not move',
+/**
+ * `owned` is the working copy the land itself checked out, set after every checkout and fold: a refused run abandons it
+ * only while it is still that change and still empty.
+ */
+const land = Effect.fn('land land')(
+  function* (options: Options, context: Context, owned: Ref.Ref<string>) {
+    const claimCheckout = Effect.flatMap(Land.changeIdOf(context, '@'), id => Ref.set(owned, id))
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const started = yield* Clock.currentTimeMillis
+    yield* Land.fetchMain(context)
+    const prepared = yield* trace(
+      'prepare',
+      Land.prepareStack(context, options.workspace),
+      value => `${value.stack.length} commit(s), ${value.restored.length} generated file(s) restored`,
     )
-    if (moved.moved) {
-      reran = Gates.reusable({ previous: gates.outcomes, movedPaths: moved.changed, declared: Gates.gateList(gateInput) }).rerun
-      if (reran.some(name => name === 'regen' || name === 'docs' || name === 'sdk')) {
-        // A rebase leaves the working copy where the previous fold put it; a regeneration folds through an empty child.
-        if ((yield* Land.changeIdOf(context, '@')) === prepared.tip.changeId) {
-          yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
-        }
-        regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
-      }
-      proved = yield* trace(
-        'gates',
-        Gates.runAgain({
-          ...gateInput,
-          budgetRange: { base: moved.base, tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
-          previous: gates.outcomes,
-          movedPaths: moved.changed,
-        }),
-        value => value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
+    yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
+    yield* claimCheckout
+    let regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
+    yield* claimCheckout
+    const changedFiles = yield* Land.changedPaths(context, `main@origin..${prepared.tip.changeId}`)
+    const regen = yield* scriptOf(fs, path, context.cwd, 'regen')
+    const base = yield* Land.mainAtOrigin(context)
+    if (options.localHeavy) yield* Console.error(localHeavyWarning)
+    const selection = planSelection({ localHeavy: options.localHeavy, workersConfigured: yield* Orchestrator.sendsToFleet(context.cwd) })
+    const gateInput = {
+      cwd: context.cwd,
+      env: context.env,
+      files: options.testFiles,
+      changedFiles,
+      acceptFlaky: options.acceptFlaky,
+      selection,
+      budgetRange: { base, tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
+      regen: regen !== undefined,
+    }
+    const gates = yield* trace('gates', Gates.runAll(gateInput), value =>
+      value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
+    )
+    let proved = gates
+    let moved: BaseMove | undefined = undefined
+    let reran: ReadonlyArray<string> = []
+    if (options.push) {
+      // The base was read before the gates ran, and a land takes tens of minutes: read it again before pushing anything.
+      moved = yield* trace('base', Land.refetchBase(context, { tip: prepared.tip.changeId, since: base }), value =>
+        value.moved ? `main@origin moved to ${value.base}, ${value.changed.length} path(s) touched` : 'main@origin did not move',
       )
+      if (moved.moved) {
+        reran = Gates.reusable({ previous: gates.outcomes, movedPaths: moved.changed, declared: Gates.gateList(gateInput) }).rerun
+        if (reran.some(name => name === 'regen' || name === 'docs' || name === 'sdk')) {
+          // A rebase leaves the working copy where the previous fold put it; a regeneration folds through an empty child.
+          if ((yield* Land.changeIdOf(context, '@')) === prepared.tip.changeId) {
+            yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
+            yield* claimCheckout
+          }
+          regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
+          yield* claimCheckout
+        }
+        proved = yield* trace(
+          'gates',
+          Gates.runAgain({
+            ...gateInput,
+            budgetRange: { base: moved.base, tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
+            previous: gates.outcomes,
+            movedPaths: moved.changed,
+          }),
+          value => value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
+        )
+      }
+      yield* trace('bookmark', Land.setBookmark(context, trunkBookmark, prepared.tip.changeId), () => `${trunkBookmark} -> ${prepared.tip.changeId}`)
+      const pushed = yield* trace('push', Land.pushBookmark(context, trunkBookmark), result => `jj git push exited ${result.code}`)
+      yield* trace('publish', Land.verifyPushed(context, { tip: prepared.tip.changeId }), () => `${trunkBookmark}@origin = tip`)
+      if (pushed.code !== 0) {
+        yield* Console.error(`land: jj git push exited ${pushed.code}, but the remote holds the tip (${pushed.stderr.trim()}).`)
+      }
     }
-    yield* trace('bookmark', Land.setBookmark(context, trunkBookmark, prepared.tip.changeId), () => `${trunkBookmark} -> ${prepared.tip.changeId}`)
-    const pushed = yield* trace('push', Land.pushBookmark(context, trunkBookmark), result => `jj git push exited ${result.code}`)
-    yield* trace('publish', Land.verifyPushed(context, { tip: prepared.tip.changeId }), () => `${trunkBookmark}@origin = tip`)
-    if (pushed.code !== 0) {
-      yield* Console.error(`land: jj git push exited ${pushed.code}, but the remote holds the tip (${pushed.stderr.trim()}).`)
-    }
-  }
-  if (options.push && options.removeWorkspace) yield* removeLandedWorkspace(context, options.workspace)
-  const millis = (yield* Clock.currentTimeMillis) - started
-  yield* Console.log(
-    summarize({
-      outcomes: proved.outcomes,
-      flaky: proved.flaky,
-      prepared,
-      published: options.push,
-      workspace: options.workspace,
-      millis,
-      moved: moved?.moved === true ? { base: moved.base, paths: moved.changed.length, reran } : undefined,
-    }),
-  )
-  if (regenerated.length === 0) yield* Console.log('land: the regeneration changed nothing at the tip.')
+    if (options.push && options.removeWorkspace) yield* removeLandedWorkspace(context, options.workspace)
+    const millis = (yield* Clock.currentTimeMillis) - started
+    yield* Console.log(
+      summarize({
+        outcomes: proved.outcomes,
+        flaky: proved.flaky,
+        prepared,
+        published: options.push,
+        workspace: options.workspace,
+        millis,
+        moved: moved?.moved === true ? { base: moved.base, paths: moved.changed.length, reran } : undefined,
+      }),
+    )
+    if (regenerated.length === 0) yield* Console.log('land: the regeneration changed nothing at the tip.')
 
-  return proved.flaky
-})
+    return proved.flaky
+  },
+  (effect, _options, context, owned) =>
+    Effect.onError(effect, () => Effect.flatMap(Ref.get(owned), id => (id === '' ? Effect.void : Effect.ignore(Land.releaseOwnCheckout(context, id))))),
+)
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
@@ -284,7 +297,7 @@ const program = Effect.gen(function* () {
   yield* withLock({ directory: sharedJj, label: `land ${options.workspace} (${cwd})` }, lock =>
     Effect.gen(function* () {
       if (lock.waitedMillis > 0) yield* Console.error(`land: waited ${(lock.waitedMillis / 1000).toFixed(1)} s for the land lock.`)
-      yield* land(options, context)
+      yield* land(options, context, yield* Ref.make(''))
     }),
   )
 })

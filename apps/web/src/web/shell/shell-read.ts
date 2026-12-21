@@ -1,4 +1,4 @@
-import type { Layout, Panel } from '@notrecode/docklayout/tree'
+import type { Layout, Panel } from '@notrecode/runtime-contracts/layout'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import type { PageUrlState } from '../url-state.ts'
 import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'

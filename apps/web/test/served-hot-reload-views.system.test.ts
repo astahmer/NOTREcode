@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { chromium } from '@playwright/test'
 import { Clock, Effect, FileSystem, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import {
   HealthEntries,
   checkoutFile,
@@ -13,6 +14,8 @@ import {
   hotLayerTimeout,
   webBuildLayer,
 } from './served-hot-reload-harness.ts'
+
+const HotInfo = Schema.fromJsonString(Schema.Struct({ hot: Schema.NullOr(HotUpdate) }))
 
 /** A web view edited under `--hot` swaps into the open page, and a broken one is reported (plans/work/true-hmr.md; the shared harness and its checkout lock: `served-hot-reload-harness.ts`). */
 describe('notre serve --hot: a web view edit swaps into the open page', () => {
@@ -43,6 +46,7 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
           yield* Effect.promise(() => page.goto(served.serve.url))
           yield* seen(composer(page), 'the composer')
           yield* seen(page.getByText('All threads').first(), 'the thread list')
+          yield* seen(page.locator('#hot[data-phase="idle"]'), 'the --hot bolt beside the connection dot')
           const draft = 'a draft typed before the view edit'
           yield* Effect.promise(() => composer(page).fill(draft))
           yield* Effect.promise(() => page.evaluate(() => void (globalThis.window.__hotMarker = 1)))
@@ -102,11 +106,21 @@ describe('notre serve --hot: a web view edit swaps into the open page', () => {
           )
           const [entry] = yield* reported
           assert.match(entry?.problem ?? '', /thread-list\.ts:\d+:\d+/u, 'the entry names the file and line')
+          const hot = Effect.map(served.call('runtime.info', {}), body => Schema.decodeUnknownSync(HotInfo)(body).hot)
+          const failed = yield* hot
+          assert.strictEqual(failed?.phase, 'failed', 'runtime.info says the rebuild failed')
+          assert.match(failed?.problem ?? '', /thread-list\.ts:\d+:\d+/u, 'with the file and line')
           yield* view.write(view.original)
           yield* eventually(
             Effect.map(reported, entries => entries.length === 0),
             '120 seconds',
             served.failure('the next good build to answer the entry'),
+          )
+          // The health entry is answered before the build is served: the idle state follows the swap.
+          yield* eventually(
+            Effect.map(hot, update => update?.phase === 'idle' && update.problem === null),
+            '60 seconds',
+            served.failure('runtime.info to say the good build is served'),
           )
 
           // The watch child dies the way the OOM killer ends it.

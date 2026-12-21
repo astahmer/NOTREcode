@@ -34,5 +34,7 @@ export const branchMapCard = {
   rows: { list: 'states', label: ['{label}'], state: 'mark', value: ['{branches}'], open: openMap },
   // A handful of counts reads as one line of chips (owner c90bce37), not a list as long as the card's other rows.
   rowsAs: 'stats',
-  actions: [{ id: 'open', title: 'Branch map', icon: 'graph', ...openMap, quiet: true, head: true }],
+  // The header's quiet icon verb, as the Questions card's: the map's own icon, no places caret beside it (owner
+  // 2026-12-19: a graph glyph beside a caret read as an odd button group).
+  actions: [{ id: 'open', title: 'Branch map', icon: 'branch', ...openMap, places: false, quiet: true, head: true }],
 } satisfies UiContribution

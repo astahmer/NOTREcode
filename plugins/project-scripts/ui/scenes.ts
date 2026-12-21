@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The thread header's ▶ menu (`plugins/project-scripts/src/ui/scripts-menu.ts`): a project with no script draws nothing,

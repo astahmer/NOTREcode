@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
-import { emptyLayout, type Layout, layoutProblem, Layouts, Rails } from '../src/layout/index.ts'
+import { emptyLayout, type Layout, layoutProblem, Layouts, Rails } from '@notrecode/runtime-contracts/layout'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
 import { makeLayoutPart } from '../src/ui/update.ts'

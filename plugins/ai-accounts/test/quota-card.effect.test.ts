@@ -134,6 +134,51 @@ describe('the account card', () => {
     }),
   )
 
+  // Owner 2026-12-20: Mistral 1 read "Limit reached" on the whole card while only its API credit was gone and the Vibe
+  // & Studio allowance still had 179.51 EUR: the badge names the lane, and the account itself carries no limit.
+  it.effect('scene: a card that spends one lane names that lane, and the account keeps no limit of its own', () =>
+    Effect.gen(function* () {
+      const windows = [
+        {
+          id: 'api-credit',
+          label: 'API credit',
+          kind: 'monthly' as const,
+          gates: ['mistral/*'],
+          usedPercent: 100,
+          resetsAt: now + 11 * 24 * hour,
+          windowMinutes: null,
+          used: 25.5,
+          limit: 25.5,
+          currency: 'EUR',
+        },
+        {
+          id: 'vibe-studio',
+          label: 'Vibe & Studio allowance',
+          kind: 'other' as const,
+          gates: ['vibe'],
+          usedPercent: 29.6,
+          resetsAt: now + 11 * 24 * hour,
+          windowMinutes: null,
+          used: 75.49,
+          limit: 255,
+          currency: 'EUR',
+        },
+      ]
+      const s = yield* HtmlScene.make(host(chip({ id: 'mistral-1', name: 'Mistral 1', kind: 'api', provider: 'mistral', windows })), {})
+      s.expect(Locator.attr('data-part', 'account-limit'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-limit'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-limit-lane'))
+        .toHaveText('API credit limited')
+        // Both windows keep their own state: the spent lane, and the allowance that still has money.
+        .expect(Locator.attr('data-account-window', 'api-credit'))
+        .toHaveAttribute('data-spent', '')
+        .expect(Locator.attr('data-account-window', 'vibe-studio'))
+        .toHaveText(/Vibe & Studio allowance.*179\.51 EUR left/)
+    }),
+  )
+
   it.effect('scene: the rules that hold the account read as sentences, and Budgets opens their settings', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(host(chip()), {})

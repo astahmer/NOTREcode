@@ -1,3 +1,4 @@
+import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
@@ -89,6 +90,22 @@ describe('the questions dock above the composer', () => {
         .click(Locator.attr('data-question-fold', 'folded'))
         .expect(Locator.attr('data-question-choice', 'Postgres'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: a folded question reads its words, never its preview fence markup', () =>
+    Effect.gen(function* () {
+      const asked = question({ question: 'Which header?\n\n```html preview Header\n<div>Short header mock</div>\n```\n\nPick **one**.' })
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.expectHas(ReadQuestion.make())
+        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [asked], pending: [asked], thread: 't-1', dock: true }))
+        // Open, the fence draws in its sandboxed frame.
+        .expectMount(FitFrame({ label: 'Header', min: 48, max: 320 }))
+        .click(Locator.attr('data-question-fold', 'open'))
+        .expect(Locator.attr('data-question-line', 'q-1'))
+        .toHaveText('Which header? Pick one.')
+        .expect(Locator.inside(Locator.attr('data-question-line', 'q-1'), Locator.tag('strong')))
+        .toHaveText('one')
     }),
   )
 

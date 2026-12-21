@@ -10,7 +10,18 @@ describe('what a test:remote run asks for', () => {
       changed: false,
       files: ['a.test.ts', 'b.test.ts'],
     })
-    assert.deepEqual(parseRequest(['system']), { _tag: 'Request', project: 'system', typecheck: false, changed: false, files: [] })
+  })
+
+  it('refuses a whole-project run with no file filters: a full gate', () => {
+    for (const project of ['unit', 'system', 'acceptance']) {
+      const whole = parseRequest([project])
+      assert.equal(whole._tag, 'Usage')
+      assert.include(whole._tag === 'Usage' ? whole.message : '', 'full gate')
+    }
+    assert.equal(parseRequest(['unit', '--typecheck', '--allow-local'])._tag, 'Usage')
+    assert.equal(parseRequest(['system', 'a.system.test.ts'])._tag, 'Request')
+    assert.equal(parseRequest(['system', '--nightly-main', '--shards', 'auto'])._tag, 'Request')
+    assert.equal(parseRequest(['unit', '--nightly-main'])._tag, 'Usage')
   })
 
   it('reads a bare preflight as the static landing checks on one worker', () => {
@@ -29,11 +40,11 @@ describe('what a test:remote run asks for', () => {
   })
 
   it('takes --allow-local for a unit run or typecheck, and reads the environment opt-in', () => {
-    const unit = parseRequest(['unit', '--allow-local'])
+    const unit = parseRequest(['unit', '--allow-local', 'a.test.ts'])
     assert.equal(unit._tag === 'Request' ? unit.allowLocal : undefined, true)
     const typecheck = parseRequest(['typecheck', '--allow-local'])
     assert.equal(typecheck._tag === 'Request' ? typecheck.allowLocal : undefined, true)
-    const plain = parseRequest(['unit'])
+    const plain = parseRequest(['unit', 'a.test.ts'])
     assert.equal(plain._tag === 'Request' ? plain.allowLocal : 'not-request', undefined)
     assert.isTrue(allowLocalFrom({ env: '1' }))
     assert.isTrue(allowLocalFrom({ env: 'true' }))
@@ -99,11 +110,26 @@ describe('when no worker answers', () => {
     assert.equal(typecheck._tag, 'Local')
   })
 
-  it('keeps refusing the heavy projects even with local opt-in', () => {
+  it('refuses a system or acceptance run here by default', () => {
+    // The default stays the fleet even though the opt-in can take it; only `--allow-local` moves it (2026-12-20).
     for (const project of ['system', 'acceptance'] as const) {
-      const route = routeWithoutWorkers({ request: { project, typecheck: false, files: [] }, reason: 'no worker connected', allowLocal: true })
+      const route = routeWithoutWorkers({ request: { project, typecheck: false, files: [] }, reason: 'every worker stayed busy' })
       assert.equal(route._tag, 'Refuse')
+      assert.include(route._tag === 'Refuse' ? route.hint : '', '--allow-local')
     }
+  })
+
+  it('runs a system or acceptance file here when the person explicitly allowed it', () => {
+    // The refusal above is the default; an explicit opt-in is the person saying this machine may take it (2026-12-20).
+    const system = routeWithoutWorkers({
+      request: { project: 'system', typecheck: false, files: ['apps/web/test/offline-shell.system.test.ts'] },
+      reason: 'emi: busy (a landing gate runs on this host)',
+      allowLocal: true,
+    })
+    assert.equal(system._tag, 'Local')
+    assert.include(system._tag === 'Local' ? system.note : '', 'explicitly allowed')
+    const acceptance = routeWithoutWorkers({ request: { project: 'acceptance', typecheck: false, files: [] }, reason: 'busy', allowLocal: true })
+    assert.equal(acceptance._tag, 'Local')
   })
 })
 
@@ -115,6 +141,9 @@ describe('the local fallback', () => {
     ])
     assert.deepEqual(localSteps({ project: 'none', typecheck: true, files: [] }), [
       { label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts', '--allow-local'] },
+    ])
+    assert.deepEqual(localSteps({ project: 'system', typecheck: false, files: ['apps/web/test/x.system.test.ts'] }), [
+      { label: 'system', binary: 'node', args: ['node_modules/vitest/vitest.mjs', 'run', '--project', 'system', 'apps/web/test/x.system.test.ts'] },
     ])
   })
 })

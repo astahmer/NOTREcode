@@ -3,6 +3,8 @@
 // (`dist/notre-bun-bytecode`, installed as `notre`). `--plain-binary` also builds `dist/notre-bun`.
 // `--targets <a,b>` builds the GitHub Release set instead: `dist/notre-<os>-<arch>` per target plus `dist/SHA256SUMS`.
 // `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none.
+// `--profile <surface>` ships only that surface's plugin packages (`packages/runtime/profiles/<surface>.json`); every other
+// plugin package stays external, so the bundle reports it as not installed when a command reaches it.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Clock, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
@@ -11,7 +13,7 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
-import { distributionEntriesPlugin, readDistributionEntries } from '../../tooling/composition/distribution-entries.ts'
+import { distributionEntriesPlugin, readDistributionEntries, slimDistribution } from '../../tooling/composition/distribution-entries.ts'
 import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.ts'
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
@@ -74,6 +76,19 @@ const buildCli = Effect.fn('cli build')(function* () {
   const entry = path.join(root, 'src/main.ts')
   // `root` is `apps/cli`: the UI's script and dist are two levels up.
   const repo = path.join(root, '..', '..')
+  const profileFlag = argv.indexOf('--profile')
+  const slim =
+    profileFlag === -1
+      ? undefined
+      : yield* slimDistribution({ root: repo, name: argv[profileFlag + 1] ?? '' }).pipe(
+          Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })),
+        )
+  const keep = slim?.keep
+  if (keep !== undefined && binaries)
+    return yield* new BuildFailed({
+      message: '--profile builds a slim Node bundle; the Bun binaries embed every package they are given',
+      hint: 'Add --no-binaries (and --out-dir outside the checkout, so a left-out package is not found in its node_modules).',
+    })
 
   // The shared server names its slot by build: `<builtAtMs base36>-<8 hex>`, injected here so a terminal and the server
   // it spawned compare numbers instead of guessing (plans/03 §2.2). Bun compiles this bundle, so the id is already in it.
@@ -121,7 +136,7 @@ const buildCli = Effect.fn('cli build')(function* () {
 
   // The default profile's built-in entries, from the plugin index: each package's `./builtin` becomes a lazy chunk the
   // bundled runtime imports by package name instead of by a path a bundle does not have.
-  const distributionEntries = yield* readDistributionEntries()
+  const distributionEntries = (yield* readDistributionEntries()).filter(file => keep === undefined || keep.has(file.package))
   yield* Console.log(`plugin index\t${distributionEntries.length} built-in entry packages`)
 
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
@@ -132,7 +147,8 @@ const buildCli = Effect.fn('cli build')(function* () {
       platform: 'node',
       transform: { define },
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
-      external: [...bundleExternals],
+      // A slim build leaves out the runtime code of every plugin package outside its profile (`slimDistribution`).
+      external: [...bundleExternals, ...(slim?.external === undefined ? [] : [slim.external])],
       // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
       plugins: [
         commandResolutions.plugin,
@@ -156,7 +172,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   const commands = yield* PluginIndexBuild.checkCommands({ rows: PluginIndexBuild.commandsOf(loaderTable), registered: [...contributedLoaders.keys()] }).pipe(
     Effect.mapError(indexFailed),
   )
-  const releaseIndex = PluginIndexBuild.releaseIndex({
+  const builtIndex = PluginIndexBuild.releaseIndex({
     root: repo,
     plugins: yield* CompositionWorkspace.packages(repo).pipe(
       Effect.mapError(() => indexFailed({ message: 'could not read the plugin packages under plugins/' })),
@@ -166,6 +182,8 @@ const buildCli = Effect.fn('cli build')(function* () {
     commands,
     resolved: commandResolutions.resolved,
   })
+  // A slim bundle's index names only what it ships: a command of a package left out is not this build's to describe.
+  const releaseIndex = keep === undefined ? builtIndex : { ...builtIndex, commands: builtIndex.commands.filter(row => keep.has(row.package)) }
   const homeless = releaseIndex.entries.filter(entry => entry.chunk === null).map(entry => entry.package)
   if (homeless.length > 0)
     return yield* new BuildFailed({

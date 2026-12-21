@@ -2,10 +2,11 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { Link } from '@notrecode/web-plugin/link'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import type { QuotaReading, UsageDashboard, UsageTotals } from '../usage-contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'
-import { type QuotaHistory, UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
+import { type QuotaHistory, type UsageCacheGroup, UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
 
 /** Overview, dshfiles' first tab: totals, usage over time, where it went, the table, the UsageCharts.calendar and the four charts. */
@@ -396,60 +397,84 @@ const cacheGroups = [
   { label: 'Harness', key: 'harness', dimension: undefined },
 ] as const
 
-/** Cache hit per model, account and harness (the agent or runtime a call ran through). */
+/** Cache hit per model, account or harness (the agent or runtime a call ran through), one tab each. */
 const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
   const cache = model.cache
   if (cache === null) return null
-  const rows = cacheGroups.flatMap(group => cache[group.key].toSorted((left, right) => right.inputTokens - left.inputTokens).map(row => ({ group, row })))
+  const group = cacheGroups.find(candidate => candidate.key === model.cacheGroup) ?? cacheGroups[0]
+  const rows = cache[group.key].toSorted((left, right) => right.inputTokens - left.inputTokens)
   const head = (label: string, options: { readonly number?: boolean; readonly wide?: boolean } = {}) =>
     h.th
       .attr('scope', 'col')
       .class(styles.th, options.number === false ? '' : styles.thNumber, options.wide === true ? styles.wide : '')
       .children(label)
   const cell = (value: string, wide = false) => h.td.class(styles.td, UsageParts.partStyles.number, wide ? styles.wide : '').children(value)
+  const tabId = (key: UsageCacheGroup) => UsageUrl.scopedId(model.scope, `usage-cache-tab-${key}`)
   return UsageParts.card(
     h,
     { id: 'usage-cache-hit', title: 'Cache hit' },
-    rows.length === 0
-      ? h.p.class(panelClasses.note).children('No cached call in this window.')
-      : h.div.class(styles.scroll).children(
-          h.table
-            .attr('id', 'usage-cache-table')
-            .class(styles.table)
-            .children(
-              h.thead(
-                h.tr.children(
-                  head('Group', { number: false }),
-                  head('Name', { number: false }),
-                  head('Requests', { wide: true }),
-                  head('Prompt', { wide: true }),
-                  head('Cache read'),
-                  head('Cache write', { wide: true }),
-                  head('Cache hit'),
-                ),
-              ),
-              h.tbody(
-                rows.map(({ group, row }) =>
-                  h.tr
-                    .key(`${group.key}:${row.key ?? '(none)'}`)
-                    .attr('data-part', 'usage-cache-row')
-                    .attr('data-group', group.key)
-                    .attr('data-key', row.key ?? '')
-                    .children(
-                      h.td.class(styles.td).children(group.label),
-                      h.td
-                        .class(styles.td, styles.nameCell)
-                        .children(group.dimension === undefined ? (row.key ?? '–') : UsageParts.named(h, group.dimension, row.key)),
-                      cell(UsageFormat.count(row.calls), true),
-                      cell(UsageFormat.tokens(row.inputTokens), true),
-                      cell(UsageFormat.tokens(row.cachedTokens)),
-                      cell(UsageFormat.tokens(row.cacheWriteTokens), true),
-                      cell(UsageFormat.percent(row.cachedTokens, row.inputTokens)),
-                    ),
-                ),
-              ),
-            ),
+    h.div
+      .attr('role', 'tablist')
+      .attr('aria-label', 'Cache hit by')
+      .class(tabStrip.list)
+      .children(
+        cacheGroups.map(candidate =>
+          h.button
+            .key(candidate.key)
+            .attr('type', 'button')
+            .attr('role', 'tab')
+            .attr('id', tabId(candidate.key))
+            .attr('aria-selected', String(candidate.key === group.key))
+            .attr('aria-controls', UsageUrl.scopedId(model.scope, 'usage-cache-panel'))
+            .class(tabStrip.tab)
+            .on('click', UsageMessage.ChoseCacheGroup({ group: candidate.key }))
+            .children(candidate.label),
         ),
+      ),
+    h.div
+      .attr('id', UsageUrl.scopedId(model.scope, 'usage-cache-panel'))
+      .attr('role', 'tabpanel')
+      .attr('aria-labelledby', tabId(group.key))
+      .children(
+        rows.length === 0
+          ? h.p.class(panelClasses.note).children('No cached call in this window.')
+          : h.div.class(styles.scroll).children(
+              h.table
+                .attr('id', 'usage-cache-table')
+                .class(styles.table)
+                .children(
+                  h.thead(
+                    h.tr.children(
+                      head(group.label, { number: false }),
+                      head('Requests', { wide: true }),
+                      head('Prompt', { wide: true }),
+                      head('Cache read'),
+                      head('Cache write', { wide: true }),
+                      head('Cache hit'),
+                    ),
+                  ),
+                  h.tbody(
+                    rows.map(row =>
+                      h.tr
+                        .key(row.key ?? '(none)')
+                        .attr('data-part', 'usage-cache-row')
+                        .attr('data-group', group.key)
+                        .attr('data-key', row.key ?? '')
+                        .children(
+                          h.td
+                            .class(styles.td, styles.nameCell)
+                            .children(group.dimension === undefined ? (row.key ?? '–') : UsageParts.named(h, group.dimension, row.key)),
+                          cell(UsageFormat.count(row.calls), true),
+                          cell(UsageFormat.tokens(row.inputTokens), true),
+                          cell(UsageFormat.tokens(row.cachedTokens)),
+                          cell(UsageFormat.tokens(row.cacheWriteTokens), true),
+                          cell(UsageFormat.percent(row.cachedTokens, row.inputTokens)),
+                        ),
+                    ),
+                  ),
+                ),
+            ),
+      ),
   )
 }
 

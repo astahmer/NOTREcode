@@ -5,6 +5,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
 import { css } from '../src/css.ts'
 import { notrecodePreset, semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
+import { selectionColors } from '../src/tokens.ts'
 
 type Scheme = 'light' | 'dark'
 
@@ -160,6 +161,29 @@ describe('@notrecode/design preset', () => {
       }),
     )
     expect(low).toEqual([])
+  })
+
+  // Issue #40: the selection painted `accent-subtle`, a 12 % wash at 1.0:1 on the composer and the messages, so a
+  // selected passage was invisible. Read back from the stylesheet the page loads, so the rule and the check agree.
+  it('selected text stands 3:1 off every surface it sits on and keeps its text at 4.5:1, in every theme', () => {
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
+    const rule = /^::selection\{background-color:var\(--notre-color-([a-z-]+)\);color:var\(--notre-color-([a-z-]+)\)\}$/mu.exec(sheet)
+    const [, wash = '', ink = ''] = rule ?? []
+    expect(wash).not.toBe('')
+    const low = variants.flatMap(({ theme, scheme }) => {
+      const selected = color(scheme, wash, theme)
+      const text = contrast(color(scheme, ink, theme), selected)
+      return [
+        ...surfaces.flatMap(surface => {
+          const ratio = contrast(selected, color(scheme, surface, theme))
+          return ratio >= 3 ? [] : [`${theme} ${scheme} ${wash} on ${surface}: ${ratio.toFixed(2)}`]
+        }),
+        ...(text >= 4.5 ? [] : [`${theme} ${scheme} ${ink} on ${wash}: ${text.toFixed(2)}`]),
+      ]
+    })
+    expect(low).toEqual([])
+    // The page's rule and the pair contributed themes are checked against (plugins/themes catalog.test.ts) agree.
+    expect({ background: wash, text: ink }).toEqual(selectionColors)
   })
 
   it('a control turned on keeps its label at 4.5:1, in every theme', () => {

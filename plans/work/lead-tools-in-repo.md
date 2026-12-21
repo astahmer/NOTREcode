@@ -1,7 +1,10 @@
 # Lead-tools: what should live in the repo
 
-Status: `OPEN` — S1 repo side built. Resume here: switch the private wrapper and process probes between batches
-([instructions](../../tooling/land-line/README.md)), then retire the four copies. S2 next.
+Status: `OPEN` — S1 repo side built; the repo's `land-line.sh` became `landq.sh stage`
+([instructions](../../tooling/land-line/README.md)). 2026-12-21: the private wrapper stages through `landq.sh stage` and
+waits on its seq; the runner and after-land probes look for the staging process; the deployer's probe was already gone.
+Resume here: retire the lead's `land-line.sh`, `classify.sh`, `resolve.sh`, `merge-tool.ts` (and `stamps-*.py`, the
+`.bak-*` copies) once the owner approves the deletion. S2 next.
 
 `lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three

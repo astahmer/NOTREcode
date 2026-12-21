@@ -1,4 +1,6 @@
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Record, Schema, type Types } from 'effect'
+import { FieldPath, fieldOf, PanelBadges } from './ui.ts'
 
 /**
  * A status-bar item as data (`StatusItem`) and the one reader of its text, in a module of its own: the web status bar,
@@ -7,24 +9,6 @@ import { Effect, Option, Record, Schema, type Types } from 'effect'
  */
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
-
-/** A dotted path into a JSON answer (`threads`, `item.title`). */
-export const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/))
-
-const isJsonObject = Schema.is(JsonObject)
-
-/** One step of a dotted path: the field of an object, or nothing. */
-export const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined => {
-  if (Array.isArray(value)) return /^\d+$/u.test(key) ? value[Number(key)] : undefined
-  return value !== undefined && isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
-}
-
-/** The count a `field` names in a query's answer: a whole number, or a list's length; anything else counts none. */
-export const countOf = (answer: Schema.Json, field: string | undefined): number => {
-  const value = (field === undefined ? [] : field.split('.')).reduce<Schema.Json | undefined>(fieldOf, answer)
-  if (Array.isArray(value)) return value.length
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
-}
 
 /**
  * Whether a `field` names something a status item draws: a list with rows, or a number that rounds to one (a window share
@@ -36,7 +20,7 @@ const showsField = (value: Schema.Json | undefined): boolean => (Array.isArray(v
 /**
  * A status-bar item with no code of its own (golden rule 16): the web status bar, the TUI status line and `notre status`
  * draw it from the answer of the query `query` names (`PanelBadge`'s read: `input`, a dotted `field`, re-read on each
- * `watch` event, or every 5 min on a visible page when it names none). `label`'s first template that fills is its text: `{count}` is the
+ * `watch` event, or every 5 min on a visible page when it names none; `watchSnapshot` as there). `label`'s first template that fills is its text: `{count}` is the
  * count `field` reads (a whole number, or a list's rows), `{path}` a field of the answer; while `field` counts zero, or
  * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view). `section`
  * names the block `notre status` prints it under (`Elsewhere`, or a heading of its own); without one it joins `Activity`.
@@ -56,6 +40,7 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
     input: Schema.optionalKey(JsonObject),
     field: Schema.optionalKey(FieldPath),
     watch: Schema.optionalKey(Schema.NonEmptyString),
+    watchSnapshot: Schema.optionalKey(Schema.Boolean),
     probe: Schema.optionalKey(JsonObject),
     withoutThread: Schema.optionalKey(JsonObject),
   }),
@@ -89,7 +74,7 @@ const text = (options: {
   const field = options.item.query.field
   const named = field === undefined ? undefined : field.split('.').reduce<Schema.Json | undefined>(fieldOf, options.answer)
   if (field !== undefined && !showsField(named)) return null
-  const count = countOf(options.answer, field)
+  const count = PanelBadges.countOf(options.answer, field)
   for (const template of options.item.label) {
     let empty = false
     const filled = template.replace(/\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}/gu, (_, path: string) => {
@@ -221,3 +206,18 @@ export class StatusItems {
   static readonly input = queryInput
   static readonly tone = tone
 }
+
+export const uiStatusItems = defineOperation({
+  id: 'ui.statusItems',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. `includeHidden` also reads the items a bar offers off (`hiddenByDefault`): `notre status` lists them, a status line does not, and a hidden item costs no read by default. `timeoutMillis` (default 2000) is how long one item may take before it draws as unknown (`<title> ?`). Read-only.",
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.String),
+    probe: Schema.optionalKey(Schema.Boolean),
+    includeHidden: Schema.optionalKey(Schema.Boolean),
+    timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  }),
+  output: Schema.Array(StatusItemText),
+})

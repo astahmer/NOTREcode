@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 import { WatchAnswer } from '../src/contracts.ts'
 import scenes from '../ui/scenes.ts'
 

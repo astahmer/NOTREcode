@@ -7,7 +7,8 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
-import { agentsRead, type Mail, MailBox, type MailState } from '../contracts.ts'
+import { agentsRead, type Mail, MailBox } from '../contracts.ts'
+import { stateChip } from './mail-state.ts'
 
 /**
  * The Agent messages panel: what agents of this installation sent each other, newest first, with each mail's delivery
@@ -67,15 +68,6 @@ type MessagesModel = typeof MessagesModel.Type
 const styles = {
   body: css.class({ margin: 0, fontSize: 'sm', color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
 }
-
-const stateChip = {
-  queued: panelClasses.chip,
-  delivered: panelClasses.chipAccent,
-  read: panelClasses.chipAccent,
-  answered: panelClasses.chipSuccess,
-  refused: panelClasses.chipWarning,
-  failed: panelClasses.chipDanger,
-} satisfies Record<MailState, string>
 
 const time = (at: number | null) => (at === null ? '' : new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
 

@@ -15,7 +15,7 @@ installs only a release the NOTREcode key signed.
 - `notre --help` lists the everyday commands first and names the groups below them; one-letter aliases are available.
 - `notre status` and `notre doctor` lead with a verdict, then what needs you, then the record.
 - Tables fit the terminal's width, and every command uses the same layout for facts, counts and next steps.
-- `notre chat --follow` attaches to a running turn; `--detach` sends a one-shot turn to the shared server.
+- `notre chat --follow` attaches to a running turn; `notre -p "<prompt>" --detach` sends a one-shot turn to the shared server.
 - `notre chat new --title` and `--workspace` name a thread and create its workspace on a remote server.
 - A bare prompt is refused as an unknown command, with the forms that do start a turn.
 - `notre serve` names the addresses it binds; `notre serve install --profile` writes the profile into the service.

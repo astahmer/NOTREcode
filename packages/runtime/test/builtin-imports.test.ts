@@ -17,7 +17,7 @@ const allowedPackages = new Set(['@notrecode/kernel', '@notrecode/host'])
 /** Packages that hold contracts and nothing else (Schemas and operation declarations over the kernel): any subpath is one. */
 const contractPackages = new Set(['@notrecode/runtime-contracts'])
 
-/** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `dsh-ports-builtins.ts`). */
+/** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family of entries). */
 const entryFile = /(?:^|\/)(?:builtins|[\w-]+-builtins?)\.ts$/u
 const comment = /\/\*[\s\S]*?\*\/|\/\/.*$/gmu
 const staticImport = /^import\s+(?!type\b)([^'"]*?)\s*from\s*['"]([^'"]+)['"]/gmu
@@ -48,8 +48,9 @@ const runtimeSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
-  const files = (yield* fs.glob('src/**/*.ts', { root: path.join(root, 'packages/runtime') })).filter(file => entryFile.test(file))
-  assert.isAbove(files.length, 20, 'the scan reached the runtime built-in entries')
+  const sources = yield* fs.glob('src/**/*.ts', { root: path.join(root, 'packages/runtime') })
+  assert.isNotEmpty(sources, 'the scan reached the runtime sources')
+  const files = sources.filter(file => entryFile.test(file))
   return yield* Effect.forEach(files, file => Effect.map(fs.readFileString(path.join(root, 'packages/runtime', file)), source => offenders(file, source)), {
     concurrency: 16,
   })

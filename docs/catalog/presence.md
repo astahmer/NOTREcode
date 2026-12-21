@@ -1,6 +1,6 @@
 ---
 readme: plugins/presence/README.md
-recordings: apps/cli/artifacts/presence-session.txt
+recordings: plugins/presence/artifacts/presence-session.txt
 ---
 
 Who is watching a thread now: people in the web app or a terminal, paired devices, peers, and the agent runs holding the thread. The thread header shows "3 watching" with initials and `notre presence list <thread>` prints the same list. On by default; nothing is stored until someone opens a thread.

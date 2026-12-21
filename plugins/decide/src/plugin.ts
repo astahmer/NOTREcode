@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { decisionsSettingsSection } from './ui-metadata.ts'
+import { decisionsPanel } from './ui-metadata.ts'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models'
 import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
@@ -246,7 +246,7 @@ const decideEntriesOf = (options: DecideOptions) => {
     }),
     ...gateContributions(options.gates ?? []),
     ...[exposeTools({ name: 'decide', entries: decideExposures })].map(whenLoaded),
-    contributeUi({ plugin: 'decide', entries: [decisionsSettingsSection] }),
+    contributeUi({ plugin: 'decide', entries: [decisionsPanel] }),
   ]
 }
 

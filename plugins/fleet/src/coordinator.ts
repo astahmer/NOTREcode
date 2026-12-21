@@ -18,7 +18,9 @@ import {
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
 import { HostRoster } from './host-roster.ts'
+import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
+import { makeStagedFile } from './staged-file.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -271,6 +273,11 @@ export interface CoordinatorOptions {
   readonly rejoinFile?: string | undefined
   /** Where the host roster (weights, pauses, notes, last seen) is kept. Unset keeps it in memory. */
   readonly hostsFile?: string | undefined
+  /**
+   * Claims a pinned port for this installation (`port-claim.ts`). A coordinator whose port another live installation
+   * claimed does not listen. Unset binds as before.
+   */
+  readonly portClaim?: { readonly directory: string; readonly owner: string } | undefined
 }
 
 /** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
@@ -431,6 +438,7 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
 
 /** WebSocket's "Service Restart": a worker reads it as any lost coordinator and rejoins, which reaches the successor. */
 const serviceRestartCloseCode = 1012
+const maxDenials = 64
 
 /** How often a coordinator whose pinned port is still held tries it again. */
 const rebindEvery = Schedule.spaced('1 second')
@@ -451,7 +459,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const random = yield* SecureRandom.SecureRandom
   const digest = yield* Digest.Digest
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const minFreeDiskBytes = options.minFreeDiskBytes ?? DiskFloor.defaultBytes
   // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
   const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
@@ -464,6 +471,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
   const kept = new Map<string, KeptToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
+  /** The last refusal per worker id, until it joins: `fleet.hosts` shows a host that keeps knocking with a dead credential. */
+  const denials = new Map<string, { readonly reason: string; readonly at: number }>()
   const roster = yield* HostRoster.make({ file: options.hostsFile })
   const sighted = (session: WorkerSession) =>
     roster.seen(
@@ -490,26 +499,20 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
    * readable by its owner alone. Best effort — a coordinator whose directory is read-only still admits the workers it
    * issued a token to in this process, and says why the restart would not.
    */
+  const writeTokens = options.rejoinFile === undefined ? undefined : yield* makeStagedFile({ file: options.rejoinFile })
   const keepTokens = Effect.suspend(() => {
     const file = options.rejoinFile
-    if (file === undefined) return Effect.void
+    if (file === undefined || writeTokens === undefined) return Effect.void
     const now = WallClock.currentTimeMillis()
     for (const [sha256, token] of kept) if (token.expiresAt < now) kept.delete(sha256)
-    const temporary = `${file}.tmp`
-    return fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
-      Effect.andThen(
-        fs.writeFileString(
-          temporary,
-          encodeRejoinTokens({
-            version: 1,
-            tokens: [...kept].map(([sha256, token]) =>
-              token.workerId === undefined ? { sha256, expiresAt: token.expiresAt } : { sha256, workerId: token.workerId, expiresAt: token.expiresAt },
-            ),
-          }),
-          { mode: 0o600 },
+    return writeTokens(
+      encodeRejoinTokens({
+        version: 1,
+        tokens: [...kept].map(([sha256, token]) =>
+          token.workerId === undefined ? { sha256, expiresAt: token.expiresAt } : { sha256, workerId: token.workerId, expiresAt: token.expiresAt },
         ),
-      ),
-      Effect.andThen(fs.rename(temporary, file)),
+      }),
+    ).pipe(
       Effect.catch(error =>
         Effect.logWarning(
           `fleet: could not write the rejoin tokens to ${file} (${error.reason._tag}); workers that lose this coordinator will need a fresh enrollment token`,
@@ -619,7 +622,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const deny = (connection: Connection, workerId: string, reason: string) =>
     Effect.as(
       Effect.andThen(
-        Effect.sync(() => publish({ _tag: 'EnrollmentDenied', workerId, reason })),
+        Effect.sync(() => {
+          denials.delete(workerId)
+          // Anyone who reaches the port can name any id: keep only the newest few.
+          if (denials.size >= maxDenials) denials.delete(denials.keys().next().value ?? '')
+          denials.set(workerId, { reason, at: WallClock.currentTimeMillis() })
+          publish({ _tag: 'EnrollmentDenied', workerId, reason })
+        }),
         Effect.andThen(connection.send({ _tag: 'Denied', reason }), connection.close(1008, 'enrollment denied')),
       ),
       undefined,
@@ -690,7 +699,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             Effect.flatMap(rejoinToken, current =>
               Effect.andThen(
                 connection.send({ _tag: 'Welcome', heartbeatMs: options.heartbeatMs, wireVersion, rejoinToken: current }),
-                Effect.sync(() => publish({ _tag: 'WorkerJoined', workerId: session.id })),
+                Effect.sync(() => {
+                  denials.delete(session.id)
+                  publish({ _tag: 'WorkerJoined', workerId: session.id })
+                }),
               ),
             ),
           ),
@@ -800,24 +812,35 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const coordinatorScope = yield* Effect.scope
   const listenerScope = yield* Scope.fork(coordinatorScope)
   let listening = false
-  const firstBind = yield* Effect.exit(listen(listenInput).pipe(Scope.provide(listenerScope)))
+  const claim: PortClaimAnswer =
+    listenInput.port === 0 || options.portClaim === undefined
+      ? { _tag: 'Ours' }
+      : yield* claimPort({ directory: options.portClaim.directory, port: listenInput.port, owner: options.portClaim.owner })
+  if (claim._tag === 'Theirs')
+    yield* Effect.logWarning(
+      `fleet: port ${listenInput.port} belongs to the coordinator of ${claim.owner}, so this one does not listen; give this installation its own fleet.listen.port, or delete ${claim.file} if ${claim.owner} is no longer used`,
+    )
+  const theirs = claim._tag === 'Theirs'
+  const firstBind = theirs ? undefined : yield* Effect.exit(listen(listenInput).pipe(Scope.provide(listenerScope)))
   // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
   // exits. Failing here excluded the plugin for the successor's whole life once the predecessor left (2026-12-18).
-  if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
+  if (firstBind !== undefined && Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
     return yield* Effect.failCause(firstBind.cause)
-  const boundPort = Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
+  const boundPort = firstBind !== undefined && Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
   const serving = yield* Effect.forkScoped(
-    (Exit.isSuccess(firstBind)
-      ? Effect.succeed(firstBind.value)
-      : listen(listenInput).pipe(
-          Scope.provide(listenerScope),
-          Effect.retry({ schedule: rebindEvery, while: addressInUse }),
-          Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
-        )
-    ).pipe(
-      Effect.tap(() => Effect.sync(() => (listening = true))),
-      Effect.flatMap(server => server.run(serveConnection)),
-    ),
+    theirs
+      ? Effect.never
+      : (firstBind !== undefined && Exit.isSuccess(firstBind)
+          ? Effect.succeed(firstBind.value)
+          : listen(listenInput).pipe(
+              Scope.provide(listenerScope),
+              Effect.retry({ schedule: rebindEvery, while: addressInUse }),
+              Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
+            )
+        ).pipe(
+          Effect.tap(() => Effect.sync(() => (listening = true))),
+          Effect.flatMap(server => server.run(serveConnection)),
+        ),
   )
 
   const liveSession = (workerId: string) =>
@@ -1131,7 +1154,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* unexpectedReply(session, state)
     }
 
-    let bytes = 0
     for (let index = state.nextChunk; index < chunks.length; index += 1) {
       const planned = chunks[index]
       if (planned === undefined) break
@@ -1153,7 +1175,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         if (denial !== undefined) return yield* denial
         return yield* unexpectedReply(session, accepted)
       }
-      bytes += planned.reduce((total, entry) => total + entry.size, 0)
     }
 
     const committed = yield* request(session, requestId => ({ _tag: 'StageCommit', requestId, workspaceId: input.workspaceId, epoch: input.epoch }))
@@ -1301,6 +1322,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     hosts: roster,
     /** How many unexpired join tokens are bound to `workerId`: what forgetting it would revoke. */
     boundTokens,
+    /** Why the coordinator last refused `workerId`, and when; undefined once it joined or was never refused. */
+    denialOf: (workerId: string) => denials.get(workerId),
     /** Whether a session under `workerId` is connected now. */
     isLive: (workerId: string) => sessions.get(workerId)?.status === 'live',
     /**
@@ -1317,6 +1340,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
             revoked = true
           }
         if (revoked) yield* keepTokens
+        denials.delete(workerId)
         return yield* roster.forget(workerId)
       }),
     /**

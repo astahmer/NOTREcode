@@ -99,7 +99,7 @@ const repository = (options: { readonly features: string; readonly files?: Reado
 
 const kinds = (report: { readonly findings: ReadonlyArray<{ readonly kind: string }> }) => report.findings.map(finding => finding.kind)
 
-/** `tooling/ui-scenes/index.json` as `SceneIndex.toJson` writes it: one entry per plugin declaration, every scene field. */
+/** `packages/ui-scenes/index.json` as `SceneIndex.toJson` writes it: one entry per plugin declaration, every scene field. */
 const sceneIndex = (
   entries: ReadonlyArray<{ readonly plugin: string; readonly scenes: ReadonlyArray<{ readonly id: string; readonly viewport?: 'desktop' | 'phone' }> }>,
 ) =>
@@ -138,7 +138,7 @@ describe('features:check', () => {
         },
       }
       const files = {
-        'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
+        'packages/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
         'apps/cli/artifacts/board.txt': 'board',
       }
       const root = yield* repository({ features: JSON.stringify(manifest), files })
@@ -162,7 +162,7 @@ describe('features:check', () => {
         features: JSON.stringify(invalid),
         files: {
           ...files,
-          'tooling/ui-scenes/index.json': sceneIndex([
+          'packages/ui-scenes/index.json': sceneIndex([
             { plugin: 'other', scenes: [{ id: 'other-populated' }] },
             { plugin: 'backlog', scenes: [{ id: 'board-phone', viewport: 'phone' }] },
           ]),
@@ -172,7 +172,7 @@ describe('features:check', () => {
       const broken = bad.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)
       // An unknown id, one another plugin owns (naming its owner), and two absent files; the phone scene is a Web scene,
       // because a phone is the same feature's fixture at another viewport, never a second copy of it.
-      expect(broken).toContain('web scene board-missing is in no declaration of tooling/ui-scenes/index.json')
+      expect(broken).toContain('web scene board-missing is in no declaration of packages/ui-scenes/index.json')
       expect(broken).toContain('web scene other-populated is declared by plugins/other, not plugins/backlog')
       expect(broken.join('\n')).not.toContain('board-phone')
       expect(broken).toContain('apps/web/artifacts/gone.png does not exist in the repository')
@@ -195,7 +195,7 @@ describe('features:check', () => {
       }
       const root = yield* repository({
         features: JSON.stringify(manifest),
-        files: { 'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]) },
+        files: { 'packages/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]) },
       })
       const report = yield* Features.run({ repoRoot: root })
       // A block for a surface the feature never declares is broken, and so is a path that is a folder or leaves the
@@ -307,8 +307,8 @@ describe('features:check', () => {
       const root = yield* repository({ features: JSON.stringify(manifest) })
       const report = yield* Features.run({ repoRoot: root })
       const broken = report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)
-      expect(broken).toContain('no scene index at tooling/ui-scenes/index.json, so no scene reference can be checked')
-      expect(broken).toContain('web scene board-populated is in no declaration of tooling/ui-scenes/index.json')
+      expect(broken).toContain('no scene index at packages/ui-scenes/index.json, so no scene reference can be checked')
+      expect(broken).toContain('web scene board-populated is in no declaration of packages/ui-scenes/index.json')
       expect(Features.exitWorthy(report)).toBe(true)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -438,7 +438,7 @@ describe('features:check', () => {
           ],
         }),
         files: {
-          'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
+          'packages/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
           'apps/web/artifacts/text.png': 'png',
           'apps/web/artifacts/zero.png': zeroWidth,
         },
@@ -487,7 +487,7 @@ describe('features:check', () => {
       const root = yield* repository({
         features: JSON.stringify(manifest),
         files: {
-          'tooling/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-tui' }] }]),
+          'packages/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-tui' }] }]),
           'apps/tui/test/__screens__/board-80x24.txt': '┌─ board\n',
           'apps/tui/test/__screens__/board-120x40.txt': '┌── board\n',
           'apps/cli/artifacts/board.txt': 'board',

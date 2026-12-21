@@ -375,6 +375,64 @@ export const inboxWatch = defineOperation({
   resume: { cursor: event => String(event.cursor), from: (input, cursor) => ({ ...input, after: Number(cursor) }) },
 })
 
+/**
+ * The page's change signal: one empty element per change to the caller's inbox, never a row. The bell, the thread rows'
+ * badges and every declared count read their own small answer on it, so a closed Notifications panel costs no snapshot.
+ */
+export const inboxChanges = defineOperation({
+  id: 'inbox.changes',
+  kind: 'subscription',
+  description:
+    'One empty event per change to the calling participant’s inbox, or only to its rows of `kind`: a signal to read counts again. Internal to the web views.',
+  input: Schema.Struct({ kind: Schema.optionalKey(Schema.String) }),
+  output: Schema.Struct({}),
+  error: InboxStorageFailure,
+  onGenerationChange: 'restart',
+})
+
+/** One thread's badge: its unread unsettled rows, a repeated ask counted once. */
+export const ThreadBadge = Schema.Struct({
+  thread: Schema.String,
+  /** Every unread unsettled row, a repeated ask once: the count a thread row shows. */
+  unread: Schema.Int,
+  /** The ones that wait on the person (an approval): all an open thread still shows. */
+  waiting: Schema.Int,
+  /** Rows the person reads by picking the thread: the unread ones that do not wait. */
+  readable: Schema.Int,
+})
+export type ThreadBadge = typeof ThreadBadge.Type
+
+/** The thread rows' badges in one grouped read: counts only, so a page with every row drawn reads a few hundred bytes. */
+export const inboxThreadBadges = defineOperation({
+  id: 'inbox.threadBadges',
+  kind: 'query',
+  description: 'Internal to the thread rows: per thread, how many unread inbox rows the calling participant holds and how many wait on them. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ threads: Schema.Array(ThreadBadge) }),
+  error: InboxStorageFailure,
+})
+
+export class ThreadBadges {
+  /** The badges of the unread rows given: a settled ask counts nowhere, a repeated one once, an approval also as waiting. */
+  static readonly of = (
+    items: ReadonlyArray<
+      Omit<FoldableRow, 'createdAt'> & { readonly id: string; readonly kind: string; readonly status: string; readonly resolvedAt?: number | null | undefined }
+    >,
+  ): ReadonlyArray<ThreadBadge> => {
+    const threads = new Map<string, { folds: Set<string>; waits: Set<string>; readable: number }>()
+    for (const item of items) {
+      if (item.thread === null || item.status !== 'unread' || (item.resolvedAt ?? null) !== null) continue
+      const badge = threads.get(item.thread) ?? { folds: new Set<string>(), waits: new Set<string>(), readable: 0 }
+      threads.set(item.thread, badge)
+      const fold = RepeatedAsks.key(item) ?? item.id
+      badge.folds.add(fold)
+      if (item.kind === 'needsApproval') badge.waits.add(fold)
+      else badge.readable += 1
+    }
+    return Array.from(threads, ([thread, badge]) => ({ thread, unread: badge.folds.size, waiting: badge.waits.size, readable: badge.readable }))
+  }
+}
+
 export const inboxMarkRead = defineOperation({
   id: 'inbox.markRead',
   kind: 'mutation',
@@ -549,7 +607,9 @@ export const operations = [
   inboxSnooze,
   inboxList,
   inboxThreadCounts,
+  inboxThreadBadges,
   inboxWatch,
+  inboxChanges,
   inboxMarkRead,
   inboxMarkAllRead,
   inboxReadCommitted,

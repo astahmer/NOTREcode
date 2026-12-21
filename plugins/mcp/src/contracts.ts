@@ -285,6 +285,19 @@ export class McpLoginFailed extends Schema.TaggedError<McpLoginFailed>()('McpLog
 
 export const LoginError = Schema.Union([McpServerNotFound, McpStorageFailure, McpLoginFailed])
 
+/**
+ * Where a browser sign-in comes back on this server, under the mcp plugin's mount (`notrecode.mounts`): the web page's
+ * Sign in passes it as `redirectUri`, and the route finishes the sign-in with mcp.servers.loginComplete, as the CLI's
+ * loopback listener does.
+ */
+export const mcpSignInCallbackPath = '/mcp/oauth/callback'
+
+/** The channel the callback page tells the page that started the sign-in on, when both share an origin. */
+export const mcpSignInChannel = 'notrecode-mcp-sign-in'
+
+/** What the callback page posts on `mcpSignInChannel`: which sign-in finished, and what went wrong when one did. */
+export const McpSignInAnswer = Schema.Struct({ state: Schema.String, name: Schema.String, failure: Schema.NullOr(Schema.String) })
+
 export const mcpServersLogin = defineOperation({
   id: 'mcp.servers.login',
   kind: 'mutation',

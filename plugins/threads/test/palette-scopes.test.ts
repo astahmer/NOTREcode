@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Record, Schema } from 'effect'
 import { threadsList, threadsSearch } from '../src/contracts.ts'
 import { threadsFacts } from '../src/facts-contracts.ts'

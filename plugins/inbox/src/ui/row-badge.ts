@@ -4,12 +4,13 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Schema, Stream } from 'effect'
-import { InboxEvent, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
-import { threadInbox } from './inbox-feed.ts'
+import { queryAnswers } from '@notrecode/web-plugin/query-answers'
+import { Effect, Option, Schema, Stream } from 'effect'
+import { inboxChanges, inboxList, inboxMarkRead, ThreadBadge, inboxThreadBadges } from '../contracts.ts'
 
 /**
- * The reader's unread inbox rows about a thread, live (`inbox.watch`), counted for a screen reader only. A slot item
+ * The reader's unread inbox rows about a thread, live (`inbox.threadBadges` on each `inbox.changes`), counted for a screen
+ * reader only. A slot item
  * of `thread.row.badges`, which the thread list draws on each row with `{ threadId, inPanel, selected }`.
  *
  * A thread open in a panel is being read, so its notices wear no badge (`inPanel`). The thread the person picked in the
@@ -24,7 +25,7 @@ type RowParams = typeof RowParams.Type
 
 export const RowBadgeMessage = UiSchema.TaggedEnum({
   Configured: { params: RowParams },
-  Received: { event: InboxEvent },
+  Received: { badge: ThreadBadge },
   MarkedRead: {},
   Failed: { message: Schema.String },
 })
@@ -45,17 +46,34 @@ export class Configure extends Command.Service<Configure>()('inbox-row-badge/Con
   )
 }
 
-/** Reads the rows the picked thread holds: `inbox.markRead`, the same call `notre inbox read` makes. */
-export class MarkRead extends Command.Service<MarkRead>()('inbox-row-badge/MarkRead', {
-  args: { ids: Schema.NonEmptyArray(Schema.String) },
+const Badges = Schema.Struct({ threads: Schema.Array(ThreadBadge) })
+const badgesOf = Schema.decodeUnknownOption(Badges)
+
+/** The row's counts, read again on each `inbox.changes` signal: one grouped read the page's rows share, never the rows. */
+export const rowCounts = (threadId: string) =>
+  queryAnswers({ operation: inboxThreadBadges.id, watch: inboxChanges.id }).pipe(
+    Stream.map(answer => {
+      const badges = Option.getOrUndefined(badgesOf(answer))
+      if (badges === undefined) return RowBadgeMessage.Failed({ message: 'Notices unavailable; open the inbox to see them.' })
+      return RowBadgeMessage.Received({ badge: badges.threads.find(badge => badge.thread === threadId) ?? { ...none, thread: threadId } })
+    }),
+  )
+
+/** Reads the rows the picked thread holds that do not wait on the person, the same call `notre inbox read` makes. */
+export class ReadThread extends Command.Service<ReadThread>()('inbox-row-badge/ReadThread', {
+  args: { thread: Schema.String },
   success: RowBadgeMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(inboxMarkRead, { ids }).pipe(
+      return ({ thread }) =>
+        client.invoke(inboxList, { thread, limit: 200 }).pipe(
+          Effect.flatMap(page => {
+            const [first, ...rest] = page.items.filter(item => item.kind !== 'needsApproval' && (item.resolvedAt ?? null) === null).map(item => item.id)
+            return first === undefined ? Effect.void : client.invoke(inboxMarkRead, { ids: [first, ...rest] })
+          }),
           Effect.match({
             onSuccess: () => RowBadgeMessage.MarkedRead(),
             onFailure: error => RowBadgeMessage.Failed({ message: `Could not mark these notices read (${describeError(error)}); open the inbox to retry.` }),
@@ -65,65 +83,31 @@ export class MarkRead extends Command.Service<MarkRead>()('inbox-row-badge/MarkR
   )
 }
 
-/**
- * A row still worth a count: unread and not settled. An ask answered anywhere is resolved while its row stays unread,
- * and a "1" on a thread that no longer waits reads as a question still open (council round 5, codex-ask13).
- */
-const counts = (item: { readonly status: string; readonly resolvedAt?: number | null | undefined }) =>
-  item.status === 'unread' && (item.resolvedAt === undefined || item.resolvedAt === null)
+const none = { unread: 0, waiting: 0, readable: 0 }
 
-/** One unread row and what it folds on: a question asked again in this thread shares its first ask's key. */
-const Unread = Schema.Struct({ id: Schema.String, fold: Schema.String, waits: Schema.Boolean })
-type Unread = typeof Unread.Type
-
-const unreadOf = (item: Parameters<typeof RepeatedAsks.key>[0] & { readonly id: string; readonly kind: string }): Unread => ({
-  id: item.id,
-  fold: RepeatedAsks.key(item) ?? item.id,
-  // `counts` already left out a settled one: what is left of a needs-you row waits on the person.
-  waits: item.kind === 'needsApproval',
-})
-
-/** Applies one `inbox.watch` element to the row's unread rows: a snapshot replaces them, deltas add or drop one. */
-const applied = (rows: ReadonlyArray<Unread>, event: InboxEvent): ReadonlyArray<Unread> => {
-  if (event._tag === 'Snapshot') return event.items.flatMap(item => (counts(item) ? [unreadOf(item)] : []))
-  const id = event._tag === 'Removed' ? event.id : event.item.id
-  const rest = rows.filter(known => known.id !== id)
-  return event._tag === 'Upserted' && counts(event.item) ? [...rest, unreadOf(event.item)] : rest
-}
-
-const watch = (threadId: string) =>
-  threadInbox(threadId).pipe(
-    Stream.map(event => RowBadgeMessage.Received({ event })),
-    Stream.catch(error => Stream.make(RowBadgeMessage.Failed({ message: `Notices unavailable (${describeError(error)}).` }))),
-  )
-
-const Model = Schema.Struct({ params: Schema.NullOr(RowParams), unread: Schema.Array(Unread), error: Schema.String })
+const Model = Schema.Struct({ params: Schema.NullOr(RowParams), badge: Schema.NullOr(ThreadBadge), reading: Schema.Boolean, error: Schema.String })
 
 const Def = Html.component({ name: 'InboxRowBadge', model: Model, message: RowBadgeMessage, events: IslandEvents })
 
 export const RowBadgeNoDeps = Def.make({
-  init: $ => $.set({ params: null, unread: [], error: '' }).run(Configure.make()),
+  init: $ => $.set({ params: null, badge: null, reading: false, error: '' }).run(Configure.make()),
   subscriptions: $ => {
     const threadId = $.model.params?.threadId ?? ''
-    return threadId === '' ? [] : [Subscription.make('inbox', threadId, watch)]
+    return threadId === '' ? [] : [Subscription.make('inbox', threadId, rowCounts)]
   },
   update: {
     Configured: ($, { params }) => $.evolve({ params }),
-    Received: ($, { event }) => {
-      const unread = [...applied($.model.unread, event)]
-      const before = new Set($.model.unread.map(row => row.id))
-      // Only rows new to this badge: one already asked for is read once its removal arrives.
-      const [first, ...rest] = $.model.params?.selected === true ? unread.filter(row => !row.waits && !before.has(row.id)).map(row => row.id) : []
-      return first === undefined ? $.evolve({ unread }) : $.evolve({ unread }).run(MarkRead.make({ ids: [first, ...rest] }))
+    Received: ($, { badge }) => {
+      // One read at a time: the read's own change signal answers with the rows left, and those were asked for already.
+      const read = $.model.params?.selected === true && badge.readable > 0 && !$.model.reading
+      return read ? $.evolve({ badge, reading: true }).run(ReadThread.make({ thread: badge.thread })) : $.evolve({ badge })
     },
-    MarkedRead: $ => $.evolve({ error: '' }),
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    MarkedRead: $ => $.evolve({ reading: false, error: '' }),
+    Failed: ($, { message }) => $.evolve({ reading: false, error: message }),
   },
   view: (h, model) => {
-    // A question asked again in this thread counts once, as the Notifications page draws it.
-    // A thread being read counts only what still waits on the person.
-    const counted = model.params?.inPanel === true ? model.unread.filter(row => row.waits) : model.unread
-    const count = new Set(counted.map(row => row.fold)).size
+    // A thread being read counts only what still waits on the person; a question asked again counts once.
+    const count = model.params?.inPanel === true ? (model.badge?.waiting ?? 0) : (model.badge?.unread ?? 0)
     if (count === 0 || model.params === null) return h.span.attr('hidden', '')
     // No pill (owner 2026-12-17, the Doop sidebar): the row's bold title shows it is unread; the count is for a screen reader.
     return h.span
@@ -136,6 +120,6 @@ export const RowBadgeNoDeps = Def.make({
 })
 
 /** The badge on Effect UI: each row reads its own params and its own thread's rows (`local`). */
-export const RowBadge = RowBadgeNoDeps.pipe(Component.provide([Configure.layer, MarkRead.layer], { local: true }))
+export const RowBadge = RowBadgeNoDeps.pipe(Component.provide([Configure.layer, ReadThread.layer], { local: true }))
 
 export default { component: RowBadge, events: IslandEvents } satisfies IslandModule

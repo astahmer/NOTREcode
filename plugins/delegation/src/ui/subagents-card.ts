@@ -8,10 +8,11 @@ import { cardTabs } from '@notrecode/web-plugin/card-tabs'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import { Clock, Effect, Schema, Stream } from 'effect'
-import { delegationThreadSubagents, ThreadSubagent } from '../contracts.ts'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { ThreadSubagent } from '../contracts.ts'
 import { SubagentList } from './subagent-list.ts'
 import { threadChanges } from './thread-changes.ts'
+import { ThreadSubagentsSource } from './thread-subagents-source.ts'
 
 /**
  * The Subagents card's body in the thread's context column (`context.card:delegation.subagents`, owner 2026-12-16):
@@ -26,15 +27,6 @@ import { threadChanges } from './thread-changes.ts'
  * red ✗n for the failed ones. A thread opened with nothing running starts on All; after that the person's choice sticks
  * for the thread, and nothing switches under them when a subagent starts or settles.
  */
-
-const empty: typeof delegationThreadSubagents.output.Type = {
-  rows: [],
-  count: 0,
-  running: 0,
-  finished: 0,
-  runningText: '',
-  finishedText: '',
-}
 
 export const SubagentsCardMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, rows: Schema.Array(ThreadSubagent), finished: Schema.Number, now: Schema.Number },
@@ -53,40 +45,25 @@ export const SubagentsCardMessage = UiSchema.TaggedEnum({
   RevealedCall: { callId: Schema.String },
 })
 
-/** The threads whose last answer this page keeps: the ones a person switches between. */
-const keptThreads = 32
-
-interface Kept {
-  readonly rows: ReadonlyArray<ThreadSubagent>
-  readonly finished: number
-  readonly now: number
-}
-
-const keptByThread = new Map<string, Kept>()
-
 /** The tab each thread's card shows, kept for the page's life like its answer. */
 const viewByThread = new Map<string, 'running' | 'all'>()
 
 const firstView = (rows: ReadonlyArray<ThreadSubagent>) => (rows.every(row => row.mark !== 'running') ? 'all' : 'running')
 
-const keep = (threadId: string, kept: Kept) => {
-  keptByThread.delete(threadId)
-  keptByThread.set(threadId, kept)
-  const oldest = keptByThread.keys().next()
-  if (keptByThread.size > keptThreads && oldest.done !== true) keptByThread.delete(oldest.value)
-}
-
 export class RecallCard extends Command.Service<RecallCard>()('subagents-card/Recall', { args: {}, success: SubagentsCardMessage }) {
+  /** The answer the page's one subagents source holds for the thread, drawn until the card's own read answers. */
+  static readonly recall = (input: { readonly threadId: string; readonly now: number }) =>
+    Option.match(ThreadSubagentsSource.kept(input.threadId), {
+      onNone: () => SubagentsCardMessage.Missed({ threadId: input.threadId }),
+      onSome: kept => SubagentsCardMessage.Recalled({ threadId: input.threadId, rows: [...kept.rows], finished: kept.finished, now: input.now }),
+    })
+
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const threadId = params.threadId ?? ''
 
-      return () =>
-        Effect.sync(() => {
-          const kept = keptByThread.get(threadId)
-          return kept === undefined ? SubagentsCardMessage.Missed({ threadId }) : SubagentsCardMessage.Recalled({ threadId, ...kept, rows: [...kept.rows] })
-        })
+      return () => Effect.map(Clock.currentTimeMillis, now => RecallCard.recall({ threadId, now }))
     }),
   )
 }
@@ -103,8 +80,7 @@ export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load',
           ? Effect.succeed(SubagentsCardMessage.Loaded({ threadId, rows: [], finished: 0, now: 0 }))
           : Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis
-              const answer = yield* client.invoke(delegationThreadSubagents, { threadId }).pipe(Effect.orElseSucceed(() => empty))
-              keep(threadId, { rows: answer.rows, finished: answer.finished, now })
+              const answer = yield* ThreadSubagentsSource.read(threadId).pipe(Effect.provideService(KernelClient, client))
 
               return SubagentsCardMessage.Loaded({ threadId, rows: answer.rows, finished: answer.finished, now })
             }).pipe(
@@ -118,6 +94,13 @@ export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load',
 }
 
 const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
+/** What the thread's other subagent views read: the card draws the same answer as soon as any of them has it. */
+const shared = (threadId: string) =>
+  ThreadSubagentsSource.changes(threadId).pipe(
+    Stream.mapEffect(answer =>
+      Effect.map(Clock.currentTimeMillis, now => SubagentsCardMessage.Loaded({ threadId, rows: [...answer.rows], finished: answer.finished, now })),
+    ),
+  )
 
 /** A subagent no run journals and no message of the thread announces still settles within this. */
 const polls = Stream.tick('15 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
@@ -212,6 +195,7 @@ export const SubagentsCardNoDeps = Def.make({
     const running = model.rows.some(row => row.mark === 'running')
     return [
       model.threadId === '' ? false : Subscription.make('thread', model.threadId, watchThread),
+      model.threadId === '' ? false : Subscription.make('shared', model.threadId, shared),
       Subscription.make('poll', polls),
       running ? Subscription.make('tick', 'clock', () => ticks) : false,
       Subscription.make('window', 'settings', () => subagentWindow),

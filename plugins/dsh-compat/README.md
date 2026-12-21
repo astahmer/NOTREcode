@@ -92,4 +92,4 @@ Long term the DSH plugins that matter are ported as native plugins ([plans/22-ds
 
 ## Progress
 
-Done: runner, five operations (`dsh.policies` 2026-11-25; `dsh.accountsImport` 2026-12-01, moved to ai-accounts as `accounts.importFrom` 2026-12-05), built-in entry (`packages/runtime/src/dsh-compat-builtin.ts`), unit + system + CLI tests, recordings, plans/VISION rows. Resume here: Gaps 1–2 (React islands, service stand-ins backed by kernel callbacks).
+Done: runner, five operations (`dsh.policies` 2026-11-25; `dsh.accountsImport` 2026-12-01, moved to ai-accounts as `accounts.importFrom` 2026-12-05), built-in entry (`plugins/dsh-compat/src/builtin.ts`), unit + system + CLI tests, recordings, plans/VISION rows. Resume here: Gaps 1–2 (React islands, service stand-ins backed by kernel callbacks).

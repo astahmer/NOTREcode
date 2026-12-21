@@ -64,6 +64,8 @@ const fixture = (options: {
         const thread = (yield* decode(Created, yield* call('threads.create', { title, project: project.path }))).id
         const workspace = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: project.path }))
         if (work !== 'none') yield* fs.writeFileString(path.join(workspace.path, `${thread.slice(0, 8)}.txt`), `${title}\n`)
+        // The board shows what jj last recorded: an agent's next jj command records its edit, as this one does.
+        if (work === 'undescribed') yield* jj({ args: ['status'], cwd: workspace.path })
         if (work === 'described') yield* call('workspaces.snapshot', { thread, message: title })
         threads.set(title, thread)
       }

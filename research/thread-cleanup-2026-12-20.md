@@ -73,3 +73,54 @@ instead of enumerate — a per-thread ref namespace and process group, so releas
 3. **Starters declare**: `processes.start`, scratch serves, workspaces, `triggers.create`, `vcs` push/bookmark, inbox
    write their own rows; thread archive offers the preview (one mail with the receipt, nothing removed unattended).
 4. **Auto-declare** from shell snapshot-diff, contested rows left to the person.
+
+## Council on slice 2 (`blind-council`, three seats, verbatim in `.tmp/megacook/2026-12-20/thread-cleanup/council/r1`, `r2`)
+
+The release-port design was reviewed by three blind seats (GPT sol, Opus, DeepSeek flash) over an unlabelled snapshot.
+Every claim below was checked against the code before it changed anything.
+
+| Round         | Sol  | Opus | Flash | Consensus                                                                                                                                                                                      |
+| ------------- | ---- | ---- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 (design v1) | 4/10 | 5/10 | 3/10  | A declaration is only a claim; the ledger has no write lock; the token is optional and does not bind the action; `remove` runs the mutating reaper on skipped ids                              |
+| 2 (design v2) | 4/10 | 5/10 | 4/10  | v2 fixes the orchestration; declared `pid`/`path`/`marker` still authorise a kill or a recursive delete; ref provenance does not exist in the queue ledger; trigger delete lacks creator proof |
+
+Verified and acted on (slice 2a):
+
+1. ✓ `owners.record` is an unlocked whole-file read-modify-write: concurrent writes lost 23 of 24 rows in a test. Now a
+   `wx` lock file (the workstream asks pattern) serializes writes, and `forget` takes the row it acted on.
+2. ✓ `leftovers.declare` accepted `pid`, `command`, `path`, `marker`; `removeRecordedPath` never checked the marker is
+   inside the folder, and the sweep reaps `owned:scratch/*` with no person. Declarations now refuse pid/command/group,
+   accept a path only for a `tmp` folder below `.tmp/` with its marker directly inside, and removal requires the marker
+   inside the folder for every row.
+3. ✓ A key another thread holds was silently re-owned. `declare` now refuses it (`Owners.claim`).
+4. ✓ `expectedToken` was optional and the token omitted the blocker and detail. A thread-scoped or owner-released
+   removal now requires it, and the token covers both, so "disable" previewed cannot apply as "delete".
+5. ✓ `remove` explained receipt-skipped ids by calling the mutating reaper (a skipped jj workspace could be deleted,
+   then reported as "became removable"). Skipped ids now keep the receipt's note.
+6. ✓ Release seams were reachable by automation. They now run only for a human participant.
+7. ✓ A failed trigger or process release now stops every later rank.
+
+Verified, not acted on:
+
+1. ⚠ A thread that is not found and has no purge record reads as `gone` (`threads/src/portable.ts:609-613`). The
+   threads test asserts this deliberately (purges that predate purge records). Changing it is an owner call.
+2. ⚠ The landing ledger records branch, state and `by=`, and a pushed verdict names the landed main commit, not the
+   branch revision. There is no evidence that a thread's exact revision landed, so refs stay blocked (advisory) until
+   the queue records it.
+3. ⚠ Trigger rows carry `createdBy` (a participant) but no creating thread; the same agent id serves many threads.
+   Delete therefore needs creation proof that does not exist yet: disable only.
+4. ⚠ Inbox archive is undone by a later material event (`inbox/src/store.ts`). That fits "archived, never deleted".
+
+Discarded: "`reapKind` drops `thread`" (the criteria object is spread at runtime) and flash's "remove has no thread"
+(snapshot older than the edit). Deferred: a SQLite ledger with row versions (all three seats; the lock closes the lost
+write now), a server-held token, and a release lease the threads plugin's unarchive respects.
+
+### Design v3 (what slice 2 builds)
+
+1. **2a leftovers** (above).
+2. **2b triggers**: release = `triggers.disable` only, for an `origin: 'api'` trigger whose action is exactly a Wake of
+   the row's own thread. Already disabled or missing is released; anything else is blocked. No delete until triggers
+   record the creating thread.
+3. **2c inbox**: release = archive through the inbox store for an item whose `thread` is the row's thread and that asks
+   nothing still open. Never deleted.
+4. **2d refs**: stay blocked with a manual hint until the queue ledger records the landed revision per line.

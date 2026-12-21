@@ -98,8 +98,8 @@ export const buildWeb = Effect.fn('web build')(function* (options: {
  * `--watch` (`notre serve --hot`): the production build unminified (a local page; minifying every chunk cost a few tenths
  * of a second per save), rebuilt on every source save into `outDir`. Old chunks stay
  * (`emptyOutDir: false`), so a page still drawing the previous build loads its lazy chunks until it swaps; the server
- * serves the new build once a line says it is complete. One line per build on stdout: `web build ready <ms>`, or
- * `web build failed: <reason>` (the previous build stays served). Runs while its stdin stays open (a terminal, or the
+ * serves the new build once a line says it is complete. Each build prints `web build started` on stdout, then one line:
+ * `web build ready <ms>`, or `web build failed: <reason>` (the previous build stays served). Runs while its stdin stays open (a terminal, or the
  * pipe `notre serve --hot` holds), so it never outlives the server that started it.
  */
 /** Where a build error points, when Rolldown says: its module and position. An aggregate ("Build failed with 1 error")
@@ -180,6 +180,7 @@ const watchWeb = (options: { readonly outDir: string }) =>
         if (event.code === 'START') {
           started = WallClock.currentTimeMillis()
           failed = false
+          console.log('web build started')
         }
         if (event.code === 'BUNDLE_END') return event.result.close()
         if (event.code === 'END') {

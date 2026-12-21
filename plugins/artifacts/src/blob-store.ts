@@ -20,6 +20,8 @@ export interface ArtifactStoreShape {
   readonly kind: string
   readonly write: (key: string, bytes: Uint8Array) => Effect.Effect<void, BlobStoreFailure>
   readonly read: (key: string) => Effect.Effect<Option.Option<Uint8Array>, BlobStoreFailure>
+  /** Whether the store still holds a key's bytes, without reading them: a file cleaned up outside notrecode answers false. */
+  readonly has: (key: string) => Effect.Effect<boolean, BlobStoreFailure>
   readonly remove: (key: string) => Effect.Effect<void, BlobStoreFailure>
   /** The file on this machine that holds a key's bytes, for Show in Finder; a store that keeps no files answers none. */
   readonly locate: (key: string) => Effect.Effect<Option.Option<string>, BlobStoreFailure>
@@ -68,6 +70,7 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
 
             return Option.some(yield* fs.readFile(file))
           }).pipe(Effect.mapError(failure('read', key))),
+        has: key => fs.exists(fileOf(key)).pipe(Effect.mapError(failure('read', key))),
         remove: key => fs.remove(fileOf(key), { force: true }).pipe(Effect.mapError(failure('delete', key))),
         locate: key =>
           fs.exists(fileOf(key)).pipe(
@@ -109,6 +112,11 @@ export const sqliteArtifactStore: Layer.Layer<ArtifactStore, never, SqlClient.Sq
         sql`SELECT bytes FROM artifact_blobs WHERE key = ${key}`.pipe(
           Effect.flatMap(decodeBlobRows),
           Effect.map(rows => Option.fromNullishOr(rows[0]?.bytes)),
+          Effect.mapError(failure('read', key)),
+        ),
+      has: key =>
+        sql`SELECT 1 AS found FROM artifact_blobs WHERE key = ${key}`.pipe(
+          Effect.map(rows => rows.length > 0),
           Effect.mapError(failure('read', key)),
         ),
       remove: key => Effect.asVoid(sql`DELETE FROM artifact_blobs WHERE key = ${key}`).pipe(Effect.mapError(failure('delete', key))),

@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Host panel (`plugins/host-monitor/src/ui/host.ts`): reading the machine, a failed read, and a busy Mac with a

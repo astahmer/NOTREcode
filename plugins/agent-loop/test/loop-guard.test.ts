@@ -84,6 +84,35 @@ describe('loop guard', () => {
     30_000,
   )
 
+  // Owner 2026-12-20: a Mistral turn parked with "The model called , a tool it was not offered": the calls had no name.
+  live(
+    'calls that carry no tool name park with a notice that says the name was missing, never a blank one',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const nameless = () => ({ toolCalls: [{ name: '', params: {} }] })
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            turns: Array.from({ length: 3 }, () => nameless),
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('call a nameless tool')
+            const started = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(started.state, 'waiting', JSON.stringify(started))
+            const notice = (yield* textsOf(threadId)).find(text => text.startsWith('The model called'))
+            assert.isDefined(notice)
+            assert.notInclude(notice ?? '', 'called ,')
+            assert.include(notice ?? '', 'without a name')
+          }),
+        )
+      }),
+    30_000,
+  )
+
   live(
     'six consecutive identical calls to an offered tool park the run as resumable, and continue resumes on its results',
     () =>

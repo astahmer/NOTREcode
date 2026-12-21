@@ -1,3 +1,4 @@
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
 import type { ThreadFilter, ThreadSort } from './list-url.ts'
@@ -160,7 +161,12 @@ const toneOf = (label: string): 0 | 1 | 2 => {
   return tone === 0 ? 0 : tone === 1 ? 1 : 2
 }
 
+/** A row whose turn waits for a spent plan's reset (`waitingOn: 'quota'`): what blocks it and when it runs again. */
+const quotaWords = (resumesAt: number | null, now: number): string =>
+  resumesAt === null ? 'Quota spent' : `Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })}`
+
 export class ThreadRow {
+  static readonly quotaWords = quotaWords
   static readonly toneOf = toneOf
   static readonly creator = creator
   static readonly orderThreads = orderThreads

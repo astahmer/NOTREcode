@@ -29,6 +29,7 @@
     "@effect/platform-node": "catalog:",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/workspace": "workspace:*"
   }
 }

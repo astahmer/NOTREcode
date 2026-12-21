@@ -1,11 +1,18 @@
-$ notre presence watch t1 --via cli --name Alice
-1 watching t1 · joined
+$ notre presence list <thread>   # nobody has opened it
+0 watching <thread> · unattended
+Nobody is watching.
+
+$ notre presence watch <thread> --via cli --session laptop
+1 watching <thread> · joined
 heartbeat every 10000 ms; a lease lasts 30000 ms
-$ notre presence list t1
-1 watching t1
-local · human via cli · since 2026-11-25T19:10:31.097Z · seen 5184 ms ago
-$ notre presence leave t1
-left t1
-$ notre presence list t1
-0 watching t1
+
+$ notre presence list <thread>
+1 watching <thread> · attended
+local · human via cli · since <time> · seen <ms> ago
+
+$ notre presence leave <thread> --session laptop
+left <thread>
+
+$ notre presence list <thread>
+0 watching <thread> · unattended
 Nobody is watching.

@@ -1,5 +1,6 @@
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { KernelClient } from '../kernel-client.ts'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
  * The core's own web views the shell opens by id (the Effect UI components `effect-ui/island-loaders.ts` loads): a view
@@ -25,4 +26,16 @@ export interface IslandEntry {
  * registers its panel kind (`ShellLayout.registerKinds`), the palette lists its row (`islandActions`), and the shell root
  * mounts it with its panel's params (`shell/children.ts`).
  */
-export const islands: ReadonlyArray<IslandEntry> = []
+export const islands: ReadonlyArray<IslandEntry> = import.meta.env.DEV
+  ? [
+      // A production build reads `import.meta.env.DEV` as a literal `false`, so neither the entry nor its chunk ships.
+      {
+        id: 'sync-inspector',
+        label: 'Sync inspector',
+        icon: iconMasks.refresh,
+        place: 'panel',
+        category: 'system',
+        load: () => import('../views/sync-inspector.ts').then(module => module.default),
+      },
+    ]
+  : []

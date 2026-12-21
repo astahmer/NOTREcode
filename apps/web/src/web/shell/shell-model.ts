@@ -6,6 +6,7 @@ import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
+import { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
@@ -102,6 +103,8 @@ export const ShellModel = Schema.Struct({
   reloadWaiting: Schema.Boolean,
   /** The connection dropped and came back since this page booted: a build offered after that came from a restarted server. */
   restarted: Schema.Boolean,
+  /** `notre serve --hot`: where the server's web rebuild stands (`serve.hot`); `null` while the server is not hot. */
+  hot: Schema.NullOr(HotUpdate),
   /**
    * The view just removed from a rail's strip: a toast offers Undo for a few seconds (a mis-click one pixel off its icon).
    * `last`: the side it was the last view of, which folded away with it; `null` while that side keeps a view.
@@ -284,6 +287,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReceivedUpdate: {},
   /** `web.reloadOnUpdate`, followed live. */
   ReceivedReloadOnUpdate: { on: Schema.Boolean },
+  /** `serve.hot`, followed live. */
+  ReceivedHot: { hot: Schema.NullOr(HotUpdate) },
   /** The waiting reload would lose something the person has, or never found a quiet moment: the card offers it instead. */
   ReloadNeedsPerson: {},
   /** The waiting reload found a moment that loses nothing. */

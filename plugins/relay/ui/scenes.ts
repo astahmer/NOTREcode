@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * Settings › Devices (`plugins/relay/src/ui/devices.ts`): the phones and laptops paired with this installation, and the

@@ -11,8 +11,8 @@
     ".": {
       // `node verification/bench/<experiment>/<script>.ts`; the experiment bundles each file under entries/ by path.
       // `vitest.config.ts` names the global teardown by path, so it is an entry, not dead code.
-      // `node tooling/ui-scenes/main.ts` prints the scene index, and a plugin's `ui/scenes.ts` is imported by path by
-      // that discovery: a declaration is data for the tooling, never a module the UI registers.
+      // A plugin's `ui/scenes.ts` is imported by path by scene discovery (`packages/ui-scenes`): a declaration is data
+      // for the tooling, never a module the UI registers.
       // `node tooling/plugin-islands/main.ts` regenerates the island import table the web app ships.
       "entry": [
         "verification/bench/*/*.ts",
@@ -23,6 +23,8 @@
         "verification/bench/unit-speed/queue/imbalance.mjs",
         "verification/bench/*/entries/*.{ts,mjs}",
         "tooling/test-leaks/global.ts",
+        // `boot-set.system.test.ts` runs `node tooling/composition/test/boot-set-probe.ts` once per built command: a process it spawns by path.
+        "tooling/composition/test/boot-set-probe.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
         // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
@@ -57,6 +59,8 @@
         "tooling/land-line/resolve.ts",
         // `node tooling/land-line/set-budgets.ts` is the budget step landq.sh stage and the fleet lander run by path.
         "tooling/land-line/set-budgets.ts",
+        // `node tooling/land-line/fold.ts` folds a megaland's lines, run by path from the fold loop.
+        "tooling/land-line/fold.ts",
         // `node tooling/land-queue/retake-main.ts` is the post-push capture retake hook landq.conf runs by path.
         "tooling/land-queue/retake-main.ts",
         // `node tooling/land-queue/orphan-sweep.ts` is the shared orphan rule the lander gate and the periodic check run by
@@ -76,7 +80,6 @@
         // `node tooling/land-queue/static-steps.ts` runs the six static steps on main-check's tree; main-check launches it
         // by path from its worktree, and it imports the shared land-shard runner and config.
         "tooling/land-queue/static-steps.ts",
-        "tooling/ui-scenes/main.ts",
         "plugins/*/ui/scenes.ts",
         "tooling/plugin-islands/main.ts",
         // `node tooling/plugin-surfaces/main.ts` regenerates the CLI command surface tables the CLI ships.
@@ -88,6 +91,8 @@
         "tooling/ci-provider/explain.ts",
         // `node tooling/toolchain-pin/main.ts` holds CI's jj pin to the jj floor (`pnpm run lint`).
         "tooling/toolchain-pin/main.ts",
+        // `node tooling/dependency-pins/main.ts` refuses a dependency spec that is not one release (`pnpm run lint`).
+        "tooling/dependency-pins/main.ts",
         // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `notre --help` lists before a boot.
         "tooling/cli-exposed-snapshot/main.ts",
         // `node tooling/whats-new/main.ts` writes the What's new notes from landed `Whats-New:` trailers (docs/catalog/changes).
@@ -96,6 +101,8 @@
         "tooling/plugin-contracts/main.ts",
         // `node tooling/composition/inventory.ts` prints the CLI's @notrecode imports by kind, and its bundle's graph.
         "tooling/composition/inventory.ts",
+        // boot-set.system.test.ts spawns this probe by path.
+        "tooling/composition/test/boot-set-probe.ts",
         // `node tooling/release-sign/main.ts sign <dist>` writes the release's `SHA256SUMS.sig`; `.github/workflows/release-cli.yml`
         // is the only caller, so nothing in the repository imports it.
         "tooling/release-sign/main.ts",
@@ -136,6 +143,10 @@
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
       "entry": ["bench/*.ts"],
+    },
+    "packages/ui-scenes": {
+      // `node packages/ui-scenes/src/main.ts` prints the scene index.
+      "entry": ["src/main.ts"],
     },
     "packages/*/test": {
       // `test/fixtures/*.mjs` are programs a test spawns by path (the fake protocol CLI a third-party provider copies),
@@ -236,8 +247,9 @@
     },
     "deploy": {
       // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by
-      // path, and wrangler.cache.jsonc names src/cache-worker.ts' bundle as the cache Worker's entry.
-      "entry": ["alchemy.*.ts", "src/worker.ts", "src/cache-worker.ts"],
+      // path, and wrangler.cache.jsonc names src/cache-worker.ts' bundle as the cache Worker's entry; bundle.ts aliases
+      // `sharp` to src/workerd-sharp.ts by path.
+      "entry": ["alchemy.*.ts", "src/worker.ts", "src/cache-worker.ts", "src/workerd-sharp.ts"],
     },
     "docs": {
       // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path;

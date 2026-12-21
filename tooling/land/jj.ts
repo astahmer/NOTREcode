@@ -73,7 +73,9 @@ export interface Commit {
   readonly description: string
 }
 
-const globalArgs = ['--no-pager', '--color', 'never']
+// The owner's `templates.new_description` (say `"wip"`) would describe every commit the land itself makes, and a
+// described empty commit is one jj keeps: pin it empty so the land's checkout never outlives a refused run.
+const globalArgs = ['--no-pager', '--color', 'never', '--config', 'templates.new_description=""']
 const fieldSeparator = '\u001f'
 const commitTemplate = `change_id.shortest(12) ++ "${fieldSeparator}" ++ commit_id ++ "${fieldSeparator}" ++ description.first_line() ++ "\\n"`
 
@@ -651,6 +653,38 @@ const foldRegeneratedOutput = Effect.fn('fold regenerated output')(function* (co
   return changed
 })
 
+/**
+ * After a refused run: abandon the working copy only while it is still the land's own `owned` change and still empty.
+ * Anything else stays as it is, with a hint; the land never rolls the operation log back.
+ */
+const releaseOwnCheckout = Effect.fn('own checkout release')(function* (context: Context, owned: string) {
+  const current = yield* changeIdOf(context, '@')
+  if (current !== owned) {
+    yield* Console.error(`land: @ is ${current}, not the land's own checkout ${owned}; leaving it in place.`)
+    return
+  }
+  const changed = yield* workingCopyDiff(context)
+  if (changed.length > 0) {
+    yield* Console.error(`land: the land's checkout ${owned} holds ${changed.length} change(s); inspect \`jj diff -r @\` before landing again.`)
+    return
+  }
+  yield* write({
+    context,
+    step: `abandon the land's empty checkout ${owned}`,
+    args: ['abandon', '@'],
+    verify: Effect.gen(function* () {
+      const after = yield* changeIdOf(context, '@')
+      if (after === owned) {
+        return yield* new JjWriteNotVerified({
+          message: `after \`jj abandon @\`, @ is still ${owned}`,
+          hint: 'Run `jj st` in the land workspace and abandon the empty checkout by hand.',
+          observed: `@ = ${after}`,
+        })
+      }
+    }),
+  })
+})
+
 const setBookmark = Effect.fn('bookmark set')(function* (context: Context, name: string, revision: string) {
   const target = yield* commitIdOf(context, revision)
   yield* write({
@@ -916,6 +950,7 @@ export const Land = {
   checkoutTip,
   workingCopyDiff,
   foldRegeneratedOutput,
+  releaseOwnCheckout,
   setBookmark,
   pushBookmark,
   verifyPushed,

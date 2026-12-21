@@ -64,7 +64,7 @@ export const s3ArtifactStore = (options: S3ArtifactStoreOptions): Layer.Layer<Ar
 
       const send = Effect.fn('s3 send')(function* (
         operation: BlobStoreFailure['operation'],
-        method: 'GET' | 'PUT' | 'DELETE',
+        method: 'GET' | 'HEAD' | 'PUT' | 'DELETE',
         key: string,
         payloadHash: string,
         body?: Uint8Array | undefined,
@@ -106,6 +106,16 @@ export const s3ArtifactStore = (options: S3ArtifactStoreOptions): Layer.Layer<Ar
               if (response.status >= 300) return yield* failure('read', key, `the S3 endpoint ${options.endpoint} answered ${response.status} to a GET`)
 
               return Option.some(new Uint8Array(yield* response.arrayBuffer.pipe(Effect.mapError(error => failure('read', key, messageOf(error))))))
+            }),
+          ),
+        has: key =>
+          withServices(
+            Effect.gen(function* () {
+              const response = yield* send('read', 'HEAD', key, emptyPayloadHash)
+              if (response.status === 404) return false
+              if (response.status >= 300) return yield* failure('read', key, `the S3 endpoint ${options.endpoint} answered ${response.status} to a HEAD`)
+
+              return true
             }),
           ),
         remove: key =>

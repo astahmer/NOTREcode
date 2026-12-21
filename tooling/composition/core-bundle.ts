@@ -2,9 +2,8 @@ import { Effect, Schema } from 'effect'
 import { build, type OutputChunk, type Plugin } from 'rolldown'
 import { cliMinify } from '../../apps/cli/build-options.ts'
 import { bundleExternals } from '../build-externals.ts'
-import { distributionEntriesPlugin, readDistributionEntries } from './distribution-entries.ts'
+import { distributionEntriesPlugin, packagesPattern, readDistributionEntries } from './distribution-entries.ts'
 import { PluginIndexBuild } from './plugin-index-build.ts'
-import { CompositionImports } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
 
 /**
@@ -28,16 +27,6 @@ interface CoreBundle {
 }
 
 const packageNameOf = (specifier: string) => specifier.split('/').slice(0, 2).join('/')
-
-/**
- * `@notrecode/a|@notrecode/b` and every subpath of either, or with `contracts` only their runtime code: the root entry and every
- * subpath that is not a contract or registry one (`CompositionImports.contractSubpaths`). Names are `@notrecode/[a-z0-9-]+`:
- * nothing in them needs escaping.
- */
-const packagesPattern = (options: { readonly names: ReadonlyArray<string>; readonly contracts: boolean }) => {
-  const kept = options.contracts ? `(?!(?:${[...CompositionImports.contractSubpaths].join('|')})$)` : ''
-  return new RegExp(`^(?:${options.names.join('|')})(?:/${kept}.*)?$`, 'u')
-}
 
 export const buildCoreBundle = Effect.fn('composition core-bundle build')(function* (options: {
   readonly root: string

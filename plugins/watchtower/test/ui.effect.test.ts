@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { StatusItems } from '@notrecode/runtime-contracts/status-items'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -98,7 +98,7 @@ describe('the Watchtower panel', () => {
         plugin: 'watchtower',
         id: 'new',
         title: 'Watchtower',
-        query: { operation: 'watchtower.diff', field: 'newCommits', watch: 'watchtower.watch' },
+        query: { operation: 'watchtower.diff', field: 'newCommits', watch: 'watchtower.watch', watchSnapshot: false },
         label: ['Watchtower · {count} new'],
         command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
       })

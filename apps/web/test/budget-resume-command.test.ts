@@ -6,7 +6,7 @@ import { BudgetStatus } from '@notrecode/budgets/contracts'
 import { resumedNote, resumedRunNote } from '@notrecode/budgets/resume-notes'
 import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '@notrecode/budgets/ui/budgets'
 import { budgetChipItem, budgetPageCommands } from '@notrecode/budgets/ui-metadata'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Schema } from 'effect'
 import { loadShellActions } from '../src/web/views/palette.ts'
 

@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { PortalListed } from '../src/contracts.ts'
 import type { Process } from '@notrecode/processes/contracts'
 

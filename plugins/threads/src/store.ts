@@ -166,6 +166,23 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE thread_search_backfill (source TEXT PRIMARY KEY, last_rowid INTEGER NOT NULL) WITHOUT ROWID`),
     ),
   },
+  {
+    // The segment holding an archived thread's older messages (`upto_seq` and below) once they left the database.
+    id: '015-thread-cold-messages',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE thread_cold_messages (
+          thread_id TEXT PRIMARY KEY,
+          file TEXT NOT NULL,
+          rows INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          bytes INTEGER NOT NULL,
+          upto_seq INTEGER NOT NULL,
+          archived_at INTEGER NOT NULL
+        ) WITHOUT ROWID`,
+      ),
+    ),
+  },
 ]
 
 /**

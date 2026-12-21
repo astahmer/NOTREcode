@@ -133,18 +133,22 @@ describe('web: R13-N polish', () => {
           // A fresh home has no model: the scripted one connects it, which completes the card's required steps and hides it.
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { env: { NOTRECODE_SCRIPTED_MODEL: undefined } })
           yield* artifacts(paths)
+          // The open card on both viewports first: once a thread exists the card folds to its line on every page.
           for (const viewport of [desktop, phone]) {
             const page = yield* open(viewport)
             yield* seeVisible(page, '#onboarding #onboarding-title', 30_000)
             const walk = yield* cardStopsBeforeComposer(page)
             assert.isTrue(walk.reached, `${viewport.name}: Tab reaches the composer`)
             assert.deepStrictEqual(walk.stops, [], `${viewport.name}: no first-run control comes before the composer`)
-            if (viewport.name === 'desktop') {
-              yield* paths.shoot(page, `polish-r13/first-run-card-${viewport.name}.png`)
-              const { request } = yield* pairedTools(page, viewport)
-              yield* request('threads.create', { title: 'First thread' })
-            }
-            yield* Effect.promise(() => page.reload())
+            if (viewport.name === 'desktop') yield* paths.shoot(page, `polish-r13/first-run-card-${viewport.name}.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          const first = yield* open(desktop)
+          const { request } = yield* pairedTools(first, desktop)
+          yield* request('threads.create', { title: 'First thread' })
+          yield* Effect.promise(() => first.close())
+          for (const viewport of [desktop, phone]) {
+            const page = yield* open(viewport)
             yield* seeVisible(page, '#onboarding[data-onboarding-collapsed]', 30_000)
             const height = yield* Effect.promise(() => page.locator('#onboarding').evaluate(card => card.getBoundingClientRect().height))
             assert.isAtMost(height, viewport.touch === true ? 76 : 64, `${viewport.name}: the card is one line once a thread exists (${height} px)`)

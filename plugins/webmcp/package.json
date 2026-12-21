@@ -19,17 +19,19 @@
     "./ui/settings": "./src/ui/settings.ts",
     "./web/page-agent": "./src/web/page-agent.ts",
     "./web/pairing-strip": "./src/web/pairing-strip.ts",
-    "./cli/page": "./src/cli/page.ts"
+    "./cli/page": "./src/cli/page.ts",
+    "./cli/sync": "./src/cli/sync.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@mcp-b/global": "6.2.0",
+    "@mcp-b/global": "7.1.2",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/ui-control": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
@@ -64,6 +66,20 @@
         ],
         "capabilities": [],
         "json": "{page: {id, title, url}, tool, text, structuredContent?}"
+      },
+      {
+        "path": [
+          "sync",
+          "status"
+        ],
+        "summary": "List the transport keys a paired tab holds live: --remote [--pairing <id>].",
+        "module": "./cli/sync",
+        "export": "syncStatusCommand",
+        "operations": [
+          "page.call"
+        ],
+        "capabilities": [],
+        "json": "{at, generation, keys: {operation, input, subscribers, streams, lingering, answer, generation, revision, bytesPerMinute, lastInvalidation}[]}"
       }
     ],
     "cliGroups": [
@@ -72,6 +88,12 @@
           "page"
         ],
         "summary": "An open NOTREcode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol."
+      },
+      {
+        "path": [
+          "sync"
+        ],
+        "summary": "The live transport keys an open NOTREcode web page holds, read from its own client."
       }
     ],
     "cliGuide": [

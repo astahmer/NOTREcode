@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { LandingProject, LandingRow, LandingState } from '../src/contracts.ts'
 import { LandingModel } from '../src/landing-model.ts'
 

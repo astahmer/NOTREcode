@@ -5,7 +5,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
-import { RecoveryReport, runsStart } from '@notrecode/runs/contracts'
+import { RecoveryReport, runsRecover, runsStart } from '@notrecode/runs/contracts'
 import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -51,7 +51,8 @@ const lockPoll = Schedule.spaced('1 second')
  * While a server is handed off it starts nothing: its successor already runs the home's triggers, schedules and chat,
  * and two servers starting the same work would run it twice. One guard on `runs.start` covers every way new work
  * starts (a turn, a trigger, a chat message, a backlog dispatch); a run it already drives keeps going, children included,
- * because those start inside the run.
+ * because those start inside the run. Nor does it recover: a pass adopts runs the successor now owns and starts the turns
+ * that read unread input, each one refused here (2026-12-21: 231 refusals in one drain). A rollback recovers again.
  */
 const drainGate = (draining: Ref.Ref<boolean>) =>
   definePlugin({
@@ -65,6 +66,17 @@ const drainGate = (draining: Ref.Ref<boolean>) =>
             Effect.map(Ref.get(draining), handedOff =>
               handedOff
                 ? Verdict.deny('this `notre serve` handed its port to a successor and starts no new run; call the server at the same address again')
+                : Verdict.allow,
+            ),
+        }),
+      ),
+      whenLoaded(
+        contribute(runsRecover).admit({
+          name: 'handed-off',
+          guard: () =>
+            Effect.map(Ref.get(draining), handedOff =>
+              handedOff
+                ? Verdict.deny('this `notre serve` handed its port to a successor, which recovers the runs; call it at the same address')
                 : Verdict.allow,
             ),
         }),
@@ -94,12 +106,54 @@ const driving = (kernel: KernelShape) =>
  * the agent runtimes are off. With `warmOnly` (a plain stop, not a take-over), only a warm session's turn is marked: the
  * keeper keeps that CLI, while a turn's own keeper still stops its CLI when the server leaves.
  */
-const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
+const handOverOnce = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
   kernel.invokeEncoded('agent.external.handover', options.warmOnly === true ? { warmOnly: true } : {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
     Effect.map(answer => new Set(answer.runIds)),
-    Effect.orElseSucceed(() => new Set<string>()),
   )
+
+const handOver = (kernel: KernelShape, options: { readonly warmOnly?: boolean } = {}) =>
+  handOverOnce(kernel, options).pipe(
+    Effect.catch(error =>
+      error._tag === 'ResolutionError' && error.kind === 'UnknownOperation'
+        ? Effect.succeed(new Set<string>())
+        : Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const reason = error._tag === 'OperationDenied' || error._tag === 'ApprovalRequired' ? error.reason : error.message || error._tag
+            yield* Effect.logWarning(`serve: could not hand the CLI turns to their keepers (${reason}); the drain cap stops their CLIs`).pipe(
+              Effect.annotateLogs({ correlationId: invocation.correlationId, error: error._tag }),
+            )
+
+            return new Set<string>()
+          }),
+    ),
+  )
+
+/**
+ * Waits until this server drives nothing but the CLI turns it handed over, or the cap passed (`capped`): the caller's
+ * scope then closes, which stops every CLI whose turn was not handed over. A keeper turn can start after the first
+ * handover (a recovery watch adopting a released run), so each read hands over again, and so does the end of the drain.
+ * `handed` names the runs handed over.
+ */
+const drain = Effect.fn('serve drain')(function* (options: {
+  readonly kernel: KernelShape
+  readonly handed: ReadonlySet<string>
+  readonly cap: Duration.Duration
+}) {
+  const handed = new Set(options.handed)
+  const mark = (ids: ReadonlySet<string>) => ids.forEach(id => handed.add(id))
+  const left = yield* handOverOnce(options.kernel).pipe(
+    Effect.orElseSucceed(() => new Set<string>()),
+    Effect.tap(ids => Effect.sync(() => mark(ids))),
+    Effect.andThen(driving(options.kernel)),
+    Effect.map(ids => ids.filter(id => !handed.has(id))),
+    Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
+    Effect.timeoutOption(options.cap),
+  )
+  mark(yield* handOver(options.kernel))
+
+  return { capped: Option.isNone(left), handed }
+})
 
 const portOf = (url: string) => new URL(url).port
 
@@ -274,12 +328,8 @@ const whenHandedOff = (options: {
         alone ? finishing : `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; ${finishing}`,
       )
       if (own.length === 0) return yield* Fiber.join(fleet)
-      const left = yield* driving(options.kernel).pipe(
-        Effect.map(ids => ids.filter(id => !handed.has(id))),
-        Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
-        Effect.timeoutOption(cap),
-      )
-      if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
+      const drained = yield* drain({ kernel: options.kernel, handed, cap })
+      if (drained.capped) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
       return yield* Fiber.join(fleet)
     }
   }).pipe(Effect.withSpan('serve handoff drain'))
@@ -391,6 +441,7 @@ export const serveHandoff = {
   handoffTo,
   handOver,
   driving,
+  drain,
   whenHandedOff,
   recoverUnclaimed,
   startBackgroundWhenTrusted,

@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Fire, ListedTrigger, Trigger, triggersDisable, triggersEnable, triggersHistory, triggersList, wakeThreadOf } from '../contracts.ts'
+import { Fire, ListedTrigger, Trigger, triggersDisable, triggersEnable, triggersGet, triggersHistory, triggersList, wakeThreadOf } from '../contracts.ts'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -43,8 +43,14 @@ const viewOf = (value: string): TriggerView => triggerViews.find(view => view ==
 
 export const TriggersMessage = UiSchema.TaggedEnum({
   /** `now`: when the list was read, what every `in 17m` and `2h ago` of a row counts from. `focus`: the trigger the panel was
-   * opened on (a trigger chip's `triggerId` param), whose history it opens once. */
-  Loaded: { triggers: Schema.Array(ListedTrigger), now: Schema.Number, focus: Schema.optionalKey(Schema.String) },
+   * opened on (a trigger chip's `triggerId` param), whose history it opens once. `failed`: why the list could not be read,
+   * when only the focused trigger was. */
+  Loaded: {
+    triggers: Schema.Array(ListedTrigger),
+    now: Schema.Number,
+    focus: Schema.optionalKey(Schema.String),
+    failed: Schema.optionalKey(Schema.String),
+  },
   /** The titles `threads.get` answered, by thread id; a thread it could not read is left out and shows its short id. */
   ReadThreadTitles: { titles: Schema.Record(Schema.String, Schema.String) },
   LoadedHistory: { id: Schema.String, fires: Schema.Array(Fire) },
@@ -61,7 +67,8 @@ export const TriggersMessage = UiSchema.TaggedEnum({
   Switched: { trigger: Trigger },
   /** The address bar moved (a link, a reload, Back or Forward): the trigger whose history it names, the tab and the search. */
   ReadUrl: { trigger: Schema.String, view: Schema.String, q: Schema.String },
-  Failed: { message: Schema.String },
+  /** `focus`: the trigger the panel was opened on, still worth reading alone when the list failed. */
+  Failed: { message: Schema.String, focus: Schema.optionalKey(Schema.String) },
 })
 
 /** `triggers.list`: every trigger, newest first, with no thread filter: this section is the installation's. */
@@ -79,7 +86,28 @@ export class LoadTriggers extends Command.Service<LoadTriggers>()('triggers-isla
         Effect.all({ triggers: client.invoke(triggersList, {}), now: Clock.currentTimeMillis }).pipe(
           Effect.match({
             onSuccess: read => TriggersMessage.Loaded(focus === '' ? read : { ...read, focus }),
-            onFailure: error => TriggersMessage.Failed({ message: describeError(error) }),
+            onFailure: error => TriggersMessage.Failed(focus === '' ? { message: describeError(error) } : { message: describeError(error), focus }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `triggers.get`: the trigger a chip opened the panel on, alone, when the whole list could not be read. */
+export class LoadTrigger extends Command.Service<LoadTrigger>()('triggers-island/LoadTrigger', {
+  args: { id: Schema.String, failed: Schema.String },
+  success: TriggersMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id, failed }: { readonly id: string; readonly failed: string }) =>
+        Effect.all({ trigger: client.invoke(triggersGet, { id }), now: Clock.currentTimeMillis }).pipe(
+          Effect.match({
+            onSuccess: read => TriggersMessage.Loaded({ triggers: [read.trigger], now: read.now, focus: id, failed }),
+            onFailure: () => TriggersMessage.Failed({ message: failed }),
           }),
         )
     }),
@@ -240,6 +268,8 @@ const TriggersModel = Schema.Struct({
   pending: Schema.String,
   notice: Schema.String,
   error: Schema.String,
+  /** Why the whole list could not be read while the panel shows only the trigger it was opened on; `''` otherwise. */
+  listFailure: Schema.String,
   busy: Schema.Boolean,
   /** The trigger the panel was opened on, once its history was opened: a later reload of the list leaves it closed if closed. */
   focused: Schema.String,
@@ -454,6 +484,7 @@ export const TriggersNoDeps = TriggersDef.make({
       pending: '',
       notice: '',
       error: '',
+      listFailure: '',
       busy: true,
       focused: '',
     }).run(
@@ -461,8 +492,8 @@ export const TriggersNoDeps = TriggersDef.make({
       triggersUrl.load(values => TriggersMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { triggers, now, focus }) => {
-      const loaded = { ...$.model, triggers, now, busy: false, error: '' }
+    Loaded: ($, { triggers, now, focus, failed }) => {
+      const loaded = { ...$.model, triggers, now, busy: false, error: '', listFailure: failed ?? '' }
       const missing = [...new Set(triggers.map(threadOf))].filter(id => id !== '' && $.model.threadTitles[id] === undefined)
       const titles = missing.length === 0 ? [] : [LoadThreadTitles.make({ ids: missing })]
       if (focus === undefined || focus === $.model.focused) return $.evolve({ ...loaded, view: viewFor(loaded) }).run(...titles)
@@ -523,7 +554,10 @@ export const TriggersNoDeps = TriggersDef.make({
       $.evolve({ ...open($.model, trigger), busy: trigger === '' ? $.model.busy : true, view: viewOf(view), query: q }).run(
         ...(trigger === '' ? [] : [LoadHistory.make({ id: trigger })]),
       ),
-    Failed: ($, { message }) => $.evolve({ busy: false, pending: '', error: message }),
+    Failed: ($, { message, focus }) => {
+      if (focus === undefined || focus === $.model.focused) return $.evolve({ busy: false, pending: '', error: message })
+      return $.evolve({ pending: '', error: message }).run(LoadTrigger.make({ id: focus, failed: message }))
+    },
   },
   subscriptions: () => [
     // The open history, the tab and the search are what a link carries, so Back and Forward are those choices again.
@@ -548,7 +582,13 @@ export const TriggersNoDeps = TriggersDef.make({
       .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
         PanelParts.header(h, { title: 'Triggers', count: model.triggers.length === 0 ? undefined : model.triggers.length }),
-        model.error === '' ? h.p.attr('id', 'triggers-error') : h.p.attr('id', 'triggers-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error === '' && model.listFailure === ''
+          ? h.p.attr('id', 'triggers-error')
+          : h.p
+              .attr('id', 'triggers-error')
+              .attr('role', 'alert')
+              .class(inlineError)
+              .children(model.error === '' ? `Only this trigger could be read: ${model.listFailure}` : model.error),
         model.notice === '' ? [] : h.p.attr('id', 'triggers-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.triggers.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
@@ -614,9 +654,19 @@ export const TriggersEvents = IslandEvents
 
 /** Triggers on Effect UI: its Commands read and switch through the page's connection. */
 export const Triggers = TriggersNoDeps.pipe(
-  Component.provide([LoadTriggers.layer, LoadThreadTitles.layer, LoadHistory.layer, SetEnabled.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], {
-    local: true,
-  }),
+  Component.provide(
+    [
+      LoadTriggers.layer,
+      LoadTrigger.layer,
+      LoadThreadTitles.layer,
+      LoadHistory.layer,
+      SetEnabled.layer,
+      AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)),
+    ],
+    {
+      local: true,
+    },
+  ),
 )
 
 export default { component: Triggers, events: TriggersEvents } satisfies IslandModule

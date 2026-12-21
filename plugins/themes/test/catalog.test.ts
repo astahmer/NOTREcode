@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { ThemeColors } from '@notrecode/design/theme'
-import { themeNames } from '@notrecode/design/tokens'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { selectionColors, themeNames } from '@notrecode/design/tokens'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import manifest from '../package.json' with { type: 'json' }
 import { themeCatalog } from '../src/index.ts'
@@ -49,6 +49,31 @@ describe('the themes catalog', () => {
         const colors = theme[scheme]?.colors
         if (colors === undefined) return []
         return ThemeColors.contrastReport(ThemeColors.semantic({ scheme, roles: colors })).map(pair => `${theme.id} ${scheme}: ${pair}`)
+      }),
+    )
+    expect(low).toEqual([])
+  })
+
+  // Issue #40: selected text vanished on a dark navy theme's composer (a 12 % accent wash at 1.0:1). The page paints
+  // `selectionColors` under `::selection`, so each theme's own values for that pair are what a reader sees.
+  it('selected text stands 3:1 off every surface and keeps its text at 4.5:1, in every scheme of every theme', () => {
+    const surfaces = ['bg', 'bg-sidebar', 'bg-raised', 'bg-muted', 'bg-code'] as const
+    const low = themeCatalog.flatMap(theme =>
+      schemes.flatMap(scheme => {
+        const colors = theme[scheme]?.colors
+        if (colors === undefined) return []
+        const paint: Readonly<Record<string, string | undefined>> = ThemeColors.semantic({ scheme, roles: colors })
+        const selected = paint[selectionColors.background]
+        const ink = paint[selectionColors.text]
+        if (selected === undefined || ink === undefined) return [`${theme.id} ${scheme}: paints no selection`]
+        const text = ThemeColors.contrast(ink, selected)
+        return [
+          ...surfaces.flatMap(surface => {
+            const ratio = ThemeColors.contrast(selected, paint[surface] ?? '')
+            return ratio >= 3 ? [] : [`${theme.id} ${scheme}: selection on ${surface} ${ratio.toFixed(2)}:1`]
+          }),
+          ...(text >= 4.5 ? [] : [`${theme.id} ${scheme}: selection text ${text.toFixed(2)}:1`]),
+        ]
       }),
     )
     expect(low).toEqual([])

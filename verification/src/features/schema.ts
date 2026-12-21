@@ -15,7 +15,7 @@ const visionLine = Schema.String.check(Schema.isPattern(/^\d+\.\d+$/u, { message
 const file = Schema.String.check(Schema.isPattern(/^\S+$/u, { message: 'a repository path with no space' }))
 
 /**
- * A scene id, as `tooling/ui-scenes` declares it: `<plugin>-<state>`. The check resolves it against the scene index, so
+ * A scene id, as `packages/ui-scenes` declares it: `<plugin>-<state>`. The check resolves it against the scene index, so
  * the id never names a file path; the capture runner derives that path from the same declaration.
  */
 const sceneId = Schema.String.check(
@@ -66,8 +66,8 @@ const Evidence = Schema.Struct({
   cli: Schema.optionalKey(SurfaceEvidence),
 })
 
-/** The index path, relative to the repository root: `SceneIndex` writes it with `node tooling/ui-scenes/main.ts --print`. */
-export const sceneIndexPath = ['tooling', 'ui-scenes', 'index.json'] as const
+/** The index path, relative to the repository root: `SceneIndex` writes it with `node packages/ui-scenes/src/main.ts --print`. */
+export const sceneIndexPath = ['packages', 'ui-scenes', 'index.json'] as const
 
 /** One scene as the index declares it, with the plugin folder whose `ui/scenes.ts` declares it. */
 export interface IndexedScene {
@@ -121,7 +121,7 @@ export class SurfaceEvidenceRules {
     if (evidence.scenes.length < SurfaceEvidenceRules.minimums.scenes)
       gaps.push({
         message: `${surface} surface evidence needs a scene`,
-        fix: `Name a scene its plugin declares in evidence.${surface}.scenes (\`node tooling/ui-scenes/main.ts\` lists them).`,
+        fix: `Name a scene its plugin declares in evidence.${surface}.scenes (\`node packages/ui-scenes/src/main.ts\` lists them).`,
       })
     if (evidence.screenshots.length < SurfaceEvidenceRules.minimums.captures)
       gaps.push({
@@ -176,7 +176,7 @@ export const FeaturesFile = Schema.Struct({
 export type FeaturesFile = typeof FeaturesFile.Type
 
 /**
- * The scene index's own shape, as `tooling/ui-scenes/discovery.ts` writes it: one entry per in-repo declaration, data
+ * The scene index's own shape, as `packages/ui-scenes/src/discovery.ts` writes it: one entry per in-repo declaration, data
  * only. A scene id is globally unique, so a feature names its scenes without restating a file path.
  */
 export const SceneIndex = Schema.Array(

@@ -86,17 +86,17 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/rail.test.ts",
+          "file": "packages/runtime-contracts/test/layout-rail.test.ts",
           "test": "drops a view on another view to make a folder there, named after its first view until renamed"
         },
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/rail.test.ts",
+          "file": "packages/runtime-contracts/test/layout-rail.test.ts",
           "test": "takes a view out of its folder; a folder left with one view dissolves into it"
         },
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/rail.test.ts",
+          "file": "packages/runtime-contracts/test/layout-rail.test.ts",
           "test": "keeps folders and hidden views through a saved document"
         },
         {
@@ -186,17 +186,17 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/layout.test.ts",
+          "file": "packages/runtime-contracts/test/layout.test.ts",
           "test": "splits a dock into two groups sharing its height, on the half the drop names"
         },
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/layout.test.ts",
+          "file": "packages/runtime-contracts/test/layout.test.ts",
           "test": "collapses back to one group when a stacked group's last tab closes or leaves"
         },
         {
           "kind": "unit",
-          "file": "plugins/docklayout/test/layout.test.ts",
+          "file": "packages/runtime-contracts/test/layout.test.ts",
           "test": "keeps a stacked dock's group, half and split through the stored document, and reads a dock saved without one"
         },
         {

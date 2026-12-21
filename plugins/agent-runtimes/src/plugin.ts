@@ -11,6 +11,7 @@ import {
   awaitEvent,
   makeApprovalGrants,
   runKind,
+  RunScope,
   runsCancel,
   runsGet,
   runsList,
@@ -24,7 +25,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
@@ -51,8 +52,9 @@ import { agentsDomain } from './contributions/agents.ts'
 import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
+import { unreadNotResumed } from './unread-not-resumed.ts'
 import { backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
-import { runsControlDomain } from './contributions/runs-control.ts'
+import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
 import { steeringDomain } from './contributions/steering.ts'
 import { viewsDomain } from './contributions/views.ts'
@@ -164,6 +166,16 @@ const quotaResumeOf = (failedRunId: string) => {
   const root = chained?.root ?? failedRunId
   return depth >= maxQuotaResumes ? null : `${quotaResumePrefix}${depth + 1}-${root}`
 }
+
+/** The quota follow-ups still waiting for their reset on a thread, of any external agent. */
+const parkedQuotaFollowUps = Effect.fn('parked quota follow-ups')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const waiting = yield* kernel
+    .invoke(runsList, { threadId, states: ['waiting'], limit: 50 })
+    .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+
+  return waiting.flatMap(run => (run.runId.startsWith(quotaResumePrefix) ? [run.runId] : []))
+})
 
 const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
   const kernel = yield* Kernel
@@ -378,15 +390,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
+      const followFailed = (cause: Cause.Cause<unknown>) =>
+        Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })
       const watchBackground = (wake: PendingWake, armedBy?: string) => {
         const file = wakeFile(wake)
         // Re-armed at the start and at the end of every recovery pass: a wake this process already follows is not followed twice.
         if (keeperHome === null || file === null || watching.has(file)) return Effect.void
         watching.add(file)
+        const release = Effect.sync(() => watching.delete(file))
         return Effect.gen(function* () {
           yield* fileSystem.writeFileString(file, encodePendingWake({ ...wake, armedPid: host.pid }), { mode: 0o600 })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
+          // Started before the turn settles, so a delegation report of that turn sees the work still running.
           const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
           // A refused start means this process starts no run now (a handed-off `notre serve` while its successor is on
           // probation): the wake stays on disk for the server that does, re-armed by its recovery pass or by this one's
@@ -404,37 +420,39 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               Effect.catchTag('OperationDenied', leftPending),
               Effect.catchCause(cause => Effect.as(backgroundStepFailed({ step: 'start', kind: backgroundKind, work })(cause), true)),
             )
-          if (!startedHere) return
+          if (!startedHere) return yield* release
           const settled = kernel
             .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
             .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
-          const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
-          const reported = Option.isNone(record)
-            ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
-              // wake run posts them from there.
-              Option.exists(yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }), spool =>
-                spool.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text)),
-              )
-            : yield* KeeperClient.attach({
-                record: record.value,
-                authorize: Effect.void,
-                launch: { input: null, end: false },
-                after: wake.after,
-                // A watcher only reads: it never takes stdin control from a live turn of the session.
-                control: false,
-                onAttached: () => Effect.void,
-                onLine: () => Effect.void,
-                until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
-              }).pipe(
-                Effect.scoped,
-                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
-                Effect.option,
-                Effect.map(ended => Option.isSome(Option.flatten(ended))),
-              )
-          yield* settled
-          if (reported) {
-            // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
-            if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
+          yield* Effect.gen(function* () {
+            const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+            const reported = Option.isNone(record)
+              ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
+                // wake run posts them from there.
+                Option.exists(yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }), spool =>
+                  spool.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text)),
+                )
+              : yield* KeeperClient.attach({
+                  record: record.value,
+                  authorize: Effect.void,
+                  launch: { input: null, end: false },
+                  after: wake.after,
+                  // A watcher only reads: it never takes stdin control from a live turn of the session.
+                  control: false,
+                  onAttached: () => Effect.void,
+                  onLine: () => Effect.void,
+                  until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
+                }).pipe(
+                  Effect.scoped,
+                  Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
+                  Effect.option,
+                  Effect.map(ended => Option.isSome(Option.flatten(ended))),
+                )
+            // The wake turn starts before the background run ends, so the thread never looks idle between the two.
+            const leftOnDisk = yield* Effect.gen(function* () {
+              if (!reported) return false
+              // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
+              if (ClaudeSessions.liveBusy(wake.keeperId, armedBy)) return false
               const wakeInput = {
                 ...wake.turn,
                 wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
@@ -447,17 +465,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   threadId: wake.turn.threadId,
                 })
                 .pipe(Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
-              if (!woken) return
+              if (!woken) return true
               yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
-            }
-          }
-          yield* fileSystem.remove(file).pipe(Effect.ignore)
+
+              return false
+            }).pipe(Effect.ensuring(settled))
+            if (!leftOnDisk) yield* fileSystem.remove(file).pipe(Effect.ignore)
+          }).pipe(Effect.catchCause(followFailed), Effect.ensuring(release), Effect.forkIn(forkScope))
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
-          Effect.catchCause(cause => Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })),
-          Effect.ensuring(Effect.sync(() => watching.delete(file))),
-          Effect.forkIn(forkScope),
+          Effect.onError(() => release),
+          Effect.catchCause(followFailed),
           Effect.asVoid,
         )
       }
@@ -770,7 +789,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           cliProcesses.delete(runId)
         },
       }
-      const body = (input: ExternalTurnInput) => Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input))
+      // With `handoverRetry: "auto"`, a failed turn is offered to the lost-turn resume, which reads the reason it settles with.
+      const body = (input: ExternalTurnInput) =>
+        Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input)).pipe(
+          Effect.tapError(() =>
+            definition.handoverRetry === 'auto'
+              ? Effect.flatMap(RunScope, scope => Effect.asVoid(Effect.forkIn(resumeAfterLoss(sources, { runId: scope.runId }), forkScope)))
+              : Effect.void,
+          ),
+        )
 
       /**
        * Once a turn of `threadId` settled, a person's message it never read starts the next one: a message that arrived
@@ -817,11 +844,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
 
           return run.started
-        }).pipe(
-          Effect.catchCause(cause =>
-            Effect.as(Effect.logWarning('input a turn never read was not resumed after a handover', { threadId: latest.threadId, cause }), false),
-          ),
-        )
+        }).pipe(Effect.catchCause(cause => Effect.as(unreadNotResumed({ threadId: latest.threadId, cause }), false)))
       /**
        * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
@@ -899,13 +922,21 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 pending === undefined || pendingState === undefined || RunStates.isTerminal(pendingState)
                   ? yield* activeRun(thread.id, definition.id)
                   : { runId: pending.runId, state: pendingState, execution: pending.execution }
-              // A person's new message replaces a quota follow-up still waiting for its reset: the turn it starts reads both
-              // messages, and a refusal of that turn starts a chain of its own.
-              const superseded = active !== null && input.message !== undefined && active.state === 'waiting' && active.runId.startsWith(quotaResumePrefix)
-              if (superseded)
-                yield* kernel
-                  .invoke(runsCancel, { runId: active.runId, reason: 'a new message replaced this quota follow-up' })
-                  .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
+              // A person who asks for a turn now (a new message, a retry, a fresh session: what a switch of account or
+              // provider sends) replaces every quota follow-up still waiting for its reset on the thread, this agent's or
+              // another provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its
+              // own. Joining the parked follow-up would leave the switch waiting for a reset it no longer needs.
+              const asksNow = input.message !== undefined || input.retry === true || input.freshSession === true
+              const parked = asksNow ? yield* parkedQuotaFollowUps(thread.id) : []
+              yield* Effect.forEach(
+                parked,
+                runId =>
+                  kernel
+                    .invoke(runsCancel, { runId, reason: 'a turn the person asked for replaced this quota follow-up' })
+                    .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error)))),
+                { discard: true },
+              )
+              const superseded = active !== null && parked.includes(active.runId)
               const running = superseded ? null : active
               if (running !== null && input.execution !== undefined && !sameExecution(input.execution, running.execution))
                 return yield* joinRefusal(running.runId, input.execution, running.execution)
@@ -913,18 +944,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               if (running !== null) return { _tag: 'Joined' as const, ...running, posted }
               const resumes = definition.resume !== false
               // A fresh session with nothing pending resends the latest input, which may sit anywhere back: that rare ask
-              // reads the whole thread. Otherwise the newest messages settle the frontier, the session and its spend.
+              // reads the whole thread. Otherwise the newest messages settle the frontier; the session and its spend are
+              // found by their markers, which on a long thread can sit thousands of messages back or not at all.
               const messages =
                 input.freshSession === true || input.retry === true
                   ? yield* ExternalThreadHistory.messages(thread.id)
                   : yield* ExternalThreadHistory.newest({
                       threadId: thread.id,
-                      enough: read => {
-                        if (!ExternalThreadHistory.reachesFrontier(read, { agent: definition.id })) return false
-                        if (!resumes) return true
-                        const session = ExternalThreadHistory.session(read, definition.id)
-                        return session !== null && ExternalThreadHistory.spent(read, definition.id, session.sessionId) !== null
-                      },
+                      enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
                     })
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
@@ -962,7 +989,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
                   : (route.effort ?? undefined)
 
-              const stored = !resumes || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
+              const stored =
+                !resumes || input.freshSession === true
+                  ? null
+                  : yield* ExternalThreadHistory.latestSession({ threadId: thread.id, read: messages, agent: definition.id })
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
               const asked = route?.model ?? input.model ?? selectedModel
@@ -973,10 +1003,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 asked: input.freshSession === true,
                 dropped: stored !== null && session === null,
               })
+              const sessionSpent =
+                session === null
+                  ? null
+                  : yield* ExternalThreadHistory.latestSpent({ threadId: thread.id, read: messages, agent: definition.id, sessionId: session.sessionId })
               const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
               claims.set(thread.id, { runId, execution: input.execution })
+
               return {
                 _tag: 'Claimed' as const,
                 runId,
@@ -988,7 +1023,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 selectedModel,
                 route,
                 effort,
-                spent: session === null ? null : ExternalThreadHistory.spent(messages, definition.id, session.sessionId),
+                spent: sessionSpent,
               }
             }),
           )

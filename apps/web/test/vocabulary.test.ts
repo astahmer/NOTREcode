@@ -58,47 +58,51 @@ const bannedWords = (principles: string): ReadonlyArray<string> => {
 }
 
 describe('one word per concept', () => {
-  it.effect('no label or description says a word PRINCIPLES.md bans', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = path.resolve(import.meta.dirname, '..', '..', '..')
-      const banned = bannedWords(yield* fs.readFileString(path.join(root, 'PRINCIPLES.md')))
-      assert.includeMembers([...banned], ['conversation', 'diffs', 'change set'], 'the glossary table still parses')
-      const pattern = new RegExp(`\\b(${banned.map(word => word.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})\\b`, 'iu')
-      const walk = (directory: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem> =>
-        Effect.gen(function* () {
-          if (!(yield* fs.exists(directory))) return []
-          const entries = yield* fs.readDirectory(directory)
-          const nested = yield* Effect.forEach(entries, entry =>
-            Effect.gen(function* () {
-              const full = path.join(directory, entry)
-              const stat = yield* fs.stat(full)
-              if (stat.type === 'Directory') return entry === 'node_modules' ? [] : yield* walk(full)
+  it.effect(
+    'no label or description says a word PRINCIPLES.md bans',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '..', '..', '..')
+        const banned = bannedWords(yield* fs.readFileString(path.join(root, 'PRINCIPLES.md')))
+        assert.includeMembers([...banned], ['conversation', 'diffs', 'change set'], 'the glossary table still parses')
+        const pattern = new RegExp(`\\b(${banned.map(word => word.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})\\b`, 'iu')
+        const walk = (directory: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem> =>
+          Effect.gen(function* () {
+            if (!(yield* fs.exists(directory))) return []
+            const entries = yield* fs.readDirectory(directory)
+            const nested = yield* Effect.forEach(entries, entry =>
+              Effect.gen(function* () {
+                const full = path.join(directory, entry)
+                const stat = yield* fs.stat(full)
+                if (stat.type === 'Directory') return entry === 'node_modules' ? [] : yield* walk(full)
 
-              return entry.endsWith('.ts') && !/\.(test|gen|d)\.ts$/u.test(entry) ? [full] : []
-            }),
-          )
+                return entry.endsWith('.ts') && !/\.(test|gen|d)\.ts$/u.test(entry) ? [full] : []
+              }),
+            )
 
-          return nested.flat()
-        })
-      const plugins = yield* fs.readDirectory(path.join(root, 'plugins'))
-      const packages = yield* fs.readDirectory(path.join(root, 'packages'))
-      const roots = [
-        path.join(root, 'apps/web/src'),
-        ...packages.map(name => path.join(root, 'packages', name, 'src')),
-        ...plugins.flatMap(name => [path.join(root, 'plugins', name, 'src'), path.join(root, 'plugins', name, 'ui')]),
-      ]
-      const files = (yield* Effect.forEach(roots, walk)).flat()
-      const offenders: Array<string> = []
-      for (const file of files)
-        for (const label of labelsOf(file, yield* fs.readFileString(file))) {
-          const relative = path.relative(root, file)
-          if (authored.some(([where, text]) => where === relative && text === label)) continue
-          const word = pattern.exec(label.replaceAll(/`[^`]*`/gu, ''))?.[1]
-          if (word !== undefined) offenders.push(`${relative}: "${word}" in ${JSON.stringify(label.slice(0, 120))}`)
-        }
-      assert.deepStrictEqual(offenders, [], 'say the canonical word from PRINCIPLES.md § One word per concept')
-    }).pipe(Effect.provide(NodeServices.layer)),
+            return nested.flat()
+          })
+        const plugins = yield* fs.readDirectory(path.join(root, 'plugins'))
+        const packages = yield* fs.readDirectory(path.join(root, 'packages'))
+        const roots = [
+          path.join(root, 'apps/web/src'),
+          ...packages.map(name => path.join(root, 'packages', name, 'src')),
+          ...plugins.flatMap(name => [path.join(root, 'plugins', name, 'src'), path.join(root, 'plugins', name, 'ui')]),
+        ]
+        const files = (yield* Effect.forEach(roots, walk)).flat()
+        const offenders: Array<string> = []
+        for (const file of files)
+          for (const label of labelsOf(file, yield* fs.readFileString(file))) {
+            const relative = path.relative(root, file)
+            if (authored.some(([where, text]) => where === relative && text === label)) continue
+            const word = pattern.exec(label.replaceAll(/`[^`]*`/gu, ''))?.[1]
+            if (word !== undefined) offenders.push(`${relative}: "${word}" in ${JSON.stringify(label.slice(0, 120))}`)
+          }
+        assert.deepStrictEqual(offenders, [], 'say the canonical word from PRINCIPLES.md § One word per concept')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // Parses every source file of apps/web, packages and plugins.
+    30_000,
   )
 })

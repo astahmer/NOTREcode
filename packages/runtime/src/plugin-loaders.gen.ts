@@ -15,17 +15,10 @@ export type PluginModules = {
   '@notrecode/chat-slack': typeof import('@notrecode/chat-slack')
   '@notrecode/compositions': typeof import('@notrecode/compositions')
   '@notrecode/drafts': typeof import('@notrecode/drafts')
-  '@notrecode/dsh-compat': typeof import('@notrecode/dsh-compat')
-  '@notrecode/external-hooks': typeof import('@notrecode/external-hooks')
-  '@notrecode/leftovers': typeof import('@notrecode/leftovers')
   '@notrecode/mcp': typeof import('@notrecode/mcp')
-  '@notrecode/members': typeof import('@notrecode/members')
-  '@notrecode/notification-os': typeof import('@notrecode/notification-os')
   '@notrecode/observability': typeof import('@notrecode/observability')
   '@notrecode/pairing': typeof import('@notrecode/pairing')
-  '@notrecode/plans': typeof import('@notrecode/plans')
   '@notrecode/portals': typeof import('@notrecode/portals')
-  '@notrecode/references': typeof import('@notrecode/references')
   '@notrecode/relay': typeof import('@notrecode/relay')
   '@notrecode/reviews': typeof import('@notrecode/reviews')
   '@notrecode/share-links': typeof import('@notrecode/share-links')
@@ -53,17 +46,10 @@ export const pluginLoaders: PluginLoaders = {
   '@notrecode/chat-slack': () => import('@notrecode/chat-slack'),
   '@notrecode/compositions': () => import('@notrecode/compositions'),
   '@notrecode/drafts': () => import('@notrecode/drafts'),
-  '@notrecode/dsh-compat': () => import('@notrecode/dsh-compat'),
-  '@notrecode/external-hooks': () => import('@notrecode/external-hooks'),
-  '@notrecode/leftovers': () => import('@notrecode/leftovers'),
   '@notrecode/mcp': () => import('@notrecode/mcp'),
-  '@notrecode/members': () => import('@notrecode/members'),
-  '@notrecode/notification-os': () => import('@notrecode/notification-os'),
   '@notrecode/observability': () => import('@notrecode/observability'),
   '@notrecode/pairing': () => import('@notrecode/pairing'),
-  '@notrecode/plans': () => import('@notrecode/plans'),
   '@notrecode/portals': () => import('@notrecode/portals'),
-  '@notrecode/references': () => import('@notrecode/references'),
   '@notrecode/relay': () => import('@notrecode/relay'),
   '@notrecode/reviews': () => import('@notrecode/reviews'),
   '@notrecode/share-links': () => import('@notrecode/share-links'),

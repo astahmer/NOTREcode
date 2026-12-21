@@ -20,7 +20,7 @@ export const defaultStepRounds = 20
 /** The ceiling a step never grows past, the same 256 a goal has. */
 export const maxStepRounds = 256
 /** Steps one plan may have. A plan is a commitment; five hundred steps is a list nobody reviews. */
-export const maxSteps = 50
+const maxSteps = 50
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Rounds = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStepRounds }))
@@ -80,7 +80,7 @@ export const Condition = Schema.Union([ChecksCondition, GuardCondition, JudgeCon
 export type Condition = typeof Condition.Type
 
 /** How many rounds a step gets and what one round may spend. */
-export const StepLoop = Schema.Struct({
+const StepLoop = Schema.Struct({
   maxRounds: Schema.optionalKey(Rounds).annotate({ description: 'Rounds this step may use. Default 20, never past 256.' }),
   maxCostMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'Spend limit of this step’s rounds, in micro-dollars.',
@@ -92,7 +92,7 @@ export const StepLoop = Schema.Struct({
     description: 'Consecutive rounds that produced nothing new before the step parks. Default 3.',
   }),
 })
-export type StepLoop = typeof StepLoop.Type
+type StepLoop = typeof StepLoop.Type
 
 /**
  * When a step asks its own check before it spends a round. `first` probes once, before the step's first round: a check
@@ -106,7 +106,7 @@ const StepProbe = Schema.Literals(['first', 'never'])
  * that changes something outside the workspace says what reverts it; a step that only reads says why it needs no undo,
  * which is the one field that makes "this step is reversible" a claim and not a hope.
  */
-export const StepRollback = Schema.Union([
+const StepRollback = Schema.Union([
   Schema.TaggedStruct('Undo', {
     run: Schema.NonEmptyArray(TriggerAction).annotate({ description: 'The actions that undo this step, run when the plan fails or is cancelled.' }),
   }),
@@ -114,7 +114,7 @@ export const StepRollback = Schema.Union([
     reason: Statement(1_000).annotate({ description: 'Why this step needs no undo: it reads, or it is the last word on what it changes.' }),
   }),
 ])
-export type StepRollback = typeof StepRollback.Type
+type StepRollback = typeof StepRollback.Type
 
 export const Step = Schema.Struct({
   key: StepKey.annotate({ description: 'Stable journal key of this step; unique in the plan.' }),
@@ -254,7 +254,7 @@ export class PlanRouteMissing extends Schema.TaggedError<PlanRouteMissing>()('Pl
   hint: Schema.String,
 }) {}
 
-export const PlansError = Schema.Union([
+const PlansError = Schema.Union([
   PlanRouteMissing,
   PlanNotFound,
   PlansRefused,
@@ -267,7 +267,7 @@ export const PlansError = Schema.Union([
   JournalError,
   StaleEpoch,
 ])
-export type PlansError = typeof PlansError.Type
+type PlansError = typeof PlansError.Type
 
 const Target = {
   id: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -277,15 +277,15 @@ const Target = {
 }
 
 /** Orders one request may hold: a batch a person reviews, not a backlog. */
-export const maxOrders = 32
+const maxOrders = 32
 /** Files one order may own: an order that names more is a directory, and a directory is not exact ownership. */
-export const maxOrderPaths = 64
+const maxOrderPaths = 64
 
 /**
  * One executor order as a planner hands it over: the backlog item it executes, the exact files it may write, and who
  * runs it. The paths are declared, never enforced — a landed order is still checked against what it changed.
  */
-export const OrderEntry = Schema.Struct({
+const OrderEntry = Schema.Struct({
   key: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/)).annotate({ description: 'Stable key of this order; unique in the request.' }),
   itemId: Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(64)).annotate({
     description: 'The backlog item this order executes (`backlog.list` prints its id).',
@@ -307,7 +307,7 @@ export const OrderEntry = Schema.Struct({
     description: 'Where the order is expected to run. A hint, never a promise of placement.',
   }),
 })
-export type OrderEntry = typeof OrderEntry.Type
+type OrderEntry = typeof OrderEntry.Type
 
 /** What a planner hands `plans.previewOrders`: one versioned batch of orders, self-contained, with no inventory read. */
 export const OrdersRequest = Schema.Struct({
@@ -324,7 +324,7 @@ export const OrdersRequest = Schema.Struct({
 export type OrdersRequest = typeof OrdersRequest.Type
 
 /** One order as the packet carries it: every field present, its ownership sorted, so two calls encode the same bytes. */
-export const OrderRecord = Schema.Struct({
+const OrderRecord = Schema.Struct({
   key: Schema.String,
   itemId: Schema.String,
   title: Schema.String,
@@ -334,7 +334,7 @@ export const OrderRecord = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   hostHint: Schema.NullOr(Schema.String),
 })
-export type OrderRecord = typeof OrderRecord.Type
+type OrderRecord = typeof OrderRecord.Type
 
 /** The canonical packet: what the digest is computed over, before the digest itself. */
 export const OrdersPacket = Schema.Struct({
@@ -496,8 +496,8 @@ export const plansReject = defineOperation({
 })
 
 /** One plan event: the run’s own event, so a watcher of a plan needs no second stream. */
-export const PlanWatchEvent = Schema.Struct({ planId: Schema.String, runId: Schema.String, event: RunEvent })
-export type PlanWatchEvent = typeof PlanWatchEvent.Type
+const PlanWatchEvent = Schema.Struct({ planId: Schema.String, runId: Schema.String, event: RunEvent })
+type PlanWatchEvent = typeof PlanWatchEvent.Type
 
 export const plansWatch = defineOperation({
   id: 'plans.watch',
@@ -575,8 +575,8 @@ export const PlanRunInput = Schema.Struct({ planId: Schema.String, threadId: Sch
 export type PlanRunInput = typeof PlanRunInput.Type
 
 /** What a finished plan run reports: every step that ran, and in how many rounds it proved itself. */
-export const PlanRunOutput = Schema.Struct({ steps: Schema.Array(Schema.Struct({ key: Schema.String, rounds: Count })) })
-export type PlanRunOutput = typeof PlanRunOutput.Type
+const PlanRunOutput = Schema.Struct({ steps: Schema.Array(Schema.Struct({ key: Schema.String, rounds: Count })) })
+type PlanRunOutput = typeof PlanRunOutput.Type
 
 export const operations = [
   plansStart,

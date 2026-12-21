@@ -4,10 +4,12 @@ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { leftoverFailure, leftoversRelease, leftoversReleaseCheck, type OwnedRecord } from '@notrecode/leftovers/contracts'
 import { reportHealth } from '@notrecode/observability/health'
 import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { type ApprovalView, contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
+import { ApprovalViews, uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { emailSettingsSection, needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
@@ -62,6 +64,9 @@ import {
   type InboxReadReceipt,
   inboxSnooze,
   inboxThreadCounts,
+  inboxThreadBadges,
+  inboxChanges,
+  ThreadBadges,
   inboxUnarchive,
   InboxEvent,
   inboxWatch,
@@ -200,7 +205,7 @@ const decodeAskedQuestion = Schema.decodeUnknownOption(
   }),
 )
 
-const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, id: Schema.String })
+const Published = Schema.Struct({ participant: Schema.String, cursor: Schema.Number, id: Schema.String, kind: Schema.optionalKey(Schema.String) })
 
 /** The change feed on the event bus: every process sharing the bus backend sees it. */
 const inboxTopic = EventTopic.make({ name: 'inbox.center.changes', schema: Published })
@@ -386,6 +391,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           participant: recipientKey(change.item.participant),
           cursor: change.cursor,
           id: change.item.id,
+          kind: change.item.kind,
         })
 
       const hour = 3_600_000
@@ -405,11 +411,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           ),
         )
 
-      const publishRemoval = (removal: { readonly id: string; readonly cursor: number; readonly participant: string }) =>
+      const publishRemoval = (removal: { readonly id: string; readonly cursor: number; readonly participant: string; readonly kind: string }) =>
         live.bus.publish(inboxTopic, {
           participant: removal.participant,
           cursor: removal.cursor,
           id: removal.id,
+          kind: removal.kind,
         })
 
       /**
@@ -601,7 +608,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const participant = recipientKey(change.item.participant)
           yield* Effect.forEach(
             rows,
-            row => Effect.flatMap(store.remove(row.id), removal => (removal === undefined ? Effect.void : publishRemoval({ ...removal, participant }))),
+            row =>
+              Effect.flatMap(store.remove(row.id), removal =>
+                removal === undefined ? Effect.void : publishRemoval({ ...removal, participant, kind: row.kind }),
+              ),
             { discard: true },
           )
         })
@@ -623,8 +633,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const keep = new Map(wanted.map(recipient => [recipientKey(recipient.participant), recipient]))
           const stale = existing.filter(item => !keep.has(recipientKey(item.participant)))
           const removals = yield* Effect.forEach(stale, item =>
-            Effect.map(store.remove(item.id), (removal): (InboxRemoval & { readonly participant: string }) | undefined =>
-              removal === undefined ? undefined : { ...removal, participant: recipientKey(item.participant) },
+            Effect.map(store.remove(item.id), (removal): (InboxRemoval & { readonly participant: string; readonly kind: string }) | undefined =>
+              removal === undefined ? undefined : { ...removal, participant: recipientKey(item.participant), kind: item.kind },
             ),
           )
           yield* Effect.forEach(removals, removal => (removal === undefined ? Effect.void : publishRemoval(removal)), { discard: true })
@@ -1037,6 +1047,48 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           return { marked: committed.marked }
         })
 
+      /**
+       * Thread cleanup's verdict on one declared notification: archived (never deleted), and only the remover's own row
+       * of the declaring thread that asks nothing of them. A row outside the remover's inbox may be someone else's.
+       */
+      const judgeRelease = (record: OwnedRecord) =>
+        Effect.gen(function* () {
+          const filter = yield* filterFor({})
+          const item = yield* getOwned(filter.participant, record.key, filter.now)
+          if (item === undefined)
+            return {
+              item,
+              filter,
+              blocker: `notification ${record.key} is not in your inbox; only its recipient can archive it.`,
+              action: `archive notification ${record.key}`,
+            }
+          const action = item.archivedAt === null ? `archive notification ${item.title}` : `notification ${item.title} is already archived`
+          if (item.thread !== record.owner.thread)
+            return { item, filter, blocker: `notification ${item.title} belongs to another thread; archive it from the inbox.`, action }
+          if (item.needsYou || item.waitingOn !== undefined)
+            return { item, filter, blocker: `notification ${item.title} still needs you; answer it first.`, action }
+
+          return { item, filter, blocker: null, action }
+        })
+
+      const release = (record: OwnedRecord) =>
+        withWrites(
+          Effect.gen(function* () {
+            const verdict = yield* judgeRelease(record)
+            if (verdict.blocker !== null) return { released: false, message: verdict.blocker }
+            if (verdict.item.archivedAt !== null) return { released: true, message: verdict.action }
+            const changes = yield* store.changeRecipientState({
+              participant: verdict.filter.participant,
+              ids: [verdict.item.id],
+              change: { _tag: 'Archive' },
+              now: verdict.filter.now,
+            })
+            yield* Effect.forEach(changes, publish, { discard: true })
+
+            return { released: true, message: `archived notification ${verdict.item.title}` }
+          }),
+        )
+
       const authenticated = (owner: ParticipantRef | undefined, invocation: Invocation, grant: ReadonlySet<string> | undefined) =>
         owner !== undefined &&
         grant === undefined &&
@@ -1288,6 +1340,22 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               return item === undefined ? yield* itemNotFound([input.id]) : item
             }),
         }),
+        ...[
+          contribute(leftoversReleaseCheck).impl({
+            name: 'inbox',
+            match: { keys: ['notification'] },
+            run: input =>
+              judgeRelease(input.record).pipe(
+                Effect.map(verdict => ({ blocker: verdict.blocker, action: verdict.action })),
+                Effect.mapError(leftoverFailure),
+              ),
+          }),
+          contribute(leftoversRelease).impl({
+            name: 'inbox',
+            match: { keys: ['notification'] },
+            run: input => release(input.record).pipe(Effect.mapError(leftoverFailure)),
+          }),
+        ].map(whenLoaded),
         contribute(inboxArchive).impl({ name: 'sqlite', strength: 'default', run: input => changeSelected(input.ids, { _tag: 'Archive' }) }),
         contribute(inboxUnarchive).impl({ name: 'sqlite', strength: 'default', run: input => changeSelected(input.ids, { _tag: 'Unarchive' }) }),
         contribute(inboxMarkSeen).impl({ name: 'sqlite', strength: 'default', run: input => changeSelected(input.ids, { _tag: 'Seen' }) }),
@@ -1341,6 +1409,34 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 }),
               }
             }),
+        }),
+        contribute(inboxThreadBadges).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const snapshot = yield* store.snapshot(yield* filterFor({}))
+
+              return { threads: ThreadBadges.of(yield* visible(snapshot.items)) }
+            }),
+        }),
+        contribute(inboxChanges).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const subscription = yield* live.bus.subscribe(inboxTopic)
+                const participant = recipientKey((yield* filterFor({})).participant)
+                const ofKind = (kind: string | undefined) => input.kind === undefined || kind === undefined || kind === input.kind
+
+                // A lag may have dropped a change of this reader's: it signals too, so nothing waits on a missed one.
+                return subscription.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || (delivery.value.participant === participant && ofKind(delivery.value.kind))),
+                  Stream.as({}),
+                )
+              }),
+            ),
         }),
         contribute(inboxWatch).impl({
           name: 'sqlite',

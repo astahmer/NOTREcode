@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
@@ -93,9 +93,6 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'threads:landing',
         // Its thread header breadcrumb: the parent, the sub-threads and the work the thread is linked to.
         'threads.breadcrumb',
-        // Its holds panel and the page command that opens it (moved from apps/web).
-        'threads.holds',
-        'page.threads.holds',
         // Its command palette tabs: Threads and Messages.
         'threads.threads',
         'threads.messages',

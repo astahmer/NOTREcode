@@ -61,7 +61,7 @@ import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
  */
 
 const PresenceNotice = Schema.Struct({ thread: Schema.String })
-export const presenceTopic = EventTopic.make({ name: 'presence.changes', schema: PresenceNotice })
+const presenceTopic = EventTopic.make({ name: 'presence.changes', schema: PresenceNotice })
 
 const defaultSession = 'default'
 

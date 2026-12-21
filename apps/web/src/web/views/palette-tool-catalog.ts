@@ -1,4 +1,3 @@
-import type { CompletionSource } from '@notrecode/runtime-contracts/exposure'
 import { Schema } from 'effect'
 import type { PaletteTool, ToolForm } from './palette-tools.ts'
 
@@ -45,27 +44,8 @@ const operationVerb = (operation: string): string => sentence(idWords(operation.
 /** A form not filled in yet, on its first step. */
 const formFor = (operation: string): ToolForm => ({ operation, value: {}, drafts: {}, confirmed: false, error: '', step: 0 })
 
-type CompletionSource = typeof CompletionSource.Type
-
-const threadPicker: CompletionSource = { list: 'threads.list', rows: 'threads', label: 'title' }
-
-/** Every AI account, under its name and its provider's mark; with the accounts plugin off the list fails and the field stays text. */
-const accountPicker: CompletionSource = {
-  list: 'accounts.list',
-  value: 'account.id',
-  label: 'account.displayName',
-  mark: { kind: 'account.kind', provider: 'account.provider' },
-}
-
-/**
- * The ids every installation can list, whatever operation asks for one: a thread by `threads.list`, as the CLI completes
- * it, and an AI account by `accounts.list`.
- */
-const wellKnownPickers = { threadId: threadPicker, thread: threadPicker, account: accountPicker } satisfies Readonly<Record<string, CompletionSource>>
-
-/** The list whose rows a field is picked from: the exposure's own completion, else a well-known id's list. */
-const pickerOf = (tool: PaletteTool, field: string): CompletionSource | undefined =>
-  tool.complete?.[field] ?? (field === 'threadId' || field === 'thread' || field === 'account' ? wellKnownPickers[field] : undefined)
+/** The list whose rows a field is picked from: the tool's own completion, or the one a list tool declares for that field (`tools.list`). */
+const pickerOf = (tool: PaletteTool, field: string) => tool.complete?.[field]
 
 /** What an empty picker says: `Pick an account`, `Pick a thread`. */
 const pickPrompt = (label: string): string => {

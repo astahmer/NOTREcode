@@ -260,7 +260,7 @@ export const webPublicOrigin = defineOperation({
 export const OriginReach = Schema.Literals(['internet', 'tailnet', 'lan'])
 export type OriginReach = typeof OriginReach.Type
 
-const ReachableOrigin = Schema.Struct({
+export const ReachableOrigin = Schema.Struct({
   reach: OriginReach,
   /** `https://box.tail0000.ts.net:8444`, `http://192.168.1.44:7340`: no trailing slash, never loopback. */
   origin: Schema.String,

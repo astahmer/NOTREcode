@@ -98,6 +98,8 @@ const queued = (bookmark: string) => ({
   bookmark,
   status: 'running' as const,
   since: '2026-12-17 10:00:00',
+  sinceAt: null,
+  seq: null,
   detail: null,
   lane: 1,
   lander: 'cachyos',
@@ -109,8 +111,14 @@ const queued = (bookmark: string) => ({
 })
 
 /** With `behind`, the repository has a `main@origin` that many revisions ahead of local main, and answers the two ranges. */
-const logFor = (options: { readonly vcs: 'jj' | 'git'; readonly behind?: number }, revset: string | undefined): LogOutput => {
+const logFor = (options: { readonly vcs: 'jj' | 'git'; readonly behind?: number; readonly landedUnder?: boolean }, revset: string | undefined): LogOutput => {
   const base = log(options.vcs)
+  if (revset?.startsWith('working_copies()') === true)
+    return {
+      ...base,
+      revset,
+      revisions: options.landedUnder === true ? [revision('a901', 'root', 200, { immutable: true, workspaces: workspace('t-work', 'Megaland') })] : [],
+    }
   if (options.behind === undefined) return base
   const withRemote = { ...base, landmarks: [...base.landmarks, { id: 'trunk-remote' as const, label: 'main@origin', changeId: 'change-zz01' }] }
   if (revset === 'main..main@origin') return { ...withRemote, revset, revisions: base.revisions.slice(0, options.behind) }
@@ -123,6 +131,8 @@ const ownersPlugin = (options: {
   readonly vcs: 'jj' | 'git'
   readonly owners: ReadonlyArray<'runs' | 'questions' | 'landing'>
   readonly behind?: number
+  /** A working workspace whose working copy already landed deeper in main than the work read lists. */
+  readonly landedUnder?: boolean
   /** Counts the repository reads, to tell an answer from the last read from a new one. */
   readonly reads?: { count: number }
 }) =>
@@ -141,7 +151,7 @@ const ownersPlugin = (options: {
           name: 'fixture',
           run: input =>
             Effect.sync(() => {
-              if (options.reads !== undefined) options.reads.count += 1
+              if (options.reads !== undefined && input.revset === undefined) options.reads.count += 1
               return logFor(options, input.revset)
             }),
         }),
@@ -185,6 +195,16 @@ describe('branchMap.read', () => {
       assert.include(
         wide.branches.map(branch => branch.name),
         'keep/old',
+      )
+    }),
+  )
+
+  it.effect('shows a working workspace whose working copy already landed deeper in main', () =>
+    Effect.gen(function* () {
+      const map = yield* readWith({ vcs: 'jj', owners: ['runs'], landedUnder: true })
+      assert.deepStrictEqual(
+        map.branches.filter(branch => branch.name === 'Megaland').map(branch => [branch.state, branch.revisions.map(each => each.commitId)]),
+        [['working', ['a901']]],
       )
     }),
   )

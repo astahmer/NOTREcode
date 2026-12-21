@@ -75,7 +75,9 @@ describe('storage-sqlite', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('a failing migration rolls back with everything before it in the same run', () =>
+  // Each migration commits on its own (a booting successor must not hold the write lock for the sum of them): a failing one
+  // rolls back only itself, and the next run starts again from it.
+  it.live('a failing migration rolls back alone: the ones before it stay applied and recorded', () =>
     Effect.gen(function* () {
       const broken = {
         plugin: 'broken',
@@ -87,7 +89,12 @@ describe('storage-sqlite', () => {
       assert.strictEqual((yield* Effect.exit(migrate(broken)))._tag, 'Failure')
       const sql = yield* SqlClient.SqlClient
       const tables = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notes'`
-      assert.lengthOf(tables, 0)
+      assert.lengthOf(tables, 1)
+      const recorded = yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = 'broken'`
+      assert.deepStrictEqual(
+        recorded.map(row => row.id),
+        ['001-notes'],
+      )
     }).pipe(Effect.provide(database)),
   )
 

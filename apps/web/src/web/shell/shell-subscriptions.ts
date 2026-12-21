@@ -19,6 +19,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Predicate, Queue, Schedule, Schema, Stream } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
+import { serveHot } from '@notrecode/runtime-contracts/serve-restart'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '@notrecode/web-plugin/composer-requests'
@@ -357,6 +358,12 @@ const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
   Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
 )
 
+/** `notre serve --hot`'s web rebuilds, current first. A server that cannot answer is not hot to this page. */
+const hotUpdates = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(serveHot, {})))).pipe(
+  Stream.map(hot => ShellMessage.ReceivedHot({ hot })),
+  Stream.catch(() => Stream.make(ShellMessage.ReceivedHot({ hot: null }))),
+)
+
 /** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
 const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map(([on]) => ShellMessage.ReceivedReloadOnUpdate({ on: on === true })))
 
@@ -584,6 +591,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
       Subscription.make('reload-on-update', connected, on => (on ? reloadOnUpdate : Stream.empty)),
+      Subscription.make('hot', connected, on => (on ? hotUpdates : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.

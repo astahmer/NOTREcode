@@ -13,7 +13,19 @@ const m3Columns = 140
 const colourCodes = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'gu')
 const stripColors = (text: string) => text.replaceAll(colourCodes, '')
 const errorLine = /error|Error|FAIL|✗|over cap/u
-const notAnError = /oxlint: 0 errors|within caps|Tests +[0-9]+/u
+const notAnError = /oxlint: 0 errors|Found 0 warnings and 0 errors|within caps|Tests +[0-9]+/u
+
+/**
+ * A knip cap names its workspace, not the file: two lines with their own unused export read alike, and the guard held both
+ * as `main red?` (2026-12-19: l-cards-* re-gated 9 times). The first finding names the file and makes them differ.
+ */
+const knipCap = (lines: ReadonlyArray<string>) => {
+  const at = lines.findIndex(text => text.startsWith('over cap: '))
+  if (at === -1) return undefined
+  const finding = lines[at + 1]?.trim() ?? ''
+
+  return finding === '' ? lines[at] : `${lines[at]}; ${finding}`
+}
 
 const testLine = (input: {
   readonly gate: string
@@ -40,6 +52,7 @@ const stepLine = (input: { readonly log: string; readonly m3: string }) => {
   const lines = stripColors(input.log).split('\n')
   const line = (
     lines.find(text => text.startsWith(' FAIL ')) ??
+    knipCap(lines) ??
     lines.find(text => errorLine.test(text) && !notAnError.test(text)) ??
     lines.findLast(text => text.trim() !== '') ??
     ''

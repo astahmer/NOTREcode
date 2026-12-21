@@ -154,7 +154,7 @@ export const crashPoints = (options: { readonly emit: Emit; readonly pauseBefore
     ]),
   })
 
-export type Services = FileSystem.FileSystem | SqlClient.SqlClient
+export type Services = FileSystem.FileSystem | Path.Path | SqlClient.SqlClient
 
 /** A kernel on `db` with the runs engine and the fixture kind; one per simulated process. The connection lives as long as the kernel's scope. */
 export const bootKernel = (options: {

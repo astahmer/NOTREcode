@@ -40,6 +40,16 @@ const connectionDots = {
   closed: css.class(dotBase, { backgroundColor: 'danger' }),
 }
 
+/** `notre serve --hot`'s bolt beside the connection dot: muted while idle, pulsing while a save rebuilds, red once one failed. */
+const hotGlyph = { display: 'inline-flex', flex: 'none', marginInline: 0.5 } as const
+const hotStyles = {
+  idle: css.class(hotGlyph, { color: 'fg-muted' }),
+  updating: css.class(hotGlyph, { color: 'warning-ink', animation: 'pulse 1.2s ease-in-out infinite' }),
+  failed: css.class(hotGlyph, { color: 'danger-ink' }),
+}
+
+const hotTips = { idle: 'Hot', updating: 'Hot update…', failed: 'Hot update failed' } as const
+
 const connectionDot = (status: string): string =>
   status === 'connected' ? connectionDots.connected : status === 'closed' ? connectionDots.closed : connectionDots.connecting
 
@@ -545,6 +555,17 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       .attr('data-opens-in', model.settingsOpensIn),
   // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
   // under the panel header is the one place that says it in words (WW6).
+  'core:hot': () =>
+    model.hot === null
+      ? null
+      : h.span
+          .attr('id', 'hot')
+          .class(hotStyles[model.hot.phase])
+          .attr('data-phase', model.hot.phase)
+          .attr('data-tip', model.hot.problem === null ? hotTips[model.hot.phase] : `${hotTips[model.hot.phase]}: ${model.hot.problem}`)
+          .attr('role', 'status')
+          .attr('aria-label', hotTips[model.hot.phase])
+          .children(h.span.class(iconMasks.bolt).attr('aria-hidden', 'true')),
   'core:connection': () =>
     h.span
       .attr('id', 'connection')

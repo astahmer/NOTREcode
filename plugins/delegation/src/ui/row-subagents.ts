@@ -3,14 +3,12 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
-import { Clock, Effect, Schema, Stream } from 'effect'
-import { delegationRunning, TurnChild } from '../contracts.ts'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
-import { threadChanges } from './thread-changes.ts'
+import { ThreadSubagentsSource } from './thread-subagents-source.ts'
 
 /**
  * A working thread's subagents under its row in the thread list (`thread.row.children`), as dshfiles lists them under an
@@ -20,48 +18,48 @@ import { threadChanges } from './thread-changes.ts'
  * the settled ones after it, so this island keeps to the running ones and has no pager of its own. A delegated child opens
  * its own thread; a CLI subagent (Claude Code's own `Agent` call) opens the parent thread, where its call is a row.
  *
- * It reads `delegation.running` for its row only while the thread is active (`active` param: a turn works or it has a
- * subagent), again whenever the thread
- * gains a message and every 2 s while a child runs; an idle row draws nothing and reads nothing.
+ * Its rows are the thread's running ones from the page's one subagents source (`thread-subagents-source.ts`), the
+ * answer the Subagents card and the composer's banner draw too (owner 2026-12-20: the row flickered between none and
+ * five while the card never did). It follows the thread only while it is active (`active` param: a turn works or it has
+ * a subagent), through the page's one `delegation.subagentsWatch` (S9: a read, a run watch, a message watch and a poll
+ * per row made a quiet page 356 calls in 5 min), and draws the kept answer at once on each mount, so a row the list
+ * re-arranges never blinks or reads again; an idle row draws nothing and follows nothing.
  */
 
 export const RowSubagentsMessage = UiSchema.TaggedEnum({
   Loaded: { threadId: Schema.String, working: Schema.Boolean, rows: Schema.Array(TurnChild), now: Schema.Number },
   Tick: { now: Schema.Number },
-  Failed: { message: Schema.String },
-  Refresh: {},
   Pressed: { id: Schema.String },
 })
 
-export class LoadRowSubagents extends Command.Service<LoadRowSubagents>()('row-subagents/Load', { args: {}, success: RowSubagentsMessage, mode: 'switch' }) {
+/** The row's thread and whether it works, with the answer the page already holds for it: drawn before anything answers. */
+export class RecallRowSubagents extends Command.Service<RecallRowSubagents>()('row-subagents/Recall', { args: {}, success: RowSubagentsMessage }) {
+  /** What a row mounted with these params draws first: an idle row recalls nothing, as it follows nothing. */
+  static readonly recall = (input: { readonly threadId: string; readonly working: boolean; readonly now: number }) =>
+    RowSubagentsMessage.Loaded({
+      threadId: input.threadId,
+      working: input.working,
+      rows: input.working ? Option.match(ThreadSubagentsSource.kept(input.threadId), { onNone: () => [], onSome: kept => kept.rows }) : [],
+      now: input.now,
+    })
+
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
-      const client = yield* KernelClient
       const params = yield* IslandParams
-
       const threadId = params.threadId ?? ''
       // A thread whose own turn is idle while its subagents work still lists them (owner 2026-12-14).
       const working = params['active'] === 'true'
-      return () =>
-        Effect.flatMap(Clock.currentTimeMillis, now =>
-          threadId === '' || !working
-            ? Effect.succeed(RowSubagentsMessage.Loaded({ threadId, working, rows: [], now }))
-            : client.invoke(delegationRunning, { threads: [threadId] }).pipe(
-                Effect.match({
-                  onSuccess: answer => RowSubagentsMessage.Loaded({ threadId, working, rows: answer[0]?.children ?? [], now }),
-                  onFailure: error => RowSubagentsMessage.Failed({ message: `Its subagents could not be read: ${describeError(error)}` }),
-                }),
-              ),
-        )
+
+      return () => Effect.map(Clock.currentTimeMillis, now => RecallRowSubagents.recall({ threadId, working, now }))
     }),
   )
 }
 
-/** The thread's own messages: a delegation, a CLI `Agent` call and a child's report each end in one, so the rows read again. */
-const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
+const follow = (threadId: string) =>
+  ThreadSubagentsSource.follow(threadId).pipe(
+    Stream.mapEffect(answer => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Loaded({ threadId, working: true, rows: answer.rows, now }))),
+  )
 
-/** A subagent no run journals and no message of the thread announces still settles within this. */
-const polls = Stream.tick('30 seconds').pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
 /** The age reads in minutes: a tick every 10 s turns `now` into `1m` on time without drawing each second. */
 const ticks = Stream.tick('10 seconds').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Tick({ now }))))
 
@@ -106,7 +104,6 @@ const Model = Schema.Struct({
   /** A turn of the thread works now: only then the rows read and refresh. */
   working: Schema.Boolean,
   rows: Schema.Array(TurnChild),
-  error: Schema.String,
   /** The clock a running row's age counts to, ticking while one runs. */
   now: Schema.Number,
 })
@@ -129,11 +126,9 @@ const age = (row: TurnChild, now: number) => TextKit.age({ now, at: row.startedA
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', working: false, rows: [], error: '', now: 0 }).run(LoadRowSubagents.make()),
+  init: $ => $.set({ threadId: '', working: false, rows: [], now: 0 }).run(RecallRowSubagents.make()),
   update: {
-    Loaded: ($, { threadId, working, rows, now }) => $.evolve({ threadId, working, rows: rows.filter(row => row.state === 'running'), error: '', now }),
-    Failed: ($, { message }) => $.evolve({ error: message }),
-    Refresh: $ => $.run(LoadRowSubagents.make()),
+    Loaded: ($, { threadId, working, rows, now }) => $.evolve({ threadId, working, rows: rows.filter(row => row.state === 'running'), now }),
     Tick: ($, { now }) => $.evolve({ now }),
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
@@ -147,12 +142,11 @@ export const RowSubagentsNoDeps = Def.make({
   subscriptions: ({ model }) => [
     // A row mounted idle learned of a subagent a minute late, once the list drew it again (owner 2026-12-14): the list now
     // mounts it again as soon as the thread works or has a subagent, and it then follows every message of the thread.
-    model.working && model.threadId !== '' ? Subscription.make('thread', model.threadId, watchThread) : false,
-    model.rows.some(row => row.state === 'running') ? Subscription.make('poll', polls) : false,
+    model.working && model.threadId !== '' ? Subscription.make('subagents', model.threadId, follow) : false,
     model.rows.some(row => row.state === 'running') ? Subscription.make('tick', ticks) : false,
   ],
   view: (h, model) => {
-    if (model.rows.length === 0 && model.error === '') return h.div.attr('data-row-subagents', '0').attr('hidden', '')
+    if (model.rows.length === 0) return h.div.attr('data-row-subagents', '0').attr('hidden', '')
     const rows = ordered(model.rows)
     return h.div.attr('data-row-subagents', String(rows.length)).children(
       h.ul
@@ -192,12 +186,11 @@ export const RowSubagentsNoDeps = Def.make({
             ),
           ),
         ),
-      model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
     )
   },
 })
 
 /** The rows on Effect UI: their reads take this instance's thread (`local`). */
-export const RowSubagents = RowSubagentsNoDeps.pipe(Component.provide([LoadRowSubagents.layer], { local: true }))
+export const RowSubagents = RowSubagentsNoDeps.pipe(Component.provide([RecallRowSubagents.layer], { local: true }))
 
 export default { component: RowSubagents, events: IslandEvents } satisfies IslandModule

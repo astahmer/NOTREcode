@@ -65,6 +65,18 @@ describe('the Tools table callers', () => {
     }),
   )
 
+  it.effect('a legend says who each caller kind the table shows is', () =>
+    Effect.gen(function* () {
+      const s = yield* tools([operation('chat.invoke', { human: 3, agent: 2, service: 1 })])
+      const legend = s.all(Locator.attr('data-caller-legend')).map(item => [item.attrs?.['data-caller-legend'], Locator.textOf(item), item.attrs?.['data-tip']])
+      assert.deepStrictEqual(legend, [
+        ['human', 'human', 'A person, on the web page, the CLI or the TUI'],
+        ['agent', 'agent', 'An agent’s turn: its tools, and the CLI calls its shell makes'],
+        ['service', 'service', 'A plugin’s own background work: timers, housekeeping, notices'],
+      ])
+    }),
+  )
+
   it.effect('an operation table nobody called draws one quiet dash per row', () =>
     Effect.gen(function* () {
       const s = yield* tools([operation('runs.start', {})])

@@ -103,7 +103,7 @@ describe.concurrent('vibe -p --output streaming', () => {
             const policy = [...journal]
               .flatMap(event => (event.event._tag === 'Progress' ? [event.event] : []))
               .flatMap((event, index) => (event.key === 'external-approval-policy' ? [[index, event.label, event.phase] as const] : []))
-            assert.deepStrictEqual(policy, [[0, 'read-only', 'started']], 'one policy entry, first in the journal')
+            assert.deepStrictEqual(policy, [[0, 'read-only', 'succeeded']], 'one policy entry, first in the journal')
             assert.strictEqual((yield* detailOf(started.runId)).kind, 'agent.external.vibe')
 
             const messages = yield* messagesOf(threadId)
@@ -291,7 +291,7 @@ describe.concurrent('vibe -p --output streaming', () => {
               events.map(event => event.event),
               [
                 // The restricted thread's policy, journaled before the CLI starts (1c4c75f52).
-                { _tag: 'Progress', key: 'external-approval-policy', label: 'read-only', phase: 'started' },
+                { _tag: 'Progress', key: 'external-approval-policy', label: 'read-only', phase: 'succeeded' },
                 { _tag: 'Progress', key: 'call-1', label: 'bash', phase: 'started' },
                 { _tag: 'Progress', key: 'call-1', label: null, phase: 'succeeded' },
               ],
@@ -348,5 +348,39 @@ describe.concurrent('vibe -p --output streaming', () => {
         },
       ),
     spawns(1),
+  )
+
+  // The stop Vibe takes itself (run 0e2208a5, thread 8d5f1805, 2026-12-20): its answer was written and mailed before
+  // the group was stopped, its report named no failure, and the exit code said 3. The thread read failed although the
+  // child's work was done.
+  live(
+    'a turn the CLI stopped after writing its answer settles completed, not failed',
+    () =>
+      withSession('vibe-stop', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('report to the coordinator')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+          assert.strictEqual(started.state, 'completed', (yield* detailOf(started.runId)).reason ?? '')
+          assert.include(textOf(yield* messagesOf(threadId)), 'done', 'the answer the CLI wrote before it stopped stands')
+        }),
+      ),
+    spawns(1) + 10_000,
+  )
+
+  live(
+    'a turn the CLI stopped before it answered still fails, and names the stop',
+    () =>
+      withSession('vibe-stop-silent', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('report to the coordinator')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+          assert.strictEqual(started.state, 'failed')
+          const reason = (yield* detailOf(started.runId)).reason ?? ''
+          assert.include(reason, 'was stopped before it answered (terminated)', 'the reason names the stop, not exit 3')
+        }),
+      ),
+    spawns(1) + 10_000,
   )
 })

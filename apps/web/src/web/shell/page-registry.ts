@@ -1,4 +1,4 @@
-import { resolveSlot } from '@notrecode/docklayout/order'
+import { resolveSlot } from '@notrecode/runtime-contracts/slot-order'
 import { createRegistry, slotItemKey } from '@notrecode/docklayout/ui/body'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'

@@ -250,6 +250,7 @@ describe('the mentions the composer offers', () => {
       id,
       slash: id,
       title: id,
+      icon: 'command',
       section,
       run: { _tag: 'Page' as const, command: `page.${id}`, input: {} },
       needsThread,

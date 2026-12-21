@@ -42,12 +42,25 @@ const bun = (options: StorageOpenOptions) =>
     ),
   )
 
-/** SQLite on Node (`node:sqlite` underneath): WAL, a 5 s busy timeout for other processes, foreign keys on. */
+/**
+ * SQLite on Node (`node:sqlite` underneath): WAL, foreign keys on. `node:sqlite` waits for another process's lock
+ * synchronously, blocking the event loop, so each wait is cut at 100 ms and the statement retried with sleeps in between
+ * for `busyWait` (15 s by default): a successor serve's migrations once held the lock 20 s, and the old serve froze 5 s
+ * per write before failing.
+ */
 const node = (options: StorageOpenOptions) =>
   Layer.unwrap(
     Effect.promise(() => import('@effect/sql-sqlite-node')).pipe(
       Effect.map(module =>
-        withPragmas(module.SqliteClient.layer({ filename: options.filename, busyTimeout: '5 seconds', readonly: options.readonly }), options.synchronous),
+        withPragmas(
+          module.SqliteClient.layer({
+            filename: options.filename,
+            busyTimeout: '100 millis',
+            busyRetry: options.busyWait ?? '15 seconds',
+            readonly: options.readonly,
+          }),
+          options.synchronous,
+        ),
       ),
     ),
   )

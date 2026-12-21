@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { ProjectScope, UiContribution } from '../src/ui.ts'
+import { ProjectScope, UiContribution } from '../src/ui-contribution.ts'
 
 /**
  * Whether a panel kind or a rail item follows the project bubble (views-and-projects VP7, VP21): data on the

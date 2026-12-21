@@ -1,6 +1,6 @@
 import { Option, Schema } from 'effect'
-import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
-import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+import type { PluginScenes } from '@notrecode/web-testing/scenes/contracts'
+import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
 
 /**
  * What the viewer lists and what a URL names (`plans/sandbox.md` §4.5): a plugin and its scenes, the scene's id, the

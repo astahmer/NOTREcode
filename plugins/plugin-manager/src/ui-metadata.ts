@@ -142,7 +142,13 @@ export const updatePanel = {
   icon: 'download',
   multiple: false,
   description: 'The revisions the NOTREcode checkout is behind its remote branch, Check for updates and Update.',
-  badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' }, watch: 'installation.watch' },
+  badge: {
+    operation: 'installation.updates',
+    field: 'behind',
+    otherwise: { field: 'restart', tone: 'success' },
+    watch: 'installation.watch',
+    watchSnapshot: false,
+  },
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
 } satisfies UiContribution
 

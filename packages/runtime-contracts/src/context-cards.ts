@@ -1,5 +1,6 @@
+import { defineOperation } from '@notrecode/kernel/operation'
 import { Clock, Effect, Option, Schema, Stream, Struct } from 'effect'
-import { FieldPath, fieldOf } from './status-items.ts'
+import { FieldPath, fieldOf } from './ui.ts'
 import { TextKit } from './text.ts'
 
 /**
@@ -575,3 +576,29 @@ export class ContextCards {
   static readonly read = read
   static readonly isNew = isNew
 }
+
+export const uiContextCards = defineOperation({
+  id: 'ui.contextCards',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. `timeoutMillis` (default 5000) is how long one card's query may take before the card is left out, so one slow plugin never holds the column. Read-only.",
+  input: Schema.Struct({
+    threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+    since: Schema.optionalKey(
+      Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
+    ),
+    timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  }),
+  output: Schema.Array(ContextCardView),
+})
+
+export const uiContextCardsChanges = defineOperation({
+  id: 'ui.contextCardsChanges',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    "Each change a thread's context cards declare a watch for (`ContextCard.query.watch`, read with the card's own query input): the card's id, once per event, so a column reads `ui.contextCards` again at once instead of on its timer. A watch that fails ends quietly. Read-only.",
+  input: Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
+  output: Schema.Struct({ card: Schema.String }),
+})

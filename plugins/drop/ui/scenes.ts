@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Drops panel's scenes (`plugins/drop/src/ui/drop.ts`): what `drop.list` answers to a person whose laptop sent a

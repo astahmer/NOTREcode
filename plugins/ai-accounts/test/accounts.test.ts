@@ -541,6 +541,11 @@ describe('fresh readings without probe processes', () => {
           ['seven_day', 'Weekly', 'weekly', 10],
         ],
       )
+      assert.deepStrictEqual(
+        view?.left,
+        { session: { percent: 58, resetsAt: reset }, week: { percent: 90, resetsAt: 7 * 24 * 60 * minute } },
+        'what is left of the session and the week, with their resets, so a reader does not subtract per window',
+      )
       assert.strictEqual(view?.auth?.state, 'authenticated', 'only a signed-in session reports plan windows')
       const selection = yield* kernel.invoke(accountsSelect, { kind: 'claude' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
       assert.strictEqual(selection.account.id, 'cc-a')

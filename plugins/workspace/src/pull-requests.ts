@@ -155,6 +155,45 @@ export const ForgeSelection = {
     }),
 }
 
+/**
+ * Where each forge reads a repository's default pull request template, in its own lookup order. Their APIs never apply
+ * it, so a pull request opened without a body starts from it here, as the forge's web form would.
+ */
+const templatePaths = {
+  github: [
+    '.github/pull_request_template.md',
+    '.github/PULL_REQUEST_TEMPLATE.md',
+    'pull_request_template.md',
+    'PULL_REQUEST_TEMPLATE.md',
+    'docs/pull_request_template.md',
+    'docs/PULL_REQUEST_TEMPLATE.md',
+  ],
+  gitlab: ['.gitlab/merge_request_templates/Default.md'],
+} satisfies Record<ForgeTarget['forge'], ReadonlyArray<string>>
+
+/** The first template the published revision carries, or `''`: a missing file is the common case, not a failure. */
+const templateOf = Effect.fn('pull request template read')(function* (input: {
+  readonly deps: ForgeInspectionDependencies
+  readonly workspace: Workspace
+  readonly head: string
+  readonly forge: ForgeTarget['forge']
+}) {
+  const cwd = input.workspace.path
+  const revision = `"${input.head.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+  for (const path of templatePaths[input.forge]) {
+    const content =
+      input.workspace.vcs === 'jj'
+        ? yield* input.deps.jj.raw(['file', 'show', '-r', revision, path], { cwd, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => ''))
+        : yield* input.deps.git.raw(['show', `${input.head}:${path}`], { cwd, untrimmed: true }).pipe(
+            Effect.map(result => (result.exitCode === 0 ? result.stdout : '')),
+            Effect.orElseSucceed(() => ''),
+          )
+    if (content.trim().length > 0) return content
+  }
+
+  return ''
+})
+
 export interface PullRequestDependencies extends ForgeInspectionDependencies {
   /** The installation `secret:ALIAS` reference; `undefined` keeps publishing off. */
   readonly secret: string | undefined
@@ -244,7 +283,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
               apiBase: target.apiBase,
             })
           : makeGitLabForge({ project: target.project, secret: deps.secret ?? '', client: http, apiBase: target.apiBase })
-      return { inspection, forge }
+      return { inspection, forge, workspace: selected, target: target.forge }
     })
 
   return [
@@ -265,7 +304,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const { inspection, forge } = yield* prepare(input.thread, input.repository, input.title)
+          const { inspection, forge, workspace, target } = yield* prepare(input.thread, input.repository, input.title)
           if (!inspection.clean)
             return yield* Effect.fail(
               refused(
@@ -288,7 +327,8 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
                 'Open it, or push more commits to it: this operation never opens a second pull request for one branch.',
               ),
             )
-          return yield* forge.create({ title: input.title, body: input.body ?? '', head, base })
+          const body = input.body ?? (yield* templateOf({ deps, workspace, head, forge: target }))
+          return yield* forge.create({ title: input.title, body, head, base })
         }).pipe(Effect.withSpan('pull request open', { attributes: { thread: input.thread } })),
     }),
   ]

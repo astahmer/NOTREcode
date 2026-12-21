@@ -20,6 +20,8 @@ type Guard = Effect.Success<ReturnType<typeof makeLandingGuard>>
 
 const capPattern = /the next batch takes at most (\d+)$/u
 
+const peerRequeue = 'requeued after a conflict with its batch peer'
+
 export class TimeoutRules {
   /** The cap the last timeout left on a line: half the batch it timed out in, none when it never timed out in one. */
   static cap(details: ReadonlyArray<string>) {
@@ -109,6 +111,18 @@ export const makeLandingVerdicts = (input: {
     return yield* ledger.append(seq, branch, 'refused', `host failed three times: ${why}`)
   })
 
+  /**
+   * A line whose every conflict is with a line staged before it in the same batch rebases onto main cleanly: it waits
+   * for that peer to land and is staged again on the new main, twice at most, then refused like any conflict (5 of 21
+   * conflict refusals on 2026-12-20 were peers).
+   */
+  const peerConflict = Effect.fn('landing verdicts peer conflict')(function* (seq: number, branch: string, detail: string) {
+    const requeued = Array.filter(yield* ledger.rows, row => row.seq === seq && row.state === 'queued' && row.detail.startsWith(peerRequeue))
+    if (requeued.length >= 2) return yield* ledger.append(seq, branch, 'refused', `CONFLICTS ${detail}`)
+
+    return yield* ledger.append(seq, branch, 'queued', `${peerRequeue}: ${detail}`)
+  })
+
   /** `guard_infra`, with the shell's fallback: a guard that fails or is off records the refusal. */
   const infra = (seq: number, branch: string, why: string, host: string) =>
     Option.match(input.guard, {
@@ -141,6 +155,7 @@ export const makeLandingVerdicts = (input: {
         if (batch.pushWhy !== '') yield* ledger.append(seq, branch, 'queued', `verified commit not pushed: ${batch.pushWhy}; re-gating`)
         else yield* infra(seq, branch, 'READY from the lander with no push', batch.lander)
       } else if (kind === 'HOST_FAILED') yield* hostFailed(seq, branch, detail, batch.lines.length)
+      else if (kind === 'PEER_CONFLICT') yield* peerConflict(seq, branch, detail)
       else if (kind === 'NO_TIP') yield* ledger.append(seq, branch, 'pushed', 'already on main')
       else if (kind === '') {
         if (batch.over !== '') yield* hostFailed(seq, branch, batch.over, batch.lines.length)

@@ -129,6 +129,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['servers remove', () => import('@notrecode/web-app/cli/servers').then(module => module.removeCommand)],
   ['page tools', () => import('@notrecode/webmcp/cli/page').then(module => module.pageToolsCommand)],
   ['page call', () => import('@notrecode/webmcp/cli/page').then(module => module.pageCallCommand)],
+  ['sync status', () => import('@notrecode/webmcp/cli/sync').then(module => module.syncStatusCommand)],
   ['workspaces recipe', () => import('@notrecode/workspace/cli/workspaces').then(module => module.workspacesRecipeCommand)],
   ['workspaces create', () => import('@notrecode/workspace/cli/workspaces').then(module => module.workspacesCreateCommand)],
 ])

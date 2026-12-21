@@ -57,7 +57,7 @@ export const emailSettingsSection = {
 /**
  * The Notifications panel (`./ui/notifications.ts`): every notice and question that waits for a person, with its
  * actions. The bell's "open as a tab" opens it; one per installation, so opening it again focuses the open one. Its
- * pill counts the unread For you and Needs action rows as the bell does, read again on each `inbox.watch` change.
+ * pill counts the unread For you and Needs action rows as the bell does, read again on each `inbox.changes` signal.
  */
 export const notificationsPanel = {
   _tag: 'PanelKind',
@@ -69,7 +69,7 @@ export const notificationsPanel = {
   icon: 'bell',
   multiple: false,
   // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one.
-  badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch', dangerField: 'needsAction' },
+  badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.changes', dangerField: 'needsAction' },
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 
@@ -115,7 +115,7 @@ export const unreadStatus = {
   plugin: 'inbox',
   id: 'unread',
   title: 'Unread for you',
-  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
+  query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.changes' },
   label: ['inbox {count} unread · notre inbox'],
   rank: 100,
   hiddenByDefault: true,
@@ -126,7 +126,7 @@ export const needsYouStatus = {
   plugin: 'inbox',
   id: 'needs-you',
   title: 'Needs you',
-  query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.watch' },
+  query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.changes' },
   label: ['inbox {count} need you · notre inbox'],
   tone: 'warning',
   rank: 101,

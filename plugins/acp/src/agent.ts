@@ -105,13 +105,20 @@ const updatesOf = (message: Message): ReadonlyArray<SessionUpdate> =>
   })
 
 /** Replays one page of a thread, then the next one the cursor names, so history arrives oldest first. */
+/**
+ * How much of a thread one replay page carries: 100 messages under 80 kB. A replay draws text, tool names and statuses,
+ * so it reads the clipped view; tool inputs and results whole answered 856 kB per page on a 40 × 20 kB thread.
+ */
+const replayLimit = 100
+const replayBytes = 80_000
+
 const replayPage = Effect.fn('page replay')(function* (
   kernel: KernelShape,
   sessionId: string,
   cursor: number | undefined,
   emit: (update: SessionUpdate) => Effect.Effect<void>,
 ): Effect.fn.Return<void, AcpRpcError> {
-  const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: 500 }
+  const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: replayLimit, maxBytes: replayBytes, view: 'text' }
   const page = yield* kernel.invoke(messagesList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
   yield* Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit), { discard: true })
   if (page.next === null) return

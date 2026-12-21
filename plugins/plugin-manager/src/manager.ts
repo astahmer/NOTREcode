@@ -12,7 +12,7 @@ import {
   requiredPlugins,
   satisfiesRange,
 } from '@notrecode/runtime'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
@@ -217,6 +217,21 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       configured: isBuiltinEnabled(entry, config),
       members: active.members[entry.id] ?? [],
     }))
+    // A built-in this build names but carries no entry for (a core-only build): only its id is known here.
+    const catalogIds = new Set(control.catalog.map(entry => entry.id))
+    const uncarried: Array<Known> = active.notInstalled
+      .filter(id => !catalogIds.has(id))
+      .map(id => ({
+        id,
+        kind: 'builtin',
+        manifest: {},
+        description: '',
+        source: 'builtin',
+        builtin: undefined,
+        lock: undefined,
+        configured: config.plugins.builtin[id]?.enabled !== false,
+        members: [],
+      }))
     const installedIds = [...new Set([...Object.keys(lock.plugins), ...Object.keys(config.plugins.installed)])].sort()
     const installed = yield* Effect.forEach(installedIds, id =>
       Effect.gen(function* () {
@@ -252,7 +267,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       }))
     const registered = new Set((yield* kernel.operations).map(operation => operation.id))
 
-    return { kernel, config, active, generation, lock, loadedIds, registered, known: [...builtins, ...installed, ...hot] }
+    return { kernel, config, active, generation, lock, loadedIds, registered, known: [...builtins, ...uncarried, ...installed, ...hot] }
   }).pipe(Effect.withSpan('plugins collect'))
 
   type Collected = Effect.Success<typeof collect>

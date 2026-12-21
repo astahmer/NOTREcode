@@ -47,6 +47,8 @@ Durable runs: a run body survives crashes and restarts, skips the activities it 
 | `runs.fork`                    | mutation     | `{ runId, through }`: a "what if" branch: a new run on the current plugins whose first `through` journaled steps are copied (answered from the journal, not repeated) and whose rest runs live. The kind's `fork` hook (`runKind({ fork })`, `runs.forkInput`) decides the new input; an agent turn continues in a `threads.fork` of its thread. `notre runs fork <run> --through n`.                                                                                                                                                                            |
 | `runs.prune`                   | mutation     | `{ runIds? \| olderThanDays? (default 30) + keepLatest? (default 0), confirm: true }`: deletes settled runs (no saga pending) with their journal, records and child runs, keeping the `keepLatest` most recently updated settled ones; refuses a run still live or parked. The artifacts plugin releases what they held. `notre runs prune --older-than-days 30 --keep-latest 100 --yes`.                                                                                                                                                                        |
 | `runs.storage`                 | query        | `{ runs, settled, heldArtifacts, heldBytes }`: run rows (children included), settled top-level runs `runs.prune` could delete, and the artifacts run records hold with their bytes (added by the artifacts plugin's `around`; zero without it). `notre runs storage`.                                                                                                                                                                                                                                                                                            |
+| `runs.compactDatabase`         | mutation     | `{ confirm? }`: one full VACUUM that switches the database to `auto_vacuum = INCREMENTAL`; refused while a run is queued or running, below twice the database in free disk, or without a backup younger than a day. Run once, in a quiet window.                                                                                                                                                                                                                                                                                                                 |
+| `runs.reclaimSpace`            | mutation     | `{ budgetMillis? (30 000), pagesPerStep? (2048) }`: `PRAGMA incremental_vacuum` in short steps until the free list is empty or the budget runs out; skipped before the switch and while a run is queued or running. The daily retention sweep calls it after the prune.                                                                                                                                                                                                                                                                                          |
 | `runs.simulate`                | query        | `{ workflow, seed, faults? }`: one built-in workflow (`saga`, `deploy`) run against an in-memory journal under virtual time, with the seed deciding the crash or duplicate-signal schedule; returns the trace, the journal and the outcome, the same byte for byte on every call ([below](#simulating-a-workflow-from-a-seed)).                                                                                                                                                                                                                                  |
 
 ## Usage
@@ -181,7 +183,17 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     stops it is fixed, or a higher cap), and `runs.recover` reports the run under `failed`. Only recovery counts:
     `runs.resume` and `runs.retry` are a person taking over, so they never read the cap. Tests:
     `test/redrive-cap.test.ts` boots one kernel and SQLite connection per simulated restart on one journal: the cap stops
-    the loop, a later restart still finds the run failed, and the default is three.
+    the loop, a later restart still finds the run failed, and the default is three. A handover (a deploy) spends a
+    redrive too unless the run moved since the last one (a committed activity or a new progress step), and a drive that
+    re-reads a CLI's lines records each progress event once, so a run hung on one tool call stops at the cap instead of
+    being redriven at every deploy. Each drive numbers its attempts after the ones earlier drives recorded
+    (`test/hung-redrive.test.ts`).
+19. **A hung tool call stops its run.** A running run whose tool call (a `started` progress) got no result while it
+    reported nothing else for `hungCallMinutes` (default 30, 0 is off; `runsPlugin({ hungCallAfterMillis })`) is failed
+    as stalled, with the call in its reason, so the coordinator waiting on it reads which call hung. A call started in
+    the background never counts, and one with its own time limit (`timeoutMillis`: a `timeout` field or a coreutils
+    `timeout 3500 …` command, read by agent-runtimes) counts only once that limit passed
+    (`test/hung-call-watchdog.test.ts`).
 
 Tests: `test/sagas.test.ts`: saga newest first and once, retry refused after it, a crash mid-saga continued at boot
 (the journaled undo is not re-run), cancel of a parked run compensates, the default `compensateOn` keeps failures

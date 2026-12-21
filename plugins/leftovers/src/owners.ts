@@ -1,5 +1,5 @@
 import { SecureRandom } from 'effect/crypto'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import { LeftoverFailure, type OwnedInput, OwnedRecord } from './contracts.ts'
 
 /**
@@ -27,7 +27,63 @@ export interface Owners {
   readonly list: Effect.Effect<ReadonlyArray<OwnedRecord>, LeftoverFailure>
   readonly find: (id: string) => Effect.Effect<OwnedRecord | undefined, LeftoverFailure>
   readonly record: (input: OwnedInput) => Effect.Effect<OwnedRecord, LeftoverFailure>
-  readonly forget: (id: string) => Effect.Effect<{ readonly id: string; readonly removed: boolean }, LeftoverFailure>
+  /** Records a thread's own declaration, refusing a key another owner already holds. */
+  readonly claim: (input: OwnedInput & { readonly owner: { readonly thread: string } }) => Effect.Effect<OwnedRecord, LeftoverFailure>
+  /** Forgets a row; with `expected`, only while the row is still that one, so a row re-recorded meanwhile stays. */
+  readonly forget: (
+    id: string,
+    options?: { readonly expected: OwnedRecord },
+  ) => Effect.Effect<{ readonly id: string; readonly removed: boolean }, LeftoverFailure>
+}
+
+const staleLockMs = 30_000
+
+const sameRow = (left: OwnedRecord, right: OwnedRecord) =>
+  left.startedAt === right.startedAt &&
+  left.owner.thread === right.owner.thread &&
+  left.owner.pid === right.owner.pid &&
+  left.owner.since === right.owner.since &&
+  left.revision === right.revision &&
+  left.path === right.path
+
+/**
+ * One read-modify-write of the ledger at a time, across every process sharing the home: an exclusive lock file beside
+ * it, taken over once older than `staleLockMs` (a holder that died mid-write).
+ */
+const locked = <A>(deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly file: string }, edit: Effect.Effect<A, LeftoverFailure>) => {
+  const lock = `${deps.file}.lock`
+  const busy = new LeftoverFailure({
+    message: `the ownership ledger ${deps.file} stays locked by another writer`,
+    hint: `Retry; if no notrecode process runs, delete ${lock}.`,
+  })
+  const acquire = Effect.gen(function* () {
+    yield* deps.fs
+      .makeDirectory(deps.path.dirname(deps.file), { recursive: true })
+      .pipe(Effect.mapError(failure(`could not create ${deps.path.dirname(deps.file)}`, 'Check that the installation home is writable, then retry.')))
+    const claimed = yield* deps.fs.writeFileString(lock, '', { flag: 'wx' }).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    )
+    if (claimed) return
+    const now = yield* Clock.currentTimeMillis
+    const modified = yield* deps.fs.stat(lock).pipe(
+      Effect.map(info =>
+        Option.getOrElse(
+          Option.map(info.mtime, mtime => mtime.getTime()),
+          () => now,
+        ),
+      ),
+      Effect.orElseSucceed(() => now),
+    )
+    if (now - modified > staleLockMs) yield* deps.fs.remove(lock, { force: true }).pipe(Effect.ignore)
+    return yield* busy
+  }).pipe(Effect.retry({ schedule: Schedule.spaced('10 millis'), times: 1000 }))
+
+  return Effect.acquireUseRelease(
+    acquire,
+    () => edit,
+    () => deps.fs.remove(lock, { force: true }).pipe(Effect.ignore),
+  )
 }
 
 /** A missing file is an empty ledger; anything else it cannot read is a doubt, and a doubt fails the caller. */
@@ -82,12 +138,14 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
   const file = ownerLedgerFile(deps.path, deps.home)
   const io = { fs: deps.fs, path: deps.path, file }
   const list = read(io)
-  const record = (input: OwnedInput) =>
+  const save = (input: OwnedInput, refuse: (existing: OwnedRecord) => LeftoverFailure | undefined) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const id = ownershipId(input)
       const current = yield* list
       const existing = current.find(entry => entry.id === id)
+      const refusal = existing === undefined ? undefined : refuse(existing)
+      if (refusal !== undefined) return yield* refusal
       const next: OwnedRecord = {
         id,
         kind: input.kind,
@@ -108,20 +166,32 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
       yield* write(io, [next, ...current.filter(entry => entry.id !== id)])
 
       return next
-    })
-  const forget = (id: string) =>
+    }).pipe(edit => locked(io, edit))
+  const forget = (id: string, options?: { readonly expected: OwnedRecord }) =>
     Effect.gen(function* () {
       const current = yield* list
-      const kept = current.filter(entry => entry.id !== id)
-      if (kept.length === current.length) return { id, removed: false }
-      yield* write(io, kept)
+      const row = current.find(entry => entry.id === id)
+      if (row === undefined || (options !== undefined && !sameRow(row, options.expected))) return { id, removed: false }
+      yield* write(
+        io,
+        current.filter(entry => entry.id !== id),
+      )
 
       return { id, removed: true }
-    })
+    }).pipe(edit => locked(io, edit))
   return {
     list,
     find: id => Effect.map(list, entries => entries.find(entry => entry.id === id)),
-    record,
+    record: input => save(input, () => undefined),
+    claim: input =>
+      save(input, existing =>
+        existing.owner.thread === input.owner.thread
+          ? undefined
+          : new LeftoverFailure({
+              message: `${existing.id} is already declared by ${existing.owner.thread === null ? 'a starter' : `thread ${existing.owner.thread}`}`,
+              hint: 'Declare only what this thread created; a resource another thread declared is released by that thread’s cleanup.',
+            }),
+      ),
     forget,
   }
 }

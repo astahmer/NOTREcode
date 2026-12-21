@@ -85,7 +85,7 @@ describe('thread cleanup: declaration and preview', () => {
   it.effect('lists one thread’s rows at any age, never another thread’s, and blocks a live thread', () =>
     Effect.gen(function* () {
       const { kernel, dir, fs, path } = yield* fixture
-      const tmp = path.join(dir, 'archived-tmp')
+      const tmp = path.join(dir, '.tmp', 'archived-tmp')
       const marker = path.join(tmp, '.owner')
       yield* fs.makeDirectory(tmp, { recursive: true })
       const tmpRow = yield* kernel
@@ -129,7 +129,7 @@ describe('thread cleanup: declaration and preview', () => {
   it.effect('previews a thread’s release: the marked folder will go, the rest is blocked with why', () =>
     Effect.gen(function* () {
       const { kernel, dir, fs, path } = yield* fixture
-      const tmp = path.join(dir, 'archived-tmp')
+      const tmp = path.join(dir, '.tmp', 'archived-tmp')
       const marker = path.join(tmp, '.owner')
       yield* fs.makeDirectory(tmp, { recursive: true })
       const tmpRow = yield* kernel

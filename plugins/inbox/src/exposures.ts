@@ -128,6 +128,14 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'inbox.watch', reason: 'subscription: the inbox views follow it; inbox.list is the exposed read' },
 
+  { _tag: 'Internal', operation: 'inbox.changes', reason: 'subscription: the web views’ change signal; inbox.watch carries the rows' },
+
+  {
+    _tag: 'Internal',
+    operation: 'inbox.threadBadges',
+    reason: 'Internal to the thread rows’ badges: per-thread counts in one grouped read; inbox.counts is the exposed count',
+  },
+
   {
     _tag: 'Internal',
     operation: 'inbox.threadCounts',

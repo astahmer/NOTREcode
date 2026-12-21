@@ -132,11 +132,14 @@ delegation.childCounts
 delegation.lineage
 delegation.pageTurnChildren
 delegation.report
+delegation.resolve
 delegation.running
 delegation.settled
+delegation.subagentsWatch
 delegation.threadBackgroundJobs
 delegation.threadSubagents
 delegation.turnChildren
+delegation.unresolved
 devices.confirm
 devices.invited
 devices.list
@@ -206,6 +209,7 @@ hosting.import
 identities.ensure
 inbox.act
 inbox.archive
+inbox.changes
 inbox.counts
 inbox.get
 inbox.list
@@ -215,6 +219,7 @@ inbox.markSeen
 inbox.markUnread
 inbox.readCommitted
 inbox.snooze
+inbox.threadBadges
 inbox.threadCounts
 inbox.unarchive
 inbox.watch
@@ -521,12 +526,14 @@ triggers.webhook
 trust.grant
 trust.revoke
 trust.status
+usage.archive
 usage.dashboard
 usage.import
 usage.quotaRises
 usage.record
 usage.report
 usage.requests
+usage.restore
 usage.thread
 usage.threadRoutes
 usage.threadTiming

@@ -97,6 +97,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '004-trigger-missed',
     run: statements(`ALTER TABLE triggers ADD COLUMN on_missed TEXT NOT NULL DEFAULT 'latest'`),
   },
+  // Goals named their trigger from an objective clipped on a space (2026-12-21): a name `Trigger` refuses broke triggers.list.
+  {
+    id: '005-trigger-names-trimmed',
+    run: statements(`UPDATE triggers SET name = trim(name, ' ' || char(9, 10, 13)) WHERE name <> trim(name, ' ' || char(9, 10, 13))`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
@@ -272,6 +277,17 @@ export const makeStore = Effect.gen(function* () {
 
     setEnabled: (id: string, enabled: boolean) =>
       query('setEnabled')(Effect.flatMap(now, at => sql`UPDATE triggers SET enabled = ${enabled ? 1 : 0}, updated_at = ${at} WHERE id = ${id}`)),
+
+    /** Disables the trigger only while it is still the version the caller judged; false when it changed or is gone. */
+    disableIfUnchanged: (input: { readonly id: string; readonly updatedAt: number }) =>
+      query('disableIfUnchanged')(
+        Effect.flatMap(now, at =>
+          Effect.map(
+            sql`UPDATE triggers SET enabled = 0, updated_at = ${at} WHERE id = ${input.id} AND updated_at = ${input.updatedAt} RETURNING id`,
+            rows => rows.length > 0,
+          ),
+        ),
+      ),
 
     remove: (id: string) => query('remove')(sql`DELETE FROM triggers WHERE id = ${id}`),
 

@@ -22,15 +22,15 @@ this folder run from that workspace's own `tooling/land-line`: `jj new` changes 
    conflict at every landing are gone: the research index is generated, capture stamps are one file per group and size
    budgets are set here, never by a helper.
 
-   | Conflicted path                                                                                 | Resolution                                                                                                                          |
-   | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-   | the four budget files (web, thin TUI graph, docklayout, SDK client)                             | main's side; step 6 sets them from the measured build                                                                               |
-   | `*.png`, `*.webp`, `*.snap`, `apps/web/artifacts/capture-stamps/*`                              | main's side, a deletion included; the line's stamps in that commit go back to main's, so the group reads stale and is retaken       |
-   | `apps/cli/artifacts/render-parity/*`, `apps/tui/test/__screens__/*`                             | the line's side (`jj resolve --tool :theirs`): the gate's tests re-run them on the integrated tree and judge them                   |
-   | `tooling/ui-scenes/index.json`, `research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy; the lander regenerates it                                                                                              |
-   | every `*.md` (plans, docs, skills, READMEs, `VISION.md`)                                        | the conflict resolver ([`resolve-conflict.ts`](resolve-conflict.ts), below): a keyed union, then oxfmt ([`resolve.ts`](resolve.ts)) |
-   | `apps/web/artifacts/capture-stamps.json`                                                        | merge keys only on a still-flat tree; after the split, stop and retake the affected groups                                          |
-   | anything else, or Markdown the resolver refuses                                                 | stops with `UNHANDLED <file>`, and the resolver prints which keys to look at: a real conflict is yours                              |
+   | Conflicted path                                                                                  | Resolution                                                                                                                          |
+   | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+   | the four budget files (web, thin TUI graph, docklayout, SDK client)                              | main's side; step 6 sets them from the measured build                                                                               |
+   | `*.png`, `*.webp`, `*.snap`, `apps/web/artifacts/capture-stamps/*`                               | main's side, a deletion included; the line's stamps in that commit go back to main's, so the group reads stale and is retaken       |
+   | `apps/cli/artifacts/render-parity/*`, `apps/tui/test/__screens__/*`                              | the line's side (`jj resolve --tool :theirs`): the gate's tests re-run them on the integrated tree and judge them                   |
+   | `packages/ui-scenes/index.json`, `research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy; the lander regenerates it                                                                                              |
+   | every `*.md` (plans, docs, skills, READMEs, `VISION.md`)                                         | the conflict resolver ([`resolve-conflict.ts`](resolve-conflict.ts), below): a keyed union, then oxfmt ([`resolve.ts`](resolve.ts)) |
+   | `apps/web/artifacts/capture-stamps.json`                                                         | merge keys only on a still-flat tree; after the split, stop and retake the affected groups                                          |
+   | anything else, or Markdown the resolver refuses                                                  | stops with `UNHANDLED <file>`, and the resolver prints which keys to look at: a real conflict is yours                              |
 
 5. **Refreshes dependencies** offline if missing or the line changed the lockfile or workspace manifest. The
    [lander](../land-queue/land-git.sh) checks and repairs generated files on the staged batch, not per line.
@@ -46,6 +46,22 @@ this folder run from that workspace's own `tooling/land-line`: `jj new` changes 
 8. **Pushes** the tip as `<bookmark>` and **enqueues** it (`landq.sh enqueue`, [tooling/land-queue](../land-queue/README.md)),
    through the same ledger intake as `landq.sh enqueue`, then returns: it never waits on the lander. `landq.sh wait <seq>`
    blocks until the verdict.
+
+## Megaland fold
+
+`fold.ts` folds a megaland's lines onto one tip, in order, and records for each row the status and the tip it took:
+
+```sh
+node tooling/land-line/fold.ts --repo <jj repo> --lines <lines.tsv> --base <rev> --out <fold.tsv> [--tips <tips.tsv>]
+```
+
+Each line is named by its snapshot tip commit id (`<seq>\t<bookmark>\t<tip>`, or a two-column lines file plus `--tips`
+mapping bookmark to commit id). Its revisions are selected by change id, never by the snapshot's raw commit ids: an
+earlier fold attempt or a branch rewrite leaves those commit ids hidden behind visible copies, and `jj rebase -r` of a
+chain whose non-root revisions are hidden rewrites only the root (megaland pass 3: l-summary-briefs-rest's first
+revision alone reached main). Every revision must appear in the new head; a line missing one is written as `partial`
+with its missing change ids and its operation restored, so the fold tip never carries half a line. A folded row records
+`tip=<full commit id>`.
 
 ## Exit codes
 

@@ -107,6 +107,9 @@ const runtimeModes = [
   'copilot-hang',
   'vibe',
   'vibe-hang',
+  'vibe-finished-hang',
+  'vibe-stop',
+  'vibe-stop-silent',
   'vibe-api-key',
   'pi',
   'pi-hang',
@@ -136,6 +139,7 @@ export interface SessionOptions {
         readonly globalInstructions?: boolean
         readonly waitForSignIn?: boolean
         readonly quotaResume?: boolean
+        readonly handoverRetry?: 'manual' | 'auto'
         readonly keeperAttachTimeoutMs?: number
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
@@ -177,11 +181,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   })
   const runtimes: Array<Plugin<RuntimeServices>> = []
   const hangs = options.mode === 'hang' || options.mode === 'hang-with-codex'
+  const kept = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
     const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
     const base = { ...binary, ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
-    const kept = options.keepers === true ? Layer.merge(NodeServices.layer, Layer.succeed(CliLedger, { home: options.home })) : NodeServices.layer
     const services = options.mcpGateway === undefined ? kept : Layer.merge(kept, Layer.succeed(McpGateway, options.mcpGateway))
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
@@ -199,12 +203,26 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     const copilot = { binary: process.execPath, args: [options.fakeCopilot, ...(options.mode === 'copilot-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(copilotRuntime(copilot), NodeServices.layer))
   }
-  if (options.mode === 'vibe' || options.mode === 'vibe-hang' || options.mode === 'vibe-api-key') {
+  if (
+    options.mode === 'vibe' ||
+    options.mode === 'vibe-hang' ||
+    options.mode === 'vibe-finished-hang' ||
+    options.mode === 'vibe-stop' ||
+    options.mode === 'vibe-stop-silent' ||
+    options.mode === 'vibe-api-key'
+  ) {
     const vibe = {
       binary: process.execPath,
-      args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : []), ...(options.mode === 'vibe-api-key' ? ['--fake-api-key-login'] : [])],
+      args: [
+        options.fakeVibe,
+        ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : []),
+        ...(options.mode === 'vibe-finished-hang' ? ['--fake-finished-hang'] : []),
+        ...(options.mode === 'vibe-stop' ? ['--fake-stop'] : []),
+        ...(options.mode === 'vibe-stop-silent' ? ['--fake-stop-silent'] : []),
+        ...(options.mode === 'vibe-api-key' ? ['--fake-api-key-login'] : []),
+      ],
     }
-    runtimes.push(withSpawner(vibeRuntime({ ...vibe, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
+    runtimes.push(withSpawner(vibeRuntime({ ...vibe, ...options.runtimeOptions, auth: options.vibeAuth ?? 'cli' }), kept))
   }
   if (options.mode === 'pi' || options.mode === 'pi-hang') {
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }

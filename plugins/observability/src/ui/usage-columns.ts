@@ -29,6 +29,7 @@ export const toolsColumns: ReadonlyArray<SortColumn<OperationRow>> = [
   { key: 'plugin', label: 'Plugin', first: 'asc', value: row => row.plugin },
   { key: 'calls', label: 'Calls', first: 'desc', value: row => row.calls },
   { key: 'failures', label: 'Failures', first: 'desc', value: row => row.failures },
+  { key: 'fail-rate', label: 'Fail rate', first: 'desc', value: row => (row.calls === 0 ? null : row.failures / row.calls) },
   { key: 'p50', label: 'p50', first: 'desc', value: row => row.p50Ms },
   { key: 'p95', label: 'p95', first: 'desc', value: row => row.p95Ms },
   { key: 'bytes', label: 'Bytes out', first: 'desc', value: row => row.bytesOut ?? null },

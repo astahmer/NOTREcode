@@ -219,7 +219,7 @@ describe('thread view messages', () => {
     assert.strictEqual(pressed.model.draft, '', 'the queued words leave the field')
     assert.lengthOf(send(pressed.model, { _tag: 'Submitted' }).commands, 0, 'a press with nothing new does nothing')
 
-    const queued = send(pressed.model, ThreadViewMessage.QueuedMore()).model
+    const queued = send(pressed.model, ThreadViewMessage.QueuedMore({})).model
     assert.strictEqual(queued.queued, 1, 'the dock’s queue part reads itself again')
     assert.isNotNull(queued.sending, 'the send in flight keeps its own ack')
     const acked = send(queued, ThreadViewMessage.StartedRun({ runId: 'run-1' })).model

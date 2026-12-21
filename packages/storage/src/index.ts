@@ -1,4 +1,4 @@
-import { Clock, Effect, type Layer, type Redacted, Schema } from 'effect'
+import { Clock, Duration, Effect, type Layer, type Redacted, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
@@ -8,7 +8,37 @@ export interface Migration {
   /** Stable and unique within the plugin; applied migrations are recorded by id, so never rename one. */
   readonly id: string
   readonly run: Effect.Effect<void, SqlError, SqlClient.SqlClient>
+  /** Set by `rewriteInBatches`: after `run`, the table's rows are rewritten a short transaction at a time. */
+  readonly batches?: RowBatches | undefined
 }
+
+/** A rewrite of an existing table, one rowid range per transaction: `rewrite` touches only the rows in `(after, upTo]`. */
+interface RowBatches {
+  readonly table: string
+  readonly size: number
+  readonly rewrite: (rows: { readonly after: number; readonly upTo: number }) => Effect.Effect<void, SqlError, SqlClient.SqlClient>
+}
+
+/**
+ * A migration that rewrites the rows of an existing table (a backfill, a side table filled from it) without holding the
+ * write lock for the whole table: `prepare` (schema only: a new column, a new table) commits first, then each range of
+ * `batchSize` rowids commits on its own, with a pause as long as the batch took so another process gets its writes in.
+ * The cursor is saved with each batch, so a start that crashed resumes after the last committed range.
+ *
+ * A serve that predates the migration may still write rows the old way while it drains: readers treat the new shape as
+ * optional instead of trusting the backfill to have reached every row.
+ */
+export const rewriteInBatches = (options: {
+  readonly id: string
+  readonly table: string
+  readonly prepare?: Effect.Effect<void, SqlError, SqlClient.SqlClient> | undefined
+  readonly rewrite: RowBatches['rewrite']
+  readonly batchSize?: number | undefined
+}): Migration => ({
+  id: options.id,
+  run: options.prepare ?? Effect.void,
+  batches: { table: options.table, size: options.batchSize ?? 500, rewrite: options.rewrite },
+})
 
 /** Runs `effect` in one SQLite transaction; a failure or defect rolls everything back. */
 export const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqlError, R | SqlClient.SqlClient> =>
@@ -20,10 +50,103 @@ export const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
  */
 const ledgerReady = new WeakSet<SqlClient.SqlClient>()
 
+/** A migration write that holds the lock past this is logged: every other writer on the file waited for it. */
+const lockBudgetMillis = 100
+
+/** Runs one write transaction and logs it when it held the write lock past the budget. */
+const locked = Effect.fn('storage migration write')(function* <A, E, R>(
+  where: { readonly plugin: string; readonly migration: string },
+  effect: Effect.Effect<A, E, R>,
+) {
+  const started = yield* Clock.currentTimeMillis
+  const result = yield* transaction(effect)
+  const heldMs = (yield* Clock.currentTimeMillis) - started
+  if (heldMs > lockBudgetMillis)
+    yield* Effect.logWarning('storage migration held the write lock').pipe(Effect.annotateLogs({ plugin: where.plugin, migration: where.migration, heldMs }))
+
+  return { result, heldMs }
+})
+
+/** Another process may have applied it since the ledger was read: the transaction re-reads the ledger for this one id. */
+const applyOnce = Effect.fn('storage migration apply')(function* (options: { readonly plugin: string; readonly migration: Migration }) {
+  const sql = yield* SqlClient.SqlClient
+  const done = yield* sql`SELECT 1 FROM _migrations WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
+  if (done.length > 0) return false
+  yield* options.migration.run
+  yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${options.migration.id}, ${yield* Clock.currentTimeMillis})`
+
+  return true
+})
+
+const Cursor = Schema.Array(Schema.Struct({ last_rowid: Schema.Number }))
+const End = Schema.Array(Schema.Struct({ end: Schema.NullOr(Schema.Number) }))
+
 /**
- * Applies a plugin's pending migrations in order, in one transaction, and records them in `_migrations`. Each plugin
- * owns its migrations, so plugins never coordinate schema changes with each other. Safe to call on every start: a call
- * with nothing pending reads the ledger and writes nothing, so a warm boot opens no transaction per plugin.
+ * `prepare` and the cursor commit together, so a resumed start skips both; then one rowid range per transaction until
+ * the cursor passes the table's last rowid (read again each batch: rows written meanwhile are rewritten too), and the
+ * ledger records the migration and drops its cursor in the last one.
+ */
+const applyInBatches = Effect.fn('storage migrate batches')(function* (options: {
+  readonly plugin: string
+  readonly migration: Migration
+  readonly batches: RowBatches
+}) {
+  const sql = yield* SqlClient.SqlClient
+  const where = { plugin: options.plugin, migration: options.migration.id }
+  yield* sql`CREATE TABLE IF NOT EXISTS _migration_cursors (plugin TEXT NOT NULL, id TEXT NOT NULL, last_rowid INTEGER NOT NULL, PRIMARY KEY (plugin, id))`
+  const started = yield* locked(
+    where,
+    Effect.gen(function* () {
+      const done = yield* sql`SELECT 1 FROM _migrations WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
+      if (done.length > 0) return undefined
+      // The cursor table is this module's own: a row it cannot read is a bug, not a failure a caller handles.
+      const saved = yield* Schema.decodeUnknownEffect(Cursor)(
+        yield* sql`SELECT last_rowid FROM _migration_cursors WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`,
+      ).pipe(Effect.orDie)
+      if (saved[0] !== undefined) return saved[0].last_rowid
+      yield* options.migration.run
+      yield* sql`INSERT INTO _migration_cursors (plugin, id, last_rowid) VALUES (${options.plugin}, ${options.migration.id}, 0)`
+
+      return 0
+    }),
+  )
+  if (started.result === undefined) return false
+  let cursor = started.result
+  // Each range commits before the next one starts, and the pause between them is the point.
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one transaction at a time
+  while (true) {
+    const batch = yield* locked(
+      where,
+      Effect.gen(function* () {
+        const ends = yield* Schema.decodeUnknownEffect(End)(yield* sql`SELECT max(rowid) AS end FROM ${sql(options.batches.table)}`).pipe(Effect.orDie)
+        const end = ends[0]?.end ?? 0
+        if (cursor >= end) {
+          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${options.migration.id}, ${yield* Clock.currentTimeMillis})`
+          yield* sql`DELETE FROM _migration_cursors WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
+
+          return undefined
+        }
+        const upTo = Math.min(end, cursor + options.batches.size)
+        yield* options.batches.rewrite({ after: cursor, upTo })
+        yield* sql`UPDATE _migration_cursors SET last_rowid = ${upTo} WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
+
+        return upTo
+      }),
+    )
+    if (batch.result === undefined) return true
+    cursor = batch.result
+    yield* Effect.sleep(Duration.millis(Math.max(1, batch.heldMs)))
+  }
+})
+
+/**
+ * Applies a plugin's pending migrations in order and records each in `_migrations`. Each plugin owns its migrations, so
+ * plugins never coordinate schema changes with each other. Safe to call on every start: a call with nothing pending reads
+ * the ledger and writes nothing, so a warm boot opens no transaction per plugin.
+ *
+ * Each migration commits in its own transaction: the write lock is held for one migration at a time, not for their sum,
+ * so a serve still running beside a booting successor gets its writes in between. One that holds the lock past 100 ms is
+ * logged: a long migration blocks every other writer on the file, and belongs in `rewriteInBatches` instead.
  */
 export const migrate = (options: { readonly plugin: string; readonly migrations: ReadonlyArray<Migration> }) =>
   Effect.gen(function* () {
@@ -35,20 +158,18 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
     const recorded = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
     // Everything is already applied, and a transaction could only re-read what this read saw: return without opening one.
     if (options.migrations.every(migration => recorded.has(migration.id))) return []
-    return yield* transaction(
-      Effect.gen(function* () {
-        const done = new Set((yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${options.plugin}`).map(row => row.id))
-        const pending = options.migrations.filter(migration => !done.has(migration.id))
-        // Migrations depend on the ones before them, so they run strictly in order.
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
-        for (const migration of pending) {
-          yield* migration.run
-          yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${migration.id}, ${yield* Clock.currentTimeMillis})`
-        }
+    const applied: Array<string> = []
+    // Migrations depend on the ones before them, so they run strictly in order.
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
+    for (const migration of options.migrations.filter(each => !recorded.has(each.id))) {
+      const ran =
+        migration.batches === undefined
+          ? yield* locked({ plugin: options.plugin, migration: migration.id }, applyOnce({ plugin: options.plugin, migration }))
+          : yield* applyInBatches({ plugin: options.plugin, migration, batches: migration.batches })
+      if (ran) applied.push(migration.id)
+    }
 
-        return pending.map(migration => migration.id)
-      }),
-    )
+    return applied
   }).pipe(Effect.withSpan('storage migrate', { attributes: { plugin: options.plugin } }))
 
 /** What a driver opens: one database file, or a Durable Object's storage, becomes the `SqlClient` plugins program against. */
@@ -59,6 +180,8 @@ export interface StorageOpenOptions {
   readonly libsql?: LibsqlSettings | undefined
   /** Resolves a `secret:ALIAS` a driver's options name; a driver that needs one fails to open without it. */
   readonly resolveSecret?: ((ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown>) | undefined
+  /** How long a statement keeps retrying while another connection holds the write lock before it fails with SQLITE_BUSY. */
+  readonly busyWait?: Duration.Input | undefined
 }
 
 /**

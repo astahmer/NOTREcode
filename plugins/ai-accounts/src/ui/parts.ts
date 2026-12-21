@@ -6,6 +6,7 @@ import { Link } from '@notrecode/web-plugin/link'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
 import { type AccountKind, type AccountView, noLocalProfile } from '../contracts.ts'
+import { QuotaLanes } from '../quota-lanes.ts'
 import type { AccountModelRow } from '../panel-contracts.ts'
 
 /**
@@ -102,10 +103,30 @@ const accountStatus = (view: AccountView): AccountStatus => {
   if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
   const signedIn = auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null)
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }
+  // A lane spent and another still there names the lane (`API credit limited`): the account itself is not out, so it
+  // never reads `Limit reached` while its Vibe allowance has headroom.
+  const lanes = view.quota === null ? [] : QuotaLanes.spentLabels(view.quota)
+  if (lanes.length > 0)
+    return { health: 'limited', label: `${lanes.join(', ')} limited`, identity: method ?? 'Signed in', detail: view.quota?.reason ?? detail }
   if (auth?.state === 'unverified') return { health: 'unchecked', label: 'Key unverified', identity: method ?? 'Key saved', detail }
   if (signedIn) return { health: 'healthy', label: 'Connected', identity: method ?? (view.account.kind === 'api' ? 'Key saved' : 'Signed in'), detail }
   if (auth?.state === 'unknown') return { health: 'unchecked', label: 'Unconfirmed', identity: method ?? 'Sign-in unconfirmed', detail }
   return { health: 'unchecked', label: 'Not checked', identity: 'Not checked yet', detail }
+}
+
+/**
+ * Why routing skips a lane and what lifts it: the sentence a card, the panel and Settings print under a reading that
+ * spends one lane while another still answers (`Quota spent for API credit, so routing skips that lane until …`). Null
+ * when it skips none, and for an account-wide verdict, whose own sentence already says it.
+ */
+const laneNote = (input: { readonly quota: AccountView['quota']; readonly now: number }): string | null => {
+  const quota = input.quota
+  if (quota === null || quota.exhausted) return null
+  const labels = QuotaLanes.spentLabels(quota)
+  if (labels.length === 0) return null
+  const resets = QuotaLanes.spentOf(quota, input.now).flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt]))
+  const until = resets.length === 0 ? '' : ` until ${momentText(Math.max(...resets))}`
+  return `Quota spent for ${labels.join(', ')}, so routing skips ${labels.length === 1 ? 'that lane' : 'those lanes'}${until}. Wait for the reset, top up, or add another account.`
 }
 
 /** The status while a check runs: shown at once, so the press is never seconds of nothing. */
@@ -335,6 +356,7 @@ export class AccountParts {
   static readonly providerMark = providerMark
   static readonly momentText = momentText
   static readonly accountStatus = accountStatus
+  static readonly laneNote = laneNote
   static readonly checkingStatus = checkingStatus
   static readonly statusDot = statusDot
   static readonly accountCard = accountCard

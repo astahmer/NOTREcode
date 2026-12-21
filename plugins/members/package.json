@@ -6,11 +6,14 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./policy": "./src/policy.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./config": "./src/config.ts",
     "./tui/members": "./src/tui/members.ts",
     "./ui/members": "./src/ui/members.ts",
+    "./web-client/persisted-pages": "./src/web-client/persisted-pages.ts",
     "./audience": "./src/audience.ts",
     "./ui/composer-audience": "./src/ui/composer-audience.ts",
     "./ui/header-audience": "./src/ui/header-audience.ts",
@@ -28,6 +31,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

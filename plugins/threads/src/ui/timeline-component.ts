@@ -1416,7 +1416,7 @@ const openedPanel = (event: IslandEvents) => {
 
 /** A group's line, DSH's ranked summary with the counts: "Ran 3 commands, read 2 files" (`ToolViews.groupLabel`). */
 const callsLabel = (calls: ReadonlyArray<ToolRow>): string =>
-  ToolViews.groupLabel({ tools: calls.map(call => call.tool), viewOf: tool => pageRegistry.of().toolView(tool) })
+  ToolViews.groupLabel({ tools: calls.map(call => call.tool), viewOf: tool => pageRegistry.of().toolView(TimelineRead.kernelTool(tool)) })
 
 /** How a tool's row reads from its view (`ToolView`), the same in its own row and in a group's line. */
 class TimelineTools {
@@ -1903,7 +1903,7 @@ export const Timeline = TimelineDef.make({
 
     const toolView = (row: Extract<Item, { _tag: 'Tool' }>) => {
       // The plugin that owns the tool says how its row reads (`ToolView`); a tool nobody describes gets the generic row.
-      const view = pageRegistry.of().toolView(row.tool)
+      const view = pageRegistry.of().toolView(TimelineRead.kernelTool(row.tool))
       const resultLine = view === undefined || row.result === undefined ? '' : ToolViews.result(view, { input: row.input, output: row.result.output })
       const open = facts.expanded.includes(row.callId)
       const bodyId = id(`tool-${row.callId}`)
@@ -1977,7 +1977,7 @@ export const Timeline = TimelineDef.make({
       // The call travels with the card too: a card that draws what this call produced (the plan a write recorded) reads
       // it here instead of asking a read for the thread's latest state.
       const card = slotItems(h, {
-        slot: `timeline.card:${row.tool}`,
+        slot: `timeline.card:${TimelineRead.kernelTool(row.tool)}`,
         params: {
           threadId: facts.threadId,
           callId: row.callId,
@@ -2067,7 +2067,7 @@ export const Timeline = TimelineDef.make({
       const bodyId = id(`calls-${group.key}`)
       const failed = group.calls.filter(call => call.status === 'failed').length
       const lineOf = (call: (typeof group.calls)[number]) => {
-        const view = pageRegistry.of().toolView(call.tool)
+        const view = pageRegistry.of().toolView(TimelineRead.kernelTool(call.tool))
         const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
         const titled = view?.title === 'summary' && summary !== ''
@@ -2148,7 +2148,7 @@ export const Timeline = TimelineDef.make({
       // While a call in the burst runs, the head names it in place; the counts of the settled ones follow it.
       const running = group.calls.findLast(call => call.status === 'running')
       const settled = group.calls.filter(call => call.status !== 'running')
-      const runningView = running === undefined ? undefined : pageRegistry.of().toolView(running.tool)
+      const runningView = running === undefined ? undefined : pageRegistry.of().toolView(TimelineRead.kernelTool(running.tool))
       const runningWords =
         running === undefined
           ? ''

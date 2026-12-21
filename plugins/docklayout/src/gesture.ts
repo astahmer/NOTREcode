@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { setup } from 'xstate/fsm'
 import { dragThreshold, type Gesture, GestureContext, idleContext, PanelSource } from './gesture-schema.ts'
-import { DropTarget, GroupId, PanelId, Rect } from './layout/schema.ts'
+import { DropTarget, GroupId, PanelId, Rect } from '@notrecode/runtime-contracts/layout'
 
 /**
  * The pointer gesture lifecycle as an XState v6 FSM (`xstate/fsm`, 1.3 kB): a pressed tab becomes a drag only past

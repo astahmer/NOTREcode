@@ -31,11 +31,11 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/todos-write.txt"
+          "recording": "plugins/agent-plan/artifacts/todos-write.txt"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/todos-get.txt"
+          "recording": "plugins/agent-plan/artifacts/todos-get.txt"
         }
       ]
     },
@@ -49,27 +49,27 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "file": "plugins/agent-plan/test/pinned-step.effect.test.ts",
           "test": "reads the plan once at mount and names the step in flight with how long it has run"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "file": "plugins/agent-plan/test/pinned-step.effect.test.ts",
           "test": "opening lists every step in order with its glyph and its time, and opening again re-reads the plan"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "file": "plugins/agent-plan/test/pinned-step.effect.test.ts",
           "test": "a failed read is a retry that says why, and a retry re-reads the plan"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/agent-plan-chip.effect.test.ts",
+          "file": "plugins/agent-plan/test/pinned-step.effect.test.ts",
           "test": "two chips keep their own open list, so one moves without the other (writing plugins, rule 7)"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/plan-step.system.test.ts",
+          "file": "plugins/agent-plan/test/pinned-step.system.test.ts",
           "test": "names the active step in the header, lists every step with its time, and opens from a 44 px seat on a phone"
         },
         {
@@ -79,8 +79,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/plan-step/desktop-light-02-steps.png",
-          "phone": "apps/web/artifacts/plan-step/phone-light-02-steps.png"
+          "desktop": "plugins/agent-plan/artifacts/pinned-step/desktop-light-02-steps.png",
+          "phone": "plugins/agent-plan/artifacts/pinned-step/phone-light-02-steps.png"
         },
         {
           "kind": "unit",

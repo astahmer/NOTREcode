@@ -390,7 +390,6 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             ),
           )
           if (definition.budgetMicros !== undefined) yield* setBudget({ planId: id, runId, limitMicros: definition.budgetMicros })
-          yield* kernel.invoke(runsStart, { kind: planRunKind, input: runInput, threadId, runId })
           const row: PlanRow = {
             id,
             threadId,
@@ -401,7 +400,10 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             createdAt: at,
             updatedAt: at,
           }
+          // runs.start drives the first round inline: the row goes in first so plans.get and plans.cancel find the plan
+          // while that round runs, and comes out again when the run never starts.
           yield* store.insert(row)
+          yield* kernel.invoke(runsStart, { kind: planRunKind, input: runInput, threadId, runId }).pipe(Effect.tapError(() => Effect.ignore(store.remove(id))))
 
           return (yield* describe(row)).summary
         }).pipe(Effect.withSpan('plans start'))

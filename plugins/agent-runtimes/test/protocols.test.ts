@@ -143,6 +143,24 @@ describe('claude code stream-json', () => {
     assert.deepInclude(ledger[0] ?? {}, { _tag: 'Usage', inputTokens: 104, cachedTokens: 90, cacheWriteTokens: 4, ledger: 'process' })
   })
 
+  // Usage page 2026-12-19: a warm turn reads no init line, so its row fell back to the `--model` alias (`opus`) or `claude-code`.
+  it('names the model a result spent the most on, by its full id, so a warm turn is not filed under its alias', () => {
+    const usage = (key: 'modelUsage' | 'model_usage_since_last_result') =>
+      eventsOf(claudeCodeProtocol, {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        session_id: 's1',
+        total_cost_usd: 0.0002,
+        [key]: {
+          'claude-haiku-5-5': { inputTokens: 40, outputTokens: 2, costUSD: 0.00001 },
+          'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 900, costUSD: 0.0001 },
+        },
+      })[0] ?? {}
+    assert.deepInclude(usage('modelUsage'), { _tag: 'Usage', model: 'claude-opus-5-5' })
+    assert.deepInclude(usage('model_usage_since_last_result'), { _tag: 'Usage', model: 'claude-opus-5-5' })
+  })
+
   // prompt-cache study 2026-12-18: a turn's one row hid its 9 requests, so a thread's steps read as its turns.
   it('counts the requests a cold turn made (num_turns) as its model calls', () => {
     const result = (numTurns: number) =>

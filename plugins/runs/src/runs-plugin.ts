@@ -15,7 +15,7 @@ import {
   type BatchDecision,
   ApprovalChanged,
   ChildRunFailed,
-  type JournalError,
+  JournalError,
   type RecoveryReport,
   RunNotFound,
   type StaleEpoch,
@@ -76,6 +76,9 @@ import { elsewhereChecked } from './elsewhere.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
+import { makeDatabaseVacuum, makeVacuumOperations } from './database-vacuum.ts'
+import { makeRunArchive, type RunArchive } from './run-archive.ts'
+import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
@@ -85,6 +88,7 @@ import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
+import { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'
 import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -163,6 +167,7 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
     pendingWait: view.pendingWait,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastActivityAt: row.last_activity_at,
   }
   if (row.parent_run_id !== null) base.parentRunId = row.parent_run_id
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
@@ -186,6 +191,7 @@ const summary = (row: RunRow): RunSummary => {
       thread_id: row.thread_id,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      last_activity_at: row.last_activity_at,
       parent_run_id: row.parent_run_id,
       compensation: row.compensation,
       compensation_error: row.compensation_error,
@@ -261,6 +267,10 @@ const pluginsGoneReason = (input: { readonly runId: string; readonly removed: Re
 /** What the stall watchdog records on a run nothing heard of for too long: its exclusive slot is freed either way. */
 const stalledReason = (runId: string, millis: number) =>
   `stalled: no heartbeat or progress for ${Math.round(millis / 60_000)} min while it stayed running, so its exclusive slot was freed; read it with \`notre runs show ${runId}\` and run it again with \`notre runs retry ${runId}\``
+
+/** What the hung-call watchdog records on a run whose tool call never answered: the coordinator reads it as the child's reason. */
+const hungCallReason = (input: { readonly runId: string; readonly key: string; readonly label: string | null; readonly millis: number }) =>
+  `stalled: its ${input.label ?? 'tool'} call ${input.key} got no result for ${Math.round(input.millis / 60_000)} min and nothing else moved, so the run was stopped; read it with \`notre runs show ${input.runId}\` and run it again with \`notre runs retry ${input.runId}\``
 
 type LifecycleEvent = Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>
 
@@ -417,6 +427,8 @@ const makeEngine = (options: {
   readonly maxRedrives: number
   /** How long a running run may go without an update or progress event before the watchdog fails it as stalled; null is off. */
   readonly stallAfterMillis: number | null
+  /** How long a tool call may go without a result, while the run reports nothing else, before its run fails as stalled; null is off. */
+  readonly hungCallAfterMillis: number | null
   /** Run records (`runs.record`): the plugin set at start and what each step recorded. */
   readonly records: boolean
   /**
@@ -429,8 +441,13 @@ const makeEngine = (options: {
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
    */
   readonly startRefusal: (kind: string) => Effect.Effect<StartRefusal | undefined, never, Kernel>
+  /** Where a prune writes each run's journal before deleting it; `None` for a database with no file beside it. */
+  readonly archive: Option.Option<RunArchive>
+  /** A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), else refuses. */
+  readonly requireBackup: boolean
 }) => {
-  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis } = options
+  const { journal, wake, pollInterval, timerPollInterval, parkedPins, leaseMillis, heartbeatMillis, maxRedrives, stallAfterMillis, hungCallAfterMillis } =
+    options
   const { locks, owner } = options.drivers
   const releasePin = (runId: string) =>
     Effect.suspend(() => {
@@ -575,8 +592,21 @@ const makeEngine = (options: {
         // A handed-over process stops here too: the run stays `running`, the lease goes with this drive, the next server resumes it.
         Effect.suspend(() => (view().state === 'running' && !options.drivers.handingOver ? Effect.void : Effect.fail(new RunSuspended()))),
       )
+      // The attempts earlier drives made of each activity: a drive after a restart numbers its own after them.
+      const earlierStarts = new Map<string, number>()
+      const attemptOf = (idempotencyKey: string, attempt: number) =>
+        Effect.suspend(() => {
+          const known = earlierStarts.get(idempotencyKey)
+          if (known !== undefined) return Effect.succeed(known + attempt)
+          return Effect.map(journal.activityStarts({ runId, idempotencyKey }), starts => {
+            earlierStarts.set(idempotencyKey, starts)
+            return starts + attempt
+          })
+        })
       const activityEvent = (name: string, idempotencyKey: string, status: 'started' | 'failed', error: string | null, attempt: number) =>
-        journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt })
+        Effect.flatMap(attemptOf(idempotencyKey, attempt), numbered =>
+          journal.appendEvent(runId, { _tag: 'Activity', name, idempotencyKey, status, error, attempt: numbered }),
+        )
       const stopRequested =
         mode !== 'forward'
           ? Effect.never
@@ -603,7 +633,13 @@ const makeEngine = (options: {
         progress: event => {
           if (mode !== 'forward' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(event.key)) return Effect.void
           const label = event.label !== null && /^[A-Za-z0-9_.:-]{1,128}$/.test(event.label) ? event.label : null
-          return Effect.catch(journal.appendProgress(runId, epoch, { _tag: 'Progress', key: event.key, label, phase: event.phase }), error => {
+          const bound = {
+            ...(event.phase === 'started' && event.background === true ? { background: true } : {}),
+            ...(event.phase === 'started' && event.timeoutMillis !== undefined && Number.isSafeInteger(event.timeoutMillis) && event.timeoutMillis > 0
+              ? { timeoutMillis: event.timeoutMillis }
+              : {}),
+          }
+          return Effect.catch(journal.appendProgress(runId, epoch, { _tag: 'Progress', key: event.key, label, phase: event.phase, ...bound }), error => {
             if (progressFailed) return Effect.void
             progressFailed = true
             return Effect.logWarning(`run ${runId} could not record progress`, error)
@@ -1156,8 +1192,8 @@ const makeEngine = (options: {
       else if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
-      if (request.redrive === true && !handedOver) {
-        const redrives = yield* journal.countRedrive({ runId, epoch })
+      if (request.redrive === true) {
+        const redrives = yield* journal.countRedrive({ runId, epoch, handedOver })
         if (redrives > maxRedrives) {
           // A stranded run is `queued` or `running`; from `queued` the machine needs `start` before it can `fail`.
           if (cursor.view().state === 'queued') yield* cursor.transition({ type: 'start' })
@@ -2047,7 +2083,7 @@ const makeEngine = (options: {
    * The stall watchdog: claims a running run nothing heard of past its lease (its drive is hung, not gone), ends an
    * in-process drive, and fails the run as stalled so its exclusive slot is free for the next pass.
    */
-  const settleStalled = (runId: string) =>
+  const settleStalled = (runId: string, reason: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: false })
@@ -2059,8 +2095,7 @@ const makeEngine = (options: {
       const row = yield* load(runId)
       const cursor = makeCursor(row, epoch, kernel)
       yield* cursor.drain
-      if (cursor.view().state === 'running' && stallAfterMillis !== null)
-        yield* cursor.transition({ type: 'fail', reason: stalledReason(runId, stallAfterMillis) })
+      if (cursor.view().state === 'running') yield* cursor.transition({ type: 'fail', reason })
       const settled = yield* load(runId)
       yield* afterSettled(settled, epoch, pinOf(row))
       yield* settlePin(settled)
@@ -2156,10 +2191,27 @@ const makeEngine = (options: {
         yield* Effect.forEach(
           stalled,
           ({ run_id: runId }) =>
-            settleStalled(runId).pipe(
+            settleStalled(runId, stalledReason(runId, stallAfterMillis)).pipe(
               Effect.withSpan('run stall settle', { attributes: { runId } }),
               Effect.catchCause(cause =>
                 Effect.logWarning(`run ${runId} looks stalled but could not be settled; cancel it with \`notre runs cancel ${runId}\``, cause),
+              ),
+            ),
+          { concurrency: 8, discard: true },
+        )
+      }
+      if (hungCallAfterMillis !== null) {
+        const hung = yield* journal.hungCalls({ before: now - hungCallAfterMillis, now, limit: 100 })
+        yield* Effect.forEach(
+          hung,
+          call =>
+            settleStalled(call.run_id, hungCallReason({ runId: call.run_id, key: call.key, label: call.label, millis: hungCallAfterMillis })).pipe(
+              Effect.withSpan('run hung call settle', { attributes: { runId: call.run_id, key: call.key } }),
+              Effect.catchCause(cause =>
+                Effect.logWarning(
+                  `run ${call.run_id} has a hung call ${call.key} but could not be settled; cancel it with \`notre runs cancel ${call.run_id} --force\``,
+                  cause,
+                ),
               ),
             ),
           { concurrency: 8, discard: true },
@@ -2236,6 +2288,16 @@ const makeEngine = (options: {
 
   const dayMillis = 86_400_000
 
+  /** The run and every run under it. */
+  const treeOf = (runId: string): Effect.Effect<ReadonlyArray<string>, JournalError> =>
+    Effect.map(
+      Effect.flatMap(journal.children(runId), children => Effect.forEach(children, child => treeOf(child.run_id))),
+      below => [runId, ...below.flat()],
+    )
+
+  /** Top-level runs per archive segment: an agent turn's journal runs to megabytes, so a batch stays bounded in memory. */
+  const archiveBatch = 50
+
   /** The run and its child runs, children first, each deleted under its lock. */
   const deleteTree = (runId: string): Effect.Effect<ReadonlyArray<string>, JournalError | StaleEpoch> =>
     Effect.gen(function* () {
@@ -2265,10 +2327,56 @@ const makeEngine = (options: {
             `run ${row.run_id} is ${state}${row.compensation === null ? '' : ` (saga ${row.compensation})`}; cancel it or let its saga finish before pruning it`,
           )
       }
-      const pruned = (yield* Effect.forEach(rows, row => deleteTree(row.run_id))).flat()
+      if (rows.length > 0 && options.requireBackup) {
+        const backup = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(
+          Effect.mapError(refused => new JournalError({ operation: 'prune', message: refused.message, hint: refused.hint })),
+        )
+        yield* Effect.logInfo(`runs prune: deleting ${rows.length} run(s), backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`)
+      }
+      const pruned: Array<string> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one archived batch at a time bounds memory and each segment
+      for (let index = 0; index < rows.length; index += archiveBatch) {
+        const batch = rows.slice(index, index + archiveBatch)
+        const ids = (yield* Effect.forEach(batch, row => treeOf(row.run_id))).flat()
+        const archived = Option.isSome(options.archive) ? yield* options.archive.value.archive(ids) : null
+        if (archived !== null) yield* Effect.logInfo(`runs prune: archived ${ids.length} run(s) to ${archived.file}`)
+        const removed = new Set((yield* Effect.forEach(batch, row => deleteTree(row.run_id))).flat())
+        pruned.push(...removed)
+        if (archived !== null && Option.isSome(options.archive)) yield* options.archive.value.rollup(archived.runs.filter(run => removed.has(run.run_id)))
+      }
 
       return { pruned }
     }).pipe(Effect.withSpan('runs prune'))
+
+  /** Settled runs per pass: each one is read whole and written as its own segment, so a pass stays bounded. */
+  const freezeBatch = 1000
+
+  const archiveSteps = (input: typeof runsArchiveSteps.input.Type) =>
+    Effect.gen(function* () {
+      // An in-memory journal has no directory beside it: its step results stay where they are.
+      if (Option.isNone(options.archive)) return { runs: 0, steps: 0, bytes: 0, segmentBytes: 0 }
+      const archive = options.archive.value
+      const runIds = yield* archive.freezable({
+        kind: input.kind ?? 'agent.turn',
+        before: (yield* Clock.currentTimeMillis) - (input.olderThanDays ?? 7) * dayMillis,
+        limit: freezeBatch,
+      })
+      if (input.apply !== true) return { runs: runIds.length, ...(yield* archive.measureSteps(runIds)), segmentBytes: 0 }
+      if (runIds.length > 0 && options.requireBackup) {
+        const backup = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(
+          Effect.mapError(refused => new JournalError({ operation: 'archiveSteps', message: refused.message, hint: refused.hint })),
+        )
+        yield* Effect.logInfo(`runs: moving the step results of ${runIds.length} run(s), backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`)
+      }
+      const frozen = (yield* Effect.forEach(runIds, runId => exclusive(runId, archive.freezeSteps(runId)))).filter(each => each !== null)
+
+      return {
+        runs: frozen.length,
+        steps: frozen.reduce((sum, each) => sum + each.steps, 0),
+        bytes: frozen.reduce((sum, each) => sum + each.bytes, 0),
+        segmentBytes: frozen.reduce((sum, each) => sum + each.segmentBytes, 0),
+      }
+    }).pipe(Effect.withSpan('runs archive steps'))
 
   /**
    * The one run kind a queue may reconcile by itself, and the service id that owns it: `integrations.batch`, started by
@@ -2338,6 +2446,7 @@ const makeEngine = (options: {
     replay,
     fork,
     prune,
+    archiveSteps,
   }
 }
 
@@ -2368,6 +2477,11 @@ export interface RunsOptions {
    */
   readonly stallAfterMillis?: number
   /**
+   * Hung-call watchdog (milliseconds, default 30 min, 0 is off): a running run whose tool call got no result while it
+   * reported nothing else for this long is failed as stalled, with the call in its reason, so its coordinator learns.
+   */
+  readonly hungCallAfterMillis?: number
+  /**
    * Run records (default on): the plugin set when a run starts and what each step records (`StepRecords.record`), read
    * with `runs.record` and `runs.diffRecords` and checked by `runs.replay`. Measured +0.5 ms per step (337 → 836 µs,
    * `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call; off stores nothing.
@@ -2378,6 +2492,11 @@ export interface RunsOptions {
    * unless asked, and no fiber runs.
    */
   readonly retention?: RunsRetention
+  /**
+   * A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), reused or taken
+   * first, and refuses without one. Default false; an installation turns it on.
+   */
+  readonly requireBackup?: boolean
   /**
    * Measure the run journal daily and warn in the inbox (through `health.report`, once per `warnEvery`) when it passes
    * a threshold. On by default; `false` turns it off.
@@ -2430,6 +2549,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsFork,
       runsForkInput,
       runsPrune,
+      runsArchiveSteps,
+      runsCompactDatabase,
+      runsReclaimSpace,
       runsStorage,
       runsSimulate,
       runsElsewhere,
@@ -2442,7 +2564,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'runs', migrations })
       const wake = yield* PubSub.sliding<void>(1)
-      const journal = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
+      const archive = yield* makeRunArchive()
+      const stored = yield* makeJournal({ onEvent: Effect.asVoid(PubSub.publish(wake, undefined)) })
+      // Every reader goes through this: a fork, replay or inspect of a run whose step results moved restores them first.
+      const journal = Option.match(archive, { onNone: () => stored, onSome: cold => cold.thawing(stored) })
       const timers = yield* PubSub.sliding<void>(1)
       const drivers = driversOf(yield* SqlClient.SqlClient)
       drivers.bootedAt ??= yield* Clock.currentTimeMillis
@@ -2597,10 +2722,15 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         heartbeatMillis: options.heartbeat ?? 5_000,
         maxRedrives: options.maxRedrives ?? defaultMaxRedrives,
         stallAfterMillis: options.stallAfterMillis ?? null,
+        hungCallAfterMillis: options.hungCallAfterMillis === 0 ? null : (options.hungCallAfterMillis ?? 30 * 60_000),
         records: options.records ?? true,
         recoversRuns,
         startRefusal,
+        archive,
+        requireBackup: options.requireBackup ?? false,
       })
+      const vacuum = yield* makeDatabaseVacuum()
+      const vacuumOperations = yield* makeVacuumOperations({ vacuum, requireBackup: options.requireBackup ?? false })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
       const handle = yield* KernelHandle
       yield* Effect.forkScoped(
@@ -2785,6 +2915,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsReplay).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.replay({ ...input, runId })) }),
         contribute(runsFork).impl({ name: 'journal', run: input => withRunId(input.runId, runId => engine.fork({ ...input, runId })) }),
         contribute(runsPrune).impl({ name: 'journal', run: engine.prune }),
+        contribute(runsArchiveSteps).impl({ name: 'journal', run: engine.archiveSteps }),
+        contribute(runsCompactDatabase).impl({ name: 'database', run: vacuumOperations.compact }),
+        contribute(runsReclaimSpace).impl({ name: 'database', run: vacuumOperations.reclaimSpace }),
         contribute(runsStorage).impl({
           name: 'journal',
           run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),

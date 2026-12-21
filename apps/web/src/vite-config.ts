@@ -288,6 +288,7 @@ const pageDependencies = [
   '@effect/ui',
   '@effect/ui-devtools',
   '@effect/ui-kit',
+  '@effect/ui-kit/PreviewCard',
   '@effect/ui/html',
   '@effect/ui/html/HtmlKeyboard',
   '@effect/ui/html/Markdown',

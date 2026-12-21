@@ -62,7 +62,7 @@ $ notre threads messages <child> --json
 [exit 0]
 
 The auditor's message roots at `alice` while its author acts for the coordinator agent: the web timeline draws
-`auditor for alice` (screenshots `apps/web/artifacts/{desktop,phone}-timeline-delegation-chain.png`), the tracing plugin
+`auditor for alice` (screenshots `plugins/delegation/artifacts/{desktop,phone}-timeline-delegation-chain.png`), the tracing plugin
 stamps `principal.id` (the root's id) on each operation span of a delegated call (unit-tested in
 `plugins/observability/test/tracing.test.ts`), and the task message the coordinator posted (seq 1) roots at `alice` too.
 The thread list above is excerpted to id and title; every other block is verbatim apart from the recorder's scrubbing.

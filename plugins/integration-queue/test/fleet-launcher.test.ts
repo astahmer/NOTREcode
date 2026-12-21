@@ -70,6 +70,14 @@ describe('fleet launcher config', () => {
     assert.isFalse(config.guard.on)
   })
 
+  it('batches every queued line by default, so only the gate-time budget and a red bisection cut a batch; LANDQ_BATCH still caps it', () => {
+    const config = configOf(conf)
+    assert.deepStrictEqual([config.limits.batch, config.limits.laneScan], [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY])
+    assert.strictEqual(config.limits.batchSeconds, 900)
+    const capped = configOf(conf, { LANDQ_BATCH: '4', LANDQ_LANE_SCAN: '16' })
+    assert.deepStrictEqual([capped.limits.batch, capped.limits.laneScan], [4, 16])
+  })
+
   it('reads the hold on a red main from hold_on_red, and no longer from LANDQ_HOLD_ON_RED', () => {
     assert.deepStrictEqual(configOf(conf).hold.mode, 'off')
     assert.deepStrictEqual(configOf(`${conf}\nhold_on_red=shadow`).hold.mode, 'shadow')

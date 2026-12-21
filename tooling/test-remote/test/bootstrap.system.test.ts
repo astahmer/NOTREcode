@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Cause, Config, Effect, FileSystem, Path, Queue, Stream } from 'effect'
+import { type Cause, Config, Effect, FileSystem, Path, Queue, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { bootstrap, bootstrapInput } from '../bootstrap.ts'
 
@@ -13,11 +13,24 @@ import { bootstrap, bootstrapInput } from '../bootstrap.ts'
 const stubNode = [
   '#!/bin/sh',
   'while [ $# -gt 0 ]; do if [ "$1" = --home ]; then echo "home=$2"; fi; shift; done',
+  'if [ "$STUB_WORKER" = drain ]; then echo started; exit 0; fi',
+  'sh -c \'trap "" HUP TERM; exec sleep 300\' &',
+  'child=$!',
+  'echo "child=$child"',
   'echo started',
-  'if [ "$STUB_WORKER" = drain ]; then exit 0; fi',
-  'exec tail -f /dev/null',
+  'wait',
   '',
 ].join('\n')
+
+const isAlive = (pid: number) =>
+  Effect.sync(() => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  })
 
 const runBootstrap = (input: { readonly mode: 'run' | 'drain'; readonly closeStdin: boolean }) =>
   Effect.gen(function* () {
@@ -56,11 +69,12 @@ const runBootstrap = (input: { readonly mode: 'run' | 'drain'; readonly closeStd
       Stream.runCollect,
     )
     const workerHome = greeting.find(line => line.startsWith('home='))?.slice('home='.length) ?? ''
+    const childPid = Number(greeting.find(line => line.startsWith('child='))?.slice('child='.length) ?? 0)
     if (input.closeStdin) yield* Queue.end(stdin)
     const exitCode = Number(yield* script.exitCode)
     const runs = yield* fs.readDirectory(path.join(home, '.notrecode-test-remote', 'runs'))
 
-    return { exitCode, runs, workerHome: path.relative(home, workerHome) }
+    return { exitCode, runs, workerHome: path.relative(home, workerHome), childPid }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('the worker bootstrap', () => {
@@ -69,6 +83,21 @@ describe('the worker bootstrap', () => {
       const ended = yield* runBootstrap({ mode: 'run', closeStdin: true })
       assert.notStrictEqual(ended.exitCode, 0, 'a worker stopped by its lost sender is not a clean drain')
       assert.deepEqual(ended.runs, [])
+      assert.isAbove(ended.childPid, 0, 'the stub worker started a child process')
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          yield* isAlive(ended.childPid).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: alive => !alive }),
+            Effect.timeoutOption('2 seconds'),
+          )
+          assert.isFalse(yield* isAlive(ended.childPid), "the worker's child process is reaped with it")
+        }),
+        Effect.sync(() => {
+          try {
+            process.kill(ended.childPid, 'SIGKILL')
+          } catch {}
+        }),
+      )
     }),
   )
 

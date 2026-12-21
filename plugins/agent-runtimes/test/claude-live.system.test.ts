@@ -528,6 +528,9 @@ describe('background tasks of a warm Claude Code session', () => {
           const record = yield* kernel.invoke(runsRecord, { runId: wake?.runId ?? '' })
           // While the task ran the thread had a run of its own saying so; the task's end settled it.
           const background = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code.background', threadId: thread.id })
+          const settledFirst = (yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id })).find(
+            run => run.runId === first.runId,
+          )
 
           // Owner 2026-12-14: the subagent opens as any other thread, the one its work is mirrored into, linked under this one.
           const mirrored = (yield* messagesOf(thread.id))
@@ -542,6 +545,9 @@ describe('background tasks of a warm Claude Code session', () => {
             posted,
             wakeEntry: record.entries.find(entry => entry.name === 'external-wake'),
             background: background.map(run => run.state),
+            // A delegation report reads the thread's runs when a turn settles: the work must never look idle in between.
+            backgroundBeforeTurnSettled: (background[0]?.createdAt ?? Infinity) <= (settledFirst?.updatedAt ?? -Infinity),
+            wakeBeforeBackgroundSettled: (wake?.createdAt ?? Infinity) <= (background[0]?.updatedAt ?? -Infinity),
             mirrored: mirrored.length,
             ownMessages: ownMessages.length,
           }
@@ -554,6 +560,8 @@ describe('background tasks of a warm Claude Code session', () => {
       assert.include(outcome.posted, '"kind":"agent.turn-trigger","data":{"source":"task","text":"subagent finished its task"}')
       assert.deepInclude(outcome.wakeEntry?.data, { taskIds: ['a882e6aa1e60086d9'] })
       assert.deepStrictEqual(outcome.background, ['completed'], 'the background work showed as its own run until the task reported')
+      assert.isTrue(outcome.backgroundBeforeTurnSettled, 'the background run exists before the turn that left it settles')
+      assert.isTrue(outcome.wakeBeforeBackgroundSettled, 'the wake run exists before the background run settles')
       assert.lengthOf(yield* spawnsOf(spawns), 1, 'the same claude answered both')
     }),
   )

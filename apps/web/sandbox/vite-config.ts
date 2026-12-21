@@ -1,5 +1,5 @@
 import type { InlineConfig } from 'vite'
-import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
 import { StylesheetSources } from '../src/vite-config.ts'
 
 /**
@@ -17,6 +17,9 @@ import { StylesheetSources } from '../src/vite-config.ts'
  */
 const sceneIndexModule = (index: ReadonlyArray<SceneIndexEntry>): string => [`export default ${JSON.stringify(index)};`, ''].join('\n')
 
+/** Discovery as an import names it: through the test kit's re-export or the package itself. */
+const sceneDiscovery = new Set(['@notrecode/web-testing/scenes/discovery', '@notrecode/ui-scenes/discovery'])
+
 /**
  * Discovery walks the repository on Node (`plugins/<id>/ui/scenes.ts` by path): in a browser build that walk, its
  * `import(source)` and the `node:` modules behind it are dead weight a page must never take. The viewer is handed the
@@ -25,7 +28,8 @@ const sceneIndexModule = (index: ReadonlyArray<SceneIndexEntry>): string => [`ex
 const browserSceneTooling = {
   name: 'notrecode-scene-tooling-browser',
   enforce: 'pre' as const,
-  resolveId: (id: string) => (id.endsWith('tooling/ui-scenes/discovery.ts') && !id.startsWith('\0') ? '\0notrecode-scene-tooling' : null),
+  resolveId: (id: string) =>
+    (sceneDiscovery.has(id) || id.endsWith('packages/ui-scenes/src/discovery.ts')) && !id.startsWith('\0') ? '\0notrecode-scene-tooling' : null,
   load: (id: string) =>
     id === '\0notrecode-scene-tooling'
       ? // The one member the page reads; discovery's own table of ids stays with the tooling.

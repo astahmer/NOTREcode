@@ -25,7 +25,6 @@ export { letGuestIn } from './guest.ts'
 export { modKey } from './keys.ts'
 export { callerAt, pageCaller, pairedTools, pairingTools, pairingWithdrawn, servedPairedTools } from './paired.ts'
 export { stopSupervisorOnClose } from './scratch-supervisor.ts'
-export { scriptedTurns } from './scripted.ts'
 export { shootInto, writeScreenshotReported } from './screenshot-write.ts'
 export {
   buildWeb,

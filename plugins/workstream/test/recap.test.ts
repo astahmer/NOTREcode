@@ -91,6 +91,7 @@ describe('WorkstreamRecap.compute', () => {
     assert.deepStrictEqual(recap.items, [
       {
         id: 'aaaa0001',
+        kind: 'item',
         text: 'New thing',
         workstream: 'ws000001',
         workstreamTitle: 'Web parity',
@@ -195,6 +196,44 @@ describe('WorkstreamRecap.compute', () => {
     assert.deepStrictEqual(recap.unknown, [{ id: 'zzzz0009', revisions: ['c1'] }])
   })
 
+  it('reports an ask a landed trailer advanced or finished as work, not as an unknown id', () => {
+    const asks = file(
+      'captured/maocode-asks.md',
+      [
+        '---',
+        'work: workstream',
+        'id: ws000009',
+        '---',
+        '# Captured asks',
+        '- [ ] Retry agent.delegate without twins ^aaaa0007 state:open',
+        '- [ ] Cache web assets ^aaaa0008 state:landed rev:5676b538',
+      ].join('\n'),
+    )
+    const recap = WorkstreamRecap.compute({
+      history: [landed('c1', 'fix(delegation): no twins\n\nWork-Item: aaaa0007'), landed('c2', 'perf(web): cache\n\nWork-Done: aaaa0008')],
+      before: [asks],
+      after: [asks],
+    })
+    assert.deepStrictEqual(
+      recap.items.map(item => [item.id, item.kind, item.text, item.workstreamTitle, item.state, item.revisions]),
+      [
+        ['aaaa0007', 'ask', 'Retry agent.delegate without twins', 'Captured asks', 'partial', ['c1']],
+        ['aaaa0008', 'ask', 'Cache web assets', 'Captured asks', 'done', ['c2']],
+      ],
+    )
+    assert.deepStrictEqual(recap.unknown, [])
+  })
+
+  it('keeps a checklist item over an ask with the same id, whatever path sorts first', () => {
+    const asks = file('/data/asks.md', ['---', 'work: workstream', 'id: ws000009', '---', '# Captured asks', '- [ ] Same id ^aaaa0001 state:open'].join('\n'))
+    const files = [workstream, phase, plan({ id: 'pn000001', lines: ['- [ ] A ^aaaa0001'] }), asks]
+    const recap = WorkstreamRecap.compute({ history: [landed('c1', 'feat\n\nWork-Item: aaaa0001')], before: files, after: files })
+    assert.deepStrictEqual(
+      recap.items.map(item => [item.id, item.kind, item.plan]),
+      [['aaaa0001', 'item', 'pn000001']],
+    )
+  })
+
   it('gives byte-identical output whatever order the work files arrive in', () => {
     const plans = [
       plan({ id: 'pn000002', lines: ['- [ ] C ^aaaa0003'] }),
@@ -207,9 +246,9 @@ describe('WorkstreamRecap.compute', () => {
     assert.strictEqual(
       forward,
       '{"items":[' +
-        '{"id":"aaaa0001","text":"A","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c2"]},' +
-        '{"id":"aaaa0002","text":"B","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c1"]},' +
-        '{"id":"aaaa0003","text":"C","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000002","planTitle":"Plan pn000002","phases":["ph000001"],"audience":"internal","state":"partial","movedFrom":null,"revisions":["c1"]}' +
+        '{"id":"aaaa0001","kind":"item","text":"A","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c2"]},' +
+        '{"id":"aaaa0002","kind":"item","text":"B","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000001","planTitle":"Plan pn000001","phases":["ph000001"],"audience":"user","state":"done","movedFrom":null,"revisions":["c1"]},' +
+        '{"id":"aaaa0003","kind":"item","text":"C","workstream":"ws000001","workstreamTitle":"Web parity","plan":"pn000002","planTitle":"Plan pn000002","phases":["ph000001"],"audience":"internal","state":"partial","movedFrom":null,"revisions":["c1"]}' +
         '],"unattributed":[],"unknown":[],"changelog":{"lines":[],"missing":["c1","c2"]}}',
     )
   })

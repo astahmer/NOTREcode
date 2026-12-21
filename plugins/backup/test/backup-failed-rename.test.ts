@@ -78,7 +78,7 @@ describe('installation backup staging', () => {
         assert.strictEqual(yield* fs.readFileString(path.join(destination, 'earlier.tar.gz')), 'an older backup')
         assert.deepStrictEqual(
           [...(yield* fs.readDirectory(destination))].sort(),
-          ['earlier.tar.gz', 'parity.tar.gz'],
+          ['earlier.tar.gz', 'parity.tar.gz', 'parity.tar.gz.verified.json'],
           'the staging directory is gone once the rename succeeded',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),

@@ -1,6 +1,6 @@
 import type { IslandParams } from '@notrecode/web-plugin'
 import type { Registry } from '@notrecode/docklayout/ui/body'
-import { documentVersion, type Layout, type LayoutDocument, Layouts, type Panel } from '@notrecode/docklayout/tree'
+import { documentVersion, type Layout, type LayoutDocument, Layouts, type Panel } from '@notrecode/runtime-contracts/layout'
 import { islands } from '../effect-ui/islands.ts'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'

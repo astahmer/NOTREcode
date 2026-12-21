@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
@@ -13,6 +14,11 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/replay": "workspace:*",
     "@notrecode/replay-plugin": "workspace:*",
-    "effect": "catalog:"
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
+    "@playwright/test": "catalog:",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

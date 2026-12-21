@@ -8,6 +8,7 @@ import { activity, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/aut
 import { messagesList, messagesSend } from '@notrecode/threads/contracts'
 import type { TriggerAction } from '@notrecode/triggers/contracts'
 import { Template } from '@notrecode/triggers'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Option, Schema } from 'effect'
 import { type Condition, defaultStepRounds, maxStepRounds, PlanKeys, planExtendEvent, type PlanRunInput, type Step } from './contracts.ts'
 import { ConditionOutcome, evaluateCondition, PlanConditions } from './conditions.ts'
@@ -32,6 +33,8 @@ const RoundOutput = Schema.Struct({
   turnRunId: Schema.NullOr(Schema.String),
   turnState: Schema.NullOr(Schema.String),
   error: Schema.NullOr(Schema.String),
+  /** What the round's turn metered, read by its run id; absent in rounds journaled before steps had a budget. */
+  costMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 type RoundOutput = typeof RoundOutput.Type
 
@@ -185,6 +188,19 @@ const withHint = (error: unknown) =>
   })
 
 /**
+ * What a round's turn spent: its model calls are metered under its run id. No usage plugin, or a store that fails to read,
+ * counts nothing — a step's budget never fails a round.
+ */
+const turnSpend = Effect.fn('plan round spend')(function* (input: { readonly plan: PlanRunInput; readonly turnRunId: string | null }) {
+  if (input.turnRunId === null) return 0
+  const kernel = yield* Kernel
+  const metered = yield* Effect.result(kernel.invoke(usageReport, { groupBy: 'run', thread: input.plan.threadId }))
+  if (metered._tag === 'Failure') return 0
+
+  return metered.success.groups.find(group => group.key === input.turnRunId)?.costMicros ?? 0
+})
+
+/**
  * One round: the change the step makes. Declarative `run` actions first (they are the step's own work, the same action
  * union a trigger fires), then its instruction posted to the plan's thread and one agent turn run to completion. A turn
  * that parks (a tool needs a person) is journaled as it is; the step then parks instead of waiting on a fiber.
@@ -222,6 +238,7 @@ const roundOf = (input: { readonly plan: PlanRunInput; readonly step: Step; read
           turnRunId: turn.turnRunId,
           turnState: turn.turnState,
           error: turn.error ?? declared.error,
+          costMicros: yield* turnSpend({ plan: input.plan, turnRunId: turn.turnRunId }),
         } satisfies RoundOutput
       }),
     options,
@@ -350,6 +367,8 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
   let previous: string | null = null
   let idle = 0
   let repair = false
+  // What the step's rounds spent since its budget was last granted: a `plan.extend` past the budget buys another one.
+  let spent = 0
   while (true) {
     round += 1
     const instruction = repair ? (input.step.onFail?.repair ?? input.step.do ?? null) : (input.step.do ?? null)
@@ -362,7 +381,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
         // skipping the round skips them too, so a re-run never repeats a side effect the guard says has happened.
         yield* activity(
           PlanKeys.roundActivityOf(input.step.key, round),
-          Effect.succeed({ via: 'probe', actions: 0, turnRunId: null, turnState: null, error: null } satisfies RoundOutput),
+          Effect.succeed<RoundOutput>({ via: 'probe', actions: 0, turnRunId: null, turnState: null, error: null }),
           { output: RoundOutput },
         )
         yield* activity(PlanKeys.heldActivityOf(input.step.key, round), Effect.succeed(null), { output: Schema.Null })
@@ -370,6 +389,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
       }
     }
     const roundOutput = yield* roundOf({ plan: input.plan, step: input.step, round, instruction })
+    spent += roundOutput.costMicros ?? 0
     // A round whose turn nothing names a model for did no work: the step parks with the refusal's own hint instead of
     // judging work that never happened (plans/09-decisions.md: no turn starts on a default).
     const refusal = roundOutput.error
@@ -438,8 +458,24 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
       repair = false
       continue
     }
-    // A condition that failed: did this round produce anything the last one did not?
-    const current = StepRecords.fingerprint({ round: roundOutput, outcome })
+    if (loop.maxCostMicros !== undefined && spent >= loop.maxCostMicros) {
+      park += 1
+      allowed =
+        Math.max(allowed, round) +
+        (yield* parked({
+          plan: input.plan,
+          step: input.step,
+          park,
+          reason: `step ${input.step.key} spent ${spent} of its ${loop.maxCostMicros} micro-dollars without its condition holding: ${outcome.reason}`,
+          hint: `Grant it another budget with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"), or cancel the plan.`,
+        }))
+      spent = 0
+      repair = input.step.onFail !== undefined
+      continue
+    }
+    // A condition that failed: did this round produce anything the last one did not? What it cost is not what it produced.
+    const { costMicros: _cost, ...produced } = roundOutput
+    const current = StepRecords.fingerprint({ round: produced, outcome })
     const account = PlanRules.accountRound({ previous, current, idle, threshold: loop.stallRounds ?? input.settings.stallRounds })
     previous = current
     idle = account.idle

@@ -64,7 +64,7 @@ const configured = Effect.gen(function* () {
   return { base, run }
 })
 
-describe.concurrent('notre web', () => {
+describe('notre web', () => {
   live(
     'fetch prints readable markdown with the untrusted marker, and its text as JSON',
     () =>

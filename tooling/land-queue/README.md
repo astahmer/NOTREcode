@@ -36,13 +36,13 @@ verdict or sat in its own wait.
    The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
    still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
    cannot take the first batch at all, or when it loses its lease to another consumer.
-3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default 8)
+3. **Batches and lander failover.** The consumer takes the queue's FIFO prefix, up to `LANDQ_BATCH` lines (default: every queued line)
    and up to `LANDQ_BATCH_SECONDS` of predicted gate time (default 900 s, 0 turns the cap off), without waiting to fill
    it, and hands it to `land-git.sh` on the first host of `LANDQ_LANDERS` that answers, has the
    clone and proves it can push (`git push --dry-run` through its own ssh alias). A candidate it skips is named in the
    ledger, so a host never runs a gate it cannot land; a host under `never` never lands main (a spare box that crashes and runs one suite at a time)
    and stays a test shard. The lander stacks the lines, gates the tip once and bisects a red batch so a line is refused
-   only when it fails alone. A heavy line is gated alone and ends the batch before it, so it never makes its neighbours
+   only when it fails alone, as `culprit-of-batch=<N>` of the batch it sank. A heavy line is gated alone and ends the batch before it, so it never makes its neighbours
    pay its run: its own diff touches the lockfile or the test toolchain (the selector's full-suite rule) or changes more
    than `LANDQ_HEAVY_CHANGED` files (150, about the p99 of a main commit), an earlier gate of it selected more than
    `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
@@ -200,7 +200,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_CONFIG`                 | the queue config, default `landq.conf` beside `landq.sh`                                       |
 | `NOTRECODE_FLEET_DIR`          | overrides `fleet` (`land-queue.log`, `land-remote.txt`)                                        |
 | `LANDQ_DIR`                    | the queue's state; default `<fleet>/landq`                                                     |
-| `LANDQ_BATCH`                  | lines per batch, default 8; 1 lands one line at a time                                         |
+| `LANDQ_BATCH`                  | lines per batch, default every queued line; 1 lands one line at a time                         |
 | `LANDQ_BATCH_SECONDS`          | predicted gate seconds one batch may add up to, default 900                                    |
 | `LANDQ_LANDERS`                | overrides the host lines (tests); its hosts use the two variables below                        |
 | `LANDQ_LANDER_CONFIG`          | the lander.conf path for hosts named by `LANDQ_LANDERS` / `LANDQ_LANDER`                       |

@@ -39,7 +39,7 @@ import {
  * The Plans panel: every plan this installation runs, newest first, and the open one as its ordered steps. It copies
  * the run view of GitHub Actions (one line per step, a status glyph first, the step in flight marked, its rounds at the
  * end) and the review of a deployment there (the step that waits for a person carries Approve and Reject, a rejection
- * takes a comment); the list and its open row are the Goals panel's, so the two durable loops read alike.
+ * takes a comment).
  *
  * A step parked on its round cap, a stall or a rejected gate offers Give more rounds (`plans.extend`, a justification
  * required, as on the CLI); the plan itself can be paused, resumed or cancelled, a cancel asking once more. An empty

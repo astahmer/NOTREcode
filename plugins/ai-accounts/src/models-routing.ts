@@ -4,8 +4,9 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
-import { Effect, Option, Ref, Result, Stream } from 'effect'
+import { Clock, Effect, Option, Ref, Result, Stream } from 'effect'
 import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost, type NoAccountAvailable } from './contracts.ts'
+import { QuotaLanes } from './quota-lanes.ts'
 
 type Next = (request: ModelRequest) => Stream.Stream<ModelPart, ModelError | InvokeError, Kernel>
 
@@ -39,7 +40,8 @@ interface PinRefusal {
  * model's own provider, enabled, signed in and unspent. Never carries the account's secret reference or a key: ids and
  * counts only, plus the host a nonlocal row lives on.
  */
-const pinRefusal = (provider: string, view: AccountView, model: string): PinRefusal | null => {
+const pinRefusal = (input: { readonly provider: string; readonly view: AccountView; readonly model: string; readonly now: number }): PinRefusal | null => {
+  const { provider, view, model, now } = input
   const account = view.account
   if (account.models !== undefined && !account.models.includes(model)) {
     const list = account.models.join(', ')
@@ -73,12 +75,15 @@ const pinRefusal = (provider: string, view: AccountView, model: string): PinRefu
       message: `account ${account.id} is signed out: ${view.auth.detail}`,
       hint: `Sign it in again with notre accounts login ${account.id}, then retry, or pin another account.`,
     }
-  if (view.quota?.exhausted === true)
+  // Only the lane this call asks for decides: a provider that bills two buckets on one account stays usable for the
+  // model whose window still has headroom (Mistral's Vibe allowance beside a spent API credit).
+  const blocked = QuotaLanes.blockFor({ quota: view.quota, now, route: model })
+  if (blocked !== null)
     return {
       reason: 'quota',
-      message: `account ${account.id} is spent${view.quota.reason === null ? '' : `: ${view.quota.reason}`}${
-        view.quota.exhaustedUntil === null ? '' : `, until ${new Date(view.quota.exhaustedUntil).toISOString()}`
-      }`,
+      message: `account ${account.id} is spent${(blocked.lanes.length === 0 || (blocked.lanes.length === 1 && blocked.lanes[0] === QuotaLanes.everyRoute) ? [] : blocked.lanes).map(lane => ` for ${lane}`).join('')}${
+        view.quota?.reason === null || view.quota === null ? '' : `: ${view.quota.reason}`
+      }${blocked.until === null ? '' : `, until ${new Date(blocked.until).toISOString()}`}`,
       hint: 'Wait for the plan window to reset, pin another account, or check notre accounts list. A pinned account is never retried as another.',
     }
   return null
@@ -131,7 +136,8 @@ const routePinned = (next: Next, request: ModelRequest, account: string): Stream
       const view = yield* managedView(request, account)
 
       if (Option.isNone(view)) return next(request)
-      const refusal = pinRefusal(providerOf(request.model), view.value, request.model)
+      const refusal = pinRefusal({ provider: providerOf(request.model), view: view.value, model: request.model, now: yield* Clock.currentTimeMillis })
+
       return refusal === null ? next(request) : Stream.fail(pinnedError(request, refusal))
     }),
   )
@@ -219,9 +225,10 @@ interface SkipWhy {
   readonly until: number | null
 }
 
-const shortWhy = (view: AccountView, selection: string | undefined) => {
+const shortWhy = (view: AccountView, selection: string | undefined, now: number) => {
   if (!view.account.enabled) return { reason: 'turned off', until: null } satisfies SkipWhy
-  if (view.quota?.exhausted === true) return { reason: 'spent', until: view.quota.exhaustedUntil } satisfies SkipWhy
+  const blocked = QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) })
+  if (blocked !== null) return { reason: 'spent', until: blocked.until } satisfies SkipWhy
   if (view.auth?.state === 'unauthenticated') return { reason: 'signed out', until: null } satisfies SkipWhy
   // `accounts.select` words a skip as `<state>: <detail>`; the state is what a chip shows.
   return { reason: selection?.split(':')[0]?.trim() || 'not usable now', until: null } satisfies SkipWhy
@@ -237,6 +244,7 @@ const payersFor = Effect.fn('accounts payers')(function* (provider: string) {
   const rows = yield* apiAccountsFor(provider)
   if (rows.length === 0) return Option.none()
   const selected = yield* Effect.result(kernel.invoke(accountsSelect, { kind: 'api', provider }))
+  const now = yield* Clock.currentTimeMillis
 
   const ranked = Result.isSuccess(selected) ? [selected.success.account.id, ...selected.success.alternatives] : []
   const skipped = Result.isSuccess(selected) ? selected.success.skipped : selected.failure._tag === 'NoAccountAvailable' ? selected.failure.skipped : []
@@ -252,7 +260,7 @@ const payersFor = Effect.fn('accounts payers')(function* (provider: string) {
             id: row.account.id,
             usable: false,
             left: row.quota?.remainingPercent ?? null,
-            ...shortWhy(row, skipped.find(entry => entry.account === row.account.id)?.reason),
+            ...shortWhy(row, skipped.find(entry => entry.account === row.account.id)?.reason, now),
           },
         ],
   )
@@ -285,7 +293,7 @@ export const aiAccountsModelsPlugin = () =>
                 if (pinned === undefined) return yield* fallThrough
                 // A refused pin fails with why: its secret reference is never handed out for a call it cannot pay, and the caller
                 // never reads a spent account as a missing one.
-                const refusal = pinRefusal(input.provider, pinned, input.model)
+                const refusal = pinRefusal({ provider: input.provider, view: pinned, model: input.model, now: yield* Clock.currentTimeMillis })
                 if (refusal !== null) return yield* pinnedError(input, refusal)
                 return modelAccountOf(pinned.account)
               }

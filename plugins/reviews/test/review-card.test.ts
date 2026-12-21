@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { TuiContributions } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import { reviewCard, reviewPageCommands } from '../src/ui-metadata.ts'
 

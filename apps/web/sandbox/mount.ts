@@ -1,8 +1,8 @@
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Exit, Scope } from 'effect'
-import type { SceneReply } from '../../../tooling/ui-scenes/contracts.ts'
-import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import type { SceneReply } from '@notrecode/web-testing/scenes/contracts'
+import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { SceneWait, sceneIsland } from './islands.ts'
 import { Scenes } from './model.ts'
 

@@ -27,5 +27,5 @@ On by default: it only reads, stores nothing and starts nothing.
 - `test/toolkit.test.ts`: the read on a real kernel (sources, owners, read-only vs may write, a plugin that is off,
   an unknown thread).
 - `test/ui.effect.test.ts`: the panel's scenes (pills, tabs, filter, a thread switch, Retry, two instances).
-- `apps/web/test/agent-toolkit.system.test.ts`: the panel in the running app, desktop and phone screenshots under
-  `apps/web/artifacts/agent-toolkit/`.
+- `test/panel.system.test.ts`: the panel in the running app, desktop and phone screenshots under
+  `artifacts/`.

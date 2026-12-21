@@ -444,15 +444,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const capturedSeed = (root: string) =>
         ['---', 'work: workstream', `id: ${ContentHash.long(`captured asks ${root}`).slice(0, 8)}`, '---', '# Captured asks', ''].join('\n')
 
+      /** The captured asks file, when it exists: asks kept outside the checkout, so no revision holds them. */
+      const capturedSources = (root: string) =>
+        Effect.gen(function* () {
+          const captured = yield* capturedPath(root)
+          const fs = yield* FileSystem.FileSystem
+          if (captured === null || !(yield* fs.exists(captured).pipe(Effect.mapError(asksFileFailure)))) return []
+
+          return [{ path: captured, text: yield* fs.readFileString(captured).pipe(Effect.mapError(asksFileFailure)) }]
+        })
+
       /** The working copy's work files, then the captured asks file when it exists: what every ask read sees. */
       const askSources = (root: string) =>
         Effect.gen(function* () {
           const files = yield* WorkstreamRepo.workingFiles({ root, roots })
-          const captured = yield* capturedPath(root)
-          const fs = yield* FileSystem.FileSystem
-          if (captured === null || !(yield* fs.exists(captured).pipe(Effect.mapError(asksFileFailure)))) return files
 
-          return [...files, { path: captured, text: yield* fs.readFileString(captured).pipe(Effect.mapError(asksFileFailure)) }]
+          return [...files, ...(yield* capturedSources(root))]
         })
 
       /** One annotate per work file and trunk head, reused while the file's text stays the same. */
@@ -579,8 +586,17 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const history = yield* WorkstreamRepo.history({ root, from: tips.from, to: tips.to })
           const before = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: tips.from, roots }))
           const after = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: tips.to, roots }))
+          // A linked ask is stamped on the revisions that land it, but lives in no revision: read it as it reads now at
+          // both tips, so its trailers place it instead of naming an unknown id.
+          const captured = workFiles(yield* capturedSources(root))
 
-          return { from: tips.from, to: tips.to, before, after, ...WorkstreamRecap.compute({ history, before, after }) }
+          return {
+            from: tips.from,
+            to: tips.to,
+            before,
+            after,
+            ...WorkstreamRecap.compute({ history, before: [...before, ...captured], after: [...after, ...captured] }),
+          }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream recap'))
 
       /** Every failure a sync can raise, as the one typed failure the operation declares. */

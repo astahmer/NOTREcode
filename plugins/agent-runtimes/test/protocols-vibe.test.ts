@@ -215,6 +215,16 @@ describe('vibe --output streaming', () => {
     assert.deepStrictEqual(vibeProtocol.report?.read({}), [])
   })
 
+  it('tells a report that finished its turn from one a stop cut short', () => {
+    // The distinction a lost receipt settles on: only a turn Vibe ran to its end is proof it answered.
+    assert.isTrue(vibeProtocol.report?.finished?.({ outcome: 'finished', exit_code: 0, session_id: 'vibe-sess-1' }))
+    assert.isFalse(vibeProtocol.report?.finished?.({ outcome: 'terminated', exit_code: 3 }))
+    assert.isFalse(vibeProtocol.report?.finished?.({ outcome: 'infrastructure_failure', exit_code: 2 }))
+    // A report from a version that names no outcome proves nothing about how its turn ended.
+    assert.isFalse(vibeProtocol.report?.finished?.({ session_id: 'vibe-sess-1' }))
+    assert.isFalse(vibeProtocol.report?.finished?.('not a report'))
+  })
+
   it('names the model override in its failure hint, so a rejected alias has a way back', () => {
     // The runtime asks for a model by default: a catalog that does not know it exits 1, and the hint must say how to swap it.
     assert.include(vibeProtocol.failureHint ?? '', '{ model: "<alias>" }')

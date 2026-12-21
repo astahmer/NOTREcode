@@ -5,7 +5,9 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Schema, Stream } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
-import { contributeUi, UiContribution, uiContextCards } from '../src/ui.ts'
+import { uiContextCards } from '../src/context-cards.ts'
+import { contributeUi } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
 
 /**

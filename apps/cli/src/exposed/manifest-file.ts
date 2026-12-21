@@ -1,3 +1,4 @@
+import { CompletionSource } from '@notrecode/runtime-contracts/exposure'
 import { CliNaming, RenderSpec } from '@notrecode/runtime-contracts/exposure-presentation'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { buildKey } from '../shared-server/build-id.ts'
@@ -18,10 +19,12 @@ export const ExposedOperation = Schema.Struct({
   inputSchema: Schema.Json,
   /** The exposure's text rendering (`@notrecode/runtime-contracts/render`); omitted prints pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
+  /** The compact one-line-per-row rendering `--brief` prints; omitted, the command takes no `--brief`. */
+  brief: Schema.optionalKey(RenderSpec),
   /** The exposure's command-line spelling: path, aliases, flag names, positional arguments. */
   cli: Schema.optionalKey(CliNaming),
-  /** Input field → the exposed list (and rows path) that completes it. */
-  complete: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ list: Schema.String, rows: Schema.optionalKey(Schema.String) }))),
+  /** Input field → the exposed list whose rows complete it, as the exposure declares it (or a list tool's `completes`). */
+  complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   /** The plugin that serves it (`plugins.list`); only built-in plugins may name commands outside their own group. */
   origin: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) })),
   /**
@@ -37,9 +40,9 @@ const Manifest = Schema.Struct({
    * Bumped when a built-in's exposure changes shape in a dev checkout (its own source is not in the signature): every
    * cached manifest then reads as stale once. 5: `agentPresets.set` takes `preset` as a positional string. 6: the
    * built-in entries a query boots. 7: the web-app access-request family. 8: an exposure claims one-letter aliases
-   * (`cli.aliases` strings) and `inbox.list` claims `i`.
+   * (`cli.aliases` strings) and `inbox.list` claims `i`. 9: an exposure's `brief` render (`--brief`).
    */
-  format: Schema.Literal(8),
+  format: Schema.Literal(9),
   key: Schema.String,
   /** The kernel generation identity the list was read from. */
   generation: Schema.String,
@@ -50,7 +53,7 @@ export type Manifest = typeof Manifest.Type
 const ManifestJson = Schema.fromJsonString(Manifest)
 
 /** The two fields a refresh compares, decoded without the 271 operations' `Schema.Json` inputs. */
-const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(8), key: Schema.String, generation: Schema.String }))
+const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Literal(9), key: Schema.String, generation: Schema.String }))
 
 /**
  * What decides the exposed set, as `path:mtime:size` entries plus the build that wrote it: a changed config, trust

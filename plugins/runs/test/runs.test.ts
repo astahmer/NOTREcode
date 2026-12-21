@@ -722,6 +722,45 @@ describe.concurrent('runs operations', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  // 2026-12-19, "at work" read "just now" on runs idle for hours: each re-drive replays a turn's progress, which is no new work.
+  it.effect('a run’s last activity moves on new progress, not on a re-drive or a replayed step', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void })
+        yield* journal.createRun({
+          runId: 'run-1',
+          kind: 'k',
+          threadId: null,
+          input: null,
+          snapshot: RunLifecycle.initial('run-1').persisted,
+          pin: { identity: 'x', plugins: [] },
+        })
+        const claim = (owner: string) => Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), Option.getOrThrow)
+        const sql = yield* SqlClient.SqlClient
+        const step = (key: string) => ({ _tag: 'Progress' as const, key, label: 'tool', phase: 'started' as const })
+        const summary = Effect.map(journal.listRunSummaries({ runIds: ['run-1'], limit: 1 }), rows => rows[0])
+
+        const first = yield* claim('a')
+        yield* sql`UPDATE runs SET state = 'running' WHERE run_id = 'run-1'`
+        yield* TestClock.adjust('1 second')
+        yield* journal.appendProgress('run-1', first, step('call-1'))
+        const worked = yield* Clock.currentTimeMillis
+
+        yield* TestClock.adjust('1 hour')
+        const redriven = yield* claim('b')
+        yield* journal.appendProgress('run-1', redriven, step('call-1'))
+        const replayed = yield* summary
+        assert.deepStrictEqual([replayed?.last_activity_at, replayed?.updated_at], [worked, yield* Clock.currentTimeMillis])
+
+        yield* TestClock.adjust('1 second')
+        yield* journal.appendProgress('run-1', redriven, step('call-2'))
+        assert.strictEqual((yield* summary)?.last_activity_at, yield* Clock.currentTimeMillis)
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: db })))
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('a lease: a live one keeps recovery out, a heartbeat extends it, a release or its lapse lets another owner claim', () =>
     Effect.gen(function* () {
       const { db } = yield* scratch

@@ -13,7 +13,7 @@ import { Announce, Leave, narrowQuery, ReadVisibility, ResolveColors, SetVisibil
  * The watching chip in the thread header (`src/ui/watching.ts`): it heartbeats `presence.watch` at the interval the
  * answer names, follows `presence.changed` between beats, leaves while the tab is hidden, draws the other watchers as one
  * avatar stack whose list follows a person, and asks the page to follow through `RunCommand`. The server side is proved
- * in `presence.test.ts`; the real header in `apps/web/test/presence.system.test.ts`.
+ * in `presence.test.ts`; the real header in `plugins/presence/test/presence.system.test.ts`.
  */
 
 const watcher = (over: Partial<Watcher> & Pick<Watcher, 'participant'>): Watcher => ({

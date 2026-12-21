@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { LayoutDom } from '../src/dom.ts'
-import { emptyLayout, Layouts } from '../src/layout/index.ts'
+import { emptyLayout, Layouts } from '@notrecode/runtime-contracts/layout'
 
 /**
  * Owner round 33 #11 (r33-img11): after dragging tabs around, the bottom panel's strip lost its hide button. Dragging a

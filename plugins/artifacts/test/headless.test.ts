@@ -39,6 +39,7 @@ describe('headless artifacts', () => {
             blobs.set(key, bytes)
           }),
         read: key => Effect.sync(() => Option.fromUndefinedOr(blobs.get(key))),
+        has: key => Effect.sync(() => blobs.has(key)),
         remove: key =>
           Effect.sync(() => {
             blobs.delete(key)

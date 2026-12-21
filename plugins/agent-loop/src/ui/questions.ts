@@ -18,7 +18,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Record, Schema, Stream } from 'effect'
-import { QuestionNames, QuestionState } from '../question-board.ts'
+import { QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
 import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
@@ -927,8 +927,8 @@ export const QuestionsNoDeps = QuestionsDef.make({
                 .children(h.span.class(styles.newDot).attr('data-question-new', fresh ? 'true' : 'false')),
               fresh && h.span.class(srOnly).children('New'),
               h.span.class(styles.rowText).children(
-                // Open, the body shows the question whole; folded, one line of it with its inline Markdown.
-                !expanded && h.span.class(styles.question).children(...InlineMarkdown(h, row.text.replace(/\s*\n\s*/gu, ' '))),
+                // Open, the body shows the question whole; folded, one line of its words with their inline Markdown.
+                !expanded && h.span.class(styles.question).children(...InlineMarkdown(h, QuestionLine.of(row.text))),
                 // Folded, an answered row still says what was decided; open, its quote below says it whole.
                 !(row.answer === null || expanded) && h.span.class(styles.preview).attr('data-question-preview', '').children(answerWordsOf(row.answer)),
                 h.span

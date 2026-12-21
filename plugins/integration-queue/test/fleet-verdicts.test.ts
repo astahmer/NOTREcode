@@ -174,4 +174,22 @@ describe('fleet verdicts', () => {
       }),
     ),
   )
+
+  it.effect('requeues a line that conflicts only with a batch peer twice, then refuses it as CONFLICTS', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(true)
+        const clash = Effect.forEach(
+          Array.makeBy(3, () => 'VERDICT agent-imp-l-b PEER_CONFLICT a.ts (with l-a)\n'),
+          output => verdicts.record({ output, lines: lines.slice(1, 2), pushWhy: '', over: '', lander: 'host-a' }),
+        )
+        yield* clash
+        assert.deepStrictEqual(yield* events(2), [
+          'queued requeued after a conflict with its batch peer: a.ts (with l-a)',
+          'queued requeued after a conflict with its batch peer: a.ts (with l-a)',
+          'refused CONFLICTS a.ts (with l-a)',
+        ])
+      }),
+    ),
+  )
 })

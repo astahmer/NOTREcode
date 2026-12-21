@@ -1,0 +1,20 @@
+{
+  "format": "notrecode.profile",
+  "version": 1,
+  "name": "core",
+  "description": "The plugin packages the `notre` core still names itself rather than through a generated table: the ones a boot cannot defer.",
+  "packages": [
+    "@notrecode/agent-loop",
+    "@notrecode/checkpoints",
+    "@notrecode/cli-repl",
+    "@notrecode/config",
+    "@notrecode/federation",
+    "@notrecode/inbox",
+    "@notrecode/memory",
+    "@notrecode/observability",
+    "@notrecode/plugin-manager",
+    "@notrecode/processes",
+    "@notrecode/tui",
+    "@notrecode/web-auth"
+  ]
+}

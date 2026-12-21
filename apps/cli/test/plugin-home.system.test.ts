@@ -80,7 +80,8 @@ describe('a plugin dropped in the installation home', () => {
 
           const sees = (command: string, base: ReadonlyArray<string>) =>
             Effect.gen(function* () {
-              const listed = yield* run(command, [...base, 'tools'], { cwd: work, env })
+              // `notre tools` prints one page of the sorted ids; `--query` reaches the plugin's namespace on any page.
+              const listed = yield* run(command, [...base, 'tools', '--query', 'greet.'], { cwd: work, env })
               assert.strictEqual(listed.exitCode, 0, `${command} tools: ${listed.stderr}`)
               assert.include(listed.stdout, 'greet.say', 'the dropped-in plugin is not among the tools')
               assert.notInclude(listed.stderr, 'plugin files were not loaded', 'the plugin host refused the file')

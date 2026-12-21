@@ -14,7 +14,6 @@ import {
   seeAttached,
   seeGone,
   seeText,
-  settingsTab,
   shootInto,
   type Viewport,
   waitStep,
@@ -504,13 +503,6 @@ const callOperation = (page: Page, operation: string, input: Schema.Json) =>
     return yield* invokeOperation({ server, token, operation, input })
   })
 
-/**
- * One Settings section, opened from the app's controls. `openSettings` presses Settings again while the dialog stays
- * shut: the strip those controls live in re-renders as the plugin list and the install prompt arrive, so a single click
- * can land on the control next door and open nothing — a stall that took the whole block with it on a loaded runner.
- */
-const openSection = (page: Page, viewport: Viewport, label: string) => Effect.andThen(openSettings(page, viewport), settingsTab(page, label))
-
 /** A wait with a deadline, instead of `dev-session`'s open-ended ones: a stall names the selector that never arrived. */
 const settleFor = 15_000
 
@@ -676,8 +668,7 @@ describe('web: the Skills, Memory and Instructions panels and the Settings secti
               yield* callOperation(page, 'sessions.enable', { source: 'claude', enabled: true })
               yield* callOperation(page, 'sessions.index', {})
             }
-            // Past sessions keeps its Settings section: open the dialog for it.
-            yield* openSection(page, viewport, 'Past sessions')
+            yield* openPanel({ page, kind: 'past-sessions' })
             yield* attach(page, '#past-sessions-empty')
             yield* shoot('past-sessions-01-empty')
             yield* fill(page, '#past-sessions-search', 'checkout')

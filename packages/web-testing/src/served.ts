@@ -1,11 +1,9 @@
 import { Cause, Deferred, type Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import type { SerializedTurn } from '@notrecode/models/settings'
 import { inject } from 'vitest'
 import { checkout } from './checkout.ts'
 import { launchBrowser } from './engine.ts'
-import { scriptedTurns } from './scripted.ts'
 import type { Viewport } from './viewports.ts'
 import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -428,7 +426,7 @@ const reservePort: Effect.Effect<number> = Effect.scoped(
  * browser that shows them. The owner and each guest (`guests: ['mate']`) sign in with a token of their own
  * (`secret:OWNER`, `secret:MATE`); the server binds a reserved port behind a public name the browser resolves to
  * loopback, so an invitation link opens. `plugins` adds builtin plugin config (`enabled: true` turns on one the shipped
- * profile leaves off), `turns` a scripted model. `call` invokes an operation as a participant (its JSON text, or the test
+ * profile leaves off), `script` a scripted model's turns file (its JSON text; none is a model that never answers). `call` invokes an operation as a participant (its JSON text, or the test
  * dies with the server's answer), `loginLink` mints that participant's sign-in link, and `open` gives a page in a browser
  * context of its own: two people never share a cookie.
  */
@@ -436,7 +434,7 @@ export const servedSession = Effect.fn('served session open')(function* (
   options: {
     readonly guests?: ReadonlyArray<string>
     readonly plugins?: Readonly<Record<string, { readonly enabled?: boolean; readonly config: object }>>
-    readonly turns?: ReadonlyArray<SerializedTurn>
+    readonly script?: string
     readonly browserArgs?: ReadonlyArray<string>
   } = {},
 ) {
@@ -469,9 +467,8 @@ export const servedSession = Effect.fn('served session open')(function* (
       2,
     )}\n`,
   )
-  // No turns is a model that never answers: a person's message to the thread starts no reply.
   const scriptFile = path.join(scratch, 'turns.json')
-  yield* fs.writeFileString(scriptFile, scriptedTurns(options.turns ?? []))
+  yield* fs.writeFileString(scriptFile, options.script ?? '[]')
   const bundle = path.join(yield* servedBundle, 'notre.mjs')
   yield* stopSupervisorOnClose({ home, cli: bundle })
   const env = {

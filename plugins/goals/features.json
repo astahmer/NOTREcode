@@ -4,7 +4,7 @@
     {
       "id": "continuation",
       "title": "A goal keeps the thread working, round after round",
-      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `notre goals create|show|list` do the same from a terminal, and an empty Goals panel offers New goal: a thread from threads.list and an objective run goals.create.",
+      "summary": "goals.create stores an objective and one trigger: whenever a turn of the thread ends, the trigger accounts it and posts the next `<goal_round>` prompt, then starts the next turn with the thread's agent and model. A person starts round 1 at once and a goal with `start: false` waits for a turn to end. goals.get and goals.list show the phase, rounds and history; `notre goals create|show|list` do the same from a terminal.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["goals.create", "goals.get", "goals.list", "goals.continue"],
       "settings": ["goals.defaultMaxRounds", "goals.roundsPerHour"],
@@ -30,16 +30,6 @@
           "test": "tells the agent the round, the objective and the tools"
         },
         {
-          "kind": "unit",
-          "file": "plugins/goals/test/ui.effect.test.ts",
-          "test": "scene: an empty panel offers New goal, and a typed objective runs goals.create"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/goals/test/ui.effect.test.ts",
-          "test": "scene: a refused goals.create keeps the objective and the picked thread, and says what to do next"
-        },
-        {
           "kind": "cli",
           "recording": "plugins/goals/artifacts/goals-session.txt"
         },
@@ -53,7 +43,7 @@
     {
       "id": "goal-row",
       "title": "The thread's goal above the composer: edit, stop, pause and resume",
-      "summary": "The goals plugin's slot item of `thread.composer.dock` (`goals.row`) draws DSH's Ongoing Goal row for the thread's goal: its phase, the objective on one line and its rounds. It follows `goals.watch`, so it changes as rounds run, with no polling. The pencil edits the objective in place (`goals.update`, a person only), the trash stops the goal once the page dialog says yes (`goals.block`, reversed by resume), and pause / resume run `goals.pause` / `goals.resume`. A cut objective reads whole without editing: a pointer's tip on a wide screen, a tap on a phone or a keyboard's focus unfolds it in place.",
+      "summary": "The goals plugin's slot item of `thread.composer.dock` (`goals.row`) draws DSH's Ongoing Goal row for the thread's goal: its phase, the objective on one line and its rounds. It follows `goals.watch`, so it changes as rounds run, with no polling. The pencil edits the objective in place (`goals.update`, a person only), the trash stops the goal once the page dialog says yes (`goals.block`, reversed by resume), and pause / resume run `goals.pause` / `goals.resume`. A cut objective reads whole without editing: a pointer's tip on a wide screen, a tap on a phone or a keyboard's focus unfolds it in place. Its fold, like every row of the stack, opens the whole objective, the round it is on, its last progress (`goals.get`'s newest event) and why it stopped; a stopped or blocked goal resumes from the row.",
       "surfaces": ["web"],
       "operations": ["goals.update", "goals.block", "goals.pause", "goals.resume"],
       "settings": [],
@@ -79,6 +69,21 @@
           "test": "a paused goal resumes; an active one pauses; a failure keeps the goal and says why"
         },
         {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "unfolds into the whole objective, its round and its last progress, read again while it stays open"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "an open stopped goal says why once: as its last progress, with its age"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "a run id in what it says is cut to the eight characters a chip shows"
+        },
+        {
           "kind": "system",
           "file": "plugins/goals/test/goals.system.test.ts",
           "test": "the stack’s goal row shows the goal’s rounds and phase, edits its objective, reads a cut objective whole, asks before stopping it, and resumes it"
@@ -87,6 +92,26 @@
           "kind": "screenshot",
           "desktop": "plugins/goals/artifacts/desktop-02-hover.png",
           "phone": "plugins/goals/artifacts/phone-02-tapped.png"
+        }
+      ]
+    },
+    {
+      "id": "goal-card",
+      "title": "The thread's goal in the context column",
+      "summary": "The Goal card (`goals.get`) folds to the goal's rounds and phase; a paused or blocked goal opens it with why it stopped, in the reason's own words, beside the objective and the evidence that proved it done.",
+      "surfaces": ["web"],
+      "operations": ["goals.get"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/context-card.test.ts",
+          "test": "folds to its rounds and phase while the goal runs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/context-card.test.ts",
+          "test": "says why a stopped goal needs the person, in words, not the card title"
         }
       ]
     },

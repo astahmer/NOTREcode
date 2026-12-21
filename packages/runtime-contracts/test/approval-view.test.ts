@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { ApprovalViews, UiContribution } from '../src/ui.ts'
+import { ApprovalViews, UiContribution } from '../src/ui-contribution.ts'
 import { ApprovalQuestions } from '../src/approval-buttons.ts'
 
 /**

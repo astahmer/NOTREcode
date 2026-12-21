@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Evals panel's scenes (`plugins/evals/src/ui/evals.ts`): the tasks an install has and the stored results, one row

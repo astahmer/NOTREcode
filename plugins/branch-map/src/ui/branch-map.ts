@@ -996,7 +996,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
     Subscription.make(
       'branchMapChanges',
       Stream.merge(
-        changeSignals({ watch: ['threads.watch', 'runs.watch', 'inbox.watch'] }),
+        changeSignals({ watch: ['threads.watch', 'runs.watch', 'inbox.changes'] }),
         pageTurns.steps.pipe(
           Stream.as(undefined),
           Stream.catchCause(() => Stream.empty),

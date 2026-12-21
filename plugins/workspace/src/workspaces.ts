@@ -376,9 +376,14 @@ export const workspaceContributions = ({
   const exactChangedFiles = (repo: WorkspaceRepo, from: string): Effect.Effect<ReadonlyArray<WorkspacePathChange>, JjCommandFailed | GitCommandFailed> =>
     vcsOf(repo.vcs).exactChangedFiles({ cwd: repo.path }, from)
 
-  /** The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their content already reached the base; a jj revision a remote bookmark reaches is pushed, not pending. */
+  /**
+   * The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their
+   * content already reached the base; a jj revision a remote bookmark reaches is pushed, not pending. `ignoreWorkingCopy`
+   * reads the working copy as its last command recorded it, skipping the snapshot: what a count that nobody deletes on takes.
+   */
   const pendingRevisions = (
     workspace: Workspace,
+    options: { readonly ignoreWorkingCopy?: boolean } = {},
   ): Effect.Effect<ReadonlyArray<{ readonly repo: WorkspaceRepo; readonly revisions: ReadonlyArray<Revision> }>, JjCommandFailed | GitCommandFailed> =>
     Effect.forEach(
       // A submodule's commits are recorded by the superproject's gitlink, so the superproject is what holds unintegrated
@@ -386,7 +391,7 @@ export const workspaceContributions = ({
       workspaceRepos(workspace).filter(repo => repo.role !== 'submodule'),
       repo =>
         Effect.gen(function* () {
-          const unlanded = (yield* revisionsOf(repo)).filter(revision => !revision.empty)
+          const unlanded = (yield* revisionsOf(repo, options)).filter(revision => !revision.empty)
           const revisions = isGit(repo) ? unlanded : yield* jjUnpushed(jj, { cwd: repo.path, revisions: unlanded })
           if (revisions.length === 0) return { repo, revisions }
           // The land queue rewrites what it lands: content already in the base is landed work under new commit ids.
@@ -869,8 +874,31 @@ export const workspaceContributions = ({
       return true
     })
 
+  /**
+   * What the leftovers list counts: the revisions above its base, as the repositories recorded them.
+   *
+   * Two rules keep that listing cheap, because cards-share re-runs it as soon as the last run finished. No read snapshots
+   * the working copy (3.5–7.8 s per workspace on the owner's 74 workspaces, 0.07–0.27 s skipped, for the same revisions),
+   * and a workspace whose repositories did not move answers from the last read: the heads are files under
+   * `.jj/repo/op_heads`, so a hit starts no process. Every recorded change moves them, a snapshot included, so a count is
+   * never stale past the next command. `workspaces.remove` reads the workspace again, snapshot and all, before it deletes.
+   */
+  const lastUnlanded = new Map<string, { readonly key: string; readonly commits: number }>()
   const unlandedCount = (workspace: Workspace) =>
-    pendingRevisions(workspace).pipe(Effect.map(repos => repos.reduce((total, entry) => total + entry.revisions.length, 0)))
+    Effect.gen(function* () {
+      const repos = workspaceRepos(workspace).filter(repo => repo.role !== 'submodule')
+      const heads = yield* Effect.forEach(repos, repo => Effect.map(operationHead(repo), head => `${repo.path}:${Option.getOrElse(head, () => '?')}`))
+      // A head this cannot read (`?`: a git repository among them) is read in full every time, never answered stale.
+      const key = heads.join('|')
+      const known = key.includes('?') ? undefined : lastUnlanded.get(workspace.thread)
+      if (known !== undefined && known.key === key) return known.commits
+      const commits = yield* pendingRevisions(workspace, { ignoreWorkingCopy: true }).pipe(
+        Effect.map(entries => entries.reduce((total, entry) => total + entry.revisions.length, 0)),
+      )
+      if (!key.includes('?')) lastUnlanded.set(workspace.thread, { key, commits })
+
+      return commits
+    })
 
   return [
     unlandedHold,

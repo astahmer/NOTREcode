@@ -71,20 +71,13 @@ const declaredIcons = Effect.gen(function* () {
   return icons
 })
 
-/**
- * The web's own sources: the page, the shared plugin kit, the runtime's built-ins (their composer commands) and every
- * plugin's `src`, generated tables left out.
- */
-const webSources = Effect.gen(function* () {
+/** The `.ts` sources under `roots` and under each workspace of `groups` (`plugins` → `plugins/<each>/src`), generated tables left out. */
+const repoSources = Effect.fn('repoSources')(function* (options: { readonly roots: ReadonlyArray<string>; readonly groups: ReadonlyArray<string> }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const repo = path.resolve(import.meta.dirname, '../../..')
-  const roots = [
-    'apps/web/src',
-    'packages/web-plugin/src',
-    'packages/runtime/src',
-    ...(yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => `plugins/${plugin}/src`),
-  ]
+  const roots = [...options.roots]
+  for (const group of options.groups) roots.push(...(yield* fs.readDirectory(path.join(repo, group))).map(workspace => `${group}/${workspace}/src`))
   const found: Array<{ readonly file: string; readonly text: string }> = []
   for (const root of roots.toSorted()) {
     if (!(yield* fs.exists(path.join(repo, root)))) continue
@@ -95,6 +88,12 @@ const webSources = Effect.gen(function* () {
 
   return found
 })
+
+/** The web's own sources: the page, the shared plugin kit, the runtime's built-ins and every plugin's `src`. */
+const webSources = repoSources({ roots: ['apps/web/src', 'packages/web-plugin/src', 'packages/runtime/src'], groups: ['plugins'] })
+
+/** Every workspace's sources: each app, package and plugin, where a slash command can be declared. */
+const workspaceSources = repoSources({ roots: [], groups: ['apps', 'packages', 'plugins'] })
 
 /**
  * Names a source draws from a glyph table of its own: the dock's menus type theirs against `MenuGlyph`, and the
@@ -149,9 +148,9 @@ describe('the glyphs plugins declare', () => {
   )
 
   // Owner 2026-12-19: Status, Doctor and Context drew the slash menu's `dots` fallback: they named no icon.
-  it.effect('every slash command a built-in declares names its own icon', () =>
+  it.effect('every slash command the repository declares names its own icon', () =>
     Effect.gen(function* () {
-      const iconless = (yield* webSources).flatMap(each =>
+      const iconless = (yield* workspaceSources).flatMap(each =>
         each.text
           .split("_tag: 'ComposerCommand',")
           .slice(1)

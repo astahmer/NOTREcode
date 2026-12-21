@@ -1,9 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { browserStore } from '../src/browser-store.ts'
-import { LayoutStorageFailure } from '../src/contracts.ts'
-import { documentVersion, type LayoutDocument } from '../src/layout/document.ts'
-import { emptyLayout } from '../src/layout/index.ts'
+import { LayoutStorageFailure } from '@notrecode/runtime-contracts/layout-operations'
+import { documentVersion, type LayoutDocument, emptyLayout } from '@notrecode/runtime-contracts/layout'
 import { storeNotices } from '../src/ui/update.ts'
 
 /**

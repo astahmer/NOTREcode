@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/astahmer/NOTREcode/blob/main/CONTRIBUTING.md
+    about: How to work from a checkout, run checks and land a change.

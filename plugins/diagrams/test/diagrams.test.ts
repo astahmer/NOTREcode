@@ -5,7 +5,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { slotCatalog, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { slotCatalog } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect } from 'effect'
 import { diagramsBuiltin } from '../src/builtin.ts'
 import { MermaidDiagram, MermaidDocument } from '../src/diagram-frame.ts'
@@ -14,7 +15,7 @@ import { Configure, MermaidBlockNoDeps, MermaidMessage } from '../src/ui/mermaid
 /**
  * The diagrams plugin (additions A6): Mermaid left the Markdown renderer for a `markdown.code:mermaid` slot item, so
  * a mermaid fence is a diagram while this plugin is on and code when it is off (`apps/web/test/markdown-view.effect.test.ts`).
- * The page proof is `apps/web/test/markdown-mermaid.system.test.ts`.
+ * The page proof is `plugins/diagrams/test/markdown-mermaid.system.test.ts`.
  */
 
 /** The layout's place in a real kernel: it registers `ui.contributions`, and every plugin adds its entries to it. */

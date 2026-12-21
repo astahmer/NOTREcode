@@ -4,8 +4,8 @@ import { healthList } from '../src/health-contracts.ts'
 import { installationDoctor } from '@notrecode/runtime-contracts/doctor'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { HealthMessage } from '../src/ui/health.ts'
 
 /**

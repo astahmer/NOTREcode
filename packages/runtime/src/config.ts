@@ -7,7 +7,7 @@ import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
-import distributionFile from '../distribution.json' with { type: 'json' }
+import standardProfile from '../profiles/standard.json' with { type: 'json' }
 import { ConfigStores } from './config-store.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
@@ -213,6 +213,11 @@ export const UserProfileFile = Schema.Struct({
   config: Schema.optionalKey(ProfileConfig),
   /** The plugin-manager packs it was built from (their plugins are already in `config`). */
   packs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /**
+   * The plugin packages a surface boots or carries, by `package.json` name: a surface profile of the distribution
+   * (`packages/runtime/profiles/{core,bootstrap,offline}.json`) names its set here, including packages with no built-in id.
+   */
+  packages: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** A docklayout preset name and a theme name the web app applies when they exist. */
   layout: Schema.optionalKey(Schema.NonEmptyString),
   theme: Schema.optionalKey(Schema.NonEmptyString),
@@ -232,14 +237,14 @@ export const ProfileEnvelope = Schema.Struct({
 export type ProfileEnvelope = typeof ProfileEnvelope.Type
 
 /**
- * The default profile this build ships, from `distribution.json`: a `notrecode.profile` document like any other, decoded
- * with the Schema above. It is the base of the stack — beneath the installation, every user profile and the project —
+ * The default profile this build ships, `profiles/standard.json` (the one `distribution.json` points at as `default`): a
+ * `notrecode.profile` document like any other, decoded with the Schema above. It is the base of the stack — beneath the installation, every user profile and the project —
  * and it names the built-in set a release loads (`builtins.ts` reads it too). Nobody selects it, so it is not one of
  * the names `profiles.list` offers.
  */
 export const distributionProfile: DistributionProfile = {
-  document: Schema.decodeUnknownSync(UserProfileFile)(distributionFile.profile),
-  file: 'packages/runtime/distribution.json',
+  document: Schema.decodeUnknownSync(UserProfileFile)(standardProfile),
+  file: 'packages/runtime/profiles/standard.json',
 }
 
 export const ProfileSelectedBy = Schema.Literals(['invocation', 'installation-project', 'installation', 'project'])

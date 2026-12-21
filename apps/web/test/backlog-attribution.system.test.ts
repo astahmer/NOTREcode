@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { click, openMenu, openSession, pickOption, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { click, openMenu, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * An attributed done on the board ([plans/17](../../../plans/17-verification-debt.md) AM3): a person publishes a task
@@ -58,7 +58,7 @@ const attributedDone = (server: string, title: string) =>
       item: id,
       doneWhen: 'verified',
       // A reviewer agent, because the dev profile loads no `shell.run`: the scripted model answers VERDICT: PASS.
-      verification: { _tag: 'Reviewer', agent: 'default' },
+      verification: { _tag: 'Reviewer', agent: 'default', model: 'scripted/default' },
     })
     yield* invoke(server, pageToken, 'tasks.claim', { task: id })
     yield* invoke(server, pageToken, 'tasks.contribute', { task: id, summary: 'fixed the login form', ref: 'src/login.ts' })
@@ -95,8 +95,6 @@ describe('web: an attributed done on the board', () => {
             yield* openMenu(page, viewport)
             yield* click(page, 'button', 'Board')
             yield* seeVisible(page, '#backlog')
-            // The board's default view is the URL's filter: this walk wants every card, the done one included.
-            yield* pickOption(page, 'backlog-filter', 'all')
             const card = page.locator(`#backlog-column-done button:has-text("${title}")`)
             yield* Effect.promise(() => card.waitFor({ state: 'visible', timeout: 15_000 }))
             yield* shoot('01-board')

@@ -64,4 +64,16 @@ describe('the release runner', () => {
       assert.include(release, 'runs-on: ${{ vars.RELEASE_RUNNER')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  // docs/start/windows.md prints `irm <bucket>/cli/windows.ps1 | iex`: the mirror step is the only thing that puts the file
+  // there, so a release that skips it leaves the one Windows line answering 404.
+  it.effect('release-cli.yml mirrors both one-line installers to the release bucket', () =>
+    Effect.gen(function* () {
+      const workflows = yield* readWorkflows
+      const release = workflows.find(workflow => workflow.file === releaseWorkflow)?.text ?? ''
+      assert.include(release, 'aws s3 cp "deploy/install/install.sh" "s3://${R2_BUCKET}/${key}"')
+      assert.include(release, 'aws s3 cp "deploy/install/windows.ps1" "s3://${R2_BUCKET}/${key}"')
+      assert.include(release, '"cli/windows.ps1"')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

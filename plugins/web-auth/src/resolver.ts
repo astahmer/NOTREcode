@@ -61,24 +61,24 @@ const idleHint = (hours: number) => `signed out after ${TextKit.plural({ count: 
 type Resolution = { readonly _tag: 'Live'; readonly session: LiveSession } | { readonly _tag: 'Idle'; readonly hours: number } | { readonly _tag: 'Ended' }
 
 /** The session a token names, once it is revoked, expired or past its idle window it resolves to nothing. */
-const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effect<Resolution> =>
-  Effect.gen(function* () {
-    const hash = yield* options.hash(token)
-    const at = yield* options.now
-    const session = yield* options.store.byTokenHash(hash)
-    if (session === null) return { _tag: 'Ended' } as const
-    if (session.revokedAt !== null || session.expiresAt <= at) return { _tag: 'Ended' } as const
-    // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept. A
-    // paired device was let in on purpose and has no window of hours: its sliding expiry above is what ends it.
-    if (!session.paired && at > idleAtOf(session, options.idleHours)) return { _tag: 'Idle', hours: options.idleHours } as const
-    yield* options.store.touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
+const liveSession = Effect.fn('web session resolve')(function* (options: WebCredentialsOptions, token: string): Effect.fn.Return<Resolution> {
+  const hash = yield* options.hash(token)
+  const at = yield* options.now
+  // A row nobody could read says nothing about the session: dying keeps everyone out without answering "unknown token",
+  // which a page reads as signed out and forgets a token that still holds.
+  const session = yield* options.store.byTokenHash(hash).pipe(Effect.orDie)
+  if (session === null) return { _tag: 'Ended' } as const
+  if (session.revokedAt !== null || session.expiresAt <= at) return { _tag: 'Ended' } as const
+  // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept. A
+  // paired device was let in on purpose and has no window of hours: its sliding expiry above is what ends it.
+  if (!session.paired && at > idleAtOf(session, options.idleHours)) return { _tag: 'Idle', hours: options.idleHours } as const
+  // Last-seen is bookkeeping: a write a busy database refuses must not refuse the session it records.
+  yield* options.store
+    .touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
+    .pipe(Effect.catchTag('WebFailure', failure => Effect.logWarning('web-auth: last-seen write refused', { message: failure.message })))
 
-    return { _tag: 'Live', session } as const
-  }).pipe(
-    // A lookup that cannot read the row refuses the token (unauthenticated, never authenticated): a broken database must
-    // not let a session through, and any other failure keeps its own path to the caller.
-    Effect.catchTag('WebFailure', () => Effect.succeed<Resolution>({ _tag: 'Ended' })),
-  )
+  return { _tag: 'Live', session } as const
+})
 
 /** The ceiling a session's stored name stands for; a name the host does not resolve refuses the session (fail closed). */
 const ceilingOfSession = (options: WebCredentialsOptions, ceiling: string | null): Effect.Effect<ReadonlySet<string> | undefined | null> => {

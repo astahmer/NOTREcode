@@ -146,7 +146,7 @@ export const runtimeChecks = <R>(options: RuntimeCheckOptions<R>): Effect.Effect
       const fail = (message: string, fix: string) => reloadFindings.push({ severity: 'error', message, fix })
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each round depends on the previous generation
       for (const round of [1, 2]) {
-        const unloaded = yield* Effect.exit(kernel.reload(support))
+        const unloaded = yield* Effect.exit(kernel.reload(support, { awaitRetired: true }))
         if (Exit.isFailure(unloaded)) {
           fail(
             `unload ${round} was rejected: ${describeCause(unloaded.cause)}`,

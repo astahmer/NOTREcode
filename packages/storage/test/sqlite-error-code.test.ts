@@ -18,7 +18,7 @@ describe('sqlite error code', () => {
       Effect.gen(function* () {
         const filename = yield* databaseFile
         const holder = yield* Layer.build(SqlitePlatform.node({ filename }))
-        const waiter = yield* Layer.build(SqlitePlatform.node({ filename }))
+        const waiter = yield* Layer.build(SqlitePlatform.node({ filename, busyWait: 0 }))
         const holding = Context.get(holder, SqlClient.SqlClient)
         const waiting = Context.get(waiter, SqlClient.SqlClient)
         yield* holding`CREATE TABLE notes (id INTEGER PRIMARY KEY)`

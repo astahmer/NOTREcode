@@ -82,7 +82,37 @@ const run = async () => {
   await writeExport({})
 }
 
-if (argv.includes('--fake-hang')) {
+/**
+ * A turn Vibe ends itself, as it does when the process group is stopped: it keeps the answer it already wrote, writes a
+ * report with no error, and prints the stop on its last stderr line before exiting 3 (run 0e2208a5, 2026-12-20).
+ * `--fake-stop` answers first; `--fake-stop-silent` is stopped before the model wrote anything.
+ */
+const stop = async answered => {
+  if (answered) {
+    text(`prompt:${prompt}`)
+    toolPair()
+    text('done')
+  }
+  await writeExport({ outcome: 'terminated', stop_reason: 'terminated', exit_code: 3 })
+  process.stderr.write(`Warning: ${process.cwd()} is not trusted; project configuration (.agents/, AGENTS.md) will be ignored.\n`)
+  process.stderr.write('Stopped: terminated\n')
+  process.exitCode = 3
+}
+
+if (argv.includes('--fake-stop') || argv.includes('--fake-stop-silent')) {
+  await stop(argv.includes('--fake-stop'))
+} else if (argv.includes('--fake-finished-hang')) {
+  // A turn the CLI finished while the drive that dispatched it was lost (run 61dc5a6c, 2026-12-20): the answer and the
+  // report that says the turn finished are on disk, and the process stays in its window long enough for a test to kill
+  // the drive with the `external` step still in flight.
+  text(`prompt:${prompt}`)
+  toolPair()
+  text('done')
+  await writeExport({})
+  text('report written')
+  process.on('SIGTERM', () => process.exit(0))
+  setInterval(() => {}, 1_000)
+} else if (argv.includes('--fake-hang')) {
   toolPair()
   text('working')
   // Keep running until the runtime stops the process group, then write the report and exit, as Vibe does on SIGTERM.

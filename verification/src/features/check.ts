@@ -403,7 +403,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
       '*',
       '',
       `${sceneIndexPath.join('/')} does not match the scene index schema: ${sceneIndex.failure.message}`,
-      'Regenerate it from the declarations: `node tooling/ui-scenes/main.ts --print > tooling/ui-scenes/index.json`.',
+      'Regenerate it from the declarations: `node packages/ui-scenes/src/main.ts --print > packages/ui-scenes/index.json`.',
     )
   const indexed = sceneIndex?._tag === 'Success' ? SurfaceEvidenceRules.scenes(sceneIndex.success) : []
   const sceneMissing = sceneIndex === undefined
@@ -412,7 +412,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
     feature: '',
     kind: 'broken',
     message: `no scene index at ${sceneIndexPath.join('/')}, so no scene reference can be checked`,
-    fix: 'Generate it: `node tooling/ui-scenes/main.ts --print > tooling/ui-scenes/index.json`.',
+    fix: 'Generate it: `node packages/ui-scenes/src/main.ts --print > packages/ui-scenes/index.json`.',
   })
 
   for (const file of paths) {
@@ -485,7 +485,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
               featuresFile.plugin,
               feature.id,
               `${surface} scene ${id} is in no declaration of ${sceneIndexPath.join('/')}`,
-              `Name a declared scene (\`node tooling/ui-scenes/main.ts\` lists them), or drop it from evidence.${surface}.scenes.`,
+              `Name a declared scene (\`node packages/ui-scenes/src/main.ts\` lists them), or drop it from evidence.${surface}.scenes.`,
             )
             continue
           }

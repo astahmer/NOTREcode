@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { StatusItems } from '@notrecode/runtime-contracts/status-items'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import type { Goal } from '../src/contracts.ts'
 import { goalCommands, goalStatusItem } from '../src/ui-metadata.ts'

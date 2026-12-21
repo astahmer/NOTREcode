@@ -55,6 +55,10 @@ Port revisions **P1–P16** in §4 land before **R2**; each P is its own revisio
 
 Cutover after R8: freeze intake at idle, back up state, reconcile queued/running entries, stop old starters, enable the plugin consumer, run one canary, then remove external lead-tools wrappers.
 
+State (2026-12-21, main `b3683c8a`): R1 landed (`7a855483`). R2–R8 not on main: `integrations.*` operations remain,
+`workspaces.integrate` still drives the workspace chip, reviews and backlog, and `tooling/land/`, `landq.sh` and
+`land-git.sh` remain. Queued and not in this table: `l-e387-landing-store` (shared landing store, claim/renew/pushTurn/settle).
+
 ## 4. `.sh` → TypeScript porting order
 
 One script per revision; add the TS implementation and parity test in that revision, switch callers, delete that `.sh` in the same revision. Leaves first; `land-git.sh` last because it calls most of them.

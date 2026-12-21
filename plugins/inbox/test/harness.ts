@@ -38,7 +38,7 @@ export const countsInbox = (kernel: KernelShape, as: Invocation = alice) => kern
 
 export const notify = (
   kernel: KernelShape,
-  input: { readonly participant: ParticipantRef; readonly title: string; readonly body: string; readonly url?: string },
+  input: { readonly participant: ParticipantRef; readonly title: string; readonly body: string; readonly url?: string; readonly thread?: string },
   as: Invocation = alice,
 ) => kernel.invoke(notificationsSend, input).pipe(withInvocation(as))
 

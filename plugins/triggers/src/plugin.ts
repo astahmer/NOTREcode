@@ -12,6 +12,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
+import { leftoverFailure, leftoversRelease, leftoversReleaseCheck, type OwnedRecord } from '@notrecode/leftovers/contracts'
 import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
@@ -458,6 +459,40 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           return trigger
         })
 
+      /**
+       * Thread cleanup's verdict on one declared trigger: only an API trigger whose action is exactly a wake of the
+       * declaring thread is released, by disabling it. A trigger records no creating thread, so none is ever deleted.
+       */
+      const judgeRelease = (record: OwnedRecord) =>
+        Effect.map(store.get(record.key), found => {
+          if (Option.isNone(found)) return { stored: undefined, blocker: null, action: `trigger ${record.key} is already gone` }
+          const current = found.value.trigger
+          const action = current.enabled ? `disable trigger ${current.name}` : `trigger ${current.name} is already disabled`
+          if (current.origin !== 'api')
+            return { stored: current, blocker: `trigger ${current.name} comes from a file; edit ${current.file ?? 'it'} instead.`, action }
+          if (current.action._tag !== 'Wake' || current.action.threadId !== record.owner.thread)
+            return {
+              stored: current,
+              blocker: `trigger ${current.name} does more than wake thread ${record.owner.thread}; disable it with triggers.disable if it should stop.`,
+              action,
+            }
+
+          return { stored: current, blocker: null, action }
+        })
+
+      const release = (record: OwnedRecord) =>
+        Effect.gen(function* () {
+          const verdict = yield* judgeRelease(record)
+          if (verdict.blocker !== null) return { released: false, message: verdict.blocker }
+          if (verdict.stored === undefined || !verdict.stored.enabled) return { released: true, message: verdict.action }
+          const disabled = yield* store.disableIfUnchanged({ id: verdict.stored.id, updatedAt: verdict.stored.updatedAt })
+          if (!disabled) return { released: false, message: `trigger ${verdict.stored.name} changed since the preview; run leftovers.preview again.` }
+          yield* rewatch
+          yield* notify
+
+          return { released: true, message: `disabled trigger ${verdict.stored.name}` }
+        })
+
       const setEnabled = (id: string, enabled: boolean) =>
         Effect.gen(function* () {
           yield* load(id)
@@ -767,7 +802,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               return rows.map(stored => listedTrigger(stored, now))
             }),
         }),
-        contribute(triggersGet).impl({ name: 'store', run: input => Effect.map(load(input.id), stored => stored.trigger) }),
+        contribute(triggersGet).impl({
+          name: 'store',
+          run: input => Effect.zipWith(load(input.id), Clock.currentTimeMillis, (stored, now) => listedTrigger(stored, now)),
+        }),
         contribute(triggersUpdate).impl({
           name: 'store',
           run: input =>
@@ -793,6 +831,22 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               )
             }),
         }),
+        ...[
+          contribute(leftoversReleaseCheck).impl({
+            name: 'triggers',
+            match: { keys: ['trigger'] },
+            run: input =>
+              judgeRelease(input.record).pipe(
+                Effect.map(verdict => ({ blocker: verdict.blocker, action: verdict.action })),
+                Effect.mapError(leftoverFailure),
+              ),
+          }),
+          contribute(leftoversRelease).impl({
+            name: 'triggers',
+            match: { keys: ['trigger'] },
+            run: input => release(input.record).pipe(Effect.mapError(leftoverFailure)),
+          }),
+        ].map(whenLoaded),
         contribute(triggersEnable).impl({ name: 'store', run: input => setEnabled(input.id, true) }),
         contribute(triggersDisable).impl({ name: 'store', run: input => setEnabled(input.id, false) }),
         contribute(triggersRemove).impl({

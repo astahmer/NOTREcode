@@ -18,13 +18,14 @@ export const isMistralApi = (account: Account) => account.kind === 'api' && acco
 const consoleHint = 'Check both buckets at console.mistral.ai.'
 export const unreadMistral = (why: string) => `Mistral API credit and Vibe & Studio are unavailable: ${why}. ${consoleHint}`
 
-const windowOf = (id: string, label: string, kind: QuotaWindow['kind'], bucket: typeof Bucket.Type): QuotaWindow => {
+const windowOf = (id: string, label: string, kind: QuotaWindow['kind'], gates: ReadonlyArray<string>, bucket: typeof Bucket.Type): QuotaWindow => {
   const reset = Date.parse(bucket.reset_at ?? '')
   const percent = Math.min(bucket.usage_percentage, 100)
   const window: QuotaWindow = {
     id,
     label,
     kind,
+    gates,
     usedPercent: percent,
     resetsAt: Number.isFinite(reset) && reset >= 0 ? reset : null,
     windowMinutes: null,
@@ -59,8 +60,10 @@ export const readMistralBilling = Effect.fn('mistral billing read')(function* (i
     const vibe = Option.getOrNull(decodeBucket(document.vibe_budget))
     if (api === null && vibe === null) return unavailable('billing returned no recognizable buckets')
     const windows = [
-      ...(api === null ? [] : [windowOf('api-credit', 'API credit', 'monthly', api)]),
-      ...(vibe === null ? [] : [windowOf('vibe-studio', 'Vibe & Studio allowance', 'other', vibe)]),
+      // Only API credit funds the `mistral/*` models; the allowance is the Vibe lane, which the `vibe` CLI login spends
+      // (models/README.md). Each names what it gates, so a spent credit never reads as a spent account.
+      ...(api === null ? [] : [windowOf('api-credit', 'API credit', 'monthly', ['mistral/*'], api)]),
+      ...(vibe === null ? [] : [windowOf('vibe-studio', 'Vibe & Studio allowance', 'other', ['vibe'], vibe)]),
     ]
     const extraUsage =
       api?.payg_enabled == null ? null : { enabled: api.payg_enabled, usedPercent: null, used: null, monthlyLimit: null, currency: api.currency ?? null }

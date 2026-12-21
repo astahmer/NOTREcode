@@ -11,7 +11,7 @@ import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { layoutProjectsAttribute, layoutProjectScopeAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect, Schema } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
 import { ThreadRegions } from '@notrecode/threads/web/thread-regions'
@@ -38,7 +38,7 @@ const regions = {
   'shell.scrim': ['core:scrim'],
   'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
-  'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
+  'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:hot', 'core:connection'],
   // The bubblify plugin's bubbles are its only item (its `ui-metadata.ts`, off by default); the shell has none there.
   'shell.rail-projects': [],
   // The bubblify plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
@@ -55,7 +55,7 @@ const regions = {
 const names = Object.keys(regions)
 
 /** The rail foot's core items leave ranks free for the plugins' launchers between them (Board 100, Notifications 300, Pair 400). */
-const railFootRanks = [200, 500, 600, 700]
+const railFootRanks = [200, 500, 600, 650, 700]
 
 /** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */
 const pageNames = [...names, ...Object.values(ThreadRegions)]
@@ -460,7 +460,7 @@ describe('the shell’s regions as slots', () => {
         }),
       )
       yield* until(page.element, () => items(page.element, 'shell.rail-foot')[0] === 'core:settings')
-      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), ['core:settings', 'core:theme', 'core:connection'])
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), ['core:settings', 'core:theme', 'core:hot', 'core:connection'])
       assert.deepStrictEqual(items(page.element, 'shell.notices'), ['core:connection', 'core:rail-undo', 'core:follow'])
       conform(page.element)
       page.root.send(ShellMessage.ReceivedRegionLayout({ layout: {} }))
@@ -473,7 +473,7 @@ describe('the shell’s regions as slots', () => {
     Effect.gen(function* () {
       const registry = shellRegistry()
       // The plugins' own command entries, registered the way the page registers what `ui.contributions` lists. The
-      // inbox's bell is an island with a popover of its own (`apps/web/test/inbox-popover.system.test.ts`).
+      // inbox's bell is an island with a popover of its own (`plugins/inbox/test/inbox-popover.system.test.ts`).
       const scene = yield* SceneKernel.make({ scene: 'rail-foot', fixtures: [] })
       PluginUi.registerContributions({
         registry,
@@ -483,9 +483,9 @@ describe('the shell’s regions as slots', () => {
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
-      const foot = ['open-board', 'core:install', 'pair-webmcp', 'core:theme', 'core:settings', 'core:connection']
+      const foot = ['open-board', 'core:install', 'pair-webmcp', 'core:theme', 'core:settings', 'core:hot', 'core:connection']
       yield* appeared(page.element, '[data-rail-foot] #open-board')
-      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Pair WebMCP, theme, Settings, connection')
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Pair WebMCP, theme, Settings, hot, connection')
       conform(page.element)
       const board = page.element.querySelector('[data-rail-foot] #open-board')
       assert.strictEqual(board?.getAttribute('data-tip'), 'Board', 'its title is its tip')

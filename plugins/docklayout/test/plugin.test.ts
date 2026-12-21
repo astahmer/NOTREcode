@@ -3,8 +3,16 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { layoutGet, layoutReset, layoutSet, layoutPresetsGet, layoutPresetsList, layoutPresetsRemove, layoutPresetsSave } from '../src/contracts.ts'
-import { emptyLayout, LayoutDocument, Layouts } from '../src/layout/index.ts'
+import {
+  layoutGet,
+  layoutReset,
+  layoutSet,
+  layoutPresetsGet,
+  layoutPresetsList,
+  layoutPresetsRemove,
+  layoutPresetsSave,
+} from '@notrecode/runtime-contracts/layout-operations'
+import { emptyLayout, LayoutDocument, Layouts } from '@notrecode/runtime-contracts/layout'
 import { layoutPlugin } from '../src/plugin.ts'
 import { exposureBase, services } from './harness.ts'
 

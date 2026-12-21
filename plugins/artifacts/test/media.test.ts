@@ -7,7 +7,7 @@ import { agent } from '@notrecode/kernel-test/invocation'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
 import { Effect, Exit, FileSystem, Path, Ref } from 'effect'
-import { artifactsMedia, artifactsPut } from '../src/contracts.ts'
+import { artifactsMedia, artifactsPut, artifactsRemove } from '../src/contracts.ts'
 import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'
 
 const bot = agent('bot')
@@ -92,6 +92,36 @@ describe('artifacts.media', () => {
         'two pages are the whole list, in order, once each',
       )
       assert.isNull(rest.next)
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a stored file whose entry was removed or whose bytes are gone is not listed, so no tile draws a broken picture', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Cleaned up' })
+      yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [],
+        attachments: [
+          { base64: `data:image/png;base64,${pngBase64}`, name: 'kept.png' },
+          { base64: `data:image/png;base64,${widePng}`, name: 'reaped.png' },
+          { text: 'the log', name: 'wiped.log' },
+        ],
+      })
+      const listed = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      const idOf = (name: string) => (listed.items.find(item => item.name === name)?.uri ?? '').replace(/^artifact:/u, '')
+      yield* kernel.invoke(artifactsRemove, { id: idOf('reaped.png'), confirm: true })
+      const hex = idOf('wiped.log').replace(/^sha256:/u, '')
+      yield* fs.remove(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex))
+
+      const media = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.deepStrictEqual(
+        media.items.map(item => item.name),
+        ['kept.png'],
+        'an entry a cleanup removed and a file deleted from the store both leave the list',
+      )
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

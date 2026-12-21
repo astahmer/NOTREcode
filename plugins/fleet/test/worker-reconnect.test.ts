@@ -1,7 +1,7 @@
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Deferred, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Scope } from 'effect'
+import { Deferred, Effect, Exit, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
@@ -106,7 +106,7 @@ describe('fleet worker reconnect', () => {
 
   // 15 s: a real daemon, a real coordinator it loses, and the replacement that answers the same URL.
   it.live(
-    'a refused rejoin stops with the re-enroll step',
+    'a refused rejoin names the re-enroll step once and keeps the worker retrying',
     () =>
       live(
         Effect.gen(function* () {
@@ -119,23 +119,38 @@ describe('fleet worker reconnect', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
           const home = yield* workerHome('notrecode-reconnect-refused-')
           const joined = yield* Deferred.make<void>()
-          const refusal = yield* Deferred.make<{ readonly hint: string }>()
-          yield* Effect.forkScoped(
+          const refusal = yield* Deferred.make<string>()
+          const lines: Array<string> = []
+          const worker = yield* Effect.forkScoped(
             joinWorker(
               { url: enrollment.url, token: enrollment.token, workerId: 'w1', home },
               {
                 onJoined: Deferred.succeed(joined, undefined).pipe(Effect.asVoid),
-                onStatus: () => Effect.void,
+                onStatus: line =>
+                  Effect.andThen(
+                    Effect.sync(() => lines.push(line)),
+                    line.includes('enrollment denied') ? Deferred.succeed(refusal, line) : Effect.void,
+                  ).pipe(Effect.asVoid),
                 reconnect: Schedule.spaced('10 millis'),
               },
-            ).pipe(Effect.catchTag('EnrollmentDenied', denied => Deferred.succeed(refusal, denied).pipe(Effect.asVoid))),
+            ),
           )
           yield* Deferred.await(joined).pipe(Effect.timeout('10 seconds'))
           yield* Scope.close(scope, Exit.void)
           // The coordinator that answers this URL now never issued this worker a rejoin token, so the one it holds is unknown.
-          yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const second = yield* makeTestCoordinator({ port, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+          const events = yield* PubSub.subscribe(second.events)
           const denied = yield* Deferred.await(refusal).pipe(Effect.timeout('10 seconds'))
-          assert.include(denied.hint, 'notre fleet enroll --worker-id w1')
+          assert.include(denied, 'notre fleet enroll --worker-id w1')
+
+          // Five refusals later, the worker still runs and has said the same refusal once.
+          const refusals = (remaining: number): Effect.Effect<void> =>
+            remaining === 0
+              ? Effect.void
+              : Effect.flatMap(PubSub.take(events), event => refusals(event._tag === 'EnrollmentDenied' ? remaining - 1 : remaining))
+          yield* refusals(5).pipe(Effect.timeout('10 seconds'))
+          assert.isUndefined(worker.pollUnsafe(), 'a refused rejoin keeps the worker running')
+          assert.strictEqual(lines.filter(line => line.includes('enrollment denied')).length, 1)
         }),
       ),
     deadline,

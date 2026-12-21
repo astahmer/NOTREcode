@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { diskUsage } from '../src/index.ts'
 import scenes from '../ui/scenes.ts'
 

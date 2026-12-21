@@ -1,25 +1,31 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import {
   type ThreadRoute,
   type ThreadTiming,
   type ThreadUsage,
+  UsageArchiveFailure,
+  usageArchive,
   usageDashboard,
   usageImport,
   usageQuotaRises,
+  usageRestore,
   usageRequests,
   usageThread,
   usageThreadRoutes,
   usageThreadTiming,
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
-import { UsageDashboards } from './usage-dashboard.ts'
+import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
+import { UsageDashboards } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
@@ -223,216 +229,348 @@ const threadTiming = (
   tokensPerSecond: sums.decodeMs === 0 || sums.decodeTokens === 0 ? null : Math.round((sums.decodeTokens / sums.decodeMs) * 10_000) / 10,
 })
 
+/** What the `usage` built-in's settings hand the plugin. */
+export interface UsagePluginOptions {
+  /** `usage.archive`'s window when the call names none. Default {@link defaultArchiveOlderThanDays}. */
+  readonly archiveOlderThanDays?: number | undefined
+  /** Archive and prune once a day, starting a minute after boot. Default true. */
+  readonly archiveDaily?: boolean | undefined
+  /**
+   * An applying pass deletes calls only after a verified backup younger than a day (`installation.recentBackup`),
+   * reused or taken first, and refuses without one. Default false; an installation turns it on.
+   */
+  readonly requireBackup?: boolean | undefined
+}
+
+const archiver = { id: 'usage:archive', kind: 'service' } as const
+
+/** How old the backup an applying pass relies on may be. */
+const backupMaxAgeHours = 24
+
+/** The owner's window (2026-12-20): calls stay row-level for 30 days, then live on as daily rollups and cold segments. */
+const defaultArchiveOlderThanDays = 30
+
+/** The daily pass waits this long after boot, so a one-shot CLI command never pays for it. */
+const archiveStartAfter = '1 minute'
+const archiveEvery = '1 day'
+
+const decodeDatabaseFiles = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ file: Schema.String })))
+
+const archiveFailure = (message: string, hint: string) => new UsageArchiveFailure({ message, hint })
+
 /**
  * `usage.record`, `usage.report` and `usage.thread` over whichever `UsageStore` the entry point provides. A model plugin
  * records after each call (or a `finalize` contribution does it for any operation that returns usage).
  */
-export const usagePlugin = definePlugin({
-  id: 'usage',
-  version: '1.0.0',
-  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, usageQuotaRises, usageImport],
-  setup: Effect.gen(function* () {
-    const store = yield* UsageStore
-
-    return [
-      contribute(usageRecord).impl({
-        name: 'store',
-        run: input =>
+export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
+  definePlugin({
+    id: 'usage',
+    version: '1.0.0',
+    operations: [
+      usageRecord,
+      usageReport,
+      usageDashboard,
+      usageRequests,
+      usageThread,
+      usageThreadTiming,
+      usageThreadRoutes,
+      usageQuotaRises,
+      usageImport,
+      usageArchive,
+      usageRestore,
+    ],
+    setup: Effect.gen(function* () {
+      const store = yield* UsageStore
+      // Only a SQLite store has calls to archive; a memory store (tests, smokes) answers with a failure.
+      const archiveContext = Option.all({
+        sql: yield* Effect.serviceOption(SqlClient.SqlClient),
+        fs: yield* Effect.serviceOption(FileSystem.FileSystem),
+        path: yield* Effect.serviceOption(Path.Path),
+      })
+      // Segments sit beside the database file, so a home moved or restored as a whole keeps its archive.
+      const archiving = <A, E>(use: (directory: string) => Effect.Effect<A, E, SqlClient.SqlClient | FileSystem.FileSystem | Path.Path | Kernel>) =>
+        Option.match(archiveContext, {
+          onNone: () => Effect.fail(archiveFailure('this usage store has no SQLite table to archive', 'Run it against an installation: notre usage archive.')),
+          onSome: context =>
+            context.sql`SELECT file FROM pragma_database_list WHERE name = 'main'`.pipe(
+              Effect.flatMap(decodeDatabaseFiles),
+              Effect.mapError(error =>
+                archiveFailure(`could not find the database file: ${error.message}`, 'Check the database is open and readable, then retry.'),
+              ),
+              Effect.flatMap(([main]) =>
+                main === undefined || main.file === ''
+                  ? Effect.fail(
+                      archiveFailure('an in-memory database has no directory to archive beside', 'Run it against an installation: notre usage archive.'),
+                    )
+                  : Effect.succeed(context.path.join(context.path.dirname(main.file), 'archive', 'usage')),
+              ),
+              Effect.flatMap(use),
+              Effect.provideService(SqlClient.SqlClient, context.sql),
+              Effect.provideService(FileSystem.FileSystem, context.fs),
+              Effect.provideService(Path.Path, context.path),
+            ),
+        })
+      const failed = (what: string) => (error: { readonly message: string }) =>
+        archiveFailure(
+          `${what}: ${error.message}`,
+          'Check that <dataDir>/archive is writable and the segments are intact, then retry; usage.archive without apply shows what it would take.',
+        )
+      const archivePass = Effect.fn('usage archive pass')(function* (input: { readonly olderThanDays?: number | undefined; readonly apply: boolean }) {
+        const olderThanDays = input.olderThanDays ?? options.archiveOlderThanDays ?? defaultArchiveOlderThanDays
+        const now = yield* Clock.currentTimeMillis
+        const dryRun = !input.apply
+        return yield* archiving(directory =>
           Effect.gen(function* () {
-            const invocation = yield* CurrentInvocation
-            const thread = input.thread ?? invocation.scope.thread
-            const entry: UsageEntry = {
-              provider: input.provider,
-              model: input.model,
-              participant: input.participant ?? invocation.participant.id,
-              account: input.account ?? null,
-              project: input.project ?? invocation.scope.project ?? null,
-              inputTokens: input.inputTokens,
-              outputTokens: input.outputTokens,
-              cachedTokens: input.cachedTokens,
-              cacheWriteTokens: input.cacheWriteTokens ?? 0,
-              reasoningTokens: input.reasoningTokens ?? 0,
-              ...(input.modelCalls === undefined || input.modelCalls === 1 ? {} : { modelCalls: input.modelCalls }),
-              costMicros: input.costMicros,
-              measured: input.measured,
-              purpose: input.purpose ?? 'other',
-              outcome: input.outcome ?? 'succeeded',
-              durationMs: input.durationMs ?? null,
-              ttftMs: input.ttftMs ?? null,
-              reason: input.reason ?? null,
-              at: yield* Clock.currentTimeMillis,
-            }
-            const recorded: UsageEntry =
-              thread === undefined ? { ...entry, run: invocation.correlationId } : { ...entry, thread, run: invocation.correlationId }
-            yield* store.append(recorded)
-
-            return recorded
-          }),
-      }),
-      contribute(usageReport).impl({ name: 'store', run: query => store.report(query) }),
-      contribute(usageRequests).impl({ name: 'store', run: query => store.requests(query) }),
-      contribute(usageDashboard).impl({
-        name: 'store',
-        run: Effect.fn('usage dashboard')(function* (query) {
-          // The window and the one before it, in one read: the deltas compare against the previous window of the same length.
-          const plan = UsageDashboards.plan(query)
-          const rows = yield* store.dashboard(plan)
-          yield* Effect.annotateCurrentSpan({ 'usage.slots': rows.slots.length })
-
-          return UsageDashboards.fold(plan, rows)
-        }),
-      }),
-      contribute(usageThread).impl({
-        name: 'store',
-        run: Effect.fn('usage thread')(function* (input) {
-          const kernel = yield* Kernel
-          // Turns are the runs plugin's: without it the figure is unknown, never a zero.
-          const [turns, report] = yield* Effect.all(
-            [
-              kernel.invokeEncoded('runs.list', { threadId: input.threadId, limit: turnsRead }).pipe(
-                Effect.flatMap(decodeRunKinds),
-                Effect.map(runs => runs.filter(isTurn).length),
-                Effect.orElseSucceed(() => null),
-              ),
-              store.report({ groupBy: 'thread', thread: input.threadId }),
-            ],
-            { concurrency: 2 },
-          )
-
-          return threadUsage({ turns, usage: report.groups[0] })
-        }),
-      }),
-      contribute(usageThreadTiming).impl({
-        name: 'store',
-        run: Effect.fn('usage thread timing')(function* (input) {
-          const kernel = yield* Kernel
-          // Tool time and turn time are the runs plugin's journal: without it the figures are unknown, never zeros.
-          const journaled = kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
-            Effect.flatMap(decodeRunIds),
-            Effect.flatMap(runs =>
-              Effect.forEach(
-                runs,
-                run =>
-                  kernel.invokeEncoded('runs.timeline', { runId: run.runId }).pipe(
-                    Effect.flatMap(decodeTimeline),
-                    Effect.map(timeline => ({
-                      toolMs: timeline.entries.reduce(
-                        (sum, entry) => (entry.kind === 'activity' && toolStep.test(entry.name) ? sum + (entry.durationMillis ?? 0) : sum),
-                        0,
-                      ),
-                      activeMs: timeline.activeMs,
-                      waitingMs: timeline.waitingMs,
-                    })),
-                  ),
-                { concurrency: journalReads },
-              ),
-            ),
-            Effect.map(sums =>
-              sums.reduce(
-                (total, sum) => ({
-                  toolMs: total.toolMs + sum.toolMs,
-                  activeMs: total.activeMs + sum.activeMs,
-                  waitingMs: total.waitingMs + sum.waitingMs,
-                }),
-                { toolMs: 0, activeMs: 0, waitingMs: 0 },
-              ),
-            ),
-            Effect.orElseSucceed(() => null),
-          )
-          // External turns, when the threads plugin can be read; without it they add nothing. Their CLI journals no
-          // waits, so their wall time counts as active.
-          const external = kernel.invokeEncoded('runs.list', { threadId: input.threadId, limit: turnsRead }).pipe(
-            Effect.flatMap(decodeRunRows),
-            Effect.flatMap(runs => {
-              const turns = runs.filter(run => isExternalTurn(run.kind))
-              return externalToolMs(kernel, input.threadId, new Set(turns.map(run => run.runId))).pipe(
-                Effect.map(toolMs => ({
-                  toolMs,
-                  activeMs: turns.reduce((sum, run) => sum + Math.max(0, run.updatedAt - run.createdAt), 0),
-                })),
+            const plan = yield* planUsageArchive({ olderThanDays, now })
+            if (!dryRun) yield* archiveUsage({ olderThanDays, now, directory })
+            const prunable = dryRun ? [] : yield* prunableUsageSegments()
+            if (prunable.length > 0 && options.requireBackup === true) {
+              const backup = yield* ensureRecentBackup({ maxAgeHours: backupMaxAgeHours })
+              yield* Effect.logInfo(
+                `usage archive: deleting the calls of ${prunable.length} segment(s) under ${directory}, backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`,
+                prunable.map(segment => `${segment.file} sha256:${segment.sha256} rows:${segment.rows}`),
               )
+            }
+            const deleted = prunable.length === 0 ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
+            yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.deleted': deleted, 'usage.archive.dryRun': dryRun })
+
+            return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, deleted, directory }
+          }).pipe(Effect.mapError(failed('the usage archive stopped'))),
+        )
+      })
+      // A store with no database file has nothing to archive: only a SQLite home runs the daily pass.
+      if (options.archiveDaily !== false && Option.isSome(archiveContext)) {
+        const handle = yield* KernelHandle
+        const daily = Effect.andThen(
+          Effect.sleep(archiveStartAfter),
+          Effect.forever(
+            Effect.andThen(
+              archivePass({ apply: true }).pipe(
+                Effect.tap(pass => Effect.logInfo(`usage archive: ${pass.rows} call(s) archived, ${pass.deleted} deleted`)),
+                Effect.catchCause(cause => Effect.logWarning('usage archive: the daily pass failed; it retries in a day', cause)),
+              ),
+              Effect.sleep(archiveEvery),
+            ),
+          ),
+        ).pipe(withInvocation({ participant: archiver, scope: {}, correlationId: 'usage:archive' }))
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(daily, Kernel, kernel)))
+      }
+
+      return [
+        contribute(usageRecord).impl({
+          name: 'store',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const thread = input.thread ?? invocation.scope.thread
+              const entry: UsageEntry = {
+                provider: input.provider,
+                model: input.model,
+                participant: input.participant ?? invocation.participant.id,
+                account: input.account ?? null,
+                project: input.project ?? invocation.scope.project ?? null,
+                inputTokens: input.inputTokens,
+                outputTokens: input.outputTokens,
+                cachedTokens: input.cachedTokens,
+                cacheWriteTokens: input.cacheWriteTokens ?? 0,
+                reasoningTokens: input.reasoningTokens ?? 0,
+                ...(input.modelCalls === undefined || input.modelCalls === 1 ? {} : { modelCalls: input.modelCalls }),
+                costMicros: input.costMicros,
+                measured: input.measured,
+                purpose: input.purpose ?? 'other',
+                outcome: input.outcome ?? 'succeeded',
+                durationMs: input.durationMs ?? null,
+                ttftMs: input.ttftMs ?? null,
+                reason: input.reason ?? null,
+                at: yield* Clock.currentTimeMillis,
+              }
+              const recorded: UsageEntry =
+                thread === undefined ? { ...entry, run: invocation.correlationId } : { ...entry, thread, run: invocation.correlationId }
+              yield* store.append(recorded)
+
+              return recorded
             }),
-            Effect.orElseSucceed(() => ({ toolMs: 0, activeMs: 0 })),
-          )
-          const [sums, fromJournal, cli] = yield* Effect.all([store.timing({ thread: input.threadId }), journaled, external], { concurrency: 3 })
-          const tools = fromJournal === null ? null : fromJournal.toolMs + cli.toolMs
-          const active = fromJournal === null ? null : fromJournal.activeMs + cli.activeMs
-          const turn = fromJournal === null ? null : fromJournal.activeMs + fromJournal.waitingMs + cli.activeMs
-          yield* Effect.annotateCurrentSpan({ 'usage.timedCalls': sums.timedCalls })
-
-          return threadTiming(sums, tools, { turnMs: turn, activeMs: active })
         }),
-      }),
-      contribute(usageThreadRoutes).impl({
-        name: 'store',
-        run: Effect.fn('usage thread routes')(function* (input) {
-          const kernel = yield* Kernel
-          // The thread history and the turns are optional peers: without them a route has no effort and no turn count.
-          const [calls, changes, turns] = yield* Effect.all(
-            [
-              store.calls({ thread: input.threadId, limit: routeCallsRead }),
-              kernel.invokeEncoded('threads.model', { thread: input.threadId }).pipe(
-                Effect.flatMap(decodeChanges),
-                Effect.map(model => model.changes.map(change => ({ model: change.to.model, effort: change.to.effort, at: change.at }))),
-                Effect.orElseSucceed(() => []),
+        contribute(usageReport).impl({ name: 'store', run: query => store.report(query) }),
+        contribute(usageRequests).impl({ name: 'store', run: query => store.requests(query) }),
+        contribute(usageDashboard).impl({
+          name: 'store',
+          run: Effect.fn('usage dashboard')(function* (query) {
+            // The window and the one before it, in one read: the deltas compare against the previous window of the same length.
+            const plan = UsageDashboards.plan(query)
+            const rows = yield* store.dashboard(plan)
+            yield* Effect.annotateCurrentSpan({ 'usage.slots': rows.slots.length })
+
+            return UsageDashboards.fold(plan, rows)
+          }),
+        }),
+        contribute(usageThread).impl({
+          name: 'store',
+          run: Effect.fn('usage thread')(function* (input) {
+            const kernel = yield* Kernel
+            // Turns are the runs plugin's: without it the figure is unknown, never a zero.
+            const [turns, report] = yield* Effect.all(
+              [
+                kernel.invokeEncoded('runs.list', { threadId: input.threadId, limit: turnsRead }).pipe(
+                  Effect.flatMap(decodeRunKinds),
+                  Effect.map(runs => runs.filter(isTurn).length),
+                  Effect.orElseSucceed(() => null),
+                ),
+                store.report({ groupBy: 'thread', thread: input.threadId }),
+              ],
+              { concurrency: 2 },
+            )
+
+            return threadUsage({ turns, usage: report.groups[0] })
+          }),
+        }),
+        contribute(usageThreadTiming).impl({
+          name: 'store',
+          run: Effect.fn('usage thread timing')(function* (input) {
+            const kernel = yield* Kernel
+            // Tool time and turn time are the runs plugin's journal: without it the figures are unknown, never zeros.
+            const journaled = kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
+              Effect.flatMap(decodeRunIds),
+              Effect.flatMap(runs =>
+                Effect.forEach(
+                  runs,
+                  run =>
+                    kernel.invokeEncoded('runs.timeline', { runId: run.runId }).pipe(
+                      Effect.flatMap(decodeTimeline),
+                      Effect.map(timeline => ({
+                        toolMs: timeline.entries.reduce(
+                          (sum, entry) => (entry.kind === 'activity' && toolStep.test(entry.name) ? sum + (entry.durationMillis ?? 0) : sum),
+                          0,
+                        ),
+                        activeMs: timeline.activeMs,
+                        waitingMs: timeline.waitingMs,
+                      })),
+                    ),
+                  { concurrency: journalReads },
+                ),
               ),
-              kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
-                Effect.flatMap(decodeTurns),
-                Effect.orElseSucceed(() => null),
+              Effect.map(sums =>
+                sums.reduce(
+                  (total, sum) => ({
+                    toolMs: total.toolMs + sum.toolMs,
+                    activeMs: total.activeMs + sum.activeMs,
+                    waitingMs: total.waitingMs + sum.waitingMs,
+                  }),
+                  { toolMs: 0, activeMs: 0, waitingMs: 0 },
+                ),
               ),
-            ],
-            { concurrency: 3 },
-          )
+              Effect.orElseSucceed(() => null),
+            )
+            // External turns, when the threads plugin can be read; without it they add nothing. Their CLI journals no
+            // waits, so their wall time counts as active.
+            const external = kernel.invokeEncoded('runs.list', { threadId: input.threadId, limit: turnsRead }).pipe(
+              Effect.flatMap(decodeRunRows),
+              Effect.flatMap(runs => {
+                const turns = runs.filter(run => isExternalTurn(run.kind))
+                return externalToolMs(kernel, input.threadId, new Set(turns.map(run => run.runId))).pipe(
+                  Effect.map(toolMs => ({
+                    toolMs,
+                    activeMs: turns.reduce((sum, run) => sum + Math.max(0, run.updatedAt - run.createdAt), 0),
+                  })),
+                )
+              }),
+              Effect.orElseSucceed(() => ({ toolMs: 0, activeMs: 0 })),
+            )
+            const [sums, fromJournal, cli] = yield* Effect.all([store.timing({ thread: input.threadId }), journaled, external], { concurrency: 3 })
+            const tools = fromJournal === null ? null : fromJournal.toolMs + cli.toolMs
+            const active = fromJournal === null ? null : fromJournal.activeMs + cli.activeMs
+            const turn = fromJournal === null ? null : fromJournal.activeMs + fromJournal.waitingMs + cli.activeMs
+            yield* Effect.annotateCurrentSpan({ 'usage.timedCalls': sums.timedCalls })
 
-          return { routes: routesOf({ calls, changes, turns }) }
+            return threadTiming(sums, tools, { turnMs: turn, activeMs: active })
+          }),
         }),
-      }),
-      contribute(usageQuotaRises).impl({
-        name: 'store',
-        run: Effect.fn('usage quota rises read')(function* (input) {
-          const kernel = yield* Kernel
-          // The readings are ai-accounts': without it the quota is unknown, never an empty history.
-          const history = yield* kernel.invokeEncoded('accounts.quotaHistory', { account: input.account, from: input.from, to: input.to }).pipe(
-            Effect.flatMap(decodeQuotaHistory),
-            Effect.map(found => found.readings),
-            Effect.orElseSucceed(() => null),
-          )
-          if (history === null) return { readings: null, rises: [] }
-          const rises = yield* quotaRises({ store, account: input.account, readings: history })
-          yield* Effect.annotateCurrentSpan({ 'usage.readings': history.length, 'usage.rises': rises.length })
+        contribute(usageThreadRoutes).impl({
+          name: 'store',
+          run: Effect.fn('usage thread routes')(function* (input) {
+            const kernel = yield* Kernel
+            // The thread history and the turns are optional peers: without them a route has no effort and no turn count.
+            const [calls, changes, turns] = yield* Effect.all(
+              [
+                store.calls({ thread: input.threadId, limit: routeCallsRead }),
+                kernel.invokeEncoded('threads.model', { thread: input.threadId }).pipe(
+                  Effect.flatMap(decodeChanges),
+                  Effect.map(model => model.changes.map(change => ({ model: change.to.model, effort: change.to.effort, at: change.at }))),
+                  Effect.orElseSucceed(() => []),
+                ),
+                kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
+                  Effect.flatMap(decodeTurns),
+                  Effect.orElseSucceed(() => null),
+                ),
+              ],
+              { concurrency: 3 },
+            )
 
-          return { readings: history, rises }
+            return { routes: routesOf({ calls, changes, turns }) }
+          }),
         }),
-      }),
-      contribute(usageImport).impl({
-        name: 'dsh',
-        run: Effect.fn('usage import')(function* (input) {
-          const path = input.path ?? (yield* defaultDshUsagePath)
-          const read = yield* readDshUsage({ path })
-          const dryRun = input.dryRun === true
-          const stored = yield* store.importEntries({ source: input.source, entries: read.entries, dryRun })
-          yield* Effect.annotateCurrentSpan({ 'usage.imported': stored.imported, 'usage.source': input.source })
+        contribute(usageQuotaRises).impl({
+          name: 'store',
+          run: Effect.fn('usage quota rises read')(function* (input) {
+            const kernel = yield* Kernel
+            // The readings are ai-accounts': without it the quota is unknown, never an empty history.
+            const history = yield* kernel.invokeEncoded('accounts.quotaHistory', { account: input.account, from: input.from, to: input.to }).pipe(
+              Effect.flatMap(decodeQuotaHistory),
+              Effect.map(found => found.readings),
+              Effect.orElseSucceed(() => null),
+            )
+            if (history === null) return { readings: null, rises: [] }
+            const rises = yield* quotaRises({ store, account: input.account, readings: history })
+            yield* Effect.annotateCurrentSpan({ 'usage.readings': history.length, 'usage.rises': rises.length })
 
-          return {
-            source: input.source,
-            path,
-            dryRun,
-            total: read.total,
-            imported: stored.imported,
-            skipped: stored.skipped,
-            excluded: read.excluded,
-            from: read.from,
-            to: read.to,
-            inputTokens: read.inputTokens,
-            cachedTokens: read.cachedTokens,
-            cacheWriteTokens: read.cacheWriteTokens,
-            outputTokens: read.outputTokens,
-            reasoningTokens: read.reasoningTokens,
-            costMicros: read.costMicros,
-          }
+            return { readings: history, rises }
+          }),
         }),
-      }),
-      contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsLink, threadMeter, usageCommand] }),
-    ]
-  }),
-})
+        contribute(usageImport).impl({
+          name: 'dsh',
+          run: Effect.fn('usage import')(function* (input) {
+            const path = input.path ?? (yield* defaultDshUsagePath)
+            const read = yield* readDshUsage({ path })
+            const dryRun = input.dryRun === true
+            const stored = yield* store.importEntries({ source: input.source, entries: read.entries, dryRun })
+            yield* Effect.annotateCurrentSpan({ 'usage.imported': stored.imported, 'usage.source': input.source })
+
+            return {
+              source: input.source,
+              path,
+              dryRun,
+              total: read.total,
+              imported: stored.imported,
+              skipped: stored.skipped,
+              excluded: read.excluded,
+              from: read.from,
+              to: read.to,
+              inputTokens: read.inputTokens,
+              cachedTokens: read.cachedTokens,
+              cacheWriteTokens: read.cacheWriteTokens,
+              outputTokens: read.outputTokens,
+              reasoningTokens: read.reasoningTokens,
+              costMicros: read.costMicros,
+            }
+          }),
+        }),
+        contribute(usageArchive).impl({
+          name: 'sqlite',
+          run: input => archivePass({ olderThanDays: input.olderThanDays, apply: input.apply === true }),
+        }),
+        contribute(usageRestore).impl({
+          name: 'sqlite',
+          run: input =>
+            archiving(directory =>
+              restoreUsage({ month: input.month, directory }).pipe(
+                Effect.map(restored => ({ month: input.month, ...restored })),
+                Effect.mapError(failed(`the restore of ${input.month} stopped`)),
+              ),
+            ),
+        }),
+        contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsLink, threadMeter, usageCommand] }),
+      ]
+    }),
+  })
+
+export const usagePlugin = makeUsagePlugin()

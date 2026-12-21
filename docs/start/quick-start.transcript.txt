@@ -134,7 +134,7 @@ PROFILE    SOURCE   ADDS
   minimal  builtin  no plugin switches
 active: minimal (the defaults)
 base: standard — the built-ins every profile and the project set over
-  packages/runtime/distribution.json
+  packages/runtime/profiles/standard.json
 next: notre profiles show <name> — every setting it changes
 $ notre trust
 trusted	nothing-to-load	<project>	already trusted

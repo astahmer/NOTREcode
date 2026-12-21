@@ -178,5 +178,3 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
       ]
     }),
   })
-
-export const webmcpPlugin = makeWebMcpPlugin()

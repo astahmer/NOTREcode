@@ -79,11 +79,11 @@ Read first, do not repeat here:
 1. `packages/runtime/distribution.json`: the package and `profile.config.plugins.builtin.<id>`.
 2. Add the id to the builtin order lists in `packages/runtime/test/builtins.test.ts`,
    `packages/runtime/test/runtime.test.ts`, `apps/cli/test/w1.test.ts`.
-3. A panel: `apps/web/package.json` dependency. This grows composition guard G9; `ui/scenes.ts` importing
-   `tooling/ui-scenes/contracts.ts` grows G12. Every panel plugin does both: freeze with
-   `node tooling/composition/guards.ts --write apps-deps` / `--write no-cross-root`, and say so in the revision.
+3. A panel: `apps/web/package.json` dependency. This grows composition guard G9: freeze with
+   `node tooling/composition/guards.ts --write apps-deps`, and say so in the revision. `ui/scenes.ts` imports
+   `@notrecode/ui-scenes/contracts`: add `"@notrecode/ui-scenes": "workspace:*"` to the plugin's `devDependencies`.
 4. `pnpm install`, then `node --run regen` (islands, sdk, CLI snapshot, marketplace, docs reference, lockfile).
-5. `node tooling/ui-scenes/main.ts --print > tooling/ui-scenes/index.json`, then `pnpm run fmt` (the print is unformatted).
+5. `node packages/ui-scenes/src/main.ts --print > packages/ui-scenes/index.json`, then `pnpm run fmt` (the print is unformatted).
 
 ## 5. Docs and features
 

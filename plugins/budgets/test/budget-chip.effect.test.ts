@@ -10,7 +10,7 @@ import { SpendChanges } from '../src/ui/spend-changes.ts'
 
 /**
  * Audit row 6: the thread header's budget chip is the budgets plugin's island, not the shell's. It draws the fullest
- * budget `budgets.status { thread }` answers, nothing when none covers the thread, and a press opens Settings › Budgets.
+ * budget `budgets.status { thread }` answers, nothing when none covers the thread, and a press opens the Budgets panel.
  */
 
 const now = 1_766_000_000_000
@@ -39,7 +39,7 @@ const status = Schema.decodeUnknownSync(BudgetStatus)({
 const chip = Locator.attr('data-budget-indicator')
 
 describe('the budgets plugin’s header chip', () => {
-  it.effect('draws nothing until a budget covers the thread, then its percent and state; a press opens Settings › Budgets', () =>
+  it.effect('draws nothing until a budget covers the thread, then its percent and state; a press opens the Budgets panel', () =>
     Effect.gen(function* () {
       const none = yield* HtmlScene.make(BudgetChipNoDeps, {})
       none
@@ -53,7 +53,7 @@ describe('the budgets plugin’s header chip', () => {
         .expect(chip)
         .toHaveAttribute('data-state', 'alert')
         .click(chip)
-        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } }))
+        .emitted(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } }))
     }),
   )
 

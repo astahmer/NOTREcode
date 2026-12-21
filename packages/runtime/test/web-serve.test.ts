@@ -186,7 +186,8 @@ describe('the served web UI on the server profile', () => {
                 yield* kernel.invoke(webRevoke, { id: session.id, confirm: true }).pipe(withInvocation(alice))
                 const refused = yield* Effect.flip(client.invoke(threadsList, {}))
 
-                assert.strictEqual(refused._tag, 'OperationDenied', 'a revoked session is refused on its next call')
+                // The revoke closes the login's sockets (b7ece6ea), so the next call's reconnect is refused at Hello.
+                assert.strictEqual(refused._tag, 'Unauthenticated', 'a revoked session is refused on its next call')
                 return page
               }),
             )

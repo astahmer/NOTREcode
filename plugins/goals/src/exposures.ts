@@ -89,7 +89,7 @@ export const goalExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: goalsWatch.id,
-    reason: 'subscription: the goals panel and row follow one goal’s rounds, pauses and evidence live; goals.get and goals.list are the exposed reads',
+    reason: 'subscription: the goal row follows one goal’s rounds, pauses and evidence live; goals.get and goals.list are the exposed reads',
   },
   { _tag: 'Internal', operation: goalsContinue.id, reason: 'the goal trigger’s action; a person resumes or extends a goal instead' },
   { _tag: 'Internal', operation: goalsProgress.id, reason: 'a seam other plugins finalize to add progress signals (a diff, a test run)' },

@@ -90,6 +90,22 @@ describe('deriveBranches', () => {
     assert.deepStrictEqual(started(facts), [])
   })
 
+  it('keeps a working workspace whose working copy already landed in main as a live branch at that revision', () => {
+    const landedUnder = (live: ThreadFacts) =>
+      deriveBranches({
+        revisions: [
+          revision('ai01', 'root', 90, { immutable: true, description: 'style: format', workspaces: workspace('t-mega', 'Megaland') }),
+          revision('aa01', 'ai01', 100, { immutable: true, bookmarks: local('main') }),
+        ],
+        facts: live,
+      })
+    assert.deepStrictEqual(
+      landedUnder({ ...facts, working: new Set(['t-mega']) }).map(branch => [branch.name, branch.state, branch.revisions.map(each => each.commitId)]),
+      [['Megaland', 'working', ['ai01']]],
+    )
+    assert.deepStrictEqual(landedUnder(facts), [])
+  })
+
   it('stacks a branch on the branch its revisions continue', () => {
     assert.strictEqual(byName.get('Palette row plate')?.parent, 'change-ab02')
     assert.strictEqual(byName.get('palette-scope')?.parent, null)

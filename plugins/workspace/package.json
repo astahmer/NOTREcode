@@ -49,6 +49,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/processes": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"
   },

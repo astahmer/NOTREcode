@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Schema } from 'effect'
 import { projectScriptsList, projectScriptsRun } from '../src/contracts.ts'
 import { makeProjectScriptsPlugin } from '@notrecode/project-scripts'

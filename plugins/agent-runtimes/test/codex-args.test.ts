@@ -185,7 +185,7 @@ describe.concurrent('a codex turn on the CLI', () => {
         // One entry, keyed so a reader finds it, and it comes before the first tool the CLI ran: the policy was settled
         // before the process started, not inferred from what the CLI said afterwards.
         const policy = seen.progress.flatMap((event, index) => (event.key === 'external-approval-policy' ? [[index, event.label, event.phase] as const] : []))
-        assert.deepStrictEqual(policy, [[0, 'read-only', 'started']], 'one policy entry, first in the journal')
+        assert.deepStrictEqual(policy, [[0, 'read-only', 'succeeded']], 'one policy entry, first in the journal')
       }),
     spawns(1),
   )

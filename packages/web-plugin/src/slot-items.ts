@@ -88,25 +88,25 @@ export const slotItems = <Msg, R = never>(
   return slotSource()
     .ordered(options.slot, options.params)
     .filter(item => (options.only === undefined || item.id === options.only) && options.skip?.includes(item.id) !== true)
-    .map(item =>
-      (options.inline === true ? h.span : h.div)
-        .key(`${options.key}:${item.id}`)
-        .attr('data-slot-item', item.id)
-        .children(
-          slotItemChild(
-            options.slot,
-            item.id,
-            options.params,
-          )(h, {
-            key: `${options.key}:${item.id}`,
-            props: {},
-            // What an item emits is decoded before the host sees it: an event it does not know is dropped.
-            onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
-            fallback: result => {
-              if (result._tag === 'Failure') return h.span.children(`${item.id} could not load: reload the page, or update the plugin.`)
-              return pending === undefined ? h.span : pending()
-            },
-          }),
-        ),
-    )
+    .map(item => {
+      const key = `${options.key}:${item.id}`
+      const child = slotItemChild(
+        options.slot,
+        item.id,
+        options.params,
+      )(h, {
+        key,
+        props: {},
+        // What an item emits is decoded before the host sees it: an event it does not know is dropped.
+        onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
+        fallback: result => {
+          if (result._tag === 'Failure') return h.span.children(`${item.id} could not load: reload the page, or update the plugin.`)
+          return pending === undefined ? h.span : pending()
+        },
+      })
+      // Two branches, not `(inline ? h.span : h.div)`: a union of builders widens the child's requirements to `any`.
+      return options.inline === true
+        ? h.span.key(key).attr('data-slot-item', item.id).children(child)
+        : h.div.key(key).attr('data-slot-item', item.id).children(child)
+    })
 }

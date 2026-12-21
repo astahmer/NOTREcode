@@ -1,4 +1,4 @@
-import type { Panel } from '@notrecode/docklayout/tree'
+import type { Panel } from '@notrecode/runtime-contracts/layout'
 import type { PanelHeaderAction } from '@notrecode/docklayout/ui/view'
 import type { PageCommand, PanelAction } from '@notrecode/runtime-contracts/ui'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'

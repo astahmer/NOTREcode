@@ -20,17 +20,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/inspect.system.test.ts",
+          "file": "plugins/inspect/test/inspect.system.test.ts",
           "test": "outlines the hovered item, pins it in the docked panel, walks the slot tree by key, acts with Undo, and opens a bottom sheet on a phone"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/inspect-provenance.txt"
+          "recording": "plugins/inspect/artifacts/inspect-provenance.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/poc-2026-12-05/inspect/after-desktop-02-panel.png",
-          "phone": "apps/web/artifacts/poc-2026-12-05/inspect/after-phone-01-sheet.png"
+          "desktop": "plugins/inspect/artifacts/inspect/after-desktop-02-panel.png",
+          "phone": "plugins/inspect/artifacts/inspect/after-phone-01-sheet.png"
         }
       ]
     }

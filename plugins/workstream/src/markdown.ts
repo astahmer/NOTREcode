@@ -180,7 +180,7 @@ const ChecklistLine = Schema.Struct({
   audiences: Schema.Array(Audience).check(Schema.isMaxLength(1, { message: 'a checklist line carries at most one #user or #internal' })),
 })
 
-export const WorkItem = Schema.Struct({
+const WorkItem = Schema.Struct({
   /** Null until `workstream.ids` assigns one; an item without an id cannot be linked. */
   id: Schema.NullOr(WorkId),
   text: Schema.String,
@@ -194,7 +194,7 @@ export const WorkItem = Schema.Struct({
   /** The indented prose lines under the checklist line, joined: the item's description. Absent when it has none. */
   body: Schema.optionalKey(Schema.String),
 })
-export type WorkItem = typeof WorkItem.Type
+type WorkItem = typeof WorkItem.Type
 
 export const WorkFile = Schema.Struct({
   path: Schema.String,

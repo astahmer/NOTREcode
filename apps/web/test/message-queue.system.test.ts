@@ -60,6 +60,30 @@ const seeQueue = (page: Page, order: ReadonlyArray<string>) =>
 const row = (page: Page, text: string) => page.locator('[data-queued]', { hasText: text })
 
 /**
+ * How far the composer stack can pan sideways, and the rows whose own box reaches past their parent's: the stack scrolls
+ * up and down, never across (owner 2026-12-20: "something makes a horizontal scroll possible in the main chat view").
+ */
+const dockPan = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('[data-part="composer-dock"]')
+      .first()
+      .evaluate(dock => {
+        const offenders: Array<string> = []
+        for (const element of dock.querySelectorAll('*')) {
+          const parent = element.parentElement
+          if (parent === null) continue
+          const box = element.getBoundingClientRect()
+          const parentBox = parent.getBoundingClientRect()
+          if (box.width === 0 || parentBox.width === 0 || box.right <= parentBox.right + 1) continue
+          const part = element.getAttribute('data-part')
+          offenders.push(`${element.tagName.toLowerCase()}${part === null ? '' : `[${part}]`} +${Math.round(box.right - parentBox.right)}px`)
+        }
+        return { over: dock.scrollWidth - dock.clientWidth, offenders }
+      }),
+  )
+
+/**
  * Runs one queue action and waits until the panel answered it: the queue card's `data-version` moves once the operation
  * returned, so the stored queue is read after the change, never before it.
  */
@@ -110,6 +134,10 @@ describe('web: the composer stack and its queue', () => {
               yield* seeVisible(page, `[data-queued]:has-text("${text}")`, 10_000)
             }
             yield* seeText(page, '[data-part="queue-header"]', '3 queued')
+
+            // Three rows with long previews fit the stack: it never pans sideways.
+            const pan = yield* dockPan(page)
+            assert.isAtMost(pan.over, 0, `the composer stack does not scroll sideways: ${pan.over} px over (${pan.offenders.join(', ')})`)
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('#messages', { hasText: 'alpha' }).count()),
               0,

@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { tracesList } from '@notrecode/observability/traces'
 import { Effect, Layer, Schema } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { Traces, TracesEvents } from '@notrecode/observability/ui/traces'

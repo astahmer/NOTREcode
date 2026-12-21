@@ -5,9 +5,8 @@ import {
   phoneLandingThreads,
   projectsMentionSource,
   searchMessagesFallback,
+  setupProjectPicker,
   threadBreadcrumb,
-  threadHoldsCommand,
-  threadHoldsPanel,
   threadListPanel,
   threadRowKind,
   threadsMentionSource,
@@ -69,6 +68,7 @@ import {
   ThreadsStorageFailure,
   type ReadError,
 } from './contracts.ts'
+import { threadsArchiveMessages } from './message-archive-contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
 import {
   emptyFacts,
@@ -90,14 +90,18 @@ import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
+import { makeMessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 
 const defaultPageSize = 50
 const defaultSearchLimit = 20
 const defaultPurgeDays = 30
 const defaultPurgeLimit = 200
+/** Archived threads per `threads.archiveMessages` pass: each one is read whole and written as its own segment. */
+const defaultFreezeLimit = 200
 const dayMillis = 24 * 60 * 60 * 1000
 
 /**
@@ -163,6 +167,11 @@ export interface ThreadsOptions {
   readonly watchHistory?: number
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
+  /**
+   * `threads.archiveMessages` moves messages only behind a verified backup younger than a day (`installation.recentBackup`),
+   * reused or taken first, and refuses without one. Default false; an installation turns it on.
+   */
+  readonly requireBackup?: boolean
 }
 
 const toRef = (participant: Participant): ParticipantRef => ({
@@ -259,6 +268,7 @@ export const makePortableThreadsPlugin = (
     version: '0.3.0',
     operations: [
       ...operations,
+      threadsArchiveMessages,
       ...seenOperations,
       threadsFacts,
       threadsMark,
@@ -278,7 +288,12 @@ export const makePortableThreadsPlugin = (
           Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
         ),
       )
-      const store = makeStore({ sql, fullTextSearch })
+      const messageArchive = yield* makeMessageArchive()
+      // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
+      const store = Option.match(messageArchive, {
+        onNone: () => makeStore({ sql, fullTextSearch }),
+        onSome: cold => cold.thawing(makeStore({ sql, fullTextSearch })),
+      })
       const live = yield* liveFor(sql)
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
       const countsScope = yield* Scope.Scope
@@ -334,9 +349,8 @@ export const makePortableThreadsPlugin = (
             threadListPanel,
             threadRowKind,
             phoneLandingThreads,
+            setupProjectPicker,
             threadBreadcrumb,
-            threadHoldsPanel,
-            threadHoldsCommand,
             threadsPaletteScope,
             messagesPaletteScope,
             // A query nothing matched: draft it in a new thread, or search the messages for it.
@@ -1098,6 +1112,39 @@ export const makePortableThreadsPlugin = (
               return { purged, skipped }
             }).pipe(Effect.withSpan('threads purge'), Semaphore.withPermit(live.writes)),
         }),
+        contribute(threadsArchiveMessages).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              // An in-memory database has no directory beside it: its messages stay where they are.
+              if (Option.isNone(messageArchive)) return { threads: 0, messages: 0, bytes: 0, segmentBytes: 0 }
+              const archive = messageArchive.value
+              const threads = yield* archive.freezable({
+                before: (yield* Clock.currentTimeMillis) - (input.olderThanDays ?? defaultPurgeDays) * dayMillis,
+                limit: input.limit ?? defaultFreezeLimit,
+              })
+              if (input.apply !== true) return { threads: threads.length, ...(yield* archive.measure(threads)), segmentBytes: 0 }
+              if (threads.length > 0 && options.requireBackup === true) {
+                const backup = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(
+                  Effect.mapError(refused => new ThreadsStorageFailure({ message: refused.message, hint: refused.hint })),
+                )
+                yield* Effect.logInfo(
+                  `threads: moving the messages of ${threads.length} archived thread(s), backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`,
+                )
+              }
+              // Under the write order, so an unarchive (which restores first) never interleaves with a move.
+              const frozen = (yield* Effect.forEach(threads, thread => Semaphore.withPermit(live.writes)(archive.freeze(thread)))).filter(each => each !== null)
+              yield* Effect.annotateCurrentSpan({ threads: frozen.length })
+
+              return {
+                threads: frozen.length,
+                messages: frozen.reduce((sum, each) => sum + each.messages, 0),
+                bytes: frozen.reduce((sum, each) => sum + each.bytes, 0),
+                segmentBytes: frozen.reduce((sum, each) => sum + each.segmentBytes, 0),
+              }
+            }).pipe(Effect.withSpan('threads archive messages')),
+        }),
         contribute(threadsHousekeeping).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1175,6 +1222,13 @@ export const makePortableThreadsPlugin = (
           map: (page, input) =>
             Effect.succeed(input.view === 'text' ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) } : page),
         }),
+        // A reader that says how many bytes it can hold gets a page that weighs that: a page of 500 messages of 20 kB
+        // answers 10 MB, and a caller that only wants a tail has no other way to bound what it receives.
+        contribute(messagesList).finalize({
+          name: 'byte-bound',
+          band: 'resilience',
+          map: (page, input) => Effect.succeed(input.maxBytes === undefined ? page : MessageViews.bounded(page, input.maxBytes)),
+        }),
         contribute(messagesWatch).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1185,6 +1239,8 @@ export const makePortableThreadsPlugin = (
                 // delta is dropped by seq; one committed after is only a delta.
                 const changes = yield* live.bus.subscribe(messagesTopic)
                 yield* store.getThread(input.thread)
+                // A bounded open reads through `latestMessages`, which the list's facts share and which never restores.
+                if (Option.isSome(messageArchive)) yield* messageArchive.value.thaw(input.thread)
                 const after = input.cursor ?? 0
                 // A bounded open reads the newest page only: `desc` from the thread's end, reversed to seq ascending so
                 // every reader still sees one page in the same order. The extra row is the one *below* the page, which

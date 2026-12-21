@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
 
@@ -87,6 +87,20 @@ const mintLink = (options: { readonly server: string; readonly token: string }) 
     return (yield* Schema.decodeUnknownEffect(MintedLink)(body)).link
   })
 
+/** How many answers the page keeps in Cache Storage (`apps/web/src/web/answer-store.ts`); -1 while it navigates. */
+const storedAnswers = (page: Page) =>
+  Effect.tryPromise(() =>
+    page.evaluate(async () => ((await caches.has('notrecode-answers-v1')) ? (await (await caches.open('notrecode-answers-v1')).keys()).length : 0)),
+  ).pipe(Effect.orElseSucceed(() => -1))
+
+/** The count once `until` holds, or the last one read after 30 s: the assertion that follows names what the page kept. */
+const settledAnswers = (page: Page, until: (count: number) => boolean) =>
+  storedAnswers(page).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('200 millis'), until }),
+    Effect.timeoutOption('30 seconds'),
+    Effect.flatMap(Option.match({ onNone: () => storedAnswers(page), onSome: Effect.succeed })),
+  )
+
 /** The sessions the list draws, and the one row the page says is its own. */
 const listOf = (page: Page) =>
   Effect.promise(async () => {
@@ -158,14 +172,21 @@ describe('web: Settings › Signed-in browsers', () => {
             }
 
             yield* paths.shoot(page, `sessions-${viewport.name}-01-list.png`)
+            if (phone(viewport)) {
+              // The last page signs itself out: the answers this person's reads left on the device go with the session.
+              assert.isAbove(yield* settledAnswers(page, count => count > 0), 0, 'the page kept answers before it signed out')
+              yield* Effect.promise(() => page.locator('[data-sessions-action="sign-out"]').click())
+              yield* Effect.promise(() => page.locator('[data-page-dialog]').getByRole('button', { name: 'Sign out', exact: true }).click())
+              assert.strictEqual(yield* settledAnswers(page, count => count === 0), 0, 'signing this device out left answers in its Cache Storage')
+            }
             yield* Effect.promise(() => page.close())
           }
           // Two browsers, two sessions: neither page ended up claiming the other's row.
           assert.strictEqual(new Set(own).size, 2, 'each page signed in with its own session')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: the web build, one dev process (Vite and the runtime), Chromium, and two viewports signing in.
-      120_000,
+      // Justified: the web build, one dev process (Vite and the runtime), Chromium, two viewports signing in, and one signing out.
+      180_000,
     )
   })
 })

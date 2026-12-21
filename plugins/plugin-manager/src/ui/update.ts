@@ -69,7 +69,7 @@ const decodeStatus = Schema.decodeUnknownOption(UpdateStatus)
  * panel read it once when it opened, so a fetch made elsewhere (another workspace of the same repository, the landing
  * queue) moved the badge and left the panel saying "up to date" beside it (owner 2026-12-11).
  */
-const statusAnswers = queryAnswers({ operation: 'installation.updates', watch: 'installation.watch' }).pipe(
+const statusAnswers = queryAnswers({ operation: 'installation.updates', watch: 'installation.watch', watchSnapshot: false }).pipe(
   Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeStatus(answer)))),
   Stream.mapEffect(status => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Refreshed({ status, now }))),
 )

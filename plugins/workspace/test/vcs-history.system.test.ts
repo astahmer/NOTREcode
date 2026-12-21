@@ -618,6 +618,35 @@ describe('vcs history', () => {
   )
 
   it.live(
+    "jj: another workspace's empty described working copy stays listed when the trunk holds an empty commit with its title",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const commitOf = (revset: string) => Effect.map(jj.text(['log', '--no-graph', '-r', revset, '-T', 'commit_id'], { cwd: root }), id => id.trim())
+        yield* jj.text(['new', 'main', '-m', 'wip'], { cwd: root })
+        yield* jj.text(['new', '-m', 'later'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'later.txt'), 'later\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        const agent = `${root}-agent`
+        yield* Effect.addFinalizer(() => fs.remove(agent, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'agent', '-r', 'main', agent], { cwd: root })
+        yield* jj.text(['describe', '-m', 'wip', '-r', 'agent@'], { cwd: root })
+        yield* jj.text(['new', 'main'], { cwd: root })
+        const agentHead = yield* commitOf('agent@')
+
+        const view = yield* kernel.invoke(vcsLog, { root })
+        assert.include(
+          view.revisions.map(revision => revision.commitId),
+          agentHead,
+        )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'jj: a landed copy that folded regenerated paths and a copy-only edit is hidden, while a different source edit stays',
     () =>
       Effect.gen(function* () {

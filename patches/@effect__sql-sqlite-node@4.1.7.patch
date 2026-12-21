@@ -1,8 +1,89 @@
+diff --git a/dist/SqliteClient.d.ts b/dist/SqliteClient.d.ts
+index b696eabb20ade8d0e6ee4ba09fb425212a7f5a7c..51afa79dc1130b0d3d336f40aeaab732a4691956 100644
+--- a/dist/SqliteClient.d.ts
++++ b/dist/SqliteClient.d.ts
+@@ -76,6 +76,7 @@ export interface SqliteClientConfig {
+      * Waiting blocks the Node.js event loop because `node:sqlite` is synchronous.
+      */
+     readonly busyTimeout?: Duration.Input | undefined;
++    readonly busyRetry?: Duration.Input | undefined;
+     readonly spanAttributes?: Record<string, unknown> | undefined;
+     readonly transformResultNames?: ((str: string) => string) | undefined;
+     readonly transformQueryNames?: ((str: string) => string) | undefined;
 diff --git a/dist/SqliteClient.js b/dist/SqliteClient.js
-index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..a1c2d94c94e77e049982ee4dd9659a7ad597713f 100644
+index d696b4425e7940f1cec9c74ee2b489e4f1b3bc0d..26366e1c6cb581bd56575ef9b30e7165eb106f26 100644
 --- a/dist/SqliteClient.js
 +++ b/dist/SqliteClient.js
-@@ -259,9 +259,42 @@ export const layerConfig = config => Layer.effectContext(Config.unwrap(config).p
+@@ -73,6 +73,13 @@ export const make = options => Effect.gen(function* () {
+     }), db => Effect.sync(() => db.close()));
+     setLoadExtensionEnabled(db, false);
+     const busyTimeout = Math.min(MAX_BUSY_TIMEOUT, Math.max(0, Math.round(Duration.toMillis(options.busyTimeout ?? Duration.seconds(5)))));
++    // notrecode patch: `busyRetry` keeps retrying a statement that hit SQLITE_BUSY for that long, sleeping between
++    // attempts, so a short `busyTimeout` bounds each synchronous (event-loop blocking) wait instead of the whole wait.
++    const busyRetryMillis = options.busyRetry === undefined ? 0 : Math.max(0, Math.round(Duration.toMillis(options.busyRetry)));
++    const retryBusy = effect => busyRetryMillis === 0 ? effect : Effect.flatMap(Clock.monotonicTimeNanos, start => Effect.retry(effect, {
++      while: error => error.reason._tag === "LockTimeoutError" && Effect.map(Clock.monotonicTimeNanos, now => now - start < BigInt(busyRetryMillis) * NANOS_PER_MILLI),
++      schedule: Schedule.min([Schedule.exponential("5 millis"), Schedule.spaced("100 millis")])
++    }));
+     const exec = sql => Effect.try({
+       try: () => db.exec(sql),
+       catch: cause => new SqlError({
+@@ -92,7 +99,7 @@ export const make = options => Effect.gen(function* () {
+           reason: classifyError(cause, "Failed to configure database", "connect")
+         })
+       });
+-      const deadline = (yield* Clock.monotonicTimeNanos) + BigInt(busyTimeout) * NANOS_PER_MILLI;
++      const deadline = (yield* Clock.monotonicTimeNanos) + BigInt(Math.max(busyTimeout, busyRetryMillis)) * NANOS_PER_MILLI;
+       const remainingMillis = Effect.map(Clock.monotonicTimeNanos, now => Math.max(0, Number((deadline - now) / NANOS_PER_MILLI)));
+       yield* remainingMillis.pipe(Effect.flatMap(remaining => exec(`PRAGMA busy_timeout = ${remaining}`)), Effect.andThen(enableWAL), Effect.retry({
+         while: error => error.reason._tag === "LockTimeoutError" && Effect.map(remainingMillis, remaining => remaining > 0),
+@@ -113,7 +120,7 @@ export const make = options => Effect.gen(function* () {
+     });
+     const runStatement = (statement, params, raw) => Effect.withFiber(fiber => {
+       const useSafeIntegers = Context.get(fiber.context, Client.SafeIntegers);
+-      return Effect.try({
++      return retryBusy(Effect.try({
+         try: () => {
+           statement.setReadBigInts(useSafeIntegers);
+           if (!raw || statement.columns().length > 0) {
+@@ -128,11 +135,11 @@ export const make = options => Effect.gen(function* () {
+         catch: cause => new SqlError({
+           reason: classifyError(cause, "Failed to execute statement", "execute")
+         })
+-      });
++      }));
+     });
+     const runStatementValues = (statement, params) => Effect.withFiber(fiber => {
+       const useSafeIntegers = Context.get(fiber.context, Client.SafeIntegers);
+-      return Effect.try({
++      return retryBusy(Effect.try({
+         try: () => {
+           statement.setReadBigInts(useSafeIntegers);
+           return statement.all(...params);
+@@ -140,11 +147,11 @@ export const make = options => Effect.gen(function* () {
+         catch: cause => new SqlError({
+           reason: classifyError(cause, "Failed to execute statement", "execute")
+         })
+-      });
++      }));
+     });
+     const runStatementValuesUnprepared = (statement, params) => Effect.withFiber(fiber => {
+       const useSafeIntegers = Context.get(fiber.context, Client.SafeIntegers);
+-      return Effect.try({
++      return retryBusy(Effect.try({
+         try: () => {
+           statement.setReadBigInts(useSafeIntegers);
+           statement.setReturnArrays(true);
+@@ -153,7 +160,7 @@ export const make = options => Effect.gen(function* () {
+         catch: cause => new SqlError({
+           reason: classifyError(cause, "Failed to execute statement", "execute")
+         })
+-      });
++      }));
+     });
+     const run = (sql, params, raw = false) => Effect.flatMap(Cache.get(prepareCache, sql), s => runStatement(s, params, raw));
+     const runValues = (sql, params) => Effect.acquireUseRelease(Cache.get(prepareCache, sql), statement => {
+@@ -259,9 +266,42 @@ export const layerConfig = config => Layer.effectContext(Config.unwrap(config).p
  export const layer = config => Layer.effectContext(Effect.map(make(config), client => Context.make(SqliteClient, client).pipe(Context.add(Client.SqlClient, client)))).pipe(Layer.provide(Reactivity.layer));
  // internal
  const classifyError = (cause, message, operation) => classifySqliteError(sqliteCauseWithErrno(cause), {

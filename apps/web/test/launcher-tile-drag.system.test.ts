@@ -36,8 +36,19 @@ const centerOf = (page: Page, selector: string) =>
 const openLauncher = (page: Page) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-new-tab]').first().click())
-    yield* wait(page.locator('[data-launcher-view="activity"]'))
+    yield* wait(page.locator('[data-wb-center] [data-launcher-view="activity"]:visible'))
   })
+
+/** Whether the launcher's search holds the focus once two frames have run, so a focus the layout moves after drawing counts. */
+const searchKeepsFocus = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(
+      () =>
+        new Promise<boolean>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.activeElement?.hasAttribute('data-launcher-search') ?? false))),
+        ),
+    ),
+  )
 
 describe('the launcher tiles drag onto a layout zone', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -51,11 +62,18 @@ describe('the launcher tiles drag onto a layout zone', () => {
           yield* ready(page)
           yield* openLauncher(page)
           // The search takes the keys as the tab opens (owner round 34 item 8): typing filters at once.
-          assert.strictEqual(
-            yield* Effect.promise(() => page.evaluate(() => document.activeElement?.hasAttribute('data-launcher-search') ?? false)),
-            true,
-            'the new tab focuses its search',
+          assert.strictEqual(yield* searchKeepsFocus(page), true, 'the new tab focuses its search')
+          // Ask 0s0c5y1k: a second new tab keeps its search focused (the cached launcher focused it before the layout
+          // moved the focus to the tab), and a view picked from it focuses its own search.
+          yield* openLauncher(page)
+          assert.strictEqual(yield* searchKeepsFocus(page), true, '0s0c5y1k: a second new tab focuses its search too')
+          yield* Effect.promise(() => page.locator('[data-wb-center] [data-launcher-view="discover"]:visible').first().click())
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.activeElement?.matches('#discover input[type="search"]') ?? false, undefined, { timeout: 10_000 }),
           )
+          yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]', { hasText: 'Discover' }).first().locator('[data-wb-close]').click())
+          yield* wait(page.locator('[data-wb-center] [data-wb-tab]', { hasText: 'Discover' }), 'detached')
+          yield* wait(page.locator('[data-wb-center] [data-launcher-view="activity"]:visible'))
 
           // Dropped on the centre: Activity opens there as a tab of that group, and the launcher stays usable.
           yield* drag(page, page.locator('[data-launcher-view="activity"]'), yield* centerOf(page, '[data-wb-center]'))

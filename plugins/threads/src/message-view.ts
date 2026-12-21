@@ -1,4 +1,4 @@
-import type { Message } from './contracts.ts'
+import type { Message, messagesList } from './contracts.ts'
 import { quotePartKind } from './quotes.ts'
 
 /** How much of a tool call's input or result the text view keeps. */
@@ -34,6 +34,27 @@ const text = (message: Message): Message | null => {
   return parts.length === 0 ? null : { ...message, parts }
 }
 
+/** One page of `messages.list`: the messages it carries and the cursor the next one starts at. */
+type MessagePage = typeof messagesList.output.Type
+
 export class MessageViews {
   static readonly text = text
+
+  /**
+   * `page` cut to `maxBytes`: it always keeps one message, and the last one kept is where the reader continues, so a
+   * thread read in bounded pages holds nothing twice and skips nothing.
+   */
+  static readonly bounded = (page: MessagePage, maxBytes: number): MessagePage => {
+    let used = 0
+    let kept = 0
+    for (const message of page.messages) {
+      const bytes = encoder.encode(JSON.stringify(message)).length
+      if (kept > 0 && used + bytes > maxBytes) break
+      used += bytes
+      kept += 1
+    }
+    if (kept === page.messages.length) return page
+    const messages = page.messages.slice(0, kept)
+    return { messages, next: messages.at(-1)?.seq ?? page.next }
+  }
 }

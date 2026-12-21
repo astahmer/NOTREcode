@@ -7,7 +7,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import packageJson from '../package.json' with { type: 'json' }
 import type { SecretEntry } from '../src/ui/secret-entries.ts'
 import Island, {

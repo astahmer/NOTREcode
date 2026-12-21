@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { UiContribution, type PaletteScope } from '../src/ui.ts'
+import type { PaletteScope } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /** A plugin's tab in the command palette: the rows it searches, the ones it lists at rest, what a pick runs. */
 

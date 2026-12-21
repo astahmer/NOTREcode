@@ -1,0 +1,24 @@
+{
+  "format": "notrecode.profile",
+  "version": 1,
+  "name": "minimal-distribution",
+  "description": "The smallest distribution that boots every surface: the packages the `notre` core names itself plus the bootstrap that installs the rest. A build of it (`node apps/cli/build.ts --profile minimal-distribution`) ships only these.",
+  "packages": [
+    "@notrecode/agent-loop",
+    "@notrecode/checkpoints",
+    "@notrecode/cli-repl",
+    "@notrecode/config",
+    "@notrecode/events-bus",
+    "@notrecode/federation",
+    "@notrecode/inbox",
+    "@notrecode/mcp",
+    "@notrecode/memory",
+    "@notrecode/observability",
+    "@notrecode/plugin-manager",
+    "@notrecode/processes",
+    "@notrecode/storage-sqlite",
+    "@notrecode/toolchain",
+    "@notrecode/tui",
+    "@notrecode/web-auth"
+  ]
+}

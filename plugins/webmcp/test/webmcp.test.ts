@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@notrecode/docklayout/actions'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Host } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'

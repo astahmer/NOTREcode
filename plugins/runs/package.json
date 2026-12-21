@@ -40,6 +40,9 @@
     "effect": "catalog:",
     "xstate": "catalog:"
   },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
   "notrecode": {
     "id": "runs",
     "extends": [

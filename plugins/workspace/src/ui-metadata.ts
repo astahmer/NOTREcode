@@ -229,6 +229,8 @@ export const changesCard = {
       open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: '{threadId}' } } },
     },
   ],
+  // Review and the graph are plain head buttons: an icon beside a places caret read as an odd button group (owner
+  // 2026-12-19), as the Branch map card's head verb.
   actions: [
     { id: 'land', title: 'Land', icon: 'arrowUp', command: 'page.workspace.land', input: {}, when: { field: 'ahead' }, primary: true, head: true },
     {
@@ -238,6 +240,8 @@ export const changesCard = {
       command: 'page.panel.open',
       input: { kind: 'review', params: { threadId: '{threadId}' } },
       when: { field: 'files' },
+      places: false,
+      quiet: true,
       head: true,
     },
     {
@@ -246,6 +250,8 @@ export const changesCard = {
       icon: 'branch',
       command: 'page.panel.open',
       input: { kind: 'vcs-history', params: { threadId: '{threadId}' } },
+      places: false,
+      quiet: true,
       head: true,
     },
   ],

@@ -322,7 +322,8 @@ describe('fleet.exec', () => {
                 binary: process.execPath,
                 args: ['-e', hangScript],
                 workspace: workspace.root,
-                timeoutMs: 250,
+                // Long enough for node to start and print its pid on a loaded lander; the script never ends by itself.
+                timeoutMs: 2_000,
               }),
             ),
           )

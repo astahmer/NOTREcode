@@ -33,6 +33,16 @@ export const launchStep = 'external-launch'
  */
 export const warmStep = 'external-warm'
 
+/**
+ * Where a dispatch's CLI writes its report, recorded before the CLI starts: the file (`ExternalProtocol.report`) a drive
+ * that resumes a lost dispatch reads as proof of the turn it never committed a receipt for. A report that is absent, or
+ * that says anything but that the turn finished, is not proof and leaves the uncertainty standing.
+ */
+export const reportStep = 'external-report'
+
+/** The report file one dispatch writes; the path is absolute, bounded like every other field of a record row. */
+const ExternalReportPath = Schema.Struct({ path: Schema.String })
+
 /** A session id is one identifier; anything longer is not one and is not stored. */
 const sessionLimit = 512
 
@@ -120,6 +130,11 @@ export class ExternalReceipt {
   /** The intent a run recorded, or none: a record entry that is not one is ignored, like any other foreign entry. */
   static readIntent(data: typeof Schema.Json.Type): Option.Option<ExternalTurnIntent> {
     return Option.filter(Schema.decodeUnknownOption(ExternalTurnIntent)(data), (intent: ExternalTurnIntent) => intent.nonce !== '')
+  }
+
+  /** The report file a dispatch declared, or none when this turn writes none or the row is not one. */
+  static readReportPath(data: typeof Schema.Json.Type): Option.Option<string> {
+    return Option.flatMap(Schema.decodeUnknownOption(ExternalReportPath)(data), named => Option.fromNullishOr(named.path === '' ? null : named.path))
   }
 
   /** The receipt one finished turn commits: every field bounded, so one CLI cannot grow a journal row without end. */

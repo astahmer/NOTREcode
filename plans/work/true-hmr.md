@@ -34,14 +34,14 @@ sources to watch and pays nothing (rule 7, golden rule 10).
 
 ## Gaps
 
-| # | Gap | Slice |
-| --- | --- | --- |
-| G1 | No test holds the whole claim on a real server: hot edit + streaming run + open page + same pid + no reconnect | S1 | landed-ready: green on main, proof only (cachyos 62.8 s) | queued | `l-r93-hmr-1` |
-| G2 | Built-in plugin source never reloads in-process | S2 | ready: 3/3 green, 3/3 red with the implementation reverted | queued | `l-r93-hmr-2` |
-| G3 | A built-in edit that throws at setup/probe has no keep-and-report path (a lenient reload drops the plugin instead) | S2 | ready: 3/3 green, 3/3 red with the implementation reverted | queued | `l-r93-hmr-2` |
-| G4 | A served page never hears that the web build changed without a reconnect; nothing rebuilds the dist on save | S3 | ready: web view swap green, red with the page-side change reverted | queued | `l-r93-hmr-3` |
-| G5 | A view swapped from a new build may lose its island state (unverified ⚠) | S4 |
-| G6 | `--hot` cannot tell a kernel/runtime edit from a plugin edit; such an edit should take over automatically | S5 | ready: core edit takeover green, red with the core watcher reverted | — | `l-r93-hmr-5` |
+| # | Gap | Slice | State on main (2026-12-21) |
+| --- | --- | --- | --- |
+| G1 | No test holds the whole claim on a real server: hot edit + streaming run + open page + same pid + no reconnect | S1 | landed (`0e1e3af7`) |
+| G2 | Built-in plugin source never reloads in-process | S2 | landed (`0e1e3af7`) |
+| G3 | A built-in edit that throws at setup/probe has no keep-and-report path (a lenient reload drops the plugin instead) | S2 | landed (`0e1e3af7`); B8 hardening `e59f7345` |
+| G4 | A served page never hears that the web build changed without a reconnect; nothing rebuilds the dist on save | S3 | landed (`1d5e07d1`, `0e1e3af7`) |
+| G5 | A view swapped from a new build may lose its island state (unverified ⚠) | S4 | landed as P1 (`0e1e3af7`, guard `plugins/docklayout/test/model-carry.test.ts`) |
+| G6 | `--hot` cannot tell a kernel/runtime edit from a plugin edit; such an edit should take over automatically | S5 | landed (`0e1e3af7`) |
 
 ## Slices (each its own revision, failing-first system test on cachyos)
 
@@ -341,17 +341,38 @@ Owner: "with --hot on, why does memory grow ~200 MB and never go back down; is t
 | Web view swap bugs | model carry, stylesheet swap, preload release and build errors have their tests (P1, P2, R3, P3, P4 above) |
 | Module-level state in a reloaded built-in (Risk 1 above) | known and still documented: a fresh module keeps a fresh copy; a per-plugin `hot: false` marker remains an option, not landed here |
 
+## Round 5 open items (2026-12-20, after `l-hmr-guardrails` and `l-hmr-typecheck` landed)
+
+`l-hmr-guardrails` is land 2507 (`e59f7345095`, 16:08:51) and `l-hmr-typecheck` is land 2410 in megaland `8a5dbe8847f`
+(18:32:58). Together they carry W-A, W-B2, F1, W-B1, B8 and the report-only type check (rows above). What round 5 found
+and is not closed:
+
+| # | State | Where it is |
+| --- | --- | --- |
+| B8 | fixed: a defect in `swap` is caught (`catchCause` in `hot-plugins.ts`), so one package's throw no longer ends every watch; guard: `served-hot-reload-plugins.system.test.ts` (a lazily imported file that throws) | landed with `l-hmr-guardrails` |
+| B9 | decided, no code: the successor retries its bind every 10 ms for up to 10 s (`server.ts`, `Schedule.spaced('10 millis')`) after the old listener closes, and the plan rejects `SO_REUSEPORT` (macOS ENOTSUP, Linux shares a port between homes), so a `/health` poll can land in that <10 ms gap: 7 of 1,024 polls over 7 takeovers, 0 of 450 in the other run. Clients retry (the page reconnects); nothing to fix, so the candidate is closed as the handover window | this row |
+| W-S3 | open ask `^hs3r4exp`: yumcss 0.2.2 `exportedLiterals` skips `export { x } from`, so a style constant through a barrel is never extracted, even cold. Needs a patch of the dependency (no `patches/yumcss` yet) plus a transform-memo case | `plans/work/asks.md` |
+| W-B3 | open ask `^hwb3hintz`: deleting a view fails the build with a hint that names the generated `plugin-islands.gen.ts` instead of the deleted file; `describeBuildError` (`apps/web/src/build.ts`) is untested, so the fix starts with a failing-first unit test on the real error text | `plans/work/asks.md` |
+| Core and web-only type checks | open ask `^htc0rewb`: `hot-typecheck` queues built-in plugin packages only; a core save hands over, and an `apps/web/src` save builds but is never checked. Wiring both needs the core edit to enqueue its package before the handover and the CLI web watcher to report through the same checker | `plans/work/asks.md` |
+| `l-hot-indicator` (land-queue entry 2488) | open, not this workstream's: thread `8d8a32ab` owns the status chip that shows `--hot` and where its web rebuild stands; nudged 2026-12-20 | `landing entry 2488` |
+
 ## Resume here
 
-Resume here: S7 landed. B7 is fixed by watching directories non-recursively (`quystmyx`), `notre serve` defaults hot on a source checkout with `--no-hot` (`ywmvqmr`, keeping the explicit flag through takeover and `serve.restart`), and `serve --profile <name>` boots the profile `serve install` writes into the unit (`oqpostst`, so fleet/remote servers start from the unit's `--profile fleet`). Breaker round 5 has not been run by this change. Rounds 1–4: B1–B7, P1–P4, R3–R4c fixed and landed.
+Resume here: every slice is landed on main and each one has its guard there; what is left of HMR is the round-5 open items
+table above (two asks, one decided candidate, one tile line another thread owns). S7 landed: `notre serve` defaults hot on
+a source checkout with `--no-hot` (`ywmvqmr`, the explicit flag kept through takeover and `serve.restart`), `serve --profile
+<name>` boots the profile `serve install` writes into the unit (`oqpostst`), and B7 is fixed by watching directories
+non-recursively (`quystmyx`). Rounds 1–4: B1–B7, P1–P4, R3–R4c fixed and landed; round 5: B8, W-A, W-B1, W-B2, F1 landed
+in `l-hmr-guardrails`, W-S2b not reproduced, B9 decided, W-S3/W-B3/core-and-web type checks open as asks.
 
-| Slice | Status | Tip (ids in the lead's reports) | Queue |
-| --- | --- | --- | --- |
-| Plan | written | — | — |
-| S1 | landed-ready: green on main, proof only (cachyos 62.8 s) | queued | `l-r93-hmr-1` |
-| S2 | ready: 3/3 green, 3/3 red with the implementation reverted | queued | `l-r93-hmr-2` |
-| S3 | ready: web view swap green, red with the page-side change reverted | queued | `l-r93-hmr-3` |
-| S4 | ready as P1: the swap reset the model; carried through each body's model Schema | — | `l-r102-hmrp1` |
-| S5 | ready: core edit takeover green, red with the core watcher reverted | — | `l-r93-hmr-5` |
-| S6 | measured on cachyos, interleaved 20 pairs per side: off-boot equal to main (Δmedian 0.27 s inside both IQRs), RSS equal 417 MB; `--hot` reload latency 1.33 s median, RSS +295 MB over 50 reloads so the bound takes over | — | with S5 |
-| S7 | landed: default hot on a source checkout, `--no-hot` opt out, successors and fleet `--profile` keep the choice; B7 fixed; round 5 not run | — | `l-hot-default` |
+| Slice | Status on main | Guard |
+| --- | --- | --- |
+| Plan | written | — |
+| S1 | landed: a plugin edit is live on a running server, no restart, no reconnect, the run unaffected | `apps/web/test/served-hot-reload-harness.ts`, `served-hot-reload-plugins.system.test.ts` |
+| S2 | landed: `--hot` reloads a built-in's server code in-process, a rejected edit keeps the generation and says which file to fix | `served-hot-reload-plugins.system.test.ts` |
+| S3 | landed: a web view edit swaps into the open page without a reload | `served-hot-reload-views.system.test.ts` |
+| S4 | landed as P1: a swapped view keeps each panel's state | `packages/docklayout/test/model-carry.test.ts`, `served-hot-reload-panels.system.test.ts`, `apps/web/test/bundle-budget.test.ts` |
+| S5 | landed: a core edit under `--hot` takes over automatically | `served-hot-reload-takeover.system.test.ts` |
+| S6 | measured on cachyos, interleaved 20 pairs per side: off-boot equal to main (Δmedian 0.27 s inside both IQRs), RSS equal 417 MB; `--hot` reload latency 1.33 s median, RSS +295 MB over 50 reloads so the bound takes over | `verification/bench/hmr/serve-hot.ts`, the takeover tests |
+| S7 | landed: default hot on a source checkout, `--no-hot` opt out, successors and fleet `--profile` keep the choice; B7 fixed | `apps/cli/src/commands/serve.ts`, `serve-takeover.system.test.ts` |
+| Round 5 fixes | landed: `l-hmr-guardrails` land 2507 (`e59f7345095`), `l-hmr-typecheck` land 2410 (`8a5dbe8847f`) | `apps/cli/test/hot-web-heap.test.ts`, the views system test tails, `hot-typecheck` in `packages/runtime` |

@@ -53,6 +53,7 @@
     "./text": "./src/text.ts",
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",
+    "./ui-contribution": "./src/ui-contribution.ts",
     "./ui-host": "./src/ui-host.ts",
     "./ui-host-builtin": "./src/ui-host-builtin.ts",
     "./setting-controls": "./src/setting-controls.ts",
@@ -61,7 +62,11 @@
     "./page-commands": "./src/page-commands.ts",
     "./which": "./src/which.ts",
     "./http-streams": "./src/http-streams.ts",
-    "./wall-clock": "./src/wall-clock.ts"
+    "./recent-backup": "./src/recent-backup.ts",
+    "./wall-clock": "./src/wall-clock.ts",
+    "./layout": "./src/layout/index.ts",
+    "./layout-operations": "./src/layout-operations.ts",
+    "./slot-order": "./src/slot-order.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",

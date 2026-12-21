@@ -7,6 +7,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Subscription } from '@effect/ui'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { truncate } from '@notrecode/web-plugin/design'
 import { Effect } from 'effect'
 import type { Fire, ListedTrigger } from '../src/contracts.ts'
 import { threadAutomationsCardBody } from '../src/ui-metadata.ts'
@@ -237,6 +238,22 @@ describe('the automation hover card lines', () => {
       s.expect(Locator.attr('data-automation-when', 'fired')).toHaveText('fired 1h ago')
       s.expect(Locator.attr('data-automation-when', 'fired')).toHaveAttribute('data-tip', TextKit.fullDate({ at: now - 60 * minute }))
       s.expect(Locator.attr('data-automation-when', 'far')).toHaveAttribute('data-tip', TextKit.fullDate({ at: now + 30 * 24 * 60 * minute }))
+    }),
+  )
+
+  it.effect('a watcher row shortens its long watch line, so the line never runs under Run now', () =>
+    Effect.gen(function* () {
+      const watcher = trigger({
+        id: 'verdict',
+        title: 'Landing verdict',
+        summary: 'landing verdict for l-2460-fix-asks-audit-ui-0785',
+        nextAt: null,
+        nextText: null,
+      })
+      const s = yield* HtmlScene.make(AutomationsCardNoDeps, {})
+      s.expectHas(StartAutomations.make()).resolve(StartAutomations, AutomationsCardMessage.Started({ threadId: 'long' }))
+      s.expectHas(LoadAutomations.make({ threadId: 'long' })).resolve(LoadAutomations, AutomationsCardMessage.Loaded({ triggers: [watcher], fires: [], now }))
+      s.expect(Locator.attr('data-automation-when', 'verdict')).toHaveAttribute('class', new RegExp(truncate, 'u'))
     }),
   )
 

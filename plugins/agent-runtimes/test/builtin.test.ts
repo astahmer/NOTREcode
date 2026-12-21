@@ -25,6 +25,7 @@ describe('the agent-runtimes entry', () => {
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
         quotaResume: false,
+        handoverRetry: 'manual',
       },
       'no auth setting bills the subscription',
     )
@@ -42,6 +43,7 @@ describe('the agent-runtimes entry', () => {
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
         quotaResume: false,
+        handoverRetry: 'manual',
       },
       'an explicit cli stays explicit',
     )
@@ -59,6 +61,7 @@ describe('the agent-runtimes entry', () => {
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
         quotaResume: false,
+        handoverRetry: 'manual',
       },
       'the MCP gateway turns off',
     )
@@ -76,6 +79,7 @@ describe('the agent-runtimes entry', () => {
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
         quotaResume: false,
+        handoverRetry: 'manual',
       },
       "a person's global instructions can be left out",
     )
@@ -93,12 +97,23 @@ describe('the agent-runtimes entry', () => {
         claudeNonessentialTraffic: true,
         waitForSignIn: false,
         quotaResume: false,
+        handoverRetry: 'manual',
       },
       'each Claude Code token-diet default has its opt-out',
     )
     assert.strictEqual(decode({ claudeCompactWindow: 300_000 }).claudeCompactWindow, 300_000)
     assert.strictEqual(decode({ claudeCompactWindow: 'auto' }).claudeCompactWindow, 'auto')
     assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')
+  })
+
+  /** A turn a restart cut off stays failed for a person's Retry unless the installation opts into one automatic resume. */
+  it('leaves a lost turn for Retry by default, and takes only manual or auto', () => {
+    const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
+    assert.strictEqual(decode({}).handoverRetry, 'manual')
+    assert.strictEqual(decode({ handoverRetry: 'auto' }).handoverRetry, 'auto')
+    assert.strictEqual(decode({ handoverRetry: 'manual' }).handoverRetry, 'manual')
+    assert.throws(() => decode({ handoverRetry: 'always' }), undefined, undefined, 'no unbounded retry mode')
+    assert.throws(() => decode({ handoverRetry: true }), undefined, undefined, 'a boolean is not a mode')
   })
 
   it('stays off until setup turns it on: a turn through it spends a subscription', () => {

@@ -9,7 +9,7 @@ import { InstallationDirectories } from '@notrecode/runtime-contracts/installati
 import { migrate } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { entries as catalogRows } from './exposures.ts'
-import { pastSessionsSettingsSection } from './ui-metadata.ts'
+import { pastSessionsPanel } from './ui-metadata.ts'
 import {
   type Message,
   messagesList,
@@ -568,7 +568,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
                 : Effect.void,
           }),
         ),
-        contributeUi({ plugin: 'sessions', entries: [pastSessionsSettingsSection] }),
+        contributeUi({ plugin: 'sessions', entries: [pastSessionsPanel] }),
         contribute(sessionsSources).impl({
           name: 'sqlite',
           strength: 'default',

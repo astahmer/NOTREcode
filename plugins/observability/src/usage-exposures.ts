@@ -147,5 +147,22 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'usage.archive',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '[[{dryRun|map:true=dry run · }}]]{rows} call(s) on {olderThanDays}+ day old UTC days → {rollupRows} rollup row(s) · {deleted} deleted · {directory}',
+        { each: 'days', lines: ['{day}  {rows} call(s) → {rollupRows} row(s)'], empty: 'nothing to archive.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'usage.restore',
+    render: { _tag: 'Text', lines: ['{month}: restored {restored} of {rows} call(s) from {segments} segment(s)'] },
+  },
+
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
 ]

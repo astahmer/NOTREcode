@@ -1,5 +1,6 @@
 import type { AccountView, Quota, QuotaWindow, Skipped } from './contracts.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
+import { QuotaLanes } from './quota-lanes.ts'
 
 /**
  * The decision a strict external lease needs and `accounts.select` alone cannot make: a strict turn has no ambient login
@@ -14,16 +15,14 @@ const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly'
 
 const planWindows = (quota: Quota) => quota.windows.filter(window => planKinds.has(window.kind))
 
-/** A window whose reset already passed describes a period that is over: it neither blocks nor sets the headroom. */
-const running = (windows: ReadonlyArray<QuotaWindow>, now: number) => windows.filter(window => window.resetsAt === null || window.resetsAt > now)
-
 /**
- * The moments that hold an account: the reset of every running plan window it has spent, and the exhaustion routing
- * already recorded from a CLI's own refusal. Only a future timestamp counts, so an exhausted account that names no reset
- * holds for no known time and yields no timer.
+ * The moments that hold an account for `route` (the kind its CLI runs as): the reset of the window that spends that lane,
+ * and the exhaustion routing already recorded from a CLI's own refusal. Only a future timestamp counts, so an exhausted
+ * account that names no reset holds for no known time and yields no timer.
  */
-const holds = (quota: Quota, now: number): ReadonlyArray<number> => {
-  const spent = running(planWindows(quota), now).flatMap(window => (window.usedPercent >= 100 && window.resetsAt !== null ? [window.resetsAt] : []))
+const holds = (quota: Quota, now: number, route: string): ReadonlyArray<number> => {
+  const blocked = QuotaLanes.blockFor({ quota, now, route })
+  const spent = blocked === null || blocked.until === null ? [] : [blocked.until]
   const recorded = quota.exhausted && quota.exhaustedUntil !== null && quota.exhaustedUntil > now ? [quota.exhaustedUntil] : []
   return [...spent, ...recorded].filter(until => until > now)
 }
@@ -86,7 +85,10 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
   const quota = view.quota
   const unknown: StrictAccount = { _tag: 'Eligible', id, quota: 'unknown' }
   if (quota === null) return unknown
-  const held = holds(quota, now)
+  // The lane this lease would spend: a CLI kind, whose plan windows name none (so they hold the whole account), or an
+  // API key's own provider lane.
+  const route = QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider })
+  const held = holds(quota, now, route)
   if (held.length > 0) {
     const resetAt = Math.max(...held)
     return {
@@ -100,7 +102,7 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
   if (quota.state === 'unknown' || pastAReset(quota, now) || now - quota.checkedAt >= reading.quotaTtlMs) return unknown
   if (quota.exhausted) return skip(quota.reason ?? 'quota exhausted and no reset is known; wait for a reset or add another account')
   if (quota.state === 'known' && quota.remainingPercent === null) return unknown
-  if (quota.remainingPercent !== null && quota.remainingPercent <= 0) return skip(quota.reason ?? 'no plan headroom left')
+  if (QuotaLanes.blockFor({ quota, now, route }) !== null) return skip(quota.reason ?? 'no plan headroom left')
   return signInUnknown ? unknown : { _tag: 'Eligible', id, quota: quota.state }
 }
 

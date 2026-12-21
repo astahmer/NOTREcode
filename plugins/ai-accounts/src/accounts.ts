@@ -28,6 +28,7 @@ import {
   NoAccountAvailable,
   type ObservedWindow,
   type Quota,
+  type QuotaLeft,
   type QuotaWindow,
   accountsRank,
   type SelectInput,
@@ -42,6 +43,7 @@ import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billi
 import { isOpencodeGoApi, readOpencodeGoUsage, unreadOpencodeGo } from './opencode-go-usage.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
+import { QuotaLanes } from './quota-lanes.ts'
 import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-status.ts'
 import { CopilotSignIn } from './copilot-account-status.ts'
 import { AccountNames } from './account-names.ts'
@@ -101,29 +103,57 @@ const currentWindows = (windows: ReadonlyArray<QuotaWindow>, now: number) => win
 const remainingOf = (windows: ReadonlyArray<QuotaWindow>) =>
   windows.length === 0 ? null : Math.max(0, 100 - Math.max(...windows.map(window => window.usedPercent)))
 
+/** A window whose reset passed is a period that is over: all of it is left, until a reading names the next reset. */
+const windowLeft = (window: QuotaWindow | undefined, now: number) => {
+  if (window === undefined) return null
+  if (window.resetsAt !== null && window.resetsAt <= now) return { percent: 100, resetsAt: null }
+  return { percent: Math.max(0, Math.round((100 - window.usedPercent) * 10) / 10), resetsAt: window.resetsAt }
+}
+
+const quotaLeft = (quota: Quota | null, now: number): QuotaLeft | undefined =>
+  quota === null
+    ? undefined
+    : {
+        session: windowLeft(
+          quota.windows.find(window => window.kind === 'session'),
+          now,
+        ),
+        week: windowLeft(
+          quota.windows.find(window => window.kind === 'weekly'),
+          now,
+        ),
+      }
+
 /**
  * The stored quota evaluated at `now`, with the runtime's own exhaustion folded in. A spent window holds the account
  * until the reset it names, and a runtime refusal holds it on its own: the later of the two wins, so a shorter refusal
  * never shortens a known reset, and a cool-down recorded for an unknown reset keeps holding as far as it reaches. A
  * window whose reset passed is spent no more, and the headroom left is the one of the windows still running.
+ *
+ * A reading that names lanes (Mistral's API credit and Vibe & Studio allowance) is the authority on which of them is
+ * spent: its account-wide verdict is every lane spent, and a hold recorded without a lane scope does not turn it into
+ * one, because the lanes say a route is still there. `limitedRoutes` is the same list, shrunk by the windows that reset
+ * since the reading.
  */
 const effectiveQuota = (state: AccountState, now: number): Quota | null => {
   const quota = state.quota
   if (quota === null) return null
   const plan = currentWindows(planWindows(quota), now)
   // A plan the provider bills beyond (`allowExtraUsage`) is already not exhausted by a full window: keep that verdict.
-  const spent = quota.exhausted ? plan.filter(window => window.usedPercent >= 100) : []
-  const blocks = [
-    ...spent.flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt])),
-    ...(state.exhaustedUntil !== null && state.exhaustedUntil > now ? [state.exhaustedUntil] : []),
-    ...(quota.exhausted && quota.exhaustedUntil !== null && quota.exhaustedUntil > now ? [quota.exhaustedUntil] : []),
-  ]
+  const everywhere = quota.exhausted && QuotaLanes.spentEverywhere(quota, now)
+  const perLane = QuotaLanes.namesLanes(quota)
+  const refused = state.exhaustedUntil !== null && state.exhaustedUntil > now && (everywhere || !perLane)
+  const blocks = [...(everywhere ? QuotaLanes.resetsOf(quota, now) : []), ...(refused && state.exhaustedUntil !== null ? [state.exhaustedUntil] : [])]
+  const blocked = QuotaLanes.blockedRoutes(quota, now)
+  const limitedRoutes = (quota.limitedRoutes ?? blocked).filter(lane => blocked.some(gate => QuotaLanes.covers(gate, lane)))
   const remainingPercent = remainingOf(plan)
-  if (blocks.length === 0) return { ...quota, exhausted: false, exhaustedUntil: null, remainingPercent }
+  const exhausted = everywhere || blocks.length > 0
+  if (!exhausted) return { ...quota, exhausted: false, exhaustedUntil: null, limitedRoutes, remainingPercent }
   return {
     ...quota,
     exhausted: true,
-    exhaustedUntil: Math.max(...blocks),
+    exhaustedUntil: blocks.length > 0 ? Math.max(...blocks) : quota.exhaustedUntil,
+    limitedRoutes,
     remainingPercent,
     reason: state.exhaustedReason ?? quota.reason,
   }
@@ -205,12 +235,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ),
     )
 
-  const view = (stored: StoredAccount, state: AccountState, now: number): AccountView => ({
-    account: stored.account,
-    auth: state.auth,
-    quota: effectiveQuota(state, now),
-    readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
-  })
+  const view = (stored: StoredAccount, state: AccountState, now: number): AccountView => {
+    const quota = effectiveQuota(state, now)
+    const left = quotaLeft(quota, now)
+    return {
+      account: stored.account,
+      auth: state.auth,
+      quota,
+      readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
+      ...(left === undefined ? {} : { left }),
+    }
+  }
 
   const list = Effect.fn('accounts list')(function* (filter: { readonly kind?: AccountKind; readonly host?: string; readonly enabled?: boolean }) {
     const found = yield* deps.store.list(filter)
@@ -644,10 +679,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
     cooldown: number,
   ): Quota => {
     const plan = currentWindows(planWindows(reading), now)
-    const spent = plan.filter(window => window.usedPercent >= 100)
     const billable = account.allowExtraUsage && reading.extraUsage?.enabled === true
-    const exhausted = spent.length > 0 && !billable
-    const resets = spent.flatMap(window => (window.resetsAt === null ? [] : [window.resetsAt]))
+    // Every lane the reading names is spent: a provider that bills two buckets on one account stays usable while one of
+    // them has headroom, and `limitedRoutes` says which one is really spent.
+    const exhausted = !billable && QuotaLanes.spentEverywhere(reading, now)
+    const spent = currentWindows(reading.windows, now).filter(window => window.usedPercent >= 100)
+    const resets = QuotaLanes.resetsOf(reading, now)
     return {
       account: account.id,
       state: 'known',
@@ -655,7 +692,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
       extraUsage: reading.extraUsage,
       plan: reading.plan,
       exhausted,
-      exhaustedUntil: exhausted ? (resets.length === spent.length ? Math.max(...resets) : now + cooldown) : null,
+      exhaustedUntil: exhausted ? (resets.length === 0 ? now + cooldown : Math.max(...resets)) : null,
+      limitedRoutes: billable ? [] : QuotaLanes.blockedRoutes(reading, now),
       remainingPercent: remainingOf(plan),
       reason: exhausted ? `plan spent: ${spent.map(window => window.label).join(', ')}` : null,
       checkedAt: now,
@@ -700,6 +738,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return { ...value, reason: [value.reason, reading.reason].filter(reason => reason !== null).join('. ') || null }
   })
 
+  /**
+   * Records the hold a fresh reading proves. A reading that names lanes and finds one with headroom also lifts a hold
+   * recorded for the whole account: the lanes it spends are the windows' own business, and the wider verdict would keep
+   * the account out of routing and out of its next read for a reset it does not spend.
+   */
+  const recordHold = (account: Account, value: Quota) =>
+    value.exhausted
+      ? deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+      : QuotaLanes.namesLanes(value)
+        ? deps.store.markExhausted(account.id, null, null)
+        : Effect.void
+
   const quota = Effect.fn('accounts quota')(function* (id: string) {
     const stored = yield* require(id)
     const account = stored.account
@@ -713,12 +763,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
       })
     if (isMistralApi(account)) {
       const value = yield* mistralQuota(account, now)
-      if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+      yield* recordHold(account, value)
       return yield* save(value)
     }
     if (isOpencodeGoApi(account)) {
       const value = yield* opencodeGoQuota(account, now)
-      if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+      yield* recordHold(account, value)
       return yield* save(value)
     }
     if (driver === null) return yield* save(unknownQuota(account, 'API keys have no plan windows; spend shows in usage.report.', now))
@@ -772,7 +822,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (reading.value.missed === true) return yield* missed(reading.value.unavailable ?? 'the CLI answered no usage this time')
     if (reading.value.unavailable !== null) return yield* save(unknownQuota(account, reading.value.unavailable, now))
     const value = quotaFrom(account, reading.value, now, deps.settings.exhaustedCooldownMs)
-    if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
+    yield* recordHold(account, value)
     return yield* save(value)
   })
 
@@ -1229,7 +1279,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
    */
   const readsDue = (stored: StoredAccount, state: AccountState, now: number) => {
     const effective = effectiveQuota(state, now)
-    const exhausted = effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now)
+    // A reading that names lanes keeps being read while any of them may still move: a spent API credit would otherwise
+    // freeze the Vibe & Studio allowance beside it for the whole reset window.
+    const laned = state.quota !== null && QuotaLanes.namesLanes(state.quota)
+    const exhausted = !laned && (effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now))
     // A key that resolved keeps resolving until someone changes the store: its status is read again when asked
     // (`accounts.status`), after a provider refused it, or after the long key TTL, instead of a keychain read per account
     // every status TTL.
@@ -1373,14 +1426,31 @@ export const makeAccounts = (deps: AccountsDeps) => {
       Effect.asVoid,
     )
 
-  const quotaRefusal = (input: { readonly state: AccountState; readonly effective: Quota | null; readonly now: number; readonly kind: AccountKind }) => {
+  /**
+   * Why routing skips an account for `route` (the model, its provider's lane, or the kind a CLI turn runs as), or null
+   * while it serves it. A hold recorded without a lane (a runtime's refusal) skips the account as before; a reading that
+   * names lanes skips only the ones spent, so a spent API credit never takes the Vibe lane with it.
+   */
+  const quotaRefusal = (input: {
+    readonly state: AccountState
+    readonly effective: Quota | null
+    readonly now: number
+    readonly kind: AccountKind
+    readonly route: string
+  }) => {
     const effective = input.effective
+    const blocked = QuotaLanes.blockFor({ quota: effective, now: input.now, route: input.route })
     const heldUntil = input.state.exhaustedUntil !== null && input.state.exhaustedUntil > input.now ? input.state.exhaustedUntil : null
-    if (effective?.exhausted !== true && heldUntil === null) return null
-    const until = effective?.exhaustedUntil ?? heldUntil
+    if (blocked === null && heldUntil === null) return null
+    const until = blocked?.until ?? heldUntil
     const reset = until === null ? '' : ` until ${quotaResetLabel(input.kind, until)}`
-    const detail = effective?.reason ?? input.state.exhaustedReason
-    return `quota exhausted${reset}${detail ? ` (${detail})` : ''}`
+    // `*` is every route: a single-lane account names no lane, it is simply spent.
+    const named =
+      blocked === null || blocked.lanes.length === 0 || (blocked.lanes.length === 1 && blocked.lanes[0] === QuotaLanes.everyRoute) ? [] : blocked.lanes
+    const lanes = named.length === 0 ? '' : ` for ${named.join(', ')}`
+    const spent = blocked === null || blocked.windows.length === 0 ? null : `plan spent: ${blocked.windows.join(', ')}`
+    const detail = effective?.reason ?? spent ?? input.state.exhaustedReason
+    return `quota exhausted${lanes}${reset}${detail ? ` (${detail})` : ''}`
   }
 
   const councilLabel = 'council'
@@ -1392,6 +1462,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const host = input.host ?? localHost
     const exclude = new Set(input.exclude ?? [])
     const all = yield* deps.store.list({ kind: input.kind, host })
+    /** What a call for this select asks one account to serve: its own provider's lane, or the kind its CLI runs as. */
+    const routeOf = (account: Account) => QuotaLanes.routeOf({ kind: account.kind, provider: account.provider, model: input.model })
     const skipped: Array<Skipped> = []
     const considered: Array<StoredAccount> = []
     const tried: Array<string> = []
@@ -1421,7 +1493,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const prior = input.kind === 'codex' && tried.length > 0 ? yield* deps.store.states(tried) : undefined
     for (const account of tried) {
       const state = prior?.get(account)
-      const reason = state === undefined ? null : quotaRefusal({ state, effective: effectiveQuota(state, now), now, kind: input.kind })
+      const stored = all.find(entry => entry.account.id === account)
+      const reason =
+        state === undefined || stored === undefined
+          ? null
+          : quotaRefusal({ state, effective: effectiveQuota(state, now), now, kind: input.kind, route: routeOf(stored.account) })
       skipped.push({ account, reason: reason ?? 'already tried for this request' })
     }
     const classify = (readings: ReadonlyMap<string, AccountState>, at: number) => {
@@ -1435,7 +1511,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
           continue
         }
         const effective = effectiveQuota(state, at)
-        const reason = quotaRefusal({ state, effective, now: at, kind: input.kind })
+        const reason = quotaRefusal({ state, effective, now: at, kind: input.kind, route: routeOf(stored.account) })
         if (reason !== null) {
           why.push({ account: stored.account.id, reason })
           continue

@@ -30,10 +30,13 @@ export const ComposerTrayEvents = UiSchema.TaggedEnum({
   OpenedPending: { index: Schema.Number },
 })
 
+const tapArea = { content: '""', position: 'absolute', left: '50%', top: '50%', width: '44px', height: '44px', transform: 'translate(-50%, -50%)' } as const
+
 const styles = {
   // The rail takes the row's full width so it sits under the plugin chips that lead it (DSH's stack). DSH pulls the
   // thumbnails back toward the draft text by 6 px; notrecode's editor inset is 12, so -8 lands at DSH's 4 px rhythm.
-  tray: css.class({ flexBasis: '100%', minWidth: 0, paddingTop: 0.75, marginBottom: '-1' }),
+  // Its top leaves room for the 9 px an image's × rises above the image, so the × never reaches the chips above.
+  tray: css.class({ flexBasis: '100%', minWidth: 0, paddingTop: 1.5, marginBottom: '-1' }),
   // DSH's rail: 64 px items, 10 px apart, wrapping instead of scrolling, so every image stays visible and Tab reaches it.
   list: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.25, margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),
   // DSH's FileCard for a file with no preview: 240 px, the name over its size, its × at the end.
@@ -133,10 +136,10 @@ const styles = {
     cursor: 'pointer',
     opacity: 0,
     _focusVisible: { opacity: 1 },
-    // A 44 px tap area centred on the 18 px disc, invisible and never changing the disc's look.
-    '&::after': { content: '""', position: 'absolute', left: '50%', top: '50%', width: '44px', height: '44px', transform: 'translate(-50%, -50%)' },
-    touch: { opacity: 1 },
-    phone: { opacity: 1 },
+    // A touch screen's 44 px tap area centred on the 18 px disc, invisible and never changing the disc's look. A pointer
+    // presses the disc itself: the area reached over the annotation chip above (owner 2026-12-19).
+    touch: { opacity: 1, '&::after': tapArea },
+    phone: { opacity: 1, '&::after': tapArea },
   }),
   body: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 0px', minWidth: 0, lineHeight: 'tight' }),
   name: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', fontSize: 'md' }),

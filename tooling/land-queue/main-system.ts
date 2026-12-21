@@ -241,7 +241,7 @@ const program = Effect.gen(function* () {
     const runLog = path.join(outDir, `system-${mainSha}.log`)
     const durationsFile = path.join(outDir, 'durations.tsv')
     const durationsText = yield* readText(durationsFile)
-    const args = ['-n', '10', 'node', '--run', 'test:remote', '--', 'system', '--shards', 'auto', '--state', state]
+    const args = ['-n', '10', 'node', '--run', 'test:remote', '--', 'system', '--nightly-main', '--shards', 'auto', '--state', state]
     if (durationsText !== '') args.push('--durations', durationsFile)
     const run = yield* exec('nice', args, { cwd: worktree })
     const rc = run.code

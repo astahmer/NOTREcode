@@ -8,6 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Cause, Effect, Layer, Logger, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
+import { connect } from '../src/client.ts'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
 
@@ -19,14 +20,26 @@ const dieAtSecret = () => Effect.die(new Error(`cannot read ${secret}`))
 
 const defectInvoke = defineOperation({ id: 'test.defect.invoke', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 
+class FixtureNotFound extends Schema.TaggedError<FixtureNotFound>()('FixtureNotFound', { id: Schema.String }) {}
+
+/** `triggers.list` on 2026-12-21: a declared error union, and a stored row whose name failed the output's trimmed check. */
+const unencodableOutput = defineOperation({
+  id: 'test.defect.output',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Trimmed),
+  error: FixtureNotFound,
+})
+
 /** `fanout` puts its failure on the shared path: one run feeds every subscriber, and its end goes through the hub. */
 const defectStream = defineOperation({ id: 'test.defect.stream', kind: 'subscription', input: Schema.Struct({}), output: Schema.Number, fanout: true })
 
 const plugin = definePlugin({
   id: 'defect-fixtures',
   version: '1.0.0',
-  operations: [defectInvoke, defectStream],
+  operations: [defectInvoke, defectStream, unencodableOutput],
   setup: Effect.succeed([
+    contribute(unencodableOutput).impl({ name: 'impl', run: () => Effect.succeed(['goal: clipped on a space ']) }),
     contribute(defectInvoke).impl({ name: 'impl', run: () => dieAtSecret() }),
     contribute(defectStream).impl({ name: 'impl', run: () => Stream.fromEffect(dieAtSecret()) }),
   ]),
@@ -34,7 +47,7 @@ const plugin = definePlugin({
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const exposed: Exposure = ['test.defect.invoke', 'test.defect.stream']
+const exposed: Exposure = ['test.defect.invoke', 'test.defect.stream', 'test.defect.output']
 
 /** The id a defect is reported under on the wire: a trace id, or the fallback a server uses outside any span. */
 const correlationId = /^(?:[0-9a-f]{32}|http:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
@@ -130,6 +143,23 @@ describe('a defect at the server', () => {
         assert.match(Option.isSome(wire) ? wire.value.error.correlationId : '', correlationId)
         const logs = yield* installation.defectLogs
         assert.include(logs.map(line => line.cause).join('\n'), secret, 'the server side keeps the detail')
+      }).pipe(Effect.scoped),
+    )
+
+    // Owner, 2026-12-21: the Triggers page said "a value does not match the operation's Schema: Expected TriggerNotFound |
+    // InvalidTrigger | TriggersStorageFailure … Run the same notrecode version": the client decoded the server's
+    // InternalError with the operation's own error union and blamed the versions.
+    it.effect("a client reads a server defect as the server's failure with its correlation id, not as a contract mismatch", () =>
+      Effect.gen(function* () {
+        const installation = yield* start
+        const client = yield* connect(installation.server.wsUrl, { token: 'alice-token' })
+        const failure = yield* Effect.flip(client.invoke(unencodableOutput, {}))
+        assert.strictEqual(failure._tag, 'ProtocolError')
+        const said = failure._tag === 'ProtocolError' ? failure : undefined
+        assert.notInclude(said?.message ?? '', 'does not match', 'not blamed on a contract mismatch')
+        assert.include(said?.message ?? '', 'the server failed unexpectedly')
+        assert.match(said?.hint ?? '', /notre traces get \S+ on the server/u, 'the hint names the id to look up')
+        assert.notInclude(said?.hint ?? '', 'same notrecode version')
       }).pipe(Effect.scoped),
     )
 

@@ -42,6 +42,7 @@ import {
   ArtifactStorageFailure,
   type ArtifactPutInput,
   type MediaInput,
+  type MediaItem,
   artifactIdOf,
   artifactUri,
   operations,
@@ -702,16 +703,20 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return MediaIndex.threadMedia({ thread, messages, expand })
         })
 
-      /** A draft with its pixel size and a handle a page may fetch: stored files only; an http(s) image is its own URL. */
+      /**
+       * A draft with its pixel size and a handle a page may fetch: stored files only; an http(s) image is its own URL. A
+       * stored file whose entry a cleanup removed, or whose bytes are gone from the store, is none: its handle could only
+       * draw a broken picture.
+       */
       const filled = (draft: MediaDraft) =>
         Effect.gen(function* () {
           const id = artifactIdOf(draft.uri)
-          if (id === undefined) return { ...draft, width: null, height: null, src: /^https?:\/\//iu.test(draft.uri) ? draft.uri : null }
+          if (id === undefined) return Option.some<MediaItem>({ ...draft, width: null, height: null, src: /^https?:\/\//iu.test(draft.uri) ? draft.uri : null })
           const artifact = yield* entries.get(id)
-          if (artifact === undefined) return { ...draft, width: null, height: null, src: null }
+          if (artifact === undefined || !(yield* store.has(artifact.id).pipe(Effect.mapError(blobFailure)))) return Option.none<MediaItem>()
           const size = draft.kind === 'image' || draft.kind === 'screenshot' ? yield* sizeOf(artifact) : null
 
-          return { ...draft, width: size?.width ?? null, height: size?.height ?? null, src: (yield* handleFor(artifact)).path }
+          return Option.some<MediaItem>({ ...draft, width: size?.width ?? null, height: size?.height ?? null, src: (yield* handleFor(artifact)).path })
         })
 
       const media = Effect.fn('artifacts media')(function* (input: MediaInput) {
@@ -730,7 +735,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const page = MediaIndex.pageOf({ items: sorted, cursor: input.cursor ?? '', limit: input.limit ?? 500 })
         yield* Effect.annotateCurrentSpan({ 'media.threads': threads.length, 'media.items': page.items.length })
 
-        return { items: yield* Effect.forEach(page.items, filled), next: page.next, threads: threads.length }
+        return { items: (yield* Effect.forEach(page.items, filled)).flatMap(Option.toArray), next: page.next, threads: threads.length }
       })
 
       const cards = options.cards === false ? [] : [contributeUi({ plugin: 'artifacts', entries: [renderCardSlot] })]

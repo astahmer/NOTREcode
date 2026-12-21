@@ -20,7 +20,6 @@ import { pageRegistry } from './shell/page-registry.ts'
 import { makeShellRoot } from './shell/root.ts'
 import { ThemePart } from './shell/theme-part.ts'
 import { PageTheme } from '@notrecode/web-plugin/theme'
-import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
 import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
@@ -44,7 +43,7 @@ ListKeys.watch(document)
 
 /**
  * The ways in: the server's own build enters through the plugins' sign-in route (`PageRoute` `SignIn`: a login link, a
- * kept or the local session); a plugin's detached page (`?gallery`, a pairing link) takes the page before any
+ * kept or the local session); a plugin's detached page (`?gallery`, `?replay`, a pairing link) takes the page before any
  * connection; `?relay=1`, or a page served without a transport of its own, connects through the relay with the
  * credentials this browser paired with; otherwise the address the page was given. Once connected, a plugin's connected
  * page (`?setup`) takes the page instead of the shell. Each route loads its page only when it opens.
@@ -173,12 +172,6 @@ const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, co
 }
 
 const start = async () => {
-  // A replay page needs no connection at all: `?replay=<url>` loads a served archive, a bare `?replay` asks for one. It
-  // draws the real thread view over the recorded answers, so it loads its own chunk and never the transport.
-  if (BootFlags.read(globalThis.location.search).replay !== undefined) {
-    const { mountReplayPage } = await import('./replay/page.ts')
-    return Effect.runPromise(mountReplayPage({ container, search: globalThis.location.search }))
-  }
   if (served) return servedConnection()
   const address = { search: globalThis.location.search, hash: globalThis.location.hash }
   for (const route of detachedRoutes) if (await Effect.runPromise(route.open({ container, address }))) return

@@ -1,0 +1,24 @@
+{
+  "format": "notrecode.profile",
+  "version": 1,
+  "name": "offline",
+  "description": "What the release binary carries beyond the bootstrap, so a first turn works offline with no pack (S15).",
+  "packages": [
+    "@notrecode/agent-loop",
+    "@notrecode/cli-repl",
+    "@notrecode/inbox",
+    "@notrecode/instructions",
+    "@notrecode/leftovers",
+    "@notrecode/memory",
+    "@notrecode/models",
+    "@notrecode/observability",
+    "@notrecode/processes",
+    "@notrecode/runs",
+    "@notrecode/terminal",
+    "@notrecode/threads",
+    "@notrecode/tools-core",
+    "@notrecode/ui-kit",
+    "@notrecode/web-app",
+    "@notrecode/web-auth"
+  ]
+}

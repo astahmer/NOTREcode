@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 import scenes from '../ui/scenes.ts'
 
 /** The Mermaid block's scenes (`plugins/diagrams/ui/scenes.ts`): the island reads no operation, so none answers one. */

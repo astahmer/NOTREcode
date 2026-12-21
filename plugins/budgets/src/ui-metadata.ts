@@ -2,15 +2,19 @@ import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
-/** Settings › Budgets: spend limits per window and the runs they hold. Listed while budgets is on. */
-export const budgetsSettingsSection = {
-  _tag: 'SettingsSection',
+/**
+ * The Budgets panel: spend in each window and the runs the budgets hold, with their Resume. Status a person watches and
+ * acts on, so a rail panel (`opensIn: 'main'`) while budgets is on; Settings › Budgets keeps the plugin's form.
+ */
+export const budgetsPanel = {
+  _tag: 'PanelKind',
   plugin: 'budgets',
   id: 'budgets',
   title: 'Budgets',
-  group: 'harness',
-  category: 'advanced',
   icon: 'pause',
+  multiple: false,
+  rail: true,
+  opensIn: 'main',
   keywords: 'limit spend cost tokens pause held runs',
   description: 'Spend limits per window, and the runs they hold.',
   source: { _tag: 'Island', module: '@notrecode/budgets/ui/budgets' },
@@ -50,8 +54,8 @@ const BudgetIdInput = Schema.Struct({ budgetId: Schema.NonEmptyString })
 const HeldRunInput = Schema.Struct({ budgetId: Schema.NonEmptyString, runId: Schema.NonEmptyString })
 
 /**
- * Resuming what a budget holds spends against a budget that is probably still exhausted: a person decides it (Settings ›
- * Budgets asks first). Each is one operation, so the palette's answer, WebMCP and a replay say what it did.
+ * Resuming what a budget holds spends against a budget that is probably still exhausted: a person decides it (the
+ * Budgets panel asks first). Each is one operation, so the palette's answer, WebMCP and a replay say what it did.
  */
 export const budgetPageCommands = [
   {

@@ -1,18 +1,22 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Finish } from '@notrecode/models/contracts'
-import { type ModelChange, ModelChanges, type ModelRef, messagesList } from '@notrecode/threads/contracts'
+import { type ModelChange, ModelChanges, type ModelRef, messagesList, modelChangePartKind } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 
-/** How far back a turn looks for the thread's last model change: a thread older than this many messages restates its model. */
+/** How far back a turn looks for the thread's last model change: 200 changes back, and a page holds only changes. */
 const scanPages = 10
-const pageSize = 500
+const pageSize = 20
 
-/** The model the thread last recorded, newest page first; null when no change is within reach (a new thread). */
+/**
+ * The model the thread last recorded, newest change first; null when no change is within reach (a new thread). Only the
+ * messages that carry a change are read: a page of the thread's own messages weighed 574 kB on a 40 × 20 kB thread, for
+ * one 300-byte part (`.tmp/sync-s6/2026-12-20/`).
+ */
 const latest = Effect.fn('agent-loop latest')(function* (threadId: string) {
   const kernel = yield* Kernel
   let cursor: number | undefined
   for (let page = 0; page < scanPages; page++) {
-    const page = { thread: threadId, order: 'desc' as const, limit: pageSize }
+    const page = { thread: threadId, order: 'desc' as const, limit: pageSize, extension: modelChangePartKind }
     const read = yield* kernel.invoke(messagesList, cursor === undefined ? page : { ...page, cursor })
     for (const message of read.messages) {
       const change = ModelChanges.changeOf(message)

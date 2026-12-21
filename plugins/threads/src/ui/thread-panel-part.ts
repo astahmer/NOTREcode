@@ -1228,13 +1228,7 @@ const styles = {
     alignItems: 'flex-start',
     minWidth: 0,
     '& [data-part="live-work"]': { flex: 1, minWidth: 0 },
-    '&:has([data-part="working"])': {
-      borderWidth: '1px',
-      borderStyle: 'solid',
-      borderColor: 'border-strong',
-      borderRadius: 'lg',
-      backgroundColor: 'bg-raised',
-    },
+    '&:has([data-part="working"])': { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md' },
     '& [data-part="working"]': { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
     // With an item on the line, it is the line's only arrow-link: "Working 7s  Open in Runs · 3 subagents ↗".
     // Open in Runs keeps its words and drops its arrow; on a phone, where only its arrow fits, the item takes its place.
@@ -1243,7 +1237,7 @@ const styles = {
     // The line's other items centre on the Working row's first line.
     '& > [data-ui-region] > [data-ui-item]:not([data-ui-item="agent-loop.live-work"]) > *': {
       alignSelf: 'flex-start',
-      minHeight: '36px',
+      minHeight: '32px',
       display: 'inline-flex',
       alignItems: 'center',
     },
@@ -1259,15 +1253,17 @@ const styles = {
     // still shows the conversation above them (owner round 17, r17-img14).
     maxHeight: '20dvh',
     // A row waiting on a person (`data-dock-approval`: a subagent or a step parked on an approval) gets twice the room, so
-    // its question and its answers stay readable without scrolling the stack.
-    '&:has([data-dock-approval])': { maxHeight: '40dvh' },
+    // its question and its answers stay readable without scrolling the stack; so does a row a person unfolded, whose body
+    // and the rows under it would otherwise scroll out of a fifth of the window.
+    '&:has([data-dock-approval], [aria-expanded="true"])': { maxHeight: '40dvh' },
     overflowY: 'auto',
     overscrollBehavior: 'contain',
-    // An item's host is there before its island knows it has nothing to show, and a flex gap spaces empty hosts too: the
-    // dock grew and shrank under the card on every load. It shows, and spaces its rows, only for what draws something.
-    '& [data-ui-item]:has(:is(button, a, p, li, [role])) ~ [data-ui-item]:has(:is(button, a, p, li, [role])) > *': {
-      marginTop: 0.5,
-    },
+    // 6 px between its rows (owner 2026-12-19): apart enough to read as rows, closer than the subagents block above them.
+    // Each item's host and the layout's slot are `display: contents`, so the gap falls between the rows themselves. An
+    // item's host is there before its island knows it has nothing to show: one that draws nothing takes no place, or the
+    // gap would space it and the dock would grow and shrink under the card on every load.
+    rowGap: 0.75,
+    '& [data-ui-item]:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
   }),
   // A desktop pane keeps the start controls whole: the model chip at the end truncates first (QA 2026-12-12 N3).

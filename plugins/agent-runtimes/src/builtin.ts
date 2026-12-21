@@ -102,6 +102,13 @@ export const AgentRuntimesConfig = Schema.Struct({
       'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. A thread sets its own from the composer, so one thread waits for a reset and another fails as before. Off by default. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  handoverRetry: Schema.Literals(['manual', 'auto'])
+    .annotate({
+      description:
+        'What happens to a CLI turn a server restart or drain cut off before its outcome was recorded (`delivery uncertain`): `manual` leaves it failed until you press Retry, which resumes its session; `auto` resumes it once on its own. A resumed turn may repeat the one tool call that was in flight, so check its effects. Limit, sign-in and provider failures never resume. Default manual.',
+      default: 'manual',
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed('manual' as const))),
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' }))).annotate({
     description:
       'The model each CLI runs when neither the turn nor its thread names one, by agent id, as the CLI spells it: { "codex": "gpt-6-sol" }. The model picker\'s Default sets it. Unset, a CLI runs its own default.',

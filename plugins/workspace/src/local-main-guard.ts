@@ -3,6 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { shellGuard, shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Config, Effect, type FileSystem, Option, type Path } from 'effect'
+import { shellSegmentsOf } from './shell-segments.ts'
 
 /**
  * Agents land through the landing queue; the local `main` bookmark is the repository's landed line, never theirs to
@@ -14,7 +15,6 @@ import { Config, Effect, type FileSystem, Option, type Path } from 'effect'
  * `tooling/land-queue/landq.sh`. Any other repository (a dotfiles checkout, a client project) keeps its own `main`.
  */
 
-const separators = ['&&', '||', ';', '|', '\n']
 const wrappers = new Set(['sudo', 'command', 'exec', 'env'])
 const assignment = /^[A-Za-z_][A-Za-z0-9_]*=/u
 const programOf = (token: string): string => token.split(/[\\/]/u).at(-1) ?? token
@@ -215,71 +215,6 @@ const gitTouchesMain = (rest: ReadonlyArray<string>): boolean => {
     }
   }
   return false
-}
-
-/** One command of a line: its text, and its shell words with quotes peeled. */
-interface ShellSegment {
-  readonly segment: string
-  readonly words: ReadonlyArray<string>
-}
-
-/**
- * A command line split as a shell reads it: quotes group a word and are peeled, a backslash escapes the next character,
- * and a separator counts only outside quotes, so `-m "keep main green; land"` is one word and one segment.
- */
-const shellSegmentsOf = (command: string): ReadonlyArray<ShellSegment> => {
-  const segments: Array<ShellSegment> = []
-  let start = 0
-  let words: Array<string> = []
-  let word: string | undefined
-  let quote: string | undefined
-  const endWord = () => {
-    if (word !== undefined) words.push(word)
-    word = undefined
-  }
-  const endSegment = (end: number) => {
-    endWord()
-    const [first, ...others] = words
-    const program = first?.replace(/^\(+/u, '')
-    const kept = program === undefined || program === '' ? others : [program, ...others]
-    if (kept.length > 0) segments.push({ segment: command.slice(start, end).trim().replace(/^\(+/u, ''), words: kept })
-    words = []
-  }
-  for (let index = 0; index < command.length; index++) {
-    const char = command.charAt(index)
-    if (quote === "'") {
-      if (char === "'") quote = undefined
-      else word = `${word ?? ''}${char}`
-      continue
-    }
-    if (char === '\\' && index + 1 < command.length) {
-      index += 1
-      word = `${word ?? ''}${command.charAt(index)}`
-      continue
-    }
-    if (quote === '"') {
-      if (char === '"') quote = undefined
-      else word = `${word ?? ''}${char}`
-      continue
-    }
-    if (char === '"' || char === "'") {
-      quote = char
-      word = word ?? ''
-      continue
-    }
-    const separator = separators.find(candidate => command.startsWith(candidate, index))
-    if (separator !== undefined) {
-      endSegment(index)
-      index += separator.length - 1
-      start = index + 1
-      continue
-    }
-    if (/\s/u.test(char)) endWord()
-    else word = `${word ?? ''}${char}`
-  }
-  endSegment(command.length)
-
-  return segments
 }
 
 /** One segment that would move local main, and the directory it runs in (`undefined`: the text does not say). */

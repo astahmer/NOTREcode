@@ -11,6 +11,7 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/guards": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",

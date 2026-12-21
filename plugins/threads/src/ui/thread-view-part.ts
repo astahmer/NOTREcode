@@ -582,11 +582,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** Alt+Enter or the queue button while a turn runs: send the draft as the next turn once this one completes. */
   SubmittedQueue: {},
   /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
-  QueuedMessage: {},
+  QueuedMessage: { text: Schema.optionalKey(Schema.String) },
   /** The queue card read the stored queue again: the drafts it now shows, or that went out at once, stop being pending. */
   ReadQueue: {},
   /** A press while the last send was still unanswered: its words wait in the queue, the send in flight keeps its ack. */
-  QueuedMore: {},
+  QueuedMore: { text: Schema.optionalKey(Schema.String) },
   /** That press was not queued: its words and files come back to the composer, the send in flight untouched. */
   QueuedMoreFailed: { message: Schema.String, text: Schema.String, files: Schema.Array(Pending) },
   /** `web.toolCalls`, `web.busyEnter`, `web.fontSize` and `web.forceStopAfter` now, and after every settings change from any client. */
@@ -693,7 +693,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Interrupted: { runId: Schema.String, state: Schema.String },
   /** A stopped turn still runs `forceStopAfterMillis` after Stop: Stop becomes Force stop. */
   StopOverdue: { runId: Schema.String },
-  SteerFailed: { message: Schema.String },
+  SteerFailed: { message: Schema.String, text: Schema.optionalKey(Schema.String) },
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean, key: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
@@ -1509,7 +1509,7 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
                   })
                 }),
           ),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error), text }))),
         )
     }),
   )
@@ -1556,13 +1556,13 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
               correlated(clientId),
             )
 
-          return whileSending === true ? ThreadViewMessage.QueuedMore() : ThreadViewMessage.QueuedMessage()
+          return whileSending === true ? ThreadViewMessage.QueuedMore({ text }) : ThreadViewMessage.QueuedMessage({ text })
         }).pipe(
           Effect.catch(error =>
             Effect.succeed(
               whileSending === true
                 ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files })
-                : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }),
+                : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}`, text }),
             ),
           ),
         )
@@ -1588,7 +1588,7 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
           const { QueueChanges } = yield* Effect.promise(() => import('@notrecode/threads/web/queue-change-run'))
           yield* QueueChanges.steer(client, threadId)
 
-          return ThreadViewMessage.QueuedMessage()
+          return ThreadViewMessage.QueuedMessage({})
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not steer the queue: ${describeError(error)}` }))))
     }),
   )
@@ -1872,7 +1872,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
       }),
     ),
     expanded: model.expanded,
-    pinned: tool => pageRegistry.of().hasItems(`timeline.card:${tool}`),
+    pinned: tool => pageRegistry.of().hasItems(`timeline.card:${TimelineRead.kernelTool(tool)}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
     partGroups: kind => pageRegistry.of().groups(`timeline.part:${kind}`),
     foldsOpen: model.foldsOpen,
@@ -1926,8 +1926,22 @@ const queuingFrom = (model: ThreadViewModel, text: string, files: ThreadViewMode
   queuing: [...model.queuing, { text, files, settled: false }],
 })
 
+/** The pending row a queue press's words name: the oldest unsettled one with those words. */
+const pendingAt = (entries: ThreadViewModel['queuing'], text: string) => entries.findIndex(entry => !entry.settled && entry.text === text)
+
+/** The queue press's answer: its pending row is settled (`text` undefined: every unsettled row, as an older answer names none). */
+const settling = (entries: ThreadViewModel['queuing'], text: string | undefined): ThreadViewModel['queuing'] => {
+  if (text === undefined) return entries.map(entry => ({ ...entry, settled: true }))
+  const at = pendingAt(entries, text)
+  return at < 0 ? entries : entries.map((entry, index) => (index === at ? { ...entry, settled: true } : entry))
+}
+
 /** The queue refused the pressed draft (or another person's send took it): its pending row goes. */
-const unqueued = (model: ThreadViewModel): ThreadViewModel => ({ ...model, queuing: model.queuing.filter(entry => entry.settled) })
+const unqueued = (entries: ThreadViewModel['queuing'], text: string | undefined): ThreadViewModel['queuing'] => {
+  if (text === undefined) return entries.filter(entry => entry.settled)
+  const at = pendingAt(entries, text)
+  return at < 0 ? entries : entries.filter((_, index) => index !== at)
+}
 
 /** A send that starts a turn (not a steer into one): the message also shows in the timeline at once (`ownSend`). */
 const sendingFresh = (model: ThreadViewModel, key = ''): ThreadViewModel => ({
@@ -2076,10 +2090,11 @@ const peerAgentOf = (text: string): string | undefined =>
 const queuedWhileSending = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.sending === null || model.threadId === '') return only(model)
   const text = model.draft.trim()
-  if (text === '' && model.pending.length === 0) return only(model)
+  const files = model.pending
+  if (text === '' && files.length === 0) return only(model)
   return {
-    model: { ...model, draft: '', pending: [] },
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files: model.pending, correlationId, whileSending: true })],
+    model: { ...model, draft: '', pending: [], queuing: [...model.queuing, { text, files, settled: false }] },
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true })],
   }
 }
 
@@ -2503,7 +2518,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SentByOther: (message): ThreadViewStep =>
       nameOf(
         {
-          ...unqueued(sentFrom(model, false)),
+          ...sentFrom(model, false),
+          queuing: unqueued(model.queuing, undefined),
           ownSend: null,
           sentBy: { participant: message.participant, at: message.at },
           busy: model.busy && model.runId !== '',
@@ -2720,27 +2736,31 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? { model: { ...sentFrom(model), runId: message.runId, busy: true, steers }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
         : only({ ...sentFrom(model), steers })
     },
-    SteerFailed: (message): ThreadViewStep => only({ ...unqueued(restoredFrom(model)), ownSend: model.ownSend, sending: null, error: message.message }),
+    SteerFailed: (message): ThreadViewStep =>
+      only({ ...restoredFrom(model), queuing: unqueued(model.queuing, message.text), ownSend: model.ownSend, sending: null, error: message.message }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
+      // A press while a send is still answered by the server queues its message, as `submitted` does, instead of
+      // being dropped: under host load the first answer can be seconds away.
+      if (model.sending !== null) return queuedWhileSending(model, '')
       if (model.pending.length > 0 || annotationsAlone(model)) return queuedWithFiles(model, '')
       const text = model.draft.trim()
-      if (model.sending !== null || text === '' || model.threadId === '') return only(model)
+      if (text === '' || model.threadId === '') return only(model)
       return {
         model: queuingFrom(model, text, []),
         commands: [QueueTurn.make({ threadId: model.threadId, text, files: [], correlationId: '', ...annotationsOf(model), ...claimOf(model, text) })],
       }
     },
-    QueuedMessage: (): ThreadViewStep =>
-      only({ ...sentFrom(model), queued: model.queued + 1, queuing: model.queuing.map(entry => ({ ...entry, settled: true })) }),
+    QueuedMessage: (message): ThreadViewStep => only({ ...sentFrom(model), queued: model.queued + 1, queuing: settling(model.queuing, message.text) }),
     ReadQueue: (): ThreadViewStep =>
       model.queuing.some(entry => entry.settled) ? only({ ...model, queuing: model.queuing.filter(entry => !entry.settled) }) : only(model),
-    QueuedMore: (): ThreadViewStep => only({ ...model, queued: model.queued + 1 }),
+    QueuedMore: (message): ThreadViewStep => only({ ...model, queued: model.queued + 1, queuing: settling(model.queuing, message.text) }),
     QueuedMoreFailed: (message): ThreadViewStep =>
       only({
         ...model,
         draft: model.draft === '' ? message.text : `${model.draft}\n${message.text}`,
         pending: [...model.pending, ...message.files],
+        queuing: unqueued(model.queuing, message.text),
         error: message.message,
         errorTag: '',
       }),
@@ -3671,7 +3691,7 @@ export const pendingCall = (
     (item): item is ToolRow & { readonly key: string; readonly at: number } => item._tag === 'Tool' && item.callId === model.approvalCallId,
   )
   if (row === undefined) return null
-  const view = pageRegistry.of().toolView(row.tool)
+  const view = pageRegistry.of().toolView(TimelineRead.kernelTool(row.tool))
   return {
     tool: Format.toolLabel(row.tool),
     summary: Format.summarizeInput(row.input),

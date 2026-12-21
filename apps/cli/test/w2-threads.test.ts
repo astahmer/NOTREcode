@@ -21,7 +21,7 @@ interface PageJson {
 
 const textOf = (message: MessageJson | undefined) => message?.parts.map(part => part.text ?? '').join('') ?? ''
 
-describe.concurrent('threads messages, send and tail', () => {
+describe('threads messages, send and tail', () => {
   live(
     'send posts without a turn; messages pages with --cursor and --order; empty text and unknown threads fail with their codes',
     () =>
@@ -121,7 +121,7 @@ describe.concurrent('threads messages, send and tail', () => {
   )
 })
 
-describe.concurrent('threads steer and interrupt', () => {
+describe('threads steer and interrupt', () => {
   live(
     'steer reaches a parked turn as its next step and interrupt cancels it; without a running turn both are not_found',
     () =>
@@ -185,7 +185,7 @@ interface DigestJson {
   readonly truncated: boolean
 }
 
-describe.concurrent('threads digest', () => {
+describe('threads digest', () => {
   live(
     'digest derives participants, turns, tools, files and state from a scripted turn, and flags an unanswered message',
     () =>

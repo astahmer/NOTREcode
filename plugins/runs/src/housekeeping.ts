@@ -2,11 +2,14 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Cause, Duration, Effect, Option } from 'effect'
 import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
+import { runsArchiveSteps, runsReclaimSpace } from './storage-contracts.ts'
 
 /** `runs.retention`: settled runs older than `olderThanDays` (default 30) are pruned daily, except the `keepLatest` newest. */
 export interface RunsRetention {
   readonly olderThanDays?: number
   readonly keepLatest?: number
+  /** Settled `agent.turn` runs whose step results move to segments, by days since their last update. Default 7. */
+  readonly archiveStepsAfterDays?: number
 }
 
 /** `runs.storageWarning`: when the run journal passes either threshold, the inbox is told once per `warnEvery`. */
@@ -67,13 +70,26 @@ const reportHealth = (input: {
     yield* kernel.invokeEncoded('health.report', input)
   }).pipe(Effect.catchCause(cause => Effect.logWarning(`runs: reporting ${input.source} to health failed`, cause)))
 
+/** Gives the space the prune and the archives freed back to the disk, in short steps; never a full VACUUM on its own. */
+const reclaim = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const reclaimed = yield* kernel.invoke(runsReclaimSpace, {})
+  yield* Effect.annotateCurrentSpan({ reclaimSkipped: reclaimed.skipped ?? 'no', pagesFreed: reclaimed.pagesFreed })
+  if (reclaimed.skipped === 'switchPending')
+    yield* Effect.logInfo('runs: reclaiming free space waits for the one-time switch: invoke runs.compactDatabase with confirm: true in a quiet window')
+  if (reclaimed.skipped === 'runActive') yield* Effect.logInfo('runs: reclaiming free space skipped while a run is running; the next sweep retries')
+}).pipe(Effect.catchCause(cause => Effect.logWarning('runs: reclaiming free space failed; the next sweep retries', cause)))
+
 /** One `runs.prune` with the configured retention, through the kernel so the artifacts plugin releases what the runs held. */
 const sweep = (retention: RunsRetention) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const prune = effective(retention)
+    const moved = yield* kernel.invoke(runsArchiveSteps, { olderThanDays: retention.archiveStepsAfterDays ?? 7, apply: true })
+    yield* Effect.annotateCurrentSpan({ stepsArchived: moved.steps })
     const pruned = yield* kernel.invoke(runsPrune, { olderThanDays: prune.olderThanDays, keepLatest: prune.keepLatest, confirm: true })
     yield* Effect.annotateCurrentSpan({ pruned: pruned.pruned.length })
+    yield* reclaim
     yield* reportHealth({ source: healthSource.retention, problem: 'the daily run prune failed', hint: pruneHint(retention), status: 'recovered' })
   }).pipe(
     Effect.catchCause(cause =>

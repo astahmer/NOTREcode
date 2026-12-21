@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Thread } from '../src/contracts.ts'
 import type { ThreadFacts } from '../src/facts-contracts.ts'
 import { rowCardLines, type RowUsage } from '../src/ui/thread-row-card.ts'
@@ -33,6 +34,7 @@ const fact = (overrides: Partial<ThreadFacts> = {}): ThreadFacts => ({
   empty: false,
   host: '',
   waitingOn: '',
+  resumesAt: null,
   startedAt: null,
   endedAt: null,
   model: '',
@@ -140,6 +142,16 @@ describe('the thread row hover card lines', () => {
     assert.deepStrictEqual([failed?.value, failed?.tone], ['Failed · 2s · just now', 'failed'])
     const waiting = state(fact({ state: 'waiting', waitingOn: 'question', startedAt: now - 2_000 }))
     assert.deepStrictEqual([waiting?.value, waiting?.tone], ['Waiting for you · question · 2s', 'waiting'])
+    // A turn every account refused for quota names the block and when it runs again (#41), never a tool it waits on.
+    const resumesAt = now + 3_600_000
+    const quota = state(fact({ state: 'waiting', waitingOn: 'quota', resumesAt, startedAt: now - 2_000 }))
+    assert.deepStrictEqual([quota?.value, quota?.tone], [`Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })} · 2s`, 'waiting'])
     assert.strictEqual(state(fact())?.tone, 'idle')
+  })
+
+  it('writes a turn that stopped moving as stalled, in the failed tone', () => {
+    const base = { thread: thread(), machine: '', offline: false, usage: usage(), remote: false, now }
+    const stalled = rowCardLines({ ...base, facts: fact({ state: 'working', activity: 'Using Bash', settled: true, startedAt: now - 2_000 }) })[0]
+    assert.deepStrictEqual([stalled?.value, stalled?.tone], ['Stalled · Using Bash · 2s', 'failed'])
   })
 })

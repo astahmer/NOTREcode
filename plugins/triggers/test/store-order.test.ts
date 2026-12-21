@@ -59,3 +59,25 @@ describe('the trigger list order', () => {
     }),
   )
 })
+
+/**
+ * Owner, 2026-12-21: two goal triggers were stored as `goal: … ` (the objective clipped on a space), and every
+ * `triggers.list` failed on the name's trimmed check, which broke the Triggers page. The names already stored are trimmed.
+ */
+describe('a trigger name stored with surrounding whitespace', () => {
+  it.effect('is trimmed by the migration, so the list reads it', () =>
+    Effect.gen(function* () {
+      const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: ':memory:' }))
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'triggers', migrations: migrations.filter(migration => migration.id !== '005-trigger-names-trimmed') })
+        const store = yield* makeStore
+        yield* store.put(trigger('goal-1', 'goal: Finish the web sync engine ', 1_000))
+        yield* migrate({ plugin: 'triggers', migrations })
+        assert.deepStrictEqual(
+          (yield* store.list({})).map(stored => stored.trigger.name),
+          ['goal: Finish the web sync engine'],
+        )
+      }).pipe(Effect.provide(sqlite))
+    }),
+  )
+})

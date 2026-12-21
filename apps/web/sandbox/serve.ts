@@ -1,8 +1,8 @@
 import { Effect, Path, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { build } from 'vite'
-import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
+import { SceneIndex } from '@notrecode/web-testing/scenes/discovery'
 import { sandboxViteConfig } from './vite-config.ts'
 
 /**
@@ -36,7 +36,7 @@ export interface SandboxPages {
 }
 
 /**
- * The repository root, as discovery walks it. `tooling/ui-scenes/test/discovery.test.ts` reads the same location from
+ * The repository root, as discovery walks it. `packages/ui-scenes/test/discovery.test.ts` reads the same location from
  * `import.meta.url`, so the viewer lists what that test proves discovery finds.
  */
 const root = new URL('../../../', import.meta.url).pathname.replace(/(?<=.)\/$/u, '')

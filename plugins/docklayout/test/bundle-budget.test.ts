@@ -12,7 +12,11 @@ describe('layout bundle', () => {
         const eager = chunks.filter(chunk => chunk.eager)
         expect(yield* eagerGzip(chunks), JSON.stringify(eager.map(chunk => chunk.modules))).toBeLessThan(layoutBudgets.eagerGzipBytes)
         const eagerModules = eager.flatMap(chunk => chunk.modules)
-        for (const lazyOnly of ['src/keys.ts', 'src/dom.ts', 'src/preset-calls.ts', 'src/contracts.ts']) expect(eagerModules, lazyOnly).not.toContain(lazyOnly)
+        for (const lazyOnly of ['src/keys.ts', 'src/dom.ts', 'src/preset-calls.ts', 'runtime-contracts/src/layout-operations.ts'])
+          expect(
+            eagerModules.filter(module => module === lazyOnly || module.endsWith(`/${lazyOnly}`)),
+            lazyOnly,
+          ).toEqual([])
       }),
     30_000,
   )

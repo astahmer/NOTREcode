@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { Effect, type Schema } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { CopyShare, type Exported, ExportSetup, ImportSetup, Portable, PortableMessage, PortableNoDeps, type Preview } from '../src/ui/portable.ts'
 
 /**

@@ -35,13 +35,14 @@ import {
   decodeServerFrame,
   encodeClientFrame,
   flowControlVersion,
+  InternalError,
   type ProtocolRange,
   type ServerFrame,
   supportedProtocol,
 } from './protocol.ts'
 
 export { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
-export { ClientInfo, supportedProtocol, type ProtocolRange } from './protocol.ts'
+export { ClientInfo } from './protocol.ts'
 
 /** What a remote call can fail with besides the operation's own error. */
 export type ClientError = InvokeError | Disconnected | Unauthenticated | ProtocolError
@@ -161,6 +162,8 @@ export interface TransportClient {
    * `where` narrows it to the reads whose input holds each of these fields (`{ thread }`): another thread's pages stay.
    */
   readonly invalidate?: (options: { readonly operations: ReadonlyArray<string>; readonly where?: InvalidateWhere }) => Effect.Effect<void>
+  /** Drops what this client keeps on the device: the participant signed out of it. Absent on a client that keeps nothing there. */
+  readonly forget?: Effect.Effect<void>
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -203,7 +206,7 @@ export interface TransportClient {
  * holds for an input whose field is absent or a number over `n`: a history page that ends below a new item's position
  * (a `desc` page's `cursor`) cannot hold it, so it is kept.
  */
-type InvalidateWhere = Readonly<Record<string, string | number | boolean | null | { readonly above: number }>>
+export type InvalidateWhere = Readonly<Record<string, string | number | boolean | null | { readonly above: number }>>
 
 export interface ConnectOptions {
   readonly token: string
@@ -230,8 +233,8 @@ export interface ConnectOptions {
   readonly streamWindow?: number
   /**
    * Notices a server that stopped answering while its socket stays open (a frozen or suspended process): after
-   * `interval` with no frame the client sends `Ping`, and after `timeout` more with none it drops the connection and
-   * reconnects, so `status` reads `reconnecting`. Default: off.
+   * `interval` with no frame the client sends `Ping`, and when `timeout` passes with nothing after it, it drops the
+   * connection and reconnects, so `status` reads `reconnecting`. Default: off.
    */
   readonly heartbeat?: { readonly interval: Duration.Input; readonly timeout: Duration.Input }
   /**
@@ -329,6 +332,14 @@ const holds = (input: Schema.Json, where: InvalidateWhere | undefined) =>
 
 const matches = (operation: string, pattern: string) => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern)
 
+/** What an `invalidate` names, for a store outside the client that holds reads too (a device's pages). */
+export class Invalidation {
+  /** Whether a read's input holds every key field `where` names; no `where` holds for every read. */
+  static readonly holds = holds
+  /** Whether an operation id is the one a pattern names, or under its `prefix.*`. */
+  static readonly matches = matches
+}
+
 const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
 
 const invalidValue = (operationId: string) => (error: Schema.SchemaError) =>
@@ -355,11 +366,27 @@ const undeclared = (options: { readonly operationId: string; readonly failure: O
   })
 }
 
+const decodeInternalError = Schema.decodeUnknownOption(InternalError)
+
+/** A defect the server redacted to its correlation id: no operation declares it, and its contract is not at fault. */
+const serverDefect = (operationId: string, internal: InternalError) =>
+  new ProtocolError({
+    message: `${operationId} failed on the server: ${internal.message} (correlation ${internal.correlationId})`,
+    hint: internal.hint ?? `Run notre traces get ${internal.correlationId} on the server.`,
+  })
+
 /** Decodes an operation's own failure with its error Schema, so a remote call fails like a local one. */
 const operationError = <E>(operation: { readonly id: string; readonly error?: Schema.Codec<E, unknown> }, failure: OperationFailed, contractsMatch: boolean) =>
-  operation.error === undefined
-    ? Effect.fail(undeclared({ operationId: operation.id, failure, contractsMatch }))
-    : Schema.decodeUnknownEffect(Codecs.json(operation.error))(failure.error).pipe(Effect.mapError(invalidValue(operation.id)), Effect.flatMap(Effect.fail))
+  Option.match(decodeInternalError(failure.error), {
+    onSome: internal => Effect.fail(serverDefect(operation.id, internal)),
+    onNone: () =>
+      operation.error === undefined
+        ? Effect.fail(undeclared({ operationId: operation.id, failure, contractsMatch }))
+        : Schema.decodeUnknownEffect(Codecs.json(operation.error))(failure.error).pipe(
+            Effect.mapError(invalidValue(operation.id)),
+            Effect.flatMap(Effect.fail),
+          ),
+  })
 
 const dropped = (message: string) => new Disconnected({ message })
 
@@ -395,8 +422,9 @@ const frameTooLarge = (options: { readonly operation: string; readonly bytes: nu
   })
 
 /**
- * Pings a connection that went quiet for `interval`, and fails it with `Disconnected` once nothing arrived for `interval`
- * plus `timeout`: a frozen server keeps its socket open, so only silence tells it apart from an idle one.
+ * Pings a connection that went quiet for `interval`, and fails it with `Disconnected` once a ping went unanswered for
+ * `timeout`: a frozen server keeps its socket open, so only silence tells it apart from an idle one. Silence alone never
+ * drops it: a check that wakes late would otherwise drop a connection whose pong landed just after the previous check.
  */
 const watchdog = (
   heartbeat: NonNullable<ConnectOptions['heartbeat']>,
@@ -404,14 +432,21 @@ const watchdog = (
   lastHeard: () => number,
 ): Effect.Effect<never, Disconnected> => {
   const interval = Duration.toMillis(Duration.fromInputUnsafe(heartbeat.interval))
-  const limit = interval + Duration.toMillis(Duration.fromInputUnsafe(heartbeat.timeout))
+  const timeout = Duration.toMillis(Duration.fromInputUnsafe(heartbeat.timeout))
   let pings = 0
+  let pingedAt: number | undefined
   const check = Effect.gen(function* () {
-    const quiet = (yield* Clock.currentTimeMillis) - lastHeard()
-    if (quiet >= limit) return yield* dropped(`the server sent nothing for ${Math.round(quiet / 1000)}s; reconnecting`)
-    if (quiet >= interval) yield* send({ _tag: 'Ping', id: `ping${++pings}` })
+    const now = yield* Clock.currentTimeMillis
+    if (pingedAt !== undefined && lastHeard() >= pingedAt) pingedAt = undefined
+    if (pingedAt !== undefined) {
+      if (now - pingedAt < timeout) return
+      return yield* dropped(`the server left a ping unanswered for ${Math.round((now - pingedAt) / 1000)}s; reconnecting`)
+    }
+    if (now - lastHeard() < interval) return
+    pingedAt = now
+    yield* send({ _tag: 'Ping', id: `ping${++pings}` })
   })
-  return Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(Math.max(1, Math.min(interval, limit - interval)))), check))
+  return Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(Math.max(1, Math.min(interval, timeout)))), check))
 }
 
 const unexpectedHandshake = (frame: ServerFrame) => Effect.logWarning('unexpected handshake frame on an open connection', frame._tag)

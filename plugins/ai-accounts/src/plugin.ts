@@ -1,5 +1,5 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip } from './ui-metadata.ts'
+import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip, setupAccounts } from './ui-metadata.ts'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -30,6 +30,7 @@ import { accountModelsExposures, makeAccountModels, modelsCaller } from './accou
 import { entries as accountsRows } from './exposures.ts'
 import { guardHookContributions, guardHookExposures } from './codex-guard-hook.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
+import { QuotaLanes } from './quota-lanes.ts'
 import { accountsImportFrom } from './import-contracts.ts'
 import { importFromDsh, importFromExposure } from './import-dsh.ts'
 import { dshCredentialsBackend, dshLocations } from './dsh-credentials.ts'
@@ -799,8 +800,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const curation = makeModelCuration({ store, catalogOf: curationCatalog })
       /** A catalog nobody could read: the agent's row stays, with the reason and no invented ids. */
       const noCatalog = (detail: string): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail })
-      /** Whether a recorded reading says who can run a model: a read that listed nothing is not evidence either way. */
-      const usable = (view: AccountView) => view.account.enabled && view.auth?.state !== 'unauthenticated' && (view.quota === null || !view.quota.exhausted)
+      /**
+       * Whether a recorded reading says who can run a model: a read that listed nothing is not evidence either way, and
+       * only the lane the agent's CLI runs as decides (a spent API credit beside a live Vibe allowance keeps it usable).
+       */
+      const usable = (view: AccountView, now: number) =>
+        view.account.enabled &&
+        view.auth?.state !== 'unauthenticated' &&
+        QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) }) === null
       /**
        * The catalog of one external agent: every enabled profile of the kind it runs as, merged by model id. A read that
        * listed nothing contributes nothing: the merged state says how far the read got, so a picker never calls a
@@ -813,6 +820,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const views = (yield* accounts.list({ kind, host: localHost })).filter(view => view.account.enabled)
           if (views.length === 0)
             return noCatalog(`No enabled ${kind} account: add one (accounts.add), sign it in (accounts.login), then enable it (accounts.enable).`)
+          const now = yield* Clock.currentTimeMillis
           const read = yield* Effect.forEach(
             views,
             view =>
@@ -841,7 +849,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               merged.set(id, {
                 source: known.source === 'discovered' || listed ? 'discovered' : 'configured',
                 accounts: [...known.accounts, view.account.id],
-                available: known.available || usable(view),
+                available: known.available || usable(view, now),
                 favorite: known.favorite || favorite,
                 position: Math.min(known.position, position),
               })
@@ -1076,7 +1084,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       return [
         // The status bar's account chips: a kernel without the layout plugin skips them (`contributeUi` is guarded).
-        contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip, accountsPanel, accountsSettingsSection, harnessesSettingsSection] }),
+        contributeUi({
+          plugin: 'ai-accounts',
+          entries: [accountStatusChips, routeChip, setupAccounts, accountsPanel, accountsSettingsSection, harnessesSettingsSection],
+        }),
         unmapped,
         unmappedModels,
         unmappedCli,

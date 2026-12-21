@@ -258,34 +258,6 @@
       ]
     },
     {
-      "id": "archive-holds-panel",
-      "title": "See what keeps a thread from archiving",
-      "summary": "⌘K › Archive holds on a focused thread (page.threads.holds) opens its Archive holds panel: one row per plugin that holds the thread, what it holds for and how to release it, read from threads.archiveHolds. Two panels on two threads keep their own rows. The thread is not changed.",
-      "surfaces": ["web"],
-      "operations": ["threads.archiveHolds"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/holds.effect.test.ts",
-          "test": "lists each plugin’s hold with its reason and how to release it"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/holds.effect.test.ts",
-          "test": "two panels keep their own state: a failed read in one leaves the other’s holds alone"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/threads/test/scenes.test.ts",
-          "test": "every answer decodes as threads.archiveHolds output"
-        },
-        {
-          "kind": "debt",
-          "id": "EUI1"
-        }
-      ]
-    },
-    {
       "id": "share-and-handoff",
       "title": "Share a thread and hand it off",
       "summary": "A shared thread is readable by the members it is shared with and read-only to a viewer, a member works in shared threads but makes private only the ones it created, and making a thread private removes it from other members lists and refuses their reads. A handoff summarize starts a new linked thread with the brief and continue moves the same thread to another agent, later turns following it.",

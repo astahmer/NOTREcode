@@ -23,8 +23,7 @@ import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
-import type { Layout, Panel } from '@notrecode/docklayout/tree'
-import { Layouts } from '@notrecode/docklayout/tree'
+import { type Layout, type Panel, Layouts } from '@notrecode/runtime-contracts/layout'
 import { RememberContextColumn, ContextColumnStore } from './context-column-state.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
@@ -293,7 +292,9 @@ const ReloadWhenQuiet = Command.make('ReloadWhenQuiet', { args: {} }, () =>
     ReloadMoment.followInput()
     const startedAt = globalThis.performance.now()
     const moment = yield* Clock.currentTimeMillis.pipe(
-      Effect.map(wallClockMs => ReloadMoment.decide(ReloadMoment.read({ document: globalThis.document, startedAt, wallClockMs }))),
+      Effect.map(wallClockMs =>
+        ReloadMoment.decide(ReloadMoment.read({ document: globalThis.document, startedAt, wallClockMs, afterOutage: BuildSkew.foundAfterOutage() })),
+      ),
       Effect.repeat({ schedule: Schedule.spaced('1 second'), until: each => each !== 'wait' }),
     )
 
@@ -306,8 +307,8 @@ const ReloadOntoUpdate = Command.make('ReloadOntoUpdate', { args: {} }, () =>
     Effect.as(Component.noop),
   ),
 )
-/** Back after a drop: the server may have restarted on a new build, and this page reloads onto it at a quiet moment. */
-const CheckBuild = Command.make('CheckBuild', { args: {} }, () => BuildSkew.afterReconnect.pipe(Effect.as(Component.noop)))
+/** Back after a drop: the server may have restarted on a new build while it was down, and this page reloads onto it. */
+const CheckBuild = Command.make('CheckBuild', { args: {} }, () => BuildSkew.afterOutage.pipe(Effect.as(Component.noop)))
 
 const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
 
@@ -913,6 +914,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (!message.on || !model.updateReady || model.reloadWaiting) return step({ ...model, reloadOnUpdate: message.on })
         return step({ ...model, reloadOnUpdate: true, updateReady: false, reloadWaiting: true }, [ReloadWhenQuiet.make()])
       },
+      ReceivedHot: (message): ShellStep => step({ ...model, hot: message.hot }),
       ReloadNeedsPerson: (): ShellStep => step({ ...model, reloadWaiting: false, updateReady: true }),
       QuietMomentCame: (): ShellStep => {
         if (!model.reloadOnUpdate) return step({ ...model, reloadWaiting: false, updateReady: true })
@@ -1548,6 +1550,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       reloadOnUpdate: true,
       reloadWaiting: false,
       restarted: false,
+      hot: null,
       railUndo: null,
       follow: null,
       webmcpRequested: false,

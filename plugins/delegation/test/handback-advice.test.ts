@@ -272,14 +272,34 @@ describe('a child that hands its task back', () => {
   )
 
   it.live(
-    'off by default, the hand-back is the result and nothing is started again',
+    'on by default: an unset handbackAdvice reads the answer and resumes the child once',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome
         const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
         const run = yield* runOneDelegation({ home, requests, delegation: {}, fixtures: [rulesJudge({ asked, verdict: 'fail' })] })
-        assert.lengthOf(workerRequests(run.requests), 1, 'the setting is off by default: no resume, no tokens spent')
+        assert.lengthOf(yield* Ref.get(asked), 1, 'the judge reads the unclear answer')
+        assert.lengthOf(workerRequests(run.requests), 2, 'and the child is resumed once')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in), runs four scripted agent turns and one judge; a busy CI host doubles it.
+    30_000,
+  )
+
+  it.live(
+    'with handbackAdvice off, the hand-back is the result and nothing is started again',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const run = yield* runOneDelegation({
+          home,
+          requests,
+          delegation: { handbackAdvice: 'off' },
+          fixtures: [rulesJudge({ asked, verdict: 'fail' })],
+        })
+        assert.lengthOf(workerRequests(run.requests), 1, 'off: no resume, no tokens spent')
         assert.deepStrictEqual(nudges(run.childMessages), [], 'no nudge is posted into the child thread')
         assert.deepStrictEqual(yield* Ref.get(asked), [], 'the judge is never asked')
         const last = run.childMessages.at(-1)

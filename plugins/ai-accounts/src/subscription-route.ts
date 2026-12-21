@@ -2,10 +2,11 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type ModelRecommendation, modelsRecommend } from '@notrecode/models'
-import { Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'
 import { drivers } from './drivers.ts'
 import { AccountNames } from './account-names.ts'
+import { QuotaLanes } from './quota-lanes.ts'
 
 /** The agents as people name their CLIs. */
 export const agentNames: ReadonlyMap<string, string> = new Map([
@@ -153,7 +154,14 @@ export const healthyAlternative = Effect.fn('accounts healthy alternative')(func
   readonly refused: Exclude<AccountKind, 'api'>
 }) {
   const views = yield* Effect.orElseSucceed(options.list, () => [])
-  const enabled = views.filter(view => view.account.enabled && view.quota?.exhausted !== true)
+  const now = yield* Clock.currentTimeMillis
+  // A route is the kind its CLI runs as: an account spent for another lane (Mistral's API credit beside its Vibe
+  // allowance) still answers here.
+  const enabled = views.filter(
+    view =>
+      view.account.enabled &&
+      QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) }) === null,
+  )
   const candidates = Object.entries(options.agents).filter(
     ([, kind]) =>
       kind !== options.refused &&

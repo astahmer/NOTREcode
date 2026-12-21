@@ -1,5 +1,5 @@
 import type { Schema } from 'effect'
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * The Branch map (`plugins/branch-map/src/ui/branch-map.ts`): reading the repository, a project that is not jj, a

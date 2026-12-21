@@ -2,7 +2,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 
 import { Effect } from 'effect'

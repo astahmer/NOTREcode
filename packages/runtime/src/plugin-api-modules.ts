@@ -52,6 +52,7 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/docklayout/contracts', load: () => import('@notrecode/docklayout/contracts') },
   { specifier: '@notrecode/runtime-contracts/exposure', load: () => import('@notrecode/runtime-contracts/exposure') },
   { specifier: '@notrecode/runtime-contracts/ui', load: () => import('@notrecode/runtime-contracts/ui') },
+  { specifier: '@notrecode/runtime-contracts/ui-contribution', load: () => import('@notrecode/runtime-contracts/ui-contribution') },
   { specifier: '@notrecode/runtime-contracts/ui-host', load: () => import('@notrecode/runtime-contracts/ui-host') },
   { specifier: 'effect', load: () => import('./plugin-api-effect.ts') },
   { specifier: 'effect/process', load: () => import('effect/process') },

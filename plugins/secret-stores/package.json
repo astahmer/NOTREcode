@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

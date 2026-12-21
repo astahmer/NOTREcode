@@ -1,5 +1,5 @@
 import type { Layout, LayoutDocument, Panel } from '@notrecode/docklayout'
-import { Layouts } from '@notrecode/docklayout/tree'
+import { Layouts } from '@notrecode/runtime-contracts/layout'
 import type { PageUrlState } from './url-state.ts'
 
 type Group = Layout['groups'][string]

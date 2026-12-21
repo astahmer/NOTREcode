@@ -82,6 +82,8 @@ const format = (value: Json | undefined, spec: string, now: number): Json | unde
       return typeof value === 'number' ? new Date(value).toISOString() : value
     case 'ago':
       return typeof value === 'number' ? TextKit.age({ now, at: value, style: 'detail' }) : value
+    case 'until':
+      return typeof value === 'number' ? TextKit.until({ now, at: value }) : value
     case 'day':
       return typeof value === 'number' ? TextKit.day({ now, at: value }) : value
     case 'fixed':

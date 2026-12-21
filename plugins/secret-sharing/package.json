@@ -30,6 +30,7 @@
     "@notrecode/federation": "workspace:*",
     "@notrecode/secret-stores": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   },

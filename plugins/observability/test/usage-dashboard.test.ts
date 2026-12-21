@@ -7,7 +7,7 @@ import { agent } from '@notrecode/kernel-test/invocation'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { usageDashboard, usageRequests } from '../src/usage-contracts.ts'
-import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { memoryUsageStore, sqlUsageStore, UsageDashboards, UsageStore, usagePlugin } from '../src/index.ts'
 
 /**
@@ -80,11 +80,11 @@ describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
       assert.deepStrictEqual(
         dashboard.rows.map(row => [row.key, row.requests, row.threads, row.costMicros]),
         [
-          ['anthropic/opus', 2, 1, 4_000],
-          ['openai/gpt', 2, 1, 2_000],
+          ['opus', 2, 1, 4_000],
+          ['gpt', 2, 1, 2_000],
         ],
       )
-      assert.deepStrictEqual([dashboard.series, dashboard.other], [['anthropic/opus', 'openai/gpt'], false])
+      assert.deepStrictEqual([dashboard.series, dashboard.other], [['opus', 'gpt'], false])
 
       // One bar per day of the window, the empty one included.
       const [first, second] = dashboard.buckets
@@ -156,6 +156,31 @@ describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
       assert.strictEqual(long.grain, 'week')
       assert.isAtMost(long.buckets.length, 366)
       assert.strictEqual(long.days.length, 366, 'the calendar keeps the last 366 days')
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('files one model under its own id, whichever provider prefix its recorder put in front of it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 40 * day
+      yield* recordAt(kernel, from + hour, { provider: 'claude-code', model: 'claude-opus-5-5', costMicros: 1 })
+      yield* recordAt(kernel, from + 2 * hour, { provider: 'claude-code', model: 'claude-code/claude-opus-5-5', costMicros: 2 })
+      yield* recordAt(kernel, from + 3 * hour, { provider: 'anthropic', model: 'anthropic/claude-opus-5-5', costMicros: 4 })
+      yield* recordAt(kernel, from + 4 * hour, { provider: 'openrouter', model: 'anthropic/claude-opus-5-5', costMicros: 8 })
+
+      const dashboard = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.deepStrictEqual(
+        dashboard.rows.map(row => [row.key, row.requests, row.costMicros]),
+        [
+          ['anthropic/claude-opus-5-5', 1, 8],
+          ['claude-opus-5-5', 3, 7],
+        ],
+      )
+      const report = yield* kernel.invoke(usageReport, { groupBy: 'model', from, to: from + day })
+      assert.deepStrictEqual(report.groups.map(group => [group.key, group.calls]).toSorted(), [
+        ['anthropic/claude-opus-5-5', 1],
+        ['claude-opus-5-5', 3],
+      ])
     }).pipe(Effect.provide(store())),
   )
 

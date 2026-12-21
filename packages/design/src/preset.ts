@@ -373,9 +373,10 @@ export const notrecodePreset = define.preset(
       ':where(input[type="radio"]):checked::before': { opacity: 1 },
       ':where(input[type="radio"]):disabled': { opacity: 0.5, cursor: 'not-allowed' },
       'p:empty': { display: 'none' },
-      '::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
+      // `selectionColors` (tokens.ts), spelled out: the stylesheet keeps a global rule only when its values are literals.
+      '::selection': { backgroundColor: 'selection', color: 'selection-fg' },
       // Quoted passages (`@notrecode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
-      // the accent, the one its pin or popover points at and a passage a quote reveals take the selection's wash.
+      // the accent, the one its pin or popover points at and a passage a quote reveals take the accent's wash.
       '::highlight(notre-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
       '::highlight(notre-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
       '::highlight(notre-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },

@@ -31,16 +31,20 @@ export const portableSettingsSection = {
   source: { _tag: 'Island', module: '@notrecode/config/ui/portable' },
 } satisfies UiContribution
 
-/** Settings › History: every remembered settings change, who made it, before and after, and Revert as a new change. */
-export const historySettingsSection = {
-  _tag: 'SettingsSection',
+/**
+ * The History panel: every remembered settings change, who made it, before and after, and Revert as a new change. A log
+ * a person reads and acts on, so a rail panel (`opensIn: 'main'`) rather than a Settings section; Settings keeps
+ * Profiles and Export and import.
+ */
+export const historyPanel = {
+  _tag: 'PanelKind',
   plugin: 'config',
   id: 'history',
   title: 'History',
-  group: 'harness',
-  category: 'models',
-  rank: 9,
   icon: 'history',
+  multiple: false,
+  rail: true,
+  opensIn: 'main',
   keywords: 'history changes undo revert restore log audit settings changed who when before after',
   description: 'Every settings change and who made it, with Revert.',
   source: { _tag: 'Island', module: '@notrecode/config/ui/history' },

@@ -30,8 +30,12 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
 
 /** One installation lifetime on `dirs.home`: a fresh kernel, SQLite connection and plugin generation. */
-const lifetime = <A, E>(dirs: Scratch, mode: 'vibe' | 'vibe-hang', plugins: NonNullable<SessionOptions['plugins']>, use: Effect.Effect<A, E, Kernel>) =>
-  session({ ...dirs, mode, plugins }, use)
+const lifetime = <A, E>(
+  dirs: Scratch,
+  mode: 'vibe' | 'vibe-hang' | 'vibe-finished-hang',
+  plugins: NonNullable<SessionOptions['plugins']>,
+  use: Effect.Effect<A, E, Kernel>,
+) => session({ ...dirs, mode, plugins }, use)
 
 const post = (threadId: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
@@ -203,6 +207,59 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
       assert.lengthOf(restarted.usage.groups, 0, 'a killed CLI recorded no usage')
     }),
   )
+
+  // Run 61dc5a6c, thread 64a70294 (2026-12-20): the CLI answered and wrote its report, the drive died before it committed
+  // the receipt, and the thread read `delivery uncertain` although the turn was done. The report the CLI itself wrote is
+  // the proof the receipt would have carried: the session, the usage, and no failure.
+  live('a report the CLI wrote for a lost drive settles the turn with what it names, and starts no second CLI', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const runId = WallClock.randomId()
+
+      const crashed = yield* lifetime(
+        dirs,
+        'vibe-finished-hang',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'finished before its drive died' })
+          yield* post(thread.id, 'read the readme')
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe', wait: true, runId }))
+          // The CLI wrote its answer and then its report: the drive is killed with the `external` step still in flight.
+          yield* untilThreadShows(thread.id, 'report written')
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id, record: yield* kernel.invoke(runsRecord, { runId }) }
+        }),
+      )
+      const named = ExternalReceipt.readReportPath(crashed.record.entries.findLast(entry => entry.name === 'external-report')?.data ?? null)
+      assert.isTrue(Option.isSome(named), 'the turn journals where its CLI writes the report, so a later drive can read it')
+
+      const restarted = yield* lifetime(
+        dirs,
+        'vibe-finished-hang',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const resumed = yield* Effect.timeoutOption(kernel.invoke(runsResume, { runId }), Duration.seconds(15))
+          assert.isTrue(Option.isSome(resumed), 'the run a lost drive left is resumed, not dispatched again')
+          const done = yield* detailOf(runId)
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+
+          return { done, usage, messages: yield* messagesOf(crashed.threadId) }
+        }),
+      )
+      assert.strictEqual(restarted.done.state, 'completed', restarted.done.reason ?? '')
+      // The report stands in for the receipt: the session it names, and nothing a resume could not re-read.
+      assert.deepInclude(outputOf(restarted.done), { sessionId: 'vibe-sess-1', exitCode: 0 })
+      assert.deepInclude(
+        restarted.usage.groups.find(group => group.key === crashed.threadId),
+        { calls: 1, inputTokens: 100, outputTokens: 20 },
+      )
+      assert.strictEqual(countOf(textOf(restarted.messages), 'prompt:read the readme'), 1, 'the resumed turn started no second CLI')
+      assert.strictEqual(countOf(textOf(restarted.messages), 'done'), 1, 'the answer the CLI wrote stands once')
+    }),
+  )
 })
 
 describe('a turn whose CLI never started', () => {
@@ -360,6 +417,129 @@ describe('a turn whose CLI never started', () => {
       )
       assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
       assert.strictEqual(countOf(textOf(retried.messages), 'prompt:read the readme resume:none'), 2, 'the retry sent the last message again without --resume')
+    }),
+  )
+})
+
+/** A drive interrupted while its keeperless CLI runs (a serve drain past its cap), then redriven into `delivery uncertain`. */
+const interruptedTurn = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const runId = WallClock.randomId()
+    const threadId = yield* lifetime(
+      dirs,
+      'vibe-hang',
+      [],
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'uncertain then retried' })
+        yield* post(thread.id, 'read the readme')
+        const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe', wait: true, runId }))
+        yield* untilThreadShows(thread.id, 'working')
+        yield* Fiber.interrupt(drive)
+
+        return thread.id
+      }),
+    )
+
+    return { runId, threadId }
+  })
+
+/** The lost CLI printed no prompt (it hung first), so the one prompt on the thread is the new turn's, carrying the last message. */
+const assertSentOnce = (text: string) => {
+  assert.strictEqual(countOf(text, 'prompt:'), 1, `one CLI got a prompt: ${text}`)
+  assert.include(text.slice(text.indexOf('prompt:')), 'read the readme', 'it carried the last message')
+}
+
+const uncertainTurn = (dirs: Scratch) =>
+  Effect.gen(function* () {
+    const { runId, threadId } = yield* interruptedTurn(dirs)
+    const failed = yield* lifetime(
+      dirs,
+      'vibe',
+      [],
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* kernel.invoke(runsResume, { runId })
+        return yield* detailOf(runId)
+      }),
+    )
+    assert.strictEqual(failed.state, 'failed')
+    assert.include(failed.reason ?? '', 'delivery uncertain')
+
+    return { runId, threadId }
+  })
+
+describe('Retry of a turn whose delivery is uncertain', () => {
+  /**
+   * 2026-12-21, serve handover: a re-drive of such a run reads the same dispatch intent and refuses again, so Retry left
+   * it failed forever and only the hint's hand-typed `agent.run` got the thread moving.
+   */
+  live('starts a new turn on the same thread that answers the last message, instead of refusing on its own dispatch', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const lost = yield* uncertainTurn(dirs)
+
+      const retried = yield* lifetime(
+        dirs,
+        'vibe',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const summary = yield* kernel.invoke(runsRetry, { runId: lost.runId })
+
+          return { summary, done: yield* settled(summary.runId), messages: yield* messagesOf(lost.threadId) }
+        }),
+      )
+      assert.notStrictEqual(retried.summary.runId, lost.runId, 'a new run, not a re-drive that refuses on the same intent')
+      assert.strictEqual(retried.done.state, 'completed', retried.done.reason ?? '')
+      assertSentOnce(textOf(retried.messages))
+    }),
+  )
+
+  live('refuses once a later turn ran on the thread, so the message that turn answered is not sent twice', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const lost = yield* uncertainTurn(dirs)
+
+      const refused = yield* lifetime(
+        dirs,
+        'vibe',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* post(lost.threadId, 'and the license')
+          const later = yield* kernel.invoke(agentRun, { threadId: lost.threadId, agent: 'vibe', wait: true })
+          assert.strictEqual(later.state, 'completed')
+
+          return yield* kernel.invoke(runsRetry, { runId: lost.runId }).pipe(Effect.flip)
+        }),
+      )
+      assert.strictEqual(refused._tag, 'RunStateConflict')
+      assert.include(refused.message, 'a later turn')
+    }),
+  )
+
+  live('with handoverRetry auto, the lost turn resumes once on its own and answers the last message', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const lost = yield* interruptedTurn(dirs)
+
+      const resumed = yield* session(
+        { ...dirs, mode: 'vibe', runtimeOptions: { handoverRetry: 'auto' } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsResume, { runId: lost.runId })
+          const failed = yield* detailOf(lost.runId)
+          const resumeId = `handover-resume-${lost.runId}`
+          // The resume starts once the lost run settled: wait for its row, then for its end.
+          yield* detailOf(resumeId).pipe(Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 400 }))
+
+          return { failed, done: yield* settled(resumeId), messages: yield* messagesOf(lost.threadId) }
+        }),
+      )
+      assert.include(resumed.failed.reason ?? '', 'delivery uncertain', 'the lost run itself stays failed with its reason')
+      assert.strictEqual(resumed.done.state, 'completed', resumed.done.reason ?? '')
+      assertSentOnce(textOf(resumed.messages))
     }),
   )
 })

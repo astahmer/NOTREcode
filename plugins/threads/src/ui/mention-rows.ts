@@ -15,7 +15,8 @@
  */
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { isMask } from '@notrecode/web-plugin/icons'
-import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
+import type { ComposerCommand, MentionSource, UiContribution } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { fuzzyRank } from '@notrecode/threads/web/fuzzy'
@@ -302,7 +303,7 @@ const commandRows = (input: {
       key: `command:${command.id}`,
       kind: 'command',
       group: commandGroups[section],
-      icon: command.icon ?? 'dots',
+      icon: command.icon,
       label: command.title,
       handle: `/${command.slash}`,
       detail: command.description ?? '',

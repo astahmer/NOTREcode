@@ -5,10 +5,10 @@ import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import type { TransportClient } from '@notrecode/transport/client'
-import { webRevoke, webSessions, WebSession } from '../src/contracts.ts'
+import { webOrigins, webRevoke, webSessions, WebSession } from '../src/contracts.ts'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { AskSignOut, CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, RevokeSession } from '../src/ui/browsers.ts'
+import { AskSignOut, CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, RevokeSession, SignInElsewhere } from '../src/ui/browsers.ts'
 
 /**
  * Settings › Signed-in browsers (plans/17-verification-debt.md RL4): the page shows the browser session it signed in with and
@@ -53,7 +53,8 @@ interface Answers {
  */
 const connection = (answers: Answers) => {
   const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-  const answerFor = (operation: string): Answers['sessions'] | Answers['revoked'] => (operation === webSessions.id ? answers.sessions : answers.revoked)
+  const answerFor = (operation: string) =>
+    operation === webSessions.id ? answers.sessions : operation === webOrigins.id ? { origins: [], enable: [] } : answers.revoked
   const answerOf = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>): Effect.Effect<O> =>
     Schema.decodeUnknownEffect(operation.output)(answerFor(operation.id)).pipe(
       Effect.mapError(error => new Error(`${operation.id} answered a shape its contract does not read: ${error.message}`)),
@@ -89,6 +90,7 @@ describe('Settings › Signed-in browsers', () => {
         Component.provide([
           LoadSessions.layer,
           RevokeSession.layer,
+          SignInElsewhere.layer,
           AskSignOut.toLayer(Effect.succeed(({ id }) => Effect.succeed(SessionsMessage.SignOut({ id })))),
         ]),
         Component.provide(Layer.succeed(CurrentSession, { id: Option.some(current) })),
@@ -108,7 +110,7 @@ describe('Settings › Signed-in browsers', () => {
   it.effect('the view names this device, ends it behind a confirmation, then says it is signed out', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current, elsewhere: [] }))
       s.expect(Locator.attr('data-session', current)).toExist()
       s.expect(Locator.text('This device')).toExist()
       s.expect(Locator.attr('data-session', other.id)).toExist()
@@ -129,7 +131,7 @@ describe('Settings › Signed-in browsers', () => {
   it.effect('another row is signed out by its own button, named, behind a confirmation, and this device stays signed in', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current, elsewhere: [] }))
       s.expect(Locator.text('Firefox on Mac')).toExist()
 
       s.click(action('sign-out-other'))
@@ -144,10 +146,27 @@ describe('Settings › Signed-in browsers', () => {
     }),
   )
 
+  it.effect('a paired device carries its sign-in to the server’s other origins; a plain browser session is not offered it', () =>
+    Effect.gen(function* () {
+      const tailnet = 'https://mac.tail0000.ts.net'
+      const elsewhere = [{ reach: 'tailnet' as const, origin: tailnet }]
+      const plain = yield* HtmlScene.make(SessionsNoDeps, {})
+      plain.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session()], current, elsewhere }))
+      plain.expect(action('sign-in-elsewhere')).toBeAbsent()
+
+      const s = yield* HtmlScene.make(SessionsNoDeps, {})
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session({ paired: true })], current, elsewhere }))
+      s.expect(action('sign-in-elsewhere')).toHaveText('Sign in on Tailscale')
+      s.click(action('sign-in-elsewhere'))
+      s.expectExact(SignInElsewhere.make({ origin: tailnet }))
+      s.resolve(SignInElsewhere, SessionsMessage.Cancelled())
+    }),
+  )
+
   it.effect('a page that signed in without a link has no session to end, and says so instead of guessing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [], current: null }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [], current: null, elsewhere: [] }))
       s.expect(Locator.text('This page did not sign in with a login link, so it holds no browser session to end.')).toExist()
       s.expect(action('sign-out')).toBeAbsent()
     }),
@@ -156,7 +175,7 @@ describe('Settings › Signed-in browsers', () => {
   it.effect('a refused revoke shows the server’s reason and its recovery path, and keeps the button', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
-      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session()], current }))
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session()], current, elsewhere: [] }))
       s.click(action('sign-out'))
       s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
       s.expectHas(RevokeSession.make({ id: current }))

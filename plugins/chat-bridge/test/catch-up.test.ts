@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { runsList } from '@notrecode/runs/contracts'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'

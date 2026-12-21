@@ -30,6 +30,9 @@
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "happy-dom": "catalog:"
+  },
   "notrecode": {
     "id": "delegation",
     "tui": [

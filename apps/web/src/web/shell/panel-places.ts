@@ -1,4 +1,4 @@
-import { type Layout, Layouts } from '@notrecode/docklayout/tree'
+import { type Layout, Layouts } from '@notrecode/runtime-contracts/layout'
 import { PanelPlacement } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { deviceStore } from '@notrecode/web-plugin/device-store'

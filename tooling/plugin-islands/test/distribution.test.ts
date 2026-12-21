@@ -73,8 +73,13 @@ const fixture = Effect.gen(function* () {
       format: 'notrecode.distribution',
       version: 1,
       packages: ['@notrecode/a'],
-      profile: { format: 'notrecode.profile', version: 1, name: 'fixture', config: {} },
+      profiles: { default: 'profiles/fixture.json' },
     }),
+  )
+  yield* fs.makeDirectory(path.join(root, 'packages', 'runtime', 'profiles'))
+  yield* fs.writeFileString(
+    path.join(root, 'packages', 'runtime', 'profiles', 'fixture.json'),
+    JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'fixture', config: {} }),
   )
 
   return root

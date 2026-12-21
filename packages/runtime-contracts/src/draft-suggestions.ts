@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { FieldPath, fieldOf } from './status-items.ts'
+import { FieldPath, fieldOf } from './ui.ts'
 
 /**
  * Rows a plugin offers on the new-thread draft, above the composer, as data (golden rule 16): the starters plugin's

@@ -1,6 +1,6 @@
 ---
 readme: plugins/inbox/README.md
-screenshots: apps/web/artifacts/notifications-desktop-01-badge.png, apps/web/artifacts/notifications-desktop-02-read.png, apps/web/artifacts/notifications-phone-01-badge.png
+screenshots: plugins/inbox/artifacts/notifications-desktop-01-badge.png, plugins/inbox/artifacts/notifications-desktop-02-read.png, plugins/inbox/artifacts/notifications-phone-01-badge.png
 recordings: apps/cli/artifacts/health-inbox.txt
 ---
 

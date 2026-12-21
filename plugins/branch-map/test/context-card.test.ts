@@ -53,6 +53,12 @@ describe('the Branch map card', () => {
       card?.actions.map(action => [action.title, action.command, action.input]),
       [['Branch map', openMap.command, openMap.input]],
     )
+    // Owner 2026-12-19/20: the head's graph glyph beside a places caret read as an odd button group. One plain button
+    // carrying the map's own icon, as the Questions card's head verb.
+    assert.deepStrictEqual(
+      card?.actions.map(action => [action.icon, action.places]),
+      [['branch', false]],
+    )
   })
 
   it('still shows the map’s entry with no branch off main', () => {

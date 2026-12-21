@@ -962,4 +962,31 @@ describe.concurrent('external agent runtimes', () => {
     },
     spawns(2),
   )
+
+  live(
+    'a claude-code turn opens with the thread’s goals: the brief leads the prompt its CLI receives',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('carry the release to the end')
+          // goals.create by id: this package depends on no goals plugin, which the runtime loads as a built-in. Its
+          // rounds name the CLI's own model, so the goal is accepted on a thread nothing picked a route for.
+          yield* kernel.invokeEncoded('goals.create', {
+            threadId,
+            objective: 'Ship the parser fix',
+            maxRounds: 30,
+            start: false,
+            route: { model: 'claude-code/sonnet', account: null, effort: null },
+          })
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          // A CLI gets no agent-loop injection: the brief is the only way the turn's goal reaches this prompt.
+          assert.match(
+            textOf(yield* messagesOf(threadId)),
+            /prompt:<goals>\nYour goal, round 0\/30, last round \d+m ago: Ship the parser fix\n<\/goals>\n\ncarry the release to the end/u,
+          )
+        }),
+      ),
+    spawns(1),
+  )
 })

@@ -1,20 +1,21 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
-/** Settings › Past sessions: the sessions other harnesses recorded, read and imported. Listed while sessions is on. */
-export const pastSessionsSettingsSection = {
-  _tag: 'SettingsSection',
+/**
+ * The Past sessions panel: the sessions other harnesses recorded, searched, read and imported. Work a person does, so a
+ * rail panel (`opensIn: 'main'`) while sessions is on; Settings › Sessions keeps `sessions.sources` in its form.
+ */
+export const pastSessionsPanel = {
+  _tag: 'PanelKind',
   plugin: 'sessions',
   id: 'past-sessions',
   title: 'Past sessions',
-  group: 'harness',
-  category: 'data',
   icon: 'search',
+  multiple: false,
+  rail: true,
+  opensIn: 'main',
   keywords: 'past sessions import history claude codex archive',
   description: 'Sessions imported from other harnesses.',
-  rank: 10,
   source: { _tag: 'Island', module: '@notrecode/sessions/ui/past-sessions' },
-  // The island draws the per-source settings as its Sources toggle list.
-  draws: ['sessions.sources'],
 } satisfies UiContribution
 
 /**

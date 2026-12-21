@@ -38,7 +38,15 @@ export interface RunScopeShape {
   readonly mode: 'forward' | 'compensate' | 'replay'
   /** False when the installation turned run records off (`runs.records: false`): `recordStep` stores nothing. */
   readonly recording: boolean
-  readonly progress: (event: { readonly key: string; readonly label: string | null; readonly phase: 'started' | 'succeeded' | 'failed' }) => Effect.Effect<void>
+  readonly progress: (event: {
+    readonly key: string
+    readonly label: string | null
+    readonly phase: 'started' | 'succeeded' | 'failed'
+    /** A started call its CLI answers at once and runs on its own: never waited on, so never hung. */
+    readonly background?: boolean
+    /** A started call's own time limit: it is not hung before this passed. */
+    readonly timeoutMillis?: number
+  }) => Effect.Effect<void>
   /** Forward mode: stores what a step depended on in the run record (`runs.record`). Otherwise nothing. */
   readonly record: (name: string, data: typeof Schema.Json.Type) => Effect.Effect<void>
   /**

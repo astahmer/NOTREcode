@@ -8,7 +8,8 @@ import type { Projector } from '@notrecode/replay'
 import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
-import { uiContributions, uiStatusItems } from '@notrecode/runtime-contracts/ui'
+import { uiStatusItems } from '@notrecode/runtime-contracts/status-items'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 
 /**
  * What a TUI session calls and what a capture may write, in one place: recording (`notre replay record`), the replay

@@ -300,6 +300,22 @@ const stopsWhileSending = (options: { readonly text: string; readonly when: 'bef
     ]),
   })
 
+/** Holds a post of `text` until `release`: a loaded host, where the message lands long after the press. */
+const holdsPostingText = (text: string, gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'fixture-holds-posting',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(messagesSend).prepare({
+        name: 'fixture-holds-posting',
+        map: input =>
+          input.parts.some(part => part._tag === 'Text' && part.text === text)
+            ? Deferred.succeed(gates.reached, undefined).pipe(Effect.andThen(Deferred.await(gates.release)), Effect.as(input))
+            : Effect.succeed(input),
+      }),
+    ]),
+  })
+
 /** The first turn parks on the gate; the message queued meanwhile is what the next boot must settle. */
 const queuedBehindAGate = (options: { readonly home: string; readonly workspace: string; readonly when: 'before' | 'after' }) =>
   Effect.gen(function* () {
@@ -896,6 +912,119 @@ describe('the message queue', () => {
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
           assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message ran as the runtime’s next turn')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [])
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-16: under host load a press that landed while the previous queue row was still being posted (the
+  // turn it follows had not started yet, so `lastTurn` still read the old completed turn) sent BOTH queued messages.
+  live('a message queued while the one before it is still being sent waits for its own turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const tool = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const post = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(tool), holdsPostingText('second', post)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['first done'] }, { text: ['second done'] }, { text: ['third done'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'slow send' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(tool.reached)
+          const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          assert.strictEqual(second.queued.state, 'queued')
+          // The turn ends and the queue starts sending `second`, whose post the loaded host holds.
+          yield* Deferred.succeed(tool.release, undefined)
+          yield* Deferred.await(post.reached)
+          const early = yield* Effect.forkChild(
+            kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.filter(event => texts(event._tag === 'Delta' ? [event.message] : event.messages).includes('human:third')),
+              Stream.runHead,
+              Effect.timeoutOption('500 millis'),
+            ),
+            { startImmediately: true },
+          )
+          // The person queues `third` while `second` is still being sent: it must wait for the next turn.
+          const third = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })
+          assert.strictEqual(third.queued.state, 'queued')
+          assert.isTrue(Option.isNone(yield* Fiber.join(early)), 'third is not posted while second is still being sent')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.text, message.state]),
+            [
+              ['second', 'sending'],
+              ['third', 'queued'],
+            ],
+          )
+          yield* Deferred.succeed(post.release, undefined)
+          yield* messagesOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.includes('agent:third done') }),
+            Effect.timeout('8 seconds'),
+          )
+          assert.deepStrictEqual(yield* messagesOf(thread.id), [
+            'human:first',
+            'agent:first done',
+            'human:second',
+            'agent:second done',
+            'human:third',
+            'agent:third done',
+          ])
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'each sent once, then gone')
+        }),
+      )
+    }),
+  )
+
+  // Owner 2026-12-16: two quick presses on a thread waiting on its subagents went out together; one message per turn.
+  live('two quick presses on an idle thread post one message per turn, not both at once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const post = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: model },
+          plugins: [holdsPostingText('first', post)],
+          turns: [{ text: ['first answer'] }, { text: ['second answer'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'quick presses' })
+          const first = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'first' })
+          assert.strictEqual(first.queued.state, 'queued')
+          yield* Deferred.await(post.reached)
+          const early = yield* Effect.forkChild(
+            kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.filter(event => texts(event._tag === 'Delta' ? [event.message] : event.messages).includes('human:second')),
+              Stream.runHead,
+              Effect.timeoutOption('500 millis'),
+            ),
+            { startImmediately: true },
+          )
+          const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+          assert.strictEqual(second.queued.state, 'queued')
+          assert.isTrue(Option.isNone(yield* Fiber.join(early)), 'the second message is not posted while the first is being sent')
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => [message.text, message.state]),
+            [
+              ['first', 'sending'],
+              ['second', 'queued'],
+            ],
+          )
+          yield* Deferred.succeed(post.release, undefined)
+          yield* messagesOf(thread.id).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.includes('agent:second answer') }),
+            Effect.timeout('8 seconds'),
+          )
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'agent:first answer', 'human:second', 'agent:second answer'])
+          assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'each sent once, then gone')
         }),
       )
     }),

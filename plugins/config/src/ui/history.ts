@@ -7,6 +7,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Schema, Stream } from 'effect'
 
@@ -47,7 +48,7 @@ type HistoryQuery = { key?: string; scope?: Layer; readonly limit: number }
 const decodeChanges = Schema.decodeUnknownEffect(Schema.Array(ChangeRow))
 const decodeRevert = Schema.decodeUnknownEffect(RevertAnswer)
 
-/** Settings › History's own URL state (`p.history.key`, `p.history.layer`): the filter a link carries. */
+/** The History panel's own URL state (`p.history.key`, `p.history.layer`): the filter a link carries. */
 export const historyUrl = PanelUrl.make({ plugin: 'history', fields: { key: Schema.String, layer: Schema.String }, defaults: { key: '', layer: '' } })
 
 const layerOf = (value: string): Layer | null => layers.find(layer => layer === value) ?? null
@@ -338,9 +339,12 @@ export const ConfigHistoryNoDeps = HistoryDef.make({
         .children(label)
     return h.section
       .attr('id', 'config-history')
+      .attr('data-panel-page', '')
+      .attr('aria-label', 'History')
       .attr('aria-busy', String(model.busy))
-      .class(classes(styles.panel, phoneTargets))
+      .class(classes(panelClasses.pageLane, styles.panel, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'History' }),
         h.div.class(styles.filters).children(
           h.input
             .attr('id', 'config-history-key')

@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { WireError } from '@notrecode/kernel/errors'
 import { Clock, Effect, Schema } from 'effect'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsArchiveMessages } from '@notrecode/threads/contracts/message-archive'
 import {
   Invitation,
   ResourceId,
@@ -17,7 +18,20 @@ import {
 import { nodeFederationLayer } from '../src/platform.ts'
 import { encodeSignedBundle } from '../src/wire.ts'
 import { ResourceIds } from '../src/resources.ts'
-import { as, invocationOf, messageCounts, overTheWire, postEnvelope, postSigned, requestPayload, startPair, startTrio, text, watchMessages } from './harness.ts'
+import {
+  as,
+  backdateArchive,
+  invocationOf,
+  messageCounts,
+  overTheWire,
+  postEnvelope,
+  postSigned,
+  requestPayload,
+  startPair,
+  startTrio,
+  text,
+  watchMessages,
+} from './harness.ts'
 
 const allOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
 
@@ -220,6 +234,28 @@ describe.concurrent('federation: independent installations share one thread thro
       const moved = yield* a.kernel.invoke(hostingExport, { resource, to, confirm: true })
       assert.strictEqual(moved._tag, 'Exported')
       assert.strictEqual(yield* messageCounts(pathOf('c')), 2)
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
+
+  it.live("hosting.export carries an archived thread's messages moved to a cold segment, not only its newest", () =>
+    Effect.gen(function* () {
+      const { a, c, pathOf } = yield* startTrio
+      const alice = yield* a.participant('alice')
+      const thread = yield* a.kernel.invoke(threadsCreate, { title: 'cold' })
+      const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+      for (const word of ['one', 'two', 'three']) yield* a.kernel.invoke(messagesSend, { thread: resource, parts: [text(word)] }).pipe(as(alice))
+      yield* a.kernel.invoke(threadsArchive, { thread: thread.id })
+      yield* backdateArchive({ filename: pathOf('a'), thread: thread.id, days: 31 })
+      const moved = yield* a.kernel.invoke(threadsArchiveMessages, { apply: true })
+      assert.strictEqual(moved.messages, 2, 'the older two leave the database')
+
+      const exported = yield* a.kernel.invoke(hostingExport, { resource, to: { installation: c.did, url: c.url }, confirm: true })
+      assert.strictEqual(exported._tag, 'Exported')
+      const onC = yield* c.kernel.invoke(messagesList, { thread: resource })
+      assert.deepStrictEqual(
+        onC.messages.map(message => message.parts),
+        [[text('one')], [text('two')], [text('three')]],
+      )
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 

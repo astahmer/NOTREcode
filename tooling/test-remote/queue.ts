@@ -36,6 +36,8 @@ interface QueueMissing {
 export interface QueueResult<T> {
   readonly runs: ReadonlyArray<QueueCompleted<T>>
   readonly missing: ReadonlyArray<QueueMissing>
+  /** The backoff through which every worker stayed busy: no slot was free to try. */
+  readonly busyThroughout?: boolean | undefined
 }
 
 interface Pending {
@@ -58,6 +60,9 @@ const maxBusyDoublings = 4
  * pulls the next shard. A wall or host failure (`retry`) gets one more attempt, on another worker when one exists; a
  * busy worker (no free slot on its host) is left cooling, twice as long for each busy answer in a row, and the shard goes back to the queue without spending its
  * retry. `unavailable` lets the caller pause a worker (the baseline yields a host while the lander holds its lane).
+ *
+ * A fleet that stays busy through one whole backoff is given up on, not waited out forever: every task comes back in
+ * `missing` with `busyThroughout`, so the caller can run the run here or refuse with a reason instead of hanging.
  */
 export const runShardQueue = <T>(input: {
   readonly workers: ReadonlyArray<QueueWorker>
@@ -65,11 +70,14 @@ export const runShardQueue = <T>(input: {
   readonly attempt: (input: { readonly task: QueueTask; readonly workerId: string; readonly attempt: number }) => Effect.Effect<QueueAttemptOutcome<T>, never>
   readonly busyBackoffMs?: number | undefined
   readonly unavailable?: ((workerId: string) => Effect.Effect<boolean, never>) | undefined
+  /** How long, on the wall clock from the first busy answer, every worker may stay busy before the queue gives up; never by default. */
+  readonly busyGiveUpMs?: number | undefined
 }): Effect.Effect<QueueResult<T>, never> =>
   Effect.scoped(
     Effect.gen(function* () {
       const workers = input.workers
       const backoff = input.busyBackoffMs ?? 15_000
+      const giveUpAfter = input.busyGiveUpMs ?? Number.POSITIVE_INFINITY
       const pendingRef = yield* Ref.make<Array<Pending>>(input.tasks.map(task => ({ task, retries: 0 })))
       const activeRef = yield* Ref.make<Map<string, number>>(new Map(workers.map(worker => [worker.workerId, 0])))
       const coolingRef = yield* Ref.make<Map<string, number>>(new Map())
@@ -125,11 +133,15 @@ export const runShardQueue = <T>(input: {
       })
 
       const totalActive = (active: Map<string, number>) => [...active.values()].reduce((sum, count) => sum + count, 0)
+      /** The first instant this fleet said no slot was free, forgotten again by any dispatch that started a shard. */
+      const busySinceRef = yield* Ref.make<number | undefined>(undefined)
       while (true) {
+        const beforeDispatch = yield* Ref.get(activeRef)
         yield* dispatch
         const pending = yield* Ref.get(pendingRef)
         const active = yield* Ref.get(activeRef)
         const activeCount = totalActive(active)
+        const now = yield* Clock.currentTimeMillis
         if (pending.length === 0 && activeCount === 0) break
         if (activeCount > 0) {
           const completion = yield* Queue.take(completions)
@@ -148,10 +160,13 @@ export const runShardQueue = <T>(input: {
               },
             ])
           } else if (outcome._tag === 'busy') {
-            const now = yield* Clock.currentTimeMillis
+            const busyAt = yield* Clock.currentTimeMillis
+            // A busy answer is the fleet saying it has no room: this is where the give-up stretch starts, on the wall
+            // clock. Only a later dispatch that starts a shard clears it, so a task bouncing back is never mistaken for room.
+            if ((yield* Ref.get(busySinceRef)) === undefined) yield* Ref.set(busySinceRef, busyAt)
             const streak = Math.min(((yield* Ref.get(busyStreakRef)).get(workerId) ?? 0) + 1, maxBusyDoublings + 1)
             yield* Ref.update(busyStreakRef, map => new Map([...map, [workerId, streak]]))
-            yield* Ref.update(coolingRef, map => new Map([...map, [workerId, now + backoff * 2 ** (streak - 1)]]))
+            yield* Ref.update(coolingRef, map => new Map([...map, [workerId, busyAt + backoff * 2 ** (streak - 1)]]))
             yield* Ref.update(pendingRef, list => [...list, item])
           } else if (item.retries === 0) {
             yield* Ref.update(pendingRef, list => [...list, { task: item.task, retries: 1, avoid: workerId, movedFrom: workerId }])
@@ -159,7 +174,22 @@ export const runShardQueue = <T>(input: {
             yield* Ref.update(missingRef, missing => [...missing, { task: item.task, workerId, message: outcome.message, attempts: 2 }])
           }
         } else {
-          const now = yield* Clock.currentTimeMillis
+          if (totalActive(active) > totalActive(beforeDispatch)) yield* Ref.set(busySinceRef, undefined)
+          const busySince = yield* Ref.get(busySinceRef)
+          // Every slot is busy, and has been since `busySince`: past the give-up stretch, stop asking.
+          if (busySince !== undefined && now - busySince >= giveUpAfter) {
+            yield* Ref.update(missingRef, missing => [
+              ...missing,
+              ...pending.map(item => ({
+                task: item.task,
+                workerId: 'none',
+                message: 'every host stayed held by a landing gate or another run: no free slot, not a test failure',
+                attempts: 0,
+              })),
+            ])
+            yield* Ref.set(pendingRef, [])
+            break
+          }
           const cooling = yield* Ref.get(coolingRef)
           const wake = Math.min(...workers.map(worker => cooling.get(worker.workerId) ?? now))
           yield* Effect.sleep(Duration.millis(Math.max(1, wake - now)))
@@ -168,6 +198,6 @@ export const runShardQueue = <T>(input: {
       const runs = yield* Ref.get(resultsRef)
       const missing = yield* Ref.get(missingRef)
 
-      return { runs, missing }
+      return { runs, missing, busyThroughout: missing.length > 0 && missing.every(entry => entry.workerId === 'none') }
     }),
   )

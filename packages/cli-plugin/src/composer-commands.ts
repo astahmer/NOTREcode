@@ -1,4 +1,4 @@
-import { FieldPath, fieldOf } from '@notrecode/runtime-contracts/status-items'
+import { FieldPath, fieldOf } from '@notrecode/runtime-contracts/ui'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { Option, Record, Result, Schema } from 'effect'
 

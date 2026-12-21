@@ -5,12 +5,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { goalRowItem } from '../src/ui-metadata.ts'
-import goalRowIsland, { EditGoal, GoalRow, GoalRowMessage, GoalRowNoDeps, StartGoalRow, StopGoal, ToggleGoal } from '../src/ui/goal-row.ts'
+import goalRowIsland, { EditGoal, GoalRow, GoalRowMessage, GoalRowNoDeps, ReadGoalHistory, StartGoalRow, StopGoal, ToggleGoal } from '../src/ui/goal-row.ts'
 
 /**
  * DSH's Ongoing Goal row in the stack above the composer (owner rounds 6 and 10, r10-img6), the goals plugin's slot item:
  * it follows the thread's goal (`goals.watch`), edits the objective in place (`goals.update`), stops it through the page
  * dialog (`goals.block`) and pauses or resumes it; a cut objective reads whole on hover, a tap or a keyboard's focus.
+ * Folded like every row of the stack, it unfolds into the whole objective, its round and its last progress.
  */
 
 type Fields = Extract<typeof GoalRowMessage.Type, { readonly _tag: 'Answered' }>['goal']
@@ -113,7 +114,61 @@ describe('the Ongoing Goal row of the composer stack', () => {
       s.expect(row).toHaveAttribute('data-phase', 'blocked')
       s.expect(part('objective')).toHaveAttribute('data-tip', 'Ship the queue — person: Stopped by the person from the thread.')
       s.expect(action('stop')).toBeAbsent()
-      s.expect(action('resume')).toBeAbsent()
+      // The Goals panel is gone: a person resumes a stopped goal from its row.
+      s.click(action('resume'))
+        .expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
+        .resolve(ToggleGoal, GoalRowMessage.Answered({ goal: goal() }))
+      s.expect(row).toHaveAttribute('data-phase', 'active')
+    }),
+  )
+
+  it.effect('unfolds into the whole objective, its round and its last progress, read again while it stays open', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal()
+      s.expect(action('fold')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(part('body')).toBeAbsent()
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: { kind: 'round', detail: 'Round 2 started', age: '3m' }, evidence: null }))
+      s.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(part('whole')).toHaveText('Ship the queue')
+      s.expect(part('round')).toHaveText('Round 2 of 5')
+      s.expect(part('last')).toHaveText('Round 2 started · 3m')
+      s.subscription(watched, GoalRowMessage.Watched({ goal: goal({ rounds: 3 }) }))
+      s.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(
+        ReadGoalHistory,
+        GoalRowMessage.ReadHistory({ last: { kind: 'round', detail: 'Round 3 started', age: 'now' }, evidence: null }),
+      )
+      s.expect(part('round')).toHaveText('Round 3 of 5')
+      s.expect(part('last')).toHaveText('Round 3 started · now')
+      s.click(action('fold'))
+      s.expect(part('body')).toBeAbsent()
+    }),
+  )
+
+  it.effect('an open stopped goal says why once: as its last progress, with its age', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal({ phase: 'paused', reason: { code: 'cancelled', message: 'turn t9 was cancelled' } })
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(
+        ReadGoalHistory,
+        GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: 'cancelled: turn t9 was cancelled', age: '1m' }, evidence: null }),
+      )
+      s.expect(part('last')).toHaveText('cancelled: turn t9 was cancelled · 1m')
+      s.expect(part('stopped')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a run id in what it says is cut to the eight characters a chip shows', () =>
+    Effect.gen(function* () {
+      const full = 'a23a92d1-deb2-484d-bd8c-d94f741e51d3'
+      const s = yield* withGoal({ phase: 'paused', reason: { code: 'cancelled', message: `turn ${full} was cancelled` } })
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(
+        ReadGoalHistory,
+        GoalRowMessage.ReadHistory({ last: { kind: 'paused', detail: `cancelled: turn ${full} was cancelled`, age: '2m' }, evidence: null }),
+      )
+      s.expect(part('last')).toHaveText('cancelled: turn a23a92d1 was cancelled · 2m')
+      s.expect(part('stopped')).toBeAbsent()
     }),
   )
 

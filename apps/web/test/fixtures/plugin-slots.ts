@@ -1,10 +1,11 @@
-import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path, type Schema } from 'effect'
-import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
-import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
+import type { SceneFixtureEntry, SceneReply } from '@notrecode/web-testing/scenes/contracts'
+import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { pluginModules, type StreamById } from './plugin-modules.ts'
 
 /**
@@ -20,7 +21,7 @@ interface SlotModule {
 /**
  * A plugin's real slot modules on the plugin UI API, as the page hosts them: served from the plugin's `ui/` folder
  * over a real kernel, loaded through the docklayout registry, and each mounted as the island the page mounts with its
- * slot input as `IslandParams`. Their reads go to a scene (`tooling/ui-scenes`) answering `fixtures`: the module is what
+ * slot input as `IslandParams`. Their reads go to a scene (`packages/ui-scenes`) answering `fixtures`: the module is what
  * is under test, the services behind it have their own tests. The folder is found from the repository root vitest runs
  * in, because this DOM environment's `URL` is not one a file path can be read from.
  */

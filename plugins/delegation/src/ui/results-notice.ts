@@ -41,6 +41,8 @@ const outcomeWord = (state: string): string => {
       return 'Done'
     case 'failed':
       return 'Failed'
+    case 'waiting':
+      return 'Waiting'
     case 'cancelled':
       return 'Stopped'
     case 'unknown':
@@ -250,7 +252,8 @@ export const ResultsNoticeNoDeps = Def.make({
     const children = childrenOf(model.reports)
     const resumed = resumedOf(model.reports)
     const reported = children.length
-    const failed = children.filter(child => child.state !== 'completed').length
+    const failed = children.filter(child => child.state !== 'completed' && child.state !== 'waiting').length
+    const waiting = children.filter(child => child.state === 'waiting').length
     const latestAt = model.reports.at(-1)?.at ?? 0
     const clock = latestAt === 0 ? '' : clockOf(latestAt, model.now)
     // Only a lone report still names a turn: a grouped run of reports spans several, so it is a list of its own.
@@ -269,6 +272,7 @@ export const ResultsNoticeNoDeps = Def.make({
                   h.span.class(bot).attr('aria-hidden', 'true'),
                   `${TextKit.plural({ count: reported, one: 'subagent' })} reported back`,
                   failed !== 0 && h.span.class(styles.failed).children(`· ${failed} failed`),
+                  waiting !== 0 && h.span.children(`· ${waiting} waiting`),
                   clock !== '' && h.span.class(styles.time).children(clock),
                 )
             : // The turn's list already counts them: the notice is the moment they reported, and a way back to it.
@@ -288,9 +292,10 @@ export const ResultsNoticeNoDeps = Def.make({
               )),
         ...children.map(child => {
           const state = child.state
-          const failedChild = state !== 'completed'
+          const waitingChild = state === 'waiting'
+          const failedChild = state !== 'completed' && !waitingChild
           const outcome = outcomeWord(state)
-          const detail = failedChild ? failureLineOf(child) : resultLineOf(child.text)
+          const detail = failedChild || waitingChild ? failureLineOf(child) : resultLineOf(child.text)
           return h.li
             .key(`result:${child.threadId}`)
             .class(styles.resultLine)
@@ -306,8 +311,15 @@ export const ResultsNoticeNoDeps = Def.make({
                 .on('click', ResultsNoticeMessage.PressedOpen({ threadId: child.threadId }))
                 .children(
                   h.span
-                    .class(classes(failedChild ? iconMasks.alert : iconMasks.circleCheck, styles.resultGlyph, failedChild ? styles.failed : styles.resultDone))
+                    .class(
+                      classes(
+                        failedChild ? iconMasks.alert : waitingChild ? iconMasks.clock : iconMasks.circleCheck,
+                        styles.resultGlyph,
+                        failedChild ? styles.failed : styles.resultDone,
+                      ),
+                    )
                     .attr('data-part', 'subagent-result-icon')
+                    .attr('data-outcome', failedChild ? 'failed' : waitingChild ? 'waiting' : 'done')
                     .attr('aria-hidden', 'true'),
                   h.span.class(classes(styles.resultTitle, truncate)).attr('data-part', 'subagent-result-title').children(child.title),
                   h.span

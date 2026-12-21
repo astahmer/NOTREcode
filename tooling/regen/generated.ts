@@ -80,7 +80,7 @@ export const generated: ReadonlyArray<Generated> = [
     name: 'plugin-islands',
     paths: [pluginIslandsFile, themeDecorationsFile, kitSourcesFile, pageRoutesFile],
     // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
-    inputs: ['plugins/*/package.json', 'packages/*/package.json', 'packages/runtime/distribution.json'],
+    inputs: ['plugins/*/package.json', 'packages/*/package.json', 'packages/runtime/distribution.json', 'packages/runtime/profiles/*.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
   },
@@ -88,7 +88,13 @@ export const generated: ReadonlyArray<Generated> = [
     name: 'plugin-surfaces',
     paths: surfaceFiles,
     // The distribution decides which plugin packages the tables hold, so a build that ships a different set reruns this.
-    inputs: ['plugins/*/package.json', 'plugins/*/src/**/*.ts', 'packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json'],
+    inputs: [
+      'plugins/*/package.json',
+      'plugins/*/src/**/*.ts',
+      'packages/runtime/src/**/*.ts',
+      'packages/runtime/distribution.json',
+      'packages/runtime/profiles/*.json',
+    ],
     regenerate: root => ['node', 'tooling/plugin-surfaces/main.ts', root],
     verify: root => ['node', 'tooling/plugin-surfaces/main.ts', root, '--check'],
   },
@@ -103,7 +109,7 @@ export const generated: ReadonlyArray<Generated> = [
     // The core's plugin loader table: which packages a built-in entry loads, answered by the distribution manifest.
     name: 'distribution-loaders',
     paths: [pluginLoadersFile],
-    inputs: ['packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json', 'plugins/*/package.json'],
+    inputs: ['packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json', 'packages/runtime/profiles/*.json', 'plugins/*/package.json'],
     regenerate: root => ['node', 'tooling/composition/loaders.ts', root],
     verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
   },

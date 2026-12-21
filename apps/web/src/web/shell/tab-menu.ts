@@ -1,6 +1,6 @@
 import { Command, Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Layouts, type Panel } from '@notrecode/docklayout/tree'
+import { Layouts, type Panel } from '@notrecode/runtime-contracts/layout'
 import { Bodies } from '@notrecode/docklayout/ui/body'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'

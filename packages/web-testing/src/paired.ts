@@ -1,8 +1,25 @@
-import { pageCallOp, pageToolsOp } from '@notrecode/webmcp/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { click, openMenu } from './act.ts'
 import type { Viewport } from './viewports.ts'
+
+/**
+ * `page.tools` and `page.call` answers as the server sends them: the kit reads the wire as any client does, so it needs no
+ * dependency on the webmcp plugin. It leaves out the fields it never reads (the page target, the tool echo).
+ */
+const PageToolsReply = Schema.Struct({
+  tools: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      title: Schema.optionalKey(Schema.String),
+      description: Schema.optionalKey(Schema.String),
+      readOnly: Schema.Boolean,
+      consequential: Schema.Boolean,
+      inputSchema: Schema.optionalKey(Schema.Json),
+    }),
+  ),
+})
+const PageCallReply = Schema.Struct({ text: Schema.String, structuredContent: Schema.optionalKey(Schema.Json) })
 
 /** A caller of one origin: one `POST /invoke/<operation>` per call, the input as its JSON body. */
 export const callerAt = (options: { readonly origin: string; readonly token: string }) => (operation: string, input: Schema.Json) =>
@@ -34,12 +51,12 @@ const pairPage = Effect.fn('page pair')(function* (page: Page, viewport: Viewpor
 
 /** `page.tools` / `page.call` on one pairing, through `request`; a refused call answers `isError` with the server's body. */
 export const pairingTools = (request: ReturnType<typeof callerAt>, pairing: string) => {
-  const list = request(pageToolsOp.id, { pairing }).pipe(Effect.map(reply => Schema.decodeUnknownSync(pageToolsOp.output)(reply.body).tools))
+  const list = request('page.tools', { pairing }).pipe(Effect.map(reply => Schema.decodeUnknownSync(PageToolsReply)(reply.body).tools))
   const call = (tool: string, input: Schema.Json = {}) =>
-    request(pageCallOp.id, { pairing, tool, input }).pipe(
+    request('page.call', { pairing, tool, input }).pipe(
       Effect.map(reply => {
         if (!reply.ok) return { isError: true, content: [{ text: JSON.stringify(reply.body) }], structuredContent: undefined }
-        const output = Schema.decodeUnknownSync(pageCallOp.output)(reply.body)
+        const output = Schema.decodeUnknownSync(PageCallReply)(reply.body)
         return { isError: false, content: [{ text: output.text }], structuredContent: output.structuredContent }
       }),
     )

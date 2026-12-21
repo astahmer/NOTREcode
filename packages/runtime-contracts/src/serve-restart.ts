@@ -84,3 +84,21 @@ export const ServerUptime = Schema.Struct({
   reloads: Schema.Int,
 })
 export type ServerUptime = typeof ServerUptime.Type
+
+/** Where a `notre serve --hot` server's last web build stands: rebuilding, served, or kept out with the reason. */
+export const HotUpdate = Schema.Struct({
+  phase: Schema.Literals(['idle', 'updating', 'failed']),
+  /** The build's error while `failed`: the open pages keep the build they have. */
+  problem: Schema.NullOr(Schema.String),
+})
+export type HotUpdate = typeof HotUpdate.Type
+
+export const serveHot = defineOperation({
+  id: 'serve.hot',
+  kind: 'subscription',
+  exposure: ['default', 'guest'],
+  description:
+    "Whether this installation's `notre serve` runs with `--hot`, then each step of its web rebuilds: updating while a save builds, idle once the build is served, failed with the reason when the open pages keep the build they have. Null when the server is not hot. Read-only.",
+  input: Schema.Struct({}),
+  output: Schema.NullOr(HotUpdate),
+})

@@ -12,7 +12,9 @@ const editScript = [
   { text: ['Edited.'] },
 ]
 
-describe.concurrent('notre repl (line mode, scripted terminal)', () => {
+// Not concurrent: each test boots the whole runtime on the one JS thread, so five concurrent 20 s timers all had to cover
+// the five boots together (~24 s at load 20), and all five timed out at once.
+describe('notre repl (line mode, scripted terminal)', () => {
   live(
     '/new, a message that parks on an approval, /approve, a table command, /exit: the turn completes and stays durable',
     () =>

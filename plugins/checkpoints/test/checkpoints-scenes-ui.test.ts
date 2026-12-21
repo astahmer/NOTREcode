@@ -6,7 +6,7 @@ import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList } fr
 import { failureOf, mountIsland, sceneKernelFor, SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/ui/checkpoints.ts'
 
 /**

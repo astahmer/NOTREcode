@@ -148,6 +148,10 @@
       "rules": { "notrecode/no-raw-error-in-effect": "off", "antislop/no-export-bag": "off", "effect-antislop/no-domain-effect-run": "off" }
     },
     {
+      "files": ["packages/ui-scenes/src/**"],
+      "rules": { "effect-antislop/no-domain-effect-run": "off" }
+    },
+    {
       "files": ["packages/runtime-contracts/src/wall-clock.ts"],
       "rules": { "no-restricted-properties": "off" }
     }

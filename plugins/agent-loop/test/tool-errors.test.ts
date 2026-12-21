@@ -205,8 +205,8 @@ describe('tool failures', () => {
           assert.strictEqual(run.state, 'completed')
           const [result] = yield* toolResults(threadId)
           assert.strictEqual(result?.isError, true)
-          assert.include(JSON.stringify(result?.output), 'unknown tool not_a_tool')
-          assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'unknown tool not_a_tool')
+          assert.include(JSON.stringify(result?.output), 'unknown tool: not_a_tool')
+          assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'unknown tool: not_a_tool')
         }),
       )
     }),

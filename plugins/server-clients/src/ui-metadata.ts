@@ -32,7 +32,7 @@ export const clientsPanel = {
     operation: 'inbox.list',
     input: { kind: 'server-clients.new', limit: 100 },
     field: 'items',
-    watch: 'inbox.watch',
+    watch: 'inbox.changes',
     watchInput: { kind: 'server-clients.new' },
     tone: 'accent',
   },

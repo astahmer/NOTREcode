@@ -41,12 +41,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/presence-session.txt"
+          "recording": "plugins/presence/artifacts/presence-session.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/presence-desktop-02-watching.png",
-          "phone": "apps/web/artifacts/presence-phone-02-watching.png"
+          "desktop": "plugins/presence/artifacts/presence-desktop-02-watching.png",
+          "phone": "plugins/presence/artifacts/presence-phone-02-watching.png"
         },
         {
           "kind": "cli",
@@ -56,7 +56,7 @@
       "evidence": {
         "web": {
           "scenes": ["presence-populated", "presence-phone"],
-          "screenshots": ["apps/web/artifacts/presence-desktop-02-watching.png", "apps/web/artifacts/presence-phone-02-watching.png"],
+          "screenshots": ["plugins/presence/artifacts/presence-desktop-02-watching.png", "plugins/presence/artifacts/presence-phone-02-watching.png"],
           "recordings": []
         },
         "cli": {
@@ -90,14 +90,14 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/presence-desktop-01-alone.png",
-          "phone": "apps/web/artifacts/presence-phone-01-alone.png"
+          "desktop": "plugins/presence/artifacts/presence-desktop-01-alone.png",
+          "phone": "plugins/presence/artifacts/presence-phone-01-alone.png"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["presence-empty", "presence-loading", "presence-error", "presence-populated", "presence-phone"],
-          "screenshots": ["apps/web/artifacts/presence-desktop-01-alone.png", "apps/web/artifacts/presence-phone-01-alone.png"],
+          "screenshots": ["plugins/presence/artifacts/presence-desktop-01-alone.png", "plugins/presence/artifacts/presence-phone-01-alone.png"],
           "recordings": []
         }
       }
@@ -176,7 +176,7 @@
       "title": "See who else is on each thread from the thread list",
       "summary": "Each row of the thread list wears the avatars of the people and agents on that thread now: a person as a circle with their initials in their profile colour, an agent as a square with its glyph, at most three and a +N, named for a screen reader. One presence.overview stream feeds every row; it names only threads the reader can read and never a person who chose \"Hide where I am\". A row nobody else is on draws nothing.",
       "surfaces": ["web"],
-      "operations": ["presence.overview", "presence.setVisibility"],
+      "operations": ["presence.setVisibility"],
       "settings": ["presence.heartbeatMillis", "presence.staleAfterMillis"],
       "proof": [
         {
@@ -216,7 +216,7 @@
       "title": "See who else is where now, from the sidebar or the terminal",
       "summary": "A compact \"Here now\" section under the thread list names each other person, then each agent, on a thread the reader can read: their avatar, their name, the thread's title and where they are (\"message 12\" on the open thread, replaying, or what the agent is running). People on the reader's open thread come first, then the active ones, then the agents (two or more fold into one \"N agents running\" row that opens on a press), then the idle; five rows show, then \"+N\". A press on a row jumps to their place (the thread, scrolled to their message or tool call) and follows no one; the row's eye button follows them, in their colour, and a second press stops. A guest is tagged \"guest\". On a phone the thread header carries a 44 px chip (faces and a count) that opens the same list in a bottom sheet. An agent is listed only while it heartbeats a place. It draws from the one shared presence.overview stream; `notre presence here` prints the same list. It never names a thread the reader cannot read, never a person who chose \"Hide where I am\", and never the reader.",
       "surfaces": ["web", "cli"],
-      "operations": ["presence.here", "presence.overview"],
+      "operations": ["presence.here"],
       "proof": [
         {
           "kind": "unit",
@@ -291,7 +291,7 @@
       "title": "See who is typing in a thread",
       "summary": "While someone types in a thread's composer, the others on the thread read \"Lee is typing…\", \"Lee and Bea are typing…\" or \"Several people are typing…\" with their 16 px faces, in a fixed 20 px line held just above their composer so it never moves, and that person's face on the thread's row wears a small still dot. The composer sends presence.typing from the first keystroke that leaves text (before any draft is shared), renewing every half window; the flag lapses typingMillis (5 s) after the last keystroke, and a send, an emptied composer or a blur ends it at once. presence.overview carries it, so the reader is never shown themself, a person who hides where they are and an agent are never typing, and a thread the reader cannot read is never named.",
       "surfaces": ["web"],
-      "operations": ["presence.typing", "presence.overview"],
+      "operations": ["presence.typing"],
       "settings": ["presence.typingMillis"],
       "proof": [
         {
@@ -558,7 +558,7 @@
       "title": "See where each person reads, in the timeline",
       "summary": "Each other person's reading place (their thread focus on a message) is a 16 px avatar in a 44 px press area at the right of that message's row; on a phone, a 3 px stripe in their colour on the message's edge that a tap opens as a list. An agent's square sits on the tool call it runs now, its latest only, and is not counted in +N. Three marks then +N, \"Bea is reading here\" on hover, a press follows. Places, not cursors (D54): no caret, no selection. A place is told once a scroll rests 700 ms; a mark fades in over 150 ms (not while scrolling, never with reduced motion), dims after a minute still and goes after five. Never your own, nor the one you follow.",
       "surfaces": ["web"],
-      "operations": ["presence.changed", "presence.whereabouts", "presence.setVisibility"],
+      "operations": ["presence.setVisibility"],
       "proof": [
         {
           "kind": "unit",
@@ -761,7 +761,7 @@
       "title": "Go back to where you were after a follow, and see who just left",
       "summary": "When a follow starts the page remembers the follower's place (the thread, the message at the top, the scroll); when it stops, whatever stopped it, the thread view it stopped on offers \"← Back to where I was\" for 10 s, a 44 px target under the header (thread.rail) that a press takes back and that a press elsewhere or the 10 s take down. On a touchscreen the follower's own scroll ends a follow only past 80 px, or a tap; desktop is unchanged. A person who disconnects stays listed for 10 minutes, at 40 % opacity with \"left 4m ago\", in the header's people list and Here now, never on a row and never in a count. Persons only, no toast; the page's memory only, never sent; a 30 s tick runs only while such a row is drawn.",
       "surfaces": ["web"],
-      "operations": ["presence.overview", "presence.list", "presence.whereabouts"],
+      "operations": ["presence.list"],
       "proof": [
         {
           "kind": "unit",

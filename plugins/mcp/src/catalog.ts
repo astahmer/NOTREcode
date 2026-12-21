@@ -5,6 +5,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Context, Effect, Option, Schema } from 'effect'
 import {
   channelOmission,
+  type CompletionSource,
   type Exposure,
   type ResourceDescriptor,
   type ToolDescriptor,
@@ -140,17 +141,57 @@ export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
  */
 export class ToolDescribes extends Context.Service<ToolDescribes, { readonly describe: (operation: string) => void }>()('notrecode/mcp/ToolDescribes') {}
 
-const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined, describes: ToolDescribes['Service'] | undefined): ToolDescriptor => {
+type FieldCompletions = ReadonlyMap<string, CompletionSource>
+
+const sourceOf = (list: string, completes: NonNullable<ToolExposure['completes']>): CompletionSource => ({
+  list,
+  ...(completes.rows === undefined ? {} : { rows: completes.rows }),
+  ...(completes.value === undefined ? {} : { value: completes.value }),
+  ...(completes.label === undefined ? {} : { label: completes.label }),
+  ...(completes.mark === undefined ? {} : { mark: completes.mark }),
+})
+
+const fieldsOf = (schema: Schema.Json): ReadonlyArray<string> => {
+  if (schema === null || typeof schema !== 'object' || !('properties' in schema)) return []
+  const properties = schema['properties']
+  return properties === null || properties === undefined || typeof properties !== 'object' || Array.isArray(properties) ? [] : Object.keys(properties)
+}
+
+/** The tool's own `complete`, plus a list's `completes` for each input field it asks for and declares none of its own. */
+const completeOf = (options: {
+  readonly operation: string
+  readonly inputSchema: Schema.Json
+  readonly own: ToolExposure['complete']
+  readonly lists: FieldCompletions
+}) => {
+  const inherited = fieldsOf(options.inputSchema).flatMap((field): ReadonlyArray<readonly [string, CompletionSource]> => {
+    const source = options.lists.get(field)
+    return source === undefined || source.list === options.operation || options.own?.[field] !== undefined ? [] : [[field, source]]
+  })
+  return inherited.length === 0 ? options.own : { ...Object.fromEntries(inherited), ...options.own }
+}
+
+const describeTool = (options: {
+  readonly operation: AnyOperation
+  readonly exposure: ToolExposure | undefined
+  readonly lists: FieldCompletions
+  readonly describes: ToolDescribes['Service'] | undefined
+}): ToolDescriptor => {
+  const operation = options.operation
+  const exposure = options.exposure
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
-  describes?.describe(operation.id)
+  options.describes?.describe(operation.id)
+  const inputSchema = jsonSchemaOf(operation.input)
+  const complete = completeOf({ operation: operation.id, inputSchema, own: exposure?.complete, lists: options.lists })
   // A descriptor carries a title, a render spec, CLI naming or completions only when the exposure sets them.
   // A tool with no declared title is named by its description's first sentence: a reader picking tools in Settings
   // lists a name, never only the raw operation id (`mcp.surface.core`).
-  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete' | 'audience' | 'omit']?: ToolDescriptor[Key] } = {}
+  const optional: { -readonly [Key in 'title' | 'render' | 'brief' | 'cli' | 'complete' | 'audience' | 'omit']?: ToolDescriptor[Key] } = {}
   if (exposure?.title !== undefined) optional.title = exposure.title
   if (exposure?.render !== undefined) optional.render = exposure.render
+  if (exposure?.brief !== undefined) optional.brief = exposure.brief
   if (exposure?.cli !== undefined) optional.cli = exposure.cli
-  if (exposure?.complete !== undefined) optional.complete = exposure.complete
+  if (complete !== undefined) optional.complete = complete
   if (exposure?.audience !== undefined) optional.audience = exposure.audience
   if (exposure?.omit !== undefined) optional.omit = exposure.omit
   return {
@@ -159,7 +200,7 @@ const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefine
     description: operation.description ?? operation.id,
     readOnly: exposure?.readOnly ?? kind === 'query',
     destructive: exposure?.destructive ?? false,
-    inputSchema: jsonSchemaOf(operation.input),
+    inputSchema,
     outputSchema: jsonSchemaOf(operation.output),
     ...optional,
   }
@@ -201,6 +242,13 @@ const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) 
       const operation = registry.get(id)
       return operation === undefined || !isUnaryOperation(operation) ? [] : [{ operation, exposure: markedTools.get(id) }]
     })
+  // The first list (by id) naming a field completes it.
+  const lists = new Map<string, CompletionSource>()
+  for (const [id, exposure] of [...markedTools].sort(([left], [right]) => left.localeCompare(right))) {
+    const operation = registry.get(id)
+    if (exposure.completes === undefined || operation === undefined || !isUnaryOperation(operation) || excluded(id)) continue
+    for (const field of exposure.completes.fields) if (!lists.has(field)) lists.set(field, sourceOf(id, exposure.completes))
+  }
   const resources = marked.flatMap((entry): ReadonlyArray<ResourceDescriptor> => {
     if (entry._tag !== 'Resource') return []
     const read = registry.get(entry.read)
@@ -218,7 +266,7 @@ const selectTools = Effect.fn('tools select')(function* (input: ToolsListInput) 
       },
     ]
   })
-  return { entries, resources }
+  return { entries, resources, lists }
 })
 
 /** One page of a tool list; `nextCursor` is set only when more items follow. */
@@ -242,7 +290,7 @@ export const listTools = Effect.fn('tools list')(function* (input: ToolsListInpu
   return {
     // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
     tools: page.items.map(entry => {
-      const described = describeTool(entry.operation, entry.exposure, describes)
+      const described = describeTool({ operation: entry.operation, exposure: entry.exposure, lists: selected.lists, describes })
       return described.title === undefined ? { ...described, title: TextKit.toolName(entry.operation.description ?? entry.operation.id) } : described
     }),
     resources: selected.resources,

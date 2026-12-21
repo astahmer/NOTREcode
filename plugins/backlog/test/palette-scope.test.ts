@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Schema } from 'effect'
 import { backlogCapture, backlogList } from '../src/contracts.ts'
 import { boardPanel, backlogPaletteScope, composeCommand, readyPanel } from '../src/ui-metadata.ts'

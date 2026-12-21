@@ -547,7 +547,8 @@ const styles = {
     color: 'fg-subtle',
   }),
   /** The noun at the row's right edge: a fixed column, so every row's word lands under the one above it. */
-  kind: css.class({ flex: 'none', minWidth: '72px', color: 'fg-subtle', fontSize: 'xs', textAlign: 'right' }),
+  // On the active row's wash `fg-subtle` reads 3.95:1 in dark mode; `fg-muted` keeps 4.5:1.
+  kind: css.class({ flex: 'none', minWidth: '72px', color: 'fg-subtle', fontSize: 'xs', textAlign: 'right', '[data-active="true"] &': { color: 'fg-muted' } }),
   /** The mark's own column, reserved on every row: a waiting row must not indent its plate or its title. */
   stateSlot: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center', width: '14px', height: '14px' }),
   // DSH's thread marks: a ring while it works, a dot while it waits on someone, × when it failed, ✓ when done.

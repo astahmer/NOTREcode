@@ -249,6 +249,18 @@ describe('web: annotations', () => {
               )
             }
             assert.strictEqual(yield* opacity(), '1', 'remove is revealed on hover or always visible on touch')
+            // Owner 2026-12-19: the image's × reached over the chip, so a press meant for the chip removed the image.
+            const removeBounds = yield* Effect.promise(() => remove.boundingBox())
+            assert.isAtLeast(removeBounds?.y ?? 0, (annotationBounds?.y ?? 0) + (annotationBounds?.height ?? 0), 'the image × sits below the annotation chip')
+            const chipPressLands = yield* Effect.promise(() =>
+              page.evaluate(() => {
+                const chip = document.querySelector('[data-annotations="chip"]')
+                if (chip === null) return false
+                const box = chip.getBoundingClientRect()
+                return [box.left + 4, box.right - 4].every(x => chip.contains(document.elementFromPoint(x, box.bottom - 2)))
+              }),
+            )
+            if (viewport.touch !== true) assert.isTrue(chipPressLands, 'a press on the chip lands on the chip, not on the image ×')
             if (viewport.touch === true) {
               // Both × buttons keep their look and get a 44 px hit area on a phone (owner's Opus seat, round 2).
               for (const selector of ['[data-annotations="clear"]', '[data-part="tray-remove"]']) {

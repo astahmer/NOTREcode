@@ -8,11 +8,31 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '@notrecode/threads/contracts'
-import { triggersGet, triggersHistory } from '@notrecode/triggers'
-import { Effect, FileSystem, Queue, type Scope } from 'effect'
+import { triggersGet, triggersHistory, triggersList } from '@notrecode/triggers'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runKind, runsStart } from '@notrecode/runs'
+import { Effect, FileSystem, Queue, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
+
+const externalTurnKind = 'agent.external.goals-test'
+
+/** A CLI runtime's turn kind, as agent-runtimes registers one per runtime: `agent.run` starts it, not the native loop. */
+const externalRuntime = definePlugin({
+  id: 'goals-test-external-runtime',
+  version: '0.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: externalTurnKind,
+      description: 'A scripted external runtime turn.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      startOperation: 'agent.run',
+      run: () => Effect.succeed({}),
+    }),
+  ),
+})
 
 const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-' }))
 
@@ -49,6 +69,32 @@ describe('goals', () => {
             assert.include(held[0]?.reason ?? '', 'Ship the parser fix')
             yield* kernel.invoke(goalsComplete, { id: goal.id, evidence: 'the parser suite passes on this branch' })
             assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds, [])
+          }),
+        })
+      }),
+    ),
+  )
+
+  // Owner, 2026-12-21: an objective whose 100th character is a space named its trigger `goal: … ` and every
+  // triggers.list after it failed on the trigger name's trimmed check, which broke the Triggers page.
+  it.live('a goal whose objective is clipped on a space names its trigger without trailing whitespace', () =>
+    live(
+      Effect.gen(function* () {
+        const home = yield* tempHome
+        yield* session({
+          home,
+          script: () => ({ text: ['working'] }),
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'clipped' })
+            const objective = `${'x'.repeat(99)} and then the rest of the objective`
+            const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective, start: false })
+            const trigger = yield* kernel.invoke(triggersGet, { id: goal.triggerId })
+            assert.strictEqual(trigger.name, `goal: ${'x'.repeat(99)}`)
+            assert.include(
+              (yield* kernel.invoke(triggersList, {})).map(listed => listed.id),
+              goal.triggerId,
+            )
           }),
         })
       }),
@@ -303,6 +349,53 @@ describe('goals', () => {
   )
 
   it.live(
+    'a goal whose objective lists its done-when items in prose refuses an agent that cites only some of them, and a person completes it uncited',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const objective =
+            'Land the sync engine. Done when ALL hold, each proven by a command you ran: (1) an idle goal advances one round, (2) a CLI turn counts as a round, (3) the panel shows the new round.'
+          yield* session({
+            home,
+            script: () => ({ text: ['working'] }),
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'prose done-when' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective, start: false })
+
+              const partial = yield* Effect.flip(
+                kernel
+                  .invoke(goalsComplete, { threadId: thread.id, evidence: '(1) an idle goal advanced one round, see its history' })
+                  .pipe(withInvocation(agentIn(thread.id))),
+              )
+              assert.strictEqual(partial._tag, 'GoalsRefused')
+              assert.strictEqual(partial.message, 'the evidence does not address done-when items (2), (3)')
+              assert.strictEqual(partial.hint, 'Give the evidence for each numbered done-when item, citing it as (k), then call goals_complete again.')
+
+              const complete = yield* kernel
+                .invoke(goalsComplete, {
+                  threadId: thread.id,
+                  evidence: '(1) the idle goal advanced one round; (2) the CLI turn counted as a round; (3) the panel shows round 2',
+                })
+                .pipe(withInvocation(agentIn(thread.id)))
+              assert.strictEqual(complete.phase, 'complete', 'every item cited: the agent completes')
+
+              const personThread = yield* kernel.invoke(threadsCreate, { title: 'person done-when' })
+              yield* kernel.invoke(goalsCreate, { threadId: personThread.id, objective, start: false })
+              const byPerson = yield* kernel.invoke(goalsComplete, {
+                threadId: personThread.id,
+                evidence: 'I watched the sync engine land myself and it is done',
+              })
+              assert.strictEqual(byPerson.phase, 'complete', 'a person completes at once, citing nothing')
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'a paused goal starts no round when a turn ends; resuming it starts one',
     () =>
       live(
@@ -332,6 +425,33 @@ describe('goals', () => {
                 ['fired', 'fired'],
                 'the person’s turn and the resume kick; completing disabled the trigger, so round 1’s end fires nothing',
               )
+            }),
+          })
+        }),
+      ),
+    20_000,
+  )
+
+  // 2026-12-19: two active goals on Claude Code threads sat at round 0 for hours; their turns were never `agent.turn`.
+  it.live(
+    'a turn of an external runtime ending starts the next round',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          yield* session({
+            home,
+            script: completesAt(1),
+            plugins: [externalRuntime],
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              yield* supervise(kernel)
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'external' })
+              yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Write the changelog.', start: false })
+
+              yield* kernel.invoke(runsStart, { kind: externalTurnKind, threadId: thread.id, input: {} })
+              const done = yield* goalWhere(kernel, thread.id, each => each.phase === 'complete').pipe(Effect.timeout('10 seconds'))
+              assert.strictEqual(done.rounds, 1)
             }),
           })
         }),

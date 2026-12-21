@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Schema, Stream } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { KernelClient } from '../src/client.ts'
 import { folderPicker } from '../src/folder-picker.ts'
 import { IslandEvents } from '../src/island.ts'

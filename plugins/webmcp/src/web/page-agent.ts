@@ -171,8 +171,10 @@ export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): 
            * The page's tools as they stand now: `page.state`, then every shell action and plugin page command an agent may
            * run (a typed command, called through the controller), then the layout's own actions, which run their Messages.
            */
+          const inspect = client.inspect
           const actionTools = () => [
             WebMcpBridge.stateTool(page.state),
+            ...(inspect === undefined ? [] : [WebMcpBridge.syncTool(inspect)]),
             ...controller.actions().map(action => {
               const command = action.command
               return WebMcpBridge.pageTool(command === undefined ? { action, page } : { action, page, command })

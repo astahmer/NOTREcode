@@ -10,6 +10,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/host-monitor": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
     "effect": "catalog:"
   }
 }

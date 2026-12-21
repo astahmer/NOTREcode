@@ -36,7 +36,7 @@ const isLinePath = (path: string): boolean => path.startsWith('apps/cli/artifact
 
 const isMainRegenPath = (path: string): boolean =>
   path === '.agents/skills/verify-notrecode/references/feature-map.md' ||
-  path === 'tooling/ui-scenes/index.json' ||
+  path === 'packages/ui-scenes/index.json' ||
   path === 'research/README.md' ||
   path.endsWith('.gen.ts') ||
   path.endsWith('.gen.json') ||

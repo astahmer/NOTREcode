@@ -22,7 +22,8 @@
     "./ui/panel": "./src/ui/panel.ts",
     "./ui-parts": "./src/ui/parts.ts",
     "./ui/accounts": "./src/ui/settings-accounts.ts",
-    "./ui/harnesses": "./src/ui/harnesses.ts"
+    "./ui/harnesses": "./src/ui/harnesses.ts",
+    "./ui/setup-accounts": "./src/ui/setup-accounts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -48,6 +49,7 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

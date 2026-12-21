@@ -1,0 +1,62 @@
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { RuntimeConfig, type RuntimeConfigShape } from '@notrecode/runtime-contracts/services'
+import { Effect, Option, Schema } from 'effect'
+import { MembersOptions } from './config.ts'
+
+/** The `server.tokens` section the runtime's config carries beyond the fields its contract names. */
+const ServerTokens = Schema.Struct({
+  server: Schema.Struct({ tokens: Schema.Array(Schema.Struct({ participant: Schema.Struct({ id: Schema.String }) })) }),
+})
+
+const tokenParticipants = (config: RuntimeConfigShape) =>
+  Option.match(Schema.decodeUnknownOption(ServerTokens)(config), {
+    onNone: () => [],
+    onSome: decoded => decoded.server.tokens.map(token => token.participant.id),
+  })
+
+/**
+ * The `members` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`).
+ * Organizations, members, roles, invitations and per-thread sharing (`orgs.*`, `members.*`, `threads.share`,
+ * `threads.unshare`, `threads.access`). On by default (invite-collab lead decision, 2026-11-26): setup does no I/O and
+ * starts no fiber, and an installation stays open until the first `orgs.create`, so a single user pays nothing. The
+ * configured participant (and the kernel's `local` default) own the installation; server token participants are offered
+ * as member candidates.
+ */
+export const membersBuiltin = {
+  id: 'members',
+  description: 'Multiplayer permissions: organizations, projects, members (people, tokens, devices, peers), roles, invitations, private and shared threads.',
+  enabledByDefault: true,
+  // Only a second person makes an organization: a solo installation leaves it off until the first Share (M34).
+  people: true as const,
+  config: MembersOptions,
+  manifest: {
+    tags: ['collaboration', 'security'] as const,
+    area: 'general' as const,
+    name: 'Members',
+    requires: { plugins: ['threads'] },
+    // Its guards read a page's scope from `spaces.scopeOf` when spaces is on.
+    after: ['spaces'],
+    capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },
+  },
+  load: async (config: MembersOptions) => {
+    const [{ makeMembersPlugin }, { operations }] = await Promise.all([import('./plugin.ts'), import('./contracts.ts')])
+    return [
+      definePlugin({
+        id: 'members',
+        version: '0.1.0',
+        operations,
+        setup: Effect.gen(function* () {
+          const runtime = yield* RuntimeConfig
+          return yield* makeMembersPlugin({
+            ...config,
+            owners: [...new Set(['local', runtime.participant.id, ...(config.owners ?? [])])],
+            knownParticipants: [
+              { participant: runtime.participant.id, source: 'local', name: null },
+              ...tokenParticipants(runtime).map(participant => ({ participant, source: 'token' as const, name: null })),
+            ],
+          }).setup
+        }),
+      }),
+    ]
+  },
+}

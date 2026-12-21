@@ -80,6 +80,10 @@ export const makeBuiltinProbation = Effect.fn('builtin probation make')(function
     watch: ids =>
       Effect.gen(function* () {
         if (options.probation === null || ids.length === 0) return
+        // A built-in switched off and on again may still be on its earlier probation. That probe is stopped first, so it
+        // can neither take the built-in off the watch list this switch-on needs nor report a verdict about a generation
+        // that is gone (both found by a TLA+ model of this probation, 2026-12-20).
+        yield* Effect.forEach(ids, id => FiberMap.remove(probes, id), { discard: true })
         yield* Ref.update(watching, current => new Set([...current, ...ids]))
         yield* Ref.update(reverted, current => Record.filter(current, (_version, id) => !ids.includes(id)))
       }),
@@ -96,7 +100,10 @@ export const makeBuiltinProbation = Effect.fn('builtin probation make')(function
 export interface BuiltinProbation {
   /** The plugin as the generation loads it: metered while its built-in is on probation. */
   readonly instrument: <R>(id: string, plugin: Plugin<R>) => Effect.Effect<Plugin<R>>
-  /** Puts built-ins on probation before their generation builds, so their contributions are metered from the start. */
+  /**
+   * Puts built-ins on probation before their generation builds, so their contributions are metered from the start. A probe
+   * still running from an earlier switch-on of the same built-in is stopped.
+   */
   readonly watch: (ids: ReadonlyArray<string>) => Effect.Effect<void>
   /** Starts the probation of built-ins whose generation now serves. */
   readonly start: (ids: ReadonlyArray<string>) => Effect.Effect<void>

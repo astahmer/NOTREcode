@@ -59,6 +59,7 @@ import {
   Semaphore,
   Schema,
   Stream,
+  SubscriptionRef,
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
@@ -91,7 +92,7 @@ import { pluginsDisable } from './plugin-switch-contracts.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
-import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import type { HotUpdate, ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { makeHotGate } from './hot-gate.ts'
 import type { ServerControl, ServerHandoff } from './server.ts'
 import { startServerUptime } from './server-uptime.ts'
@@ -208,6 +209,8 @@ export interface RuntimeShape {
   /** The configuration at boot. `LiveConfig.current` is the one the current generation runs with. */
   readonly config: NotrecodeConfig
   readonly info: Effect.Effect<RuntimeInfo>
+  /** `notre serve --hot`: where its web rebuild stands, for `serve.hot` and `runtime.info`. Ignored when not hot. */
+  readonly hotUpdate: (next: HotUpdate) => Effect.Effect<void>
   /** Waits for boot recovery, when enabled and the runs plugin is present. Workers never recover. */
   readonly recovery: Effect.Effect<Option.Option<RecoveryReport>, unknown>
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
@@ -236,6 +239,8 @@ export interface RuntimeShape {
 export class Runtime extends Context.Service<Runtime, RuntimeShape>()('notrecode/runtime/Runtime') {}
 
 const serverModule = Effect.promise(() => import('./server.ts'))
+
+const hotIdle: HotUpdate = { phase: 'idle', problem: null }
 
 const sameJson = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -381,6 +386,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
       // A restore into this home's open database staged it; it replaces the old file before SQLite opens.
       yield* applyStagedRestore(config.sqlite)
+      const hotOn = options.hot === true && profile !== 'worker'
       const info = yield* Ref.make<RuntimeInfo>({
         profile,
         home: config.home,
@@ -394,7 +400,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         server: null,
         uptime: null,
         pendingRestart: [],
+        hot: hotOn ? hotIdle : null,
       })
+      const hotUpdates = yield* SubscriptionRef.make<HotUpdate | null>(hotOn ? hotIdle : null)
+      const setHot = (next: HotUpdate) =>
+        Effect.andThen(
+          SubscriptionRef.set(hotUpdates, next),
+          Ref.update(info, current => ({ ...current, hot: next })),
+        )
 
       // What the current generation runs with. Setups read it through `withRuntimeServices` (the configuration and the
       // resolved profile); `config.resolve` and the live services (secrets, server, trust) read it per call.
@@ -425,7 +438,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         applied: Stream.fromPubSub(appliedHub),
       }
 
-      const ownPlugin = runtimePlugin(info, paths.project, options.server?.restart)
+      const ownPlugin = runtimePlugin(info, paths.project, options.server?.restart, SubscriptionRef.changes(hotUpdates))
       const extraPlugins = (options.plugins ?? []).map(servicesOf)
       const baseOf = (resolved: ReadonlyArray<Plugin<RuntimeServices>>): ReadonlyArray<Plugin<RuntimeServices>> => [
         ownPlugin,
@@ -473,7 +486,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           return { fresh, freshInstallation, freshInstallationOnly }
         }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
       const holdsAddress = yield* Ref.make(true)
-      const hotGate = options.hot === true && profile !== 'worker' ? yield* makeHotGate : null
+      const hotGate = hotOn ? yield* makeHotGate : null
       const pluginControl: PluginControlShape = {
         catalog,
         home: paths.home,
@@ -1034,6 +1047,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           profile,
           config,
           info: Ref.get(info),
+          hotUpdate: next => (hotOn ? setHot(next) : Effect.void),
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,

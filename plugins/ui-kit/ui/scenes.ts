@@ -1,5 +1,5 @@
 import { kitEntries } from '@notrecode/web-plugin/kit-entries'
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import { KitCatalogs } from '../src/catalog.ts'
 import type { KitCatalog } from '../src/contracts.ts'
 import { kitThemes, tokenGroups } from '../src/tokens.ts'

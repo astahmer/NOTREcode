@@ -1,14 +1,14 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsPlugin } from '@notrecode/runs'
 import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
-import { Deferred, Effect, Queue, Ref } from 'effect'
+import { Deferred, Effect, Option, Queue, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
@@ -17,6 +17,8 @@ import {
   inboxList,
   inboxMarkAllRead,
   inboxMarkRead,
+  inboxChanges,
+  inboxThreadBadges,
   inboxWatch,
   notificationsCategories,
   notificationsDeliver,
@@ -460,6 +462,52 @@ describe('attention inbox', () => {
         (yield* listInbox(kernel, {})).items.map(item => item.title),
         [...titles].reverse(),
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('inbox.changes signals a change to its reader’s inbox; inbox.threadBadges counts each thread without sending a row', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins())
+      const thread = yield* createThread(kernel)
+      const signals = yield* Queue.unbounded<object>()
+      yield* kernel.stream(inboxChanges, {}).pipe(
+        Stream.provideService(CurrentInvocation, alice),
+        Stream.runForEach(signal => Queue.offer(signals, signal)),
+        Effect.forkScoped,
+      )
+      // The subscription is live once a change reaches it: send until one does.
+      yield* notify(kernel, { participant: aliceRef, thread: thread.id, title: 'Build done', body: 'passing' }).pipe(
+        Effect.andThen(Queue.poll(signals)),
+        Effect.repeat({ until: Option.isSome }),
+      )
+      const badges = yield* kernel.invoke(inboxThreadBadges, {}).pipe(withInvocation(alice))
+      const [badge] = badges.threads
+      assert.strictEqual(badges.threads.length, 1)
+      assert.deepInclude(badge, { thread: thread.id, waiting: 0 })
+      assert.strictEqual(badge?.unread, badge?.readable, 'a notice is read by picking its thread')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('inbox.changes with a kind signals only changes to its reader’s rows of that kind', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins())
+      const sent = { participant: aliceRef, title: 'Build done', body: 'passing' }
+      const listen = (kind: string) =>
+        Effect.gen(function* () {
+          const signals = yield* Queue.unbounded<object>()
+          yield* kernel.stream(inboxChanges, { kind }).pipe(
+            Stream.provideService(CurrentInvocation, alice),
+            Stream.runForEach(signal => Queue.offer(signals, signal)),
+            Effect.forkScoped,
+          )
+
+          return signals
+        })
+      const { kind } = yield* notify(kernel, sent)
+      const own = yield* listen(kind)
+      const other = yield* listen('web.access-request')
+      yield* notify(kernel, sent).pipe(Effect.andThen(Queue.poll(own)), Effect.repeat({ until: Option.isSome }))
+      assert.isTrue(Option.isNone(yield* Queue.poll(other)), 'another kind’s notice moves no badge of this kind')
     }).pipe(Effect.provide(database)),
   )
 

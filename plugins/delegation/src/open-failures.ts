@@ -1,0 +1,74 @@
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { type RunSummary, runsKinds, runsList } from '@notrecode/runs'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { Effect, Schema } from 'effect'
+import type { SqlClient } from 'effect/sql'
+import type { OpenFailure } from './contracts.ts'
+
+/**
+ * A child whose turn failed was reported once and then left the coordinator's sight: the 14-day audit of 2026-12-20
+ * found spend-limit stops, misrouted models and cancelled re-runs nobody picked up again. A failed or cancelled child
+ * stays open here until a later turn of its own completes or runs (a retry by a new message), or someone resolves it
+ * with a note; every later report to the coordinator repeats the open ones.
+ */
+
+/** The most open children one report lists; `delegation.unresolved` returns them all. */
+const listedInReport = 20
+
+const Row = Schema.Struct({ child_thread: Schema.String, title: Schema.String })
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+
+/** Reading a thread's turns out of a page of its runs: a background run follows a warm session's work after its turn. */
+export class TurnRuns {
+  /** The run kinds `agent.run` starts, the native loop's and every external runtime's alike. */
+  static kindsOf(kernel: KernelShape) {
+    return Effect.map(kernel.invoke(runsKinds, {}), kinds => new Set(kinds.filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)))
+  }
+
+  /** The newest turn of one thread, from a page of its runs: `undefined` when no turn ever ran. */
+  static latest(runs: ReadonlyArray<RunSummary>, turnKinds: ReadonlySet<string>) {
+    return runs.filter(run => turnKinds.has(run.kind)).toSorted((left, right) => right.createdAt - left.createdAt)[0]
+  }
+}
+
+/** Every open failure among a coordinator's children, oldest delegation first. A child the coordinator itself stopped is a decision, not a failure. */
+export const openFailures = Effect.fn('open failures')(function* (input: { readonly sql: SqlClient.SqlClient; readonly parentThreadId: string }) {
+  const kernel = yield* Kernel
+  const rows = yield* Effect.flatMap(
+    input.sql`SELECT child_thread, title FROM delegations WHERE parent_thread = ${input.parentThreadId} AND resolved_at IS NULL ORDER BY created_at, child_thread`,
+    decodeRows,
+  )
+  if (rows.length === 0) return []
+  const turnKinds = yield* TurnRuns.kindsOf(kernel)
+  const open = yield* Effect.forEach(
+    rows,
+    row =>
+      Effect.map(kernel.invoke(runsList, { threadId: row.child_thread, limit: 50 }), (runs): ReadonlyArray<OpenFailure> => {
+        const latest = TurnRuns.latest(runs, turnKinds)
+        if (latest === undefined || (latest.state !== 'failed' && latest.state !== 'cancelled')) return []
+        if (latest.stoppedBy?.thread === input.parentThreadId) return []
+        return [{ threadId: row.child_thread, runId: latest.runId, title: row.title, state: latest.state, reason: latest.reason, endedAt: latest.updatedAt }]
+      }),
+    { concurrency: 8 },
+  )
+
+  return open.flat()
+})
+
+/** The footer a report carries while children stay open; empty when none do. */
+export const openFailuresText = (open: ReadonlyArray<OpenFailure>) => {
+  if (open.length === 0) return ''
+  const lines = open
+    .slice(0, listedInReport)
+    .map(
+      child =>
+        `- ${child.title} — ${child.state}${child.reason === null ? '' : ` (${TextKit.clip({ text: child.reason, max: 160 })})`} · thread ${child.threadId}`,
+    )
+  const more = open.length > listedInReport ? [`- … ${String(open.length - listedInReport)} more: delegation.unresolved lists them all`] : []
+  return [
+    `\n### Still open (${String(open.length)} failed or cancelled subagent${open.length === 1 ? '' : 's'} nobody retried or resolved)`,
+    ...lines,
+    ...more,
+    '\nRetry each with a new message to its thread, or close it with delegation.resolve and a note (superseded by <thread>, landed as <commit>, dropped by the owner).',
+  ].join('\n')
+}

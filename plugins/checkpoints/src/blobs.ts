@@ -66,26 +66,40 @@ const overLimit = (path: string, message: string) =>
 
 const ioError = (path: string) => (cause: { readonly message: string }) => ioFailure({ path, message: cause.message })
 
-/** Relative paths of the files under `root`, sorted, skipping the ignored directories and symbolic links. */
+/**
+ * Relative paths of the files under `root`, skipping the ignored directories and symbolic links, in sorted walk order.
+ * The walk stops once it holds `maxFiles` paths, so a capture over the limit never lists a whole home folder first.
+ */
 const walk = Effect.fn('checkpoints walk')(function* (
   deps: BlobDeps,
-  root: string,
-  relative: string,
-): Effect.fn.Return<ReadonlyArray<string>, CheckpointIoFailure> {
-  const absolute = relative === '' ? root : deps.path.join(root, relative)
-  const entries = yield* deps.fs.readDirectoryEntries(absolute).pipe(Effect.mapError(ioError(absolute)))
-  const children = yield* Effect.forEach(
-    entries,
-    entry => {
-      const child = relative === '' ? entry.name : `${relative}/${entry.name}`
-      if (entry.type === 'Directory') return deps.limits.ignore.includes(entry.name) ? Effect.succeed([]) : walk(deps, root, child)
-      // Only regular files are snapshot; following a symlink could leave the tree or loop.
-      return Effect.succeed(entry.type === 'File' ? [child] : [])
-    },
-    { concurrency: 1 },
-  )
+  input: { readonly root: string; readonly maxFiles: number },
+): Effect.fn.Return<{ readonly paths: ReadonlyArray<string>; readonly complete: boolean }, CheckpointIoFailure> {
+  const paths: Array<string> = []
+  let complete = true
+  const visit = (relative: string): Effect.Effect<void, CheckpointIoFailure> =>
+    Effect.gen(function* () {
+      const absolute = relative === '' ? input.root : deps.path.join(input.root, relative)
+      const entries = yield* deps.fs.readDirectoryEntries(absolute).pipe(Effect.mapError(ioError(absolute)))
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the file budget is shared, so one entry at a time
+      for (const entry of [...entries].sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))) {
+        if (!complete) return
+        const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+        if (entry.type === 'Directory') {
+          if (!deps.limits.ignore.includes(entry.name)) yield* visit(child)
+          continue
+        }
+        // Only regular files are snapshot; following a symlink could leave the tree or loop.
+        if (entry.type !== 'File') continue
+        if (paths.length === input.maxFiles) {
+          complete = false
+          return
+        }
+        paths.push(child)
+      }
+    })
+  yield* visit('')
 
-  return children.flat()
+  return { paths, complete }
 })
 
 const digestFile = (deps: BlobDeps, bytes: Uint8Array) => deps.digest.digestHex(Digest.sha256, bytes)
@@ -109,13 +123,13 @@ export const captureTree = Effect.fn('capture tree')(function* (
   root: string,
   options?: { readonly requireComplete: boolean },
 ): Effect.fn.Return<CapturedTree, CheckpointIoFailure> {
-  const paths = [...(yield* walk(deps, root, ''))].sort()
+  const walked = yield* walk(deps, { root, maxFiles: deps.limits.maxFiles })
   const planned: Array<string> = []
   let bytesPlanned = 0
-  let truncated = paths.length > deps.limits.maxFiles
+  let truncated = !walked.complete
   if (truncated && options?.requireComplete) return yield* overLimit(root, `the folder exceeds ${deps.limits.maxFiles} files`)
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the budget is cumulative
-  for (const relative of paths.slice(0, deps.limits.maxFiles)) {
+  for (const relative of walked.paths) {
     const absolute = deps.path.join(root, relative)
     const info = yield* deps.fs.stat(absolute).pipe(Effect.mapError(ioError(relative)))
     if (info.type !== 'File') continue
@@ -185,9 +199,10 @@ export const restoreTree = Effect.fn('tree restore')(function* <E>(
     restored += 1
   }
 
-  const present = yield* walk(deps, input.root, '')
+  // A restore must see every file to remove the ones added since, so its walk has no file cap.
+  const present = yield* walk(deps, { root: input.root, maxFiles: Number.POSITIVE_INFINITY })
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one file at a time, same tree
-  for (const relative of present) {
+  for (const relative of present.paths) {
     if (recorded.has(relative)) continue
     const absolute = deps.path.join(input.root, relative)
     yield* deps.fs.remove(absolute).pipe(Effect.mapError(ioError(absolute)))

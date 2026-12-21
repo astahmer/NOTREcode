@@ -1,4 +1,5 @@
 import type { QuotaWindow } from './contracts.ts'
+import { QuotaLanes } from './quota-lanes.ts'
 
 /**
  * What the status bar says about one account, ported from DSH's `UsageOverviewModel` (`@dshfiles/ai-accounts`,
@@ -110,7 +111,10 @@ const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
   const short = formatResetShort(window.resetsAt, now)
   const reset = short === 'now' ? null : short
   const left = percentLeft(window)
-  if (account.exhausted || isSpent(window, now)) return { window, words: 'limit', reset, tone: 'critical', fill: left, metered: true }
+  // `limit` claims the whole account is out, so it reads only once every lane the reading names is spent: a Mistral
+  // account whose API credit is gone and whose Vibe allowance is whole reads `0%` for that lane, not `limit` for both.
+  const wide = account.exhausted || QuotaLanes.spentEverywhere({ windows: account.windows }, now)
+  if (wide) return { window, words: 'limit', reset, tone: 'critical', fill: left, metered: true }
   return { window, words: `${Math.round(left)}%`, reset, tone: left <= lowPercent ? 'low' : 'ok', fill: left, metered: true }
 }
 

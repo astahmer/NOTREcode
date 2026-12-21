@@ -105,7 +105,7 @@ export const BudgetChipNoDeps = Def.make({
   update: {
     Loaded: ($, { fullest }) => $.set({ fullest }),
     Refresh: $ => $.run(LoadChip.make()),
-    Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
+    Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
   },
   view: (h, model) => {
     const fullest = model.fullest

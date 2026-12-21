@@ -72,9 +72,6 @@ const connect = Effect.fn('remote tests connect')(function* (input: {
       '-o',
       'ConnectTimeout=10',
       '-o',
-      // One connect that timed out on a busy host dropped it for the whole run while the others queued (emi, 2026-12-20).
-      'ConnectionAttempts=3',
-      '-o',
       'ExitOnForwardFailure=yes',
       '-o',
       'ControlPath=none',
@@ -218,6 +215,8 @@ const program = Effect.gen(function* () {
     // The recording switch (golden rule 9) travels with the shard; what it rewrites comes back through fleet.exec's edits.
     screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
     commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
+    // How long every worker may stay busy before the queue gives up on the fleet: the caller then runs here or refuses.
+    workerBusyGiveUpMs: Config.Number('NOTRECODE_TEST_REMOTE_BUSY_GIVE_UP_MS').pipe(Config.withDefault(90_000)),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
@@ -440,6 +439,7 @@ const program = Effect.gen(function* () {
     workers: connections.map(connection => ({ workerId: connection.worker.workerId, slots: connection.worker.slots })),
     tasks: jobEntries.map(entry => ({ label: entry.label, shard: entry.shard })),
     busyBackoffMs: workerBusyBackoffMs,
+    busyGiveUpMs: configured.workerBusyGiveUpMs,
     unavailable,
     attempt: ({ task, workerId }) =>
       runShardOnWorker({
@@ -465,12 +465,13 @@ const program = Effect.gen(function* () {
       ),
     { concurrency: 'unbounded' },
   )
-  // Every job failed before starting (a disk floor, a dropped link): nothing ran, which is the same as no answer.
+  // Every job failed before starting (a disk floor, a dropped link): nothing ran, which is the same as no answer. A
+  // fleet that stayed busy through its give-up stretch is the same case, so `--allow-local` gets its run here.
   if (jobEntries.length > 0 && queue.runs.length === 0 && queue.missing.length === jobEntries.length) {
     const reasons = [...new Set(queue.missing.map(missing => missing.message))]
     return yield* runHere({
       request,
-      reason: reasons.join('; '),
+      reason: `${reasons.join('; ')}${queue.busyThroughout === true ? ` (no free slot within ${String(configured.workerBusyGiveUpMs / 1000)}s)` : ''}`,
       workersTried: connections.map(connection => connection.worker.workerId),
       contextHint: sshHint,
       allowLocal,

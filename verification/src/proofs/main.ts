@@ -265,7 +265,7 @@ const captureOne = (options: {
             .waitFor({ state: 'visible', timeout: 5_000 })
             .then(() => true)
             .catch(() => false)
-          // A plugin's own page command can claim a kind's row (`page.threads.holds` lists "Archive holds"), and then the
+          // A plugin's own page command can claim a kind's row, and then the
           // shell's generic `panel.open` lists nothing for it: the row that names the panel is the one that opens it, so
           // the title this capture already typed is the fallback (exact, so a longer label never stands in for it).
           const row = listed

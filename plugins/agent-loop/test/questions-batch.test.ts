@@ -17,6 +17,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Effect, Fiber, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
+  AskedForCall,
   questionOperations,
   questionsAnswer,
   questionsAsk,
@@ -245,6 +246,39 @@ describe('questions.ask with several questions', () => {
         yield* kernel.invoke(questionsAnswer, { id: pending[0]?.id ?? '', selected: ['SQLite'] }).pipe(withInvocation(alice))
         yield* kernel.invoke(questionsAnswer, { id: pending[1]?.id ?? '', selected: ['Node'] }).pipe(withInvocation(alice))
         yield* Fiber.join(asking)
+      }),
+    ),
+  )
+
+  it.live('a Claude Code AskUserQuestion row posted after the ask finds the questions asked for its call id', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        // The bridge names one question `<agent> asks: …`, and Claude Code may print its tool row after the permission
+        // request that asked: neither the row's text nor an anchor taken at ask time can find the question, its call id can.
+        for (const [callId, asked, shown] of [
+          ['toolu_single', ['claude asks: Which database?'], ['Which database?']],
+          ['toolu_batch', ['Which cache?', 'Which queue?'], ['Which cache?', 'Which queue?']],
+        ] as const) {
+          const thread = yield* createThread(kernel)
+          const asking = yield* kernel
+            .invoke(questionsAsk, { questions: asked.map(question => ({ question, options: [{ label: 'A' }] })), threadId: thread.id })
+            .pipe(Effect.provideService(AskedForCall, callId), withInvocation(agentIn(thread.id, 'run-claude')), Effect.forkScoped)
+          const pending = (yield* pendingBatch(kernel, asked.length)).filter(question => question.threadId === thread.id)
+          yield* kernel
+            .invoke(messagesSend, {
+              thread: thread.id,
+              parts: [{ _tag: 'ToolCall', callId, tool: 'AskUserQuestion', input: { questions: shown.map(question => ({ question })) } }],
+            })
+            .pipe(withInvocation(agentIn(thread.id, 'run-claude')))
+          const batch = yield* kernel.invoke(questionsBatch, { threadId: thread.id, callId }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(
+            batch.map(question => question.question),
+            [...asked],
+            `the ${callId} row reads the questions asked for it`,
+          )
+          for (const question of pending) yield* kernel.invoke(questionsAnswer, { id: question.id, selected: ['A'] }).pipe(withInvocation(alice))
+          yield* Fiber.join(asking)
+        }
       }),
     ),
   )

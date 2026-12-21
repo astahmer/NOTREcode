@@ -1,4 +1,3 @@
-import { loadSharp } from '@notrecode/artifacts/image'
 import type { Page } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
 
@@ -9,6 +8,9 @@ import { Console, Effect, FileSystem, Path } from 'effect'
  * font rendering on another machine far less.
  */
 const pixelChangeThreshold = 0.001
+
+/** Sharp, loaded on the first capture that needs pixels: a run that writes nothing never pays for the native module. */
+const loadSharp = Effect.tryPromise(() => import('sharp').then(module => module.default))
 
 /**
  * The switch a drift check sets beside `NOTRECODE_SCREENSHOTS=1` (`verification/src/checks/web-screenshots.ts`): a capture

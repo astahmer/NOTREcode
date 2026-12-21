@@ -39,7 +39,7 @@ import {
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
-import { mailMentionSource, messagesPanel } from './ui-metadata.ts'
+import { mailCallCards, mailMentionSource, mailToolViews, messagesPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { WakeAdvice, type WakeAdviceMode } from './wake-advice.ts'
@@ -1053,7 +1053,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ],
           }),
         ),
-        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel, mailMentionSource] }),
+        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel, mailMentionSource, ...mailToolViews, ...mailCallCards] }),
       ]
     }),
   })

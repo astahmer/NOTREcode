@@ -97,7 +97,7 @@ describe.each(stores)('usage on the %s store', (_, store) => {
       const workOnA = yield* kernel.invoke(usageReport, { groupBy: 'model', account: 'claude-work', project: '/src/a' })
       assert.deepStrictEqual(
         workOnA.groups.map(group => [group.key, group.costMicros]),
-        [['anthropic/opus', 10]],
+        [['opus', 10]],
       )
       const anthropicOnly = yield* kernel.invoke(usageReport, { groupBy: 'account', provider: 'anthropic' })
       assert.deepStrictEqual(
@@ -305,5 +305,26 @@ describe('sqlUsageStore', () => {
       })
       yield* legacy.pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' })))
     }),
+  )
+})
+
+describe('Claude Code turns filed under the alias they were started with', () => {
+  it.effect('read under the full id once the store opens', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const openStore = Effect.gen(function* () {
+        yield* UsageStore
+      }).pipe(Effect.provide(sqlUsageStore))
+      yield* openStore
+      yield* sql`INSERT INTO usage_entries (provider, model, participant, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at)
+        VALUES ('claude-code', 'opus', 'agent:a', 10, 1, 0, 0, 1, 1), ('scripted', 'opus', 'agent:a', 10, 1, 0, 0, 1, 2)`
+      yield* sql`DELETE FROM _migrations WHERE plugin = 'observability' AND id = '013_usage_claude_code_opus_alias'`
+      yield* openStore
+      const rows = yield* sql<{ readonly model: string }>`SELECT model FROM usage_entries ORDER BY at`
+      assert.deepStrictEqual(
+        rows.map(row => row.model),
+        ['claude-opus-5-5', 'opus'],
+      )
+    }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 })

@@ -43,7 +43,7 @@ import { isBinary, type ToolLimits } from './limits.ts'
 import { applyChunks, parsePatch } from './patch.ts'
 import { contentHash, type ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
-import { isDependencyDirectory, isIgnored, makeIgnoreRules, makeWalker, vcsDirectories } from './walk.ts'
+import { isDependencyDirectory, isIgnored, makeWorkspaceWalk, vcsDirectories } from './walk.ts'
 import { type Access, insideRoot, isClosedRelative, type Resolved, type Resolver } from './workspace.ts'
 
 type Step = { readonly _tag: 'Write'; readonly target: Resolved; readonly content: string } | { readonly _tag: 'Remove'; readonly target: Resolved }
@@ -109,8 +109,9 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const walkFiles = yield* makeWalker
-  const ignoreRules = yield* makeIgnoreRules
+  const workspaceWalk = yield* makeWorkspaceWalk({ home: options.home })
+  const walkFiles = workspaceWalk.walk
+  const ignoreRules = workspaceWalk.ignoreRules
   const { resolve, ledger, limits } = options
   const pathLocks = new Map<string, Semaphore.Semaphore>()
   const lockOf = (absolute: string) => {
@@ -571,6 +572,9 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
 
   const relativeTo = (base: string, file: string) => (base === '' ? file : file.slice(base.length + 1))
 
+  const walkIn = (scope: { readonly target: { readonly root: string; readonly relative: string }; readonly base: string }) =>
+    walkFiles({ root: scope.target.root, base: scope.base, maxFiles: limits.walkFiles }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
+
   const glob = contribute(fsGlob).impl({
     name: 'glob',
     strength: 'default',
@@ -579,11 +583,11 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
         const matcher = compileGlob(input.pattern)
         const scope = yield* searchBase(input.path)
         if (!scope.directory) return yield* notFound(scope.target, 'as a directory')
-        const files = yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
+        const walked = yield* walkIn(scope)
 
-        const matched = files.filter(file => Glob.match(matcher, relativeTo(scope.base, file)))
+        const matched = walked.files.filter(file => Glob.match(matcher, relativeTo(scope.base, file)))
         const limit = input.limit ?? limits.globResults
-        return { paths: matched.slice(0, limit), total: matched.length, truncated: matched.length > limit }
+        return { paths: matched.slice(0, limit), total: matched.length, truncated: matched.length > limit || !walked.complete }
       }),
   })
 
@@ -599,11 +603,11 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       Effect.gen(function* () {
         const scope = yield* searchBase(undefined, input.thread)
         if (!scope.directory) return yield* notFound(scope.target, 'as a directory')
-        const files = yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
+        const walked = yield* walkIn(scope)
 
-        const ranked = Fuzzy.rank(files, input.query ?? '')
+        const ranked = Fuzzy.rank(walked.files, input.query ?? '')
         const limit = input.limit ?? limits.mentionResults
-        return { paths: ranked.slice(0, limit), total: ranked.length, truncated: ranked.length > limit }
+        return { paths: ranked.slice(0, limit), total: ranked.length, truncated: ranked.length > limit || !walked.complete }
       }),
   })
 
@@ -623,34 +627,39 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
         })
         const include = input.include === undefined ? undefined : compileGlob(input.include)
         const scope = yield* searchBase(input.path)
-        const files = scope.directory
-          ? (yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))).filter(
-              file => include === undefined || Glob.match(include, relativeTo(scope.base, file)),
-            )
-          : [scope.target.relative]
-        const perFile = yield* Effect.forEach(
-          files,
-          file =>
-            Effect.gen(function* () {
-              const absolute = path.join(scope.target.root, file)
-              const info = yield* fs.stat(absolute)
-              if (info.type !== 'File' || Number(info.size) > limits.grepFileBytes) return []
-              const bytes = yield* fs.readFile(absolute)
-
-              if (isBinary(bytes)) return []
-              return splitLines(decoder.decode(bytes)).flatMap((text, index) =>
-                regex.test(text) ? [{ path: file, line: index + 1, text: text.length > limits.lineChars ? `${text.slice(0, limits.lineChars)}…` : text }] : [],
-              )
-            }).pipe(
-              // A file deleted or made unreadable mid-walk is not a search failure: it simply has no matches.
-              Effect.catchTag('PlatformError', () => Effect.succeed([])),
-            ),
-          { concurrency: 16 },
-        )
-
-        const matches = perFile.flat()
+        const walked = scope.directory ? yield* walkIn(scope) : { files: [scope.target.relative], complete: true }
+        const files = walked.files.filter(file => !scope.directory || include === undefined || Glob.match(include, relativeTo(scope.base, file)))
         const limit = input.limit ?? limits.grepMatches
-        return { matches: matches.slice(0, limit), total: matches.length, truncated: matches.length > limit }
+        const matches: Array<{ readonly path: string; readonly line: number; readonly text: string }> = []
+        let total = 0
+        /** Only the first `limit` matches are kept; the rest are counted, so a match-everything regex cannot fill the heap. */
+        const searchFile = (file: string) =>
+          Effect.gen(function* () {
+            const absolute = path.join(scope.target.root, file)
+            const info = yield* fs.stat(absolute)
+            if (info.type !== 'File' || Number(info.size) > limits.grepFileBytes) return []
+            const bytes = yield* fs.readFile(absolute)
+
+            if (isBinary(bytes)) return []
+            const found: Array<{ readonly path: string; readonly line: number; readonly text: string }> = []
+            splitLines(decoder.decode(bytes)).forEach((text, index) => {
+              if (!regex.test(text)) return
+              total++
+              if (found.length < limit)
+                found.push({ path: file, line: index + 1, text: text.length > limits.lineChars ? `${text.slice(0, limits.lineChars)}…` : text })
+            })
+            return found
+          }).pipe(
+            // A file deleted or made unreadable mid-walk is not a search failure: it simply has no matches.
+            Effect.catchTag('PlatformError', () => Effect.succeed([])),
+          )
+        // Files are searched 16 at a time, in path order, so the kept matches stay the first ones by path.
+        for (let start = 0; start < files.length; start += 16) {
+          const batch = yield* Effect.forEach(files.slice(start, start + 16), searchFile, { concurrency: 16 })
+          for (const found of batch) matches.push(...found.slice(0, limit - matches.length))
+        }
+
+        return { matches, total, truncated: total > limit || !walked.complete }
       }),
   })
 

@@ -3,6 +3,7 @@ import { bothViewports, desktop, letGuestIn, openThreads, phone, platform, serve
 import type { SerializedTurn } from '@notrecode/models/settings'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
+import { scriptedTurns } from './scripted.ts'
 
 /**
  * Multiplayer M1 and M2 on the real app: one real `notre serve` (a scratch home, the run's shared bundle), the owner's
@@ -68,7 +69,7 @@ const bootServe = (options: { readonly turns: ReadonlyArray<SerializedTurn>; rea
     const path = yield* Path.Path
     const session = yield* servedSession({
       guests: options.mate === true ? ['mate'] : [],
-      turns: options.turns,
+      script: scriptedTurns(options.turns),
       plugins: {
         // Off in the shipped profile (fdd717fa76f6); a one-second heartbeat, so a chip hears a watcher arrive and move within the test's waits.
         presence: { enabled: true, config: { heartbeatMillis: 1_000 } },

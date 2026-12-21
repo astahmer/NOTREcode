@@ -221,6 +221,64 @@ export class ExternalThreadHistory {
     })
 
   /**
+   * The first thing `pick` finds in the thread's messages carrying an extension of `kind`, read newest first through that
+   * kind alone: the messages between are never loaded.
+   */
+  static readonly newestMarked = <A>(input: {
+    readonly threadId: string
+    readonly kind: string
+    readonly pick: (messages: ReadonlyArray<Message>) => A | null
+  }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      let cursor: number | undefined
+      // The newest marker usually answers: a small first page, growing, reads few on a thread that marks every turn.
+      let limit = FirstNewestPage
+      while (true) {
+        const page = yield* kernel.invoke(messagesList, {
+          thread: input.threadId,
+          order: 'desc',
+          limit,
+          extension: input.kind,
+          ...(cursor === undefined ? {} : { cursor }),
+        })
+        const found = input.pick(page.messages.toReversed())
+        if (found !== null || page.next === null) return found
+        cursor = page.next
+        limit = Math.min(Page, limit * 4)
+      }
+    })
+
+  /** The agent's latest stored session (`session`): from `read`, the thread's newest messages, else by its marker alone. */
+  static readonly latestSession = (input: { readonly threadId: string; readonly read: ReadonlyArray<Message>; readonly agent: string }) => {
+    const near = ExternalThreadHistory.session(input.read, input.agent)
+    return near === null
+      ? ExternalThreadHistory.newestMarked({
+          threadId: input.threadId,
+          kind: sessionMarkerKind,
+          pick: messages => ExternalThreadHistory.session(messages, input.agent),
+        })
+      : Effect.succeed(near)
+  }
+
+  /** What the session last recorded spending (`spent`): from `read`, the thread's newest messages, else by its marker alone. */
+  static readonly latestSpent = (input: {
+    readonly threadId: string
+    readonly read: ReadonlyArray<Message>
+    readonly agent: string
+    readonly sessionId: string
+  }) => {
+    const near = ExternalThreadHistory.spent(input.read, input.agent, input.sessionId)
+    return near === null
+      ? ExternalThreadHistory.newestMarked({
+          threadId: input.threadId,
+          kind: sessionSpentKind,
+          pick: messages => ExternalThreadHistory.spent(messages, input.agent, input.sessionId),
+        })
+      : Effect.succeed(near)
+  }
+
+  /**
    * Whether `messages`, the thread's newest, settle the agent's frontier (`lastOwnSeq`) and hold every message past it and
    * past `below`: an older message answered at most through its own seq, below the frontier already read.
    */

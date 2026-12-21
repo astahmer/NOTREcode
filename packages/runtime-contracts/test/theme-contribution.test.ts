@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { UiContribution, type ThemeContribution } from '../src/ui.ts'
+import type { ThemeContribution } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /** A theme a plugin contributes: dshfiles' colour roles per scheme, where it comes from, and an optional decoration. */
 

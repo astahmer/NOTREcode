@@ -8,7 +8,8 @@
  * not kept, and the next draw asks again.
  */
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
-import { type MentionChip, type MentionSource, uiContributions } from '@notrecode/runtime-contracts/ui'
+import type { MentionChip, MentionSource } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { Array, Clock, Effect, Record, Schema } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'

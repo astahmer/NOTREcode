@@ -104,5 +104,11 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(error => storageFailure({ message: error.message })),
     )
 
-  return { byId, latest, list, matching, insert, touch }
+  const remove = (id: string) =>
+    sql`DELETE FROM plans WHERE id = ${id}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(error => storageFailure({ message: error.message })),
+    )
+
+  return { byId, latest, list, matching, insert, touch, remove }
 }

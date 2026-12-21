@@ -121,6 +121,36 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('says what a host with no worker runs for the landing queue, not just offline', () =>
+    Effect.gen(function* () {
+      const landing = roster.map(entry =>
+        entry.id === 'wsl-box' ? { ...entry, lastSeenAt: at - 3_600_000, landing: [{ lane: 2, bookmark: 'l-port-claim' }] } : entry,
+      )
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: landing, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('wsl-box', Locator.attr('data-fleet-status')))
+        .toHaveText('Landing · lane 2 · no worker')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
+  it.effect('says a host whose credential the coordinator refused needs enrolling, not just offline', () =>
+    Effect.gen(function* () {
+      const refused = roster.map(entry =>
+        entry.id === 'wsl-box' ? { ...entry, lastSeenAt: at - 3_600_000, denied: { reason: 'enrollment token unknown or expired', at: at - 300_000 } } : entry,
+      )
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: refused, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('wsl-box', Locator.attr('data-fleet-status')))
+        .toHaveText('Needs enrolling · refused 5m ago')
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
   it.effect('reads each connected host and this machine, and draws their CPU, memory, load, disk and slots as meters', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})

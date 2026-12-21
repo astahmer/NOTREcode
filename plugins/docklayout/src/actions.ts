@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { keyBindings } from './keys.ts'
-import { DockSide, DropTarget } from './layout/schema.ts'
+import { DockSide, DropTarget } from '@notrecode/runtime-contracts/layout'
 import { Params } from './ui/body.ts'
 import { GroupAction, KeyCommand, LayoutMessage as Message } from './ui/model.ts'
 

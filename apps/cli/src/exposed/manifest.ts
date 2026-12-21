@@ -229,7 +229,7 @@ const write = (kernel: KernelShape) =>
       return builtins === undefined ? {} : { builtins }
     }
     const manifest: Manifest = {
-      format: 8,
+      format: 9,
       key,
       generation: generation.identity,
       operations: catalog.tools.map(tool => {
@@ -243,6 +243,7 @@ const write = (kernel: KernelShape) =>
           destructive: tool.destructive,
           inputSchema: tool.inputSchema,
           ...(tool.render === undefined ? {} : { render: tool.render }),
+          ...(tool.brief === undefined ? {} : { brief: tool.brief }),
           ...(tool.cli === undefined ? {} : { cli: tool.cli }),
           ...(tool.complete === undefined ? {} : { complete: tool.complete }),
           ...(origin === undefined ? {} : { origin }),

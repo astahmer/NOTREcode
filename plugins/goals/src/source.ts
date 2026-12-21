@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsGet, runsList, runsWatch, RunStates } from '@notrecode/runs'
+import { type RunState, runsGet, runsKinds, runsList, runsWatch, RunStates } from '@notrecode/runs'
 import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Store } from './store.ts'
@@ -24,6 +24,26 @@ const turnEnded = (run: { readonly runId: string; readonly state: string }): Sou
 })
 
 /**
+ * The run kinds that are a thread's turns: every kind `agent.run` starts, the native loop's (`agent.turn`) and each CLI
+ * runtime's (`agent.external.claude-code`…), read from the registry so a runtime loaded later counts.
+ */
+const turnKinds = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsKinds, {})).pipe(
+  Effect.map(kinds => kinds.filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)),
+)
+
+/** The thread's most recently updated turn of any runtime, in one of `states` when given. */
+export const latestTurn = Effect.fn('goal latest turn')(function* (input: { readonly threadId: string; readonly states?: ReadonlyArray<RunState> }) {
+  const kernel = yield* Kernel
+  const latest = yield* Effect.forEach(
+    yield* turnKinds,
+    kind => kernel.invoke(runsList, { kind, threadId: input.threadId, limit: 1, ...(input.states === undefined ? {} : { states: [...input.states] }) }),
+    { concurrency: 'unbounded' },
+  )
+
+  return Option.fromUndefinedOr(latest.flat().toSorted((left, right) => right.updatedAt - left.updatedAt)[0])
+})
+
+/**
  * `goal.turns`: every agent turn of the goal's thread that ended. Unlike the generic `run` source, which starts "from
  * now" the first time it runs, it first looks at the thread's newest turn: a turn that ended while no supervisor ran
  * (a one-shot `notre goals create`, a restart) still continues the goal. The fire's dedup key (`run:<id>:<state>`) and
@@ -38,17 +58,16 @@ export const goalTurnsSource = (store: Store) =>
     events: (config, context) => {
       const catchUp = Stream.unwrap(
         Effect.gen(function* () {
-          const kernel = yield* Kernel
           const stored = yield* store.byId(config.goalId).pipe(Effect.orElseSucceed(() => Option.none()))
           if (Option.isNone(stored) || stored.value.goal.phase !== 'active') return Stream.empty
-          const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: config.threadId, limit: 1 })
+          const latest = yield* latestTurn({ threadId: config.threadId })
 
           const missed =
-            latest !== undefined &&
-            RunStates.isTerminal(latest.state) &&
-            latest.runId !== stored.value.lastRunId &&
-            latest.updatedAt >= stored.value.goal.createdAt
-          return missed ? Stream.make(turnEnded(latest)) : Stream.empty
+            Option.isSome(latest) &&
+            RunStates.isTerminal(latest.value.state) &&
+            latest.value.runId !== stored.value.lastRunId &&
+            latest.value.updatedAt >= stored.value.goal.createdAt
+          return missed ? Stream.make(turnEnded(latest.value)) : Stream.empty
         }),
       )
       const start = Option.getOrUndefined(decodeCursor(context.cursor))
@@ -59,8 +78,9 @@ export const goalTurnsSource = (store: Store) =>
             if (event.event._tag !== 'Lifecycle' || !RunStates.isTerminal(event.event.state))
               return { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true } satisfies SourceEvent
             const run = yield* (yield* Kernel).invoke(runsGet, { runId: event.runId })
+            const kinds = yield* turnKinds
 
-            if (run.kind !== 'agent.turn' || run.threadId !== config.threadId)
+            if (run.threadId !== config.threadId || !kinds.includes(run.kind))
               return { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true } satisfies SourceEvent
             return { ...turnEnded({ runId: run.runId, state: event.event.state }), cursor } satisfies SourceEvent
           }),

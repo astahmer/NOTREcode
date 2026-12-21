@@ -112,7 +112,8 @@ contributions match only the operations its entry exports.
 ```ts
 import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { contributeUi, uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { contributeUi, uiModule } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, Path } from 'effect'
 
 /**
@@ -300,6 +301,10 @@ button {
    `@notrecode/web/island-build`: the page lends its own instances of what `LentModules` in
    `@notrecode/web-plugin/shared-modules` lists, so the view's `KernelClient` and `IslandParams` are the page's, and the
    build refuses an `effect` member the page does not lend. Everything else the view imports is bundled into the one file.
+   To colour code, use the page's highlighter (`Highlight` from `@notrecode/web-plugin/highlight`) instead of bundling
+   shiki: `Highlight.lines({ code, language: path })` yields lines of `{ text, tone }` tokens, or `null` for plain text.
+   Draw each token as a span with `Highlight.toneClasses[tone]`; those classes are styled by the page's stylesheet.
+   `plugins/reviews/src/ui/review.ts` is the worked example.
    With `plugins.imports: 'closure'`, `watch: true` rebuilds on save and the open panel loads the new build
    ([hot reload](hot-reload.md#multi-file-local-plugins)).
 7. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its

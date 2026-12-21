@@ -16,14 +16,13 @@ import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
-import { plansBuiltin } from './plans-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
 import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
-import { membersBuiltin } from './members-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
+import { UsageSettings } from '@notrecode/observability/settings'
 import { portalsBuiltin } from './portals-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { teamBuiltin } from './team-builtin.ts'
@@ -31,19 +30,14 @@ import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { type BuiltinSwitches, isBuiltinEnabled } from './builtin-enabled.ts'
 import type { SharingHold, SharingState } from './sharing.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
-import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
 import { webAuthBuiltin } from './web-auth-builtin.ts'
-import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
-import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
-import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { ObservabilityCatalog } from './observability-catalog.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
-import { leftoversBuiltin } from './leftovers-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -158,8 +152,6 @@ import { settingUnitKey } from './settings.ts'
 import { carriedBuiltins, distributedBuiltinIds } from './distribution-entries.ts'
 import { loadPlugin } from './plugin-loader.ts'
 
-const NoConfig = Schema.Struct({})
-
 const DecisionsConfig = Schema.Struct({
   /** Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row. */
   allowed: Schema.optionalKey(
@@ -183,13 +175,19 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     description: 'usage.record and usage.report over SQLite.',
     enabledByDefault: true,
     manifest: { tags: ['observability'], area: 'data' },
-    config: NoConfig,
+    config: UsageSettings,
     // Imported lazily: a boot never evaluates the observability store's module.
-    load: async () => {
-      const { usagePlugin } = await loadPlugin('@notrecode/observability')
+    load: async config => {
+      const { makeUsagePlugin } = await loadPlugin('@notrecode/observability')
       const { entries } = await import('@notrecode/observability/usage-exposures')
 
-      return [ObservabilityCatalog.withRows('usage', entries, usagePlugin)]
+      return [
+        ObservabilityCatalog.withRows(
+          'usage',
+          entries,
+          makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily, requireBackup: true }),
+        ),
+      ]
     },
   }),
   builtin({
@@ -212,8 +210,6 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   tracingBuiltin(),
   healthBuiltin(),
   ...TriggersRuntime.builtins(),
-  // After runs, threads, triggers and decide: a plan is a durable run of one kind, started by plans.start.
-  plansBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
@@ -237,27 +233,15 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   secretsBuiltin(),
   // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
   draftsBuiltin(),
-  // After threads and runs: admit guards and stream wrappers on their operations. On by default, inert until the first
-  // organization exists; also what keeps a guest (`guest:<inviteId>:<n>`) to its one granted thread.
-  membersBuiltin(),
   builtin(uiHostBuiltin),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
   // changing the UI's theme. How a browser signs in to it is `web-auth`, which a loopback server may switch off.
   webAppBuiltin(),
   webAuthBuiltin(),
-  // Off by default: OS popups with one-click actions for the person at this machine, after the inbox that accepts them.
-  osNotificationsBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
-  externalHooksBuiltin(),
-  // Off by default: DSH/Cordis plugins loaded unmodified, each as an isolated stdio plugin through plugins.install.
-  dshCompatBuiltin(),
-  // References (off by default): stays here until PluginControl is a runtime-contracts service.
-  ...DshPortsRuntime.builtins(),
-  // After every owner: leftovers.list fans out over the kinds processes, workspace, runs and artifacts contribute.
   startersBuiltin(),
-  leftoversBuiltin(),
 ]
 
 /**

@@ -5,7 +5,7 @@ import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invo
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { hostOpenUrl } from '../src/contracts.ts'
 

@@ -6,7 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { healthList } from '../src/health-contracts.ts'
 import { Effect, Layer } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Dismiss, HealthMessage, HealthNoDeps, LoadHealth, RunDoctor } from '../src/ui/health.ts'
 

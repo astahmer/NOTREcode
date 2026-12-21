@@ -23,12 +23,12 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
-    "three": "0.170.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@types/three": "0.170.0",
+    "@types/three": "0.187.0",
     "happy-dom": "catalog:"
   },
   "notrecode": {

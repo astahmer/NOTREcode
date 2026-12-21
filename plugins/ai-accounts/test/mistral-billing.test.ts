@@ -42,6 +42,8 @@ describe('Mistral billing windows', () => {
           id: 'api-credit',
           label: 'API credit',
           kind: 'monthly',
+          // Each bucket names the lane it gates: only API credit funds the `mistral/*` models.
+          gates: ['mistral/*'],
           usedPercent: 80.2,
           used: 20.45,
           limit: 25.5,
@@ -53,6 +55,7 @@ describe('Mistral billing windows', () => {
           id: 'vibe-studio',
           label: 'Vibe & Studio allowance',
           kind: 'other',
+          gates: ['vibe'],
           usedPercent: 100,
           used: 255,
           limit: 255,

@@ -92,6 +92,8 @@ export interface CallerSessionShape {
       readonly scope: ScopeChain
       readonly owner: boolean
       readonly grant: ReadonlySet<string> | undefined
+      /** The browser login (its `web.sessions` id) the credential is, when a browser session presented it. */
+      readonly login?: string
     },
     WireError
   >

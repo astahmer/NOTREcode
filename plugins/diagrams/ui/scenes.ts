@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 
 /**
  * One Mermaid block (`plugins/diagrams/src/ui/mermaid.ts`) as the timeline draws it under a code block's bar: a fence with

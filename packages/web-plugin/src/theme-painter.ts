@@ -1,5 +1,5 @@
 import { ThemeColors } from '@notrecode/design/theme'
-import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { loadChunk } from './chunk-load.ts'
 import { KernelClient } from './client.ts'
 import { describeError } from './errors.ts'

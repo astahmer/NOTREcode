@@ -164,7 +164,13 @@ describe('hand-recorded CLI evidence stays true', () => {
         const appArtifacts = path.resolve(import.meta.dirname, '..', 'artifacts')
         const pluginArtifacts = (plugin: string) => path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', plugin, 'artifacts')
         const directoryOf = (name: string) =>
-          name.startsWith('models-') ? pluginArtifacts('models') : name.startsWith('page-') ? pluginArtifacts('webmcp') : appArtifacts
+          name.startsWith('models-')
+            ? pluginArtifacts('models')
+            : name.startsWith('page-')
+              ? pluginArtifacts('webmcp')
+              : name.startsWith('presence-')
+                ? pluginArtifacts('presence')
+                : appArtifacts
         const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')))
         const mismatches: Array<string> = []
         for (const [name, raw] of cases) {

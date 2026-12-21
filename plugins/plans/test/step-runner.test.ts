@@ -6,11 +6,11 @@ import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { runsCancel, runsGet, runsList, runsSignal } from '@notrecode/runs'
 import { checksRuns } from '@notrecode/project-checks/contracts'
 import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Option, Path, Queue, Ref, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Queue, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type PlanDefinition, plansCancel, plansGet, plansStart } from '../src/index.ts'
 import { planRunKind } from '../src/contracts.ts'
-import { alice, holdingTurns, session, type TurnCounter, turnCounter, untilParked, untilState } from './harness.ts'
+import { alice, holdingTurns, session, spendingTurns, type TurnCounter, turnCounter, untilParked, untilState } from './harness.ts'
 
 /**
  * The step engine on its own: a round is one attempt, a condition decides it, and a step that cannot go on parks on
@@ -37,7 +37,7 @@ const scenario = (
   title: string,
   body: (kernel: KernelShape, agent: TurnCounter | undefined) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>,
   checks?: ReadonlyArray<CheckDefinition>,
-  options: { readonly realLoop?: boolean; readonly holding?: boolean } = {},
+  options: { readonly realLoop?: boolean; readonly holding?: boolean; readonly spendMicros?: number } = {},
 ) =>
   // A held turn is waited on with real time: the test clock never ends a wait that bounds a hang.
   (options.holding === true ? it.live : it.effect)(
@@ -45,7 +45,10 @@ const scenario = (
     () =>
       Effect.gen(function* () {
         const { root, home } = yield* scratch
-        const counter = options.realLoop === true ? undefined : yield* options.holding === true ? holdingTurns : turnCounter
+        const counter =
+          options.realLoop === true
+            ? undefined
+            : yield* options.holding === true ? holdingTurns : options.spendMicros === undefined ? turnCounter : spendingTurns(options.spendMicros)
         const use = Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* body(kernel, counter)
@@ -65,6 +68,27 @@ const planRunOf = (kernel: KernelShape, threadId: string) =>
     withInvocation(alice),
     Effect.flatMap(runs => (runs[0] === undefined ? Effect.die(`thread ${threadId} runs no plan`) : Effect.succeed({ runId: runs[0].runId }))),
   )
+
+/**
+ * Why a step parked, as the journal holds it: `run_activities.result` is the park's committed output, wrapped in the
+ * envelope every activity commits (`{ value }`) — the durable record of the reason, which `plans.get` projects as the
+ * activity's name alone.
+ */
+const ParkedJournaled = Schema.Struct({ value: Schema.Struct({ reason: Schema.String, hint: Schema.String }) })
+const decodeParkedJournaled = Schema.decodeUnknownOption(ParkedJournaled)
+const parkReasonOf = (runId: string, stepKey: string, park: number) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{
+      readonly result: string
+    }>`SELECT result FROM run_activities WHERE run_id = ${runId} AND name = ${`step:${stepKey}:parked-${park}`}`
+    const [row] = rows
+    if (row === undefined) return yield* Effect.die(`run ${runId} journaled no park ${park} of step ${stepKey}`)
+    const journaled = decodeParkedJournaled(JSON.parse(row.result))
+    if (Option.isNone(journaled)) return yield* Effect.die(`run ${runId} holds a park ${park} of step ${stepKey} this test cannot read: ${row.result}`)
+
+    return journaled.value.value
+  })
 
 describe('the step engine', () => {
   scenario('a condition this installation cannot run parks the plan with what to load, instead of failing it', kernel =>
@@ -244,6 +268,28 @@ describe('the step engine', () => {
   )
 
   scenario(
+    'plans.get and plans.cancel find a plan whose first round is still running',
+    (kernel, agent) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'a plan mid-round')
+        const plan: PlanDefinition = {
+          title: 'Work while someone looks',
+          steps: [{ key: 'work', title: 'Do the work', do: 'Do the work.', condition: { _tag: 'Checks', checks: ['red'] } }],
+        }
+        yield* Effect.forkScoped(kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice)))
+        yield* Queue.take(agent?.holding ?? (yield* Queue.unbounded<string>()))
+
+        const found = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
+        assert.strictEqual(found.plan?.run.state, 'running', 'plans.get reads the plan while its first round runs')
+        const cancelled = yield* kernel.invoke(plansCancel, { threadId: thread.id, reason: 'not now' }).pipe(withInvocation(alice))
+        const stopped = yield* untilState(cancelled.runId, 'cancelled').pipe(Effect.timeoutOption('5 seconds'))
+        assert.isTrue(Option.isSome(stopped), 'plans.cancel stopped the plan mid-round')
+      }),
+    [{ id: 'red', command: 'false' }],
+    { holding: true },
+  )
+
+  scenario(
     'a round whose turn was cancelled parks the step instead of starting another round',
     (kernel, agent) =>
       Effect.gen(function* () {
@@ -266,5 +312,56 @@ describe('the step engine', () => {
       }),
     [{ id: 'red', command: 'false' }],
     { holding: true },
+  )
+
+  scenario(
+    'a step stops at its own cost budget and parks on plan.extend, while the same step without one spends its rounds',
+    (kernel, agent) =>
+      Effect.gen(function* () {
+        const calls = agent?.calls ?? (yield* Ref.make(0))
+        const step: PlanDefinition['steps'][number] = {
+          key: 'fix',
+          title: 'Fix the duplicate charge',
+          do: 'Fix the duplicate charge.',
+          condition: { _tag: 'Checks', checks: ['red'] },
+        }
+        // One scripted round meters 4000 micro-dollars, four times the cap it is given: the round that crosses it is its last.
+        const budgeted = yield* threadOf(kernel, 'a step with a budget of its own')
+        const started = yield* kernel
+          .invoke(plansStart, {
+            threadId: budgeted.id,
+            plan: { title: 'Fix it, but not at any price', steps: [{ ...step, loop: { maxRounds: 5, maxCostMicros: 1_000 } }] },
+          })
+          .pipe(withInvocation(alice))
+        assert.strictEqual(started.state, 'waiting', 'a step out of budget parks for a person: it never fails the plan')
+        const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          read.steps.map(entry => [entry.key, entry.state, entry.rounds]),
+          [['fix', 'waiting', 1]],
+          'the round that reached the cap was the last one bought',
+        )
+        assert.strictEqual(yield* Ref.get(calls), 1, 'and the step spent exactly one turn')
+        const park = yield* parkReasonOf(started.runId, 'fix', 1)
+        assert.include(park.reason, '4000', 'the park names what the step spent')
+        assert.include(park.reason, '1000', 'and the cap it reached')
+
+        // The control: the same step with no `maxCostMicros` spends the rounds its `loop` gives it, and the round cap stops it.
+        const free = yield* threadOf(kernel, 'the same step without a budget')
+        const uncapped = yield* kernel
+          .invoke(plansStart, { threadId: free.id, plan: { title: 'Fix it anyway', steps: [{ ...step, loop: { maxRounds: 2 } }] } })
+          .pipe(withInvocation(alice))
+        assert.strictEqual(uncapped.state, 'waiting')
+        const control = yield* kernel.invoke(plansGet, { id: uncapped.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          control.steps.map(entry => [entry.key, entry.state, entry.rounds]),
+          [['fix', 'waiting', 2]],
+          'a step without a cost budget is unaffected: it uses both rounds it declares',
+        )
+        assert.strictEqual(yield* Ref.get(calls), 3, 'two more rounds, and no budget cut them short')
+        const stopped = yield* parkReasonOf(uncapped.runId, 'fix', 1)
+        assert.include(stopped.reason, '2 rounds', 'the round cap is what stopped it, not a budget it never declared')
+      }),
+    [{ id: 'red', command: 'false' }],
+    { spendMicros: 4_000 },
   )
 })

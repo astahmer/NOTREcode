@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import type { HotUpdate } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -29,7 +30,12 @@ export const webWatchArgs = (input: { readonly script: string; readonly outDir: 
   input.outDir,
 ]
 
-export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly report: (line: string) => Effect.Effect<void> }) =>
+export const watchHotWeb = (options: {
+  readonly kernel: KernelShape
+  readonly report: (line: string) => Effect.Effect<void>
+  /** Where the rebuild stands, for the open pages (`serve.hot`). */
+  readonly update: (next: HotUpdate) => Effect.Effect<void>
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -45,12 +51,13 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
     // By id: the health plugin may be off, and the CLI imports no plugin's runtime (a missing one is only not recorded).
     const health = (input: { readonly source: string; readonly problem: string; readonly hint: string; readonly status?: 'recovered' }) =>
       options.kernel.invokeEncoded('health.report', input).pipe(Effect.ignore)
-    const fail = (input: { readonly problem: string; readonly hint: string }) => {
+    const fail = (input: { readonly problem: string; readonly shown: string; readonly hint: string }) => {
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `failing` is replaced on the next line
       const previous = failing
       failing = input.problem
       return Effect.all([
         options.report(`hot: ${input.problem}`),
+        options.update({ phase: 'failed', problem: input.shown }),
         previous === undefined || previous === input.problem
           ? Effect.void
           : health({ source: 'hot:web build', problem: previous, hint: 'A later save failed differently.', status: 'recovered' }),
@@ -79,9 +86,11 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
         Stream.decodeText,
         Stream.splitLines,
         Stream.runForEach(line => {
+          if (line === 'web build started') return options.update({ phase: 'updating', problem: null })
           if (line.startsWith('web build failed:'))
             return fail({
               problem: `${line}; the open pages keep the build they have`,
+              shown: line.slice('web build failed: '.length),
               hint: 'Fix the file the line names and save it: the next build that completes is swapped into the open pages.',
             })
           if (!line.startsWith('web build ready')) return Effect.void
@@ -91,8 +100,15 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
           const recovered =
             answered === undefined ? Effect.void : health({ source: 'hot:web build', problem: answered, hint: 'A later save built.', status: 'recovered' })
           return Effect.andThen(recovered, options.kernel.refresh()).pipe(
-            Effect.flatMap(() => options.report(`hot: ${line} ms, the open pages swap the views that changed`)),
-            Effect.catch(error => options.report(`hot: the new web build was not served: ${error.message}`)),
+            Effect.flatMap(() =>
+              Effect.andThen(options.update({ phase: 'idle', problem: null }), options.report(`hot: ${line} ms, the open pages swap the views that changed`)),
+            ),
+            Effect.catch(error =>
+              Effect.andThen(
+                options.update({ phase: 'failed', problem: `the new build was not served: ${error.message}` }),
+                options.report(`hot: the new web build was not served: ${error.message}`),
+              ),
+            ),
           )
         }),
         Effect.withSpan('web build watch'),
@@ -112,6 +128,7 @@ export const watchHotWeb = (options: { readonly kernel: KernelShape; readonly re
       const waitSeconds = Math.min(60, 2 ** quickDeaths)
       yield* fail({
         problem: `the web watch exited (${ended}); it restarts in ${waitSeconds} s and builds the saves it missed`,
+        shown: `the web watch exited (${ended}); it restarts in ${waitSeconds} s`,
         hint: 'Nothing to do unless it keeps exiting: then read the server log for the watch child, and restart notre serve --hot.',
       })
       yield* Effect.sleep(Duration.seconds(waitSeconds))

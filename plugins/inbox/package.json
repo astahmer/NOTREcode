@@ -28,6 +28,7 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
@@ -37,7 +38,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/kernel-test": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "inbox",

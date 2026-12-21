@@ -41,8 +41,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/scene-ai-accounts-populated-accounts-1280-dark.png",
-          "phone": "apps/web/artifacts/scene-ai-accounts-phone-accounts-390-dark.png"
+          "desktop": "plugins/ai-accounts/artifacts/scene-ai-accounts-populated-accounts-1280-dark.png",
+          "phone": "plugins/ai-accounts/artifacts/scene-ai-accounts-phone-accounts-390-dark.png"
         }
       ]
     },
@@ -259,7 +259,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/harness-update.txt"]
+          "recordings": ["plugins/ai-accounts/artifacts/harness-update.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -268,7 +268,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/harness-update.txt"
+          "recording": "plugins/ai-accounts/artifacts/harness-update.txt"
         },
         {
           "kind": "system",
@@ -525,8 +525,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/thread-list/account-panel-rules-desktop.png",
-          "phone": "apps/web/artifacts/thread-list/account-panel-rules-phone.png"
+          "desktop": "plugins/ai-accounts/artifacts/account-status/account-panel-rules-desktop.png",
+          "phone": "plugins/ai-accounts/artifacts/account-status/account-panel-rules-phone.png"
         },
         {
           "kind": "unit",
@@ -535,18 +535,18 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/ai-accounts-panel.system.test.ts",
+          "file": "plugins/ai-accounts/test/accounts-panel.system.test.ts",
           "test": "the thread header's route chip opens the panel on the thread's account, with its Models, Settings and Usage tabs"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/ai-accounts-panel.system.test.ts",
+          "file": "plugins/ai-accounts/test/accounts-panel.system.test.ts",
           "test": "on a phone the panel lists the accounts, a press shows that account, Back returns to the list"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/ai-accounts/ai-accounts-desktop-01-models.png",
-          "phone": "apps/web/artifacts/ai-accounts/ai-accounts-phone-02-detail.png"
+          "desktop": "plugins/ai-accounts/artifacts/ai-accounts/ai-accounts-desktop-01-models.png",
+          "phone": "plugins/ai-accounts/artifacts/ai-accounts/ai-accounts-phone-02-detail.png"
         }
       ]
     },
@@ -574,13 +574,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/route-chip.system.test.ts",
+          "file": "plugins/ai-accounts/test/route-chip.system.test.ts",
           "test": "lists the routes the thread ran on, the current one first, and a row opens the AI accounts panel; a phone gets a sheet"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/chrome/route-chip-01-list-desktop.png",
-          "phone": "apps/web/artifacts/chrome/route-chip-01-list-phone.png"
+          "desktop": "plugins/ai-accounts/artifacts/route-chip/01-list-desktop.png",
+          "phone": "plugins/ai-accounts/artifacts/route-chip/01-list-phone.png"
         }
       ]
     },
@@ -628,18 +628,18 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/ai-accounts-add.system.test.ts",
+          "file": "plugins/ai-accounts/test/add-account.system.test.ts",
           "test": "the panel lists only real accounts; Add account and the status bar + open the provider grid, then the connect form in both modes, and Cancel adds nothing"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/ai-accounts-add/add-desktop-01-choose.png",
-          "phone": "apps/web/artifacts/ai-accounts-add/add-phone-01-choose.png"
+          "desktop": "plugins/ai-accounts/artifacts/ai-accounts-add/add-desktop-01-choose.png",
+          "phone": "plugins/ai-accounts/artifacts/ai-accounts-add/add-phone-01-choose.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/ai-accounts-add/add-desktop-02-connect-subscription.png",
-          "phone": "apps/web/artifacts/ai-accounts-add/add-phone-02-connect.png"
+          "desktop": "plugins/ai-accounts/artifacts/ai-accounts-add/add-desktop-02-connect-subscription.png",
+          "phone": "plugins/ai-accounts/artifacts/ai-accounts-add/add-phone-02-connect.png"
         }
       ]
     },

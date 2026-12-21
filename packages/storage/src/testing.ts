@@ -43,7 +43,7 @@ const createTable = (sql: SqlClient.SqlClient) =>
 
 /**
  * A two-migration batch on a table of its own, for the cases that need a batch to stop partway: 001 creates the table
- * without `IF NOT EXISTS`, so applying it a second time fails loudly instead of hiding a rollback that never happened,
+ * without `IF NOT EXISTS`, so applying it a second time fails loudly instead of hiding a retry that ran it twice,
  * and 002 writes a row before running a statement no schema can run (unless `repair` keeps it to the row). Disposable:
  * the table belongs to no plugin, and every case runs on a database its caller opened fresh.
  */
@@ -81,25 +81,27 @@ export const sqlStorageCases: ReadonlyArray<StorageCase> = [
       }),
   },
   {
-    name: 'a failed migration batch rolls back, and the repaired retry applies both once',
+    name: 'a failed migration rolls back alone, and the repaired retry applies only it',
     run: sql =>
       Effect.gen(function* () {
         const failed = yield* Effect.exit(
           migrate({ plugin: 'conformance-batch', migrations: migrationBatch(sql, { repair: false }) }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         )
         yield* expect(Exit.isFailure(failed), 'a batch whose second migration failed reported that it succeeded')
-        // 001 created the table and 002 wrote a row before it failed, so a rollback that missed either would show here.
+        // Each migration commits on its own, so a booting serve holds the write lock for one at a time: 001 stays applied,
+        // and the row 002 wrote before it failed is gone with it.
         const table = yield* Effect.exit(sql`SELECT id, label FROM conformance_migrations`)
-        yield* expect(Exit.isFailure(table), "the first migration's table survived the failed batch")
+        yield* expect(Exit.isSuccess(table), "the first migration's table was rolled back with the second one")
+        yield* expect(Exit.isSuccess(table) && table.value.length === 0, 'the failed migration left the row it wrote behind')
         const ledger = yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = ${'conformance-batch'}`
-        yield* expect(ledger.length === 0, `the failed batch left ${ledger.length} ledger rows behind (${ledger.map(row => row.id).join(', ')})`)
-        // 001 runs again on the retry, and it has no `IF NOT EXISTS` to fall back on: the repair only works on a clean slate.
+        yield* expect(
+          ledger.length === 1 && ledger[0]?.id === '001-table',
+          `the failed batch recorded ${ledger.map(row => row.id).join(', ') || 'nothing'} instead of 001-table alone`,
+        )
+        // 001 has no `IF NOT EXISTS`: a retry that ran it again would fail here.
         const repaired = migrationBatch(sql, { repair: true })
         const applied = yield* migrate({ plugin: 'conformance-batch', migrations: repaired }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-        yield* expect(
-          applied.length === repaired.length,
-          `the retry applied ${applied.length} of ${repaired.length} migrations after the rollback (${applied.join(', ') || 'none'})`,
-        )
+        yield* expect(applied.length === 1 && applied[0] === '002-row', `the retry applied ${applied.join(', ') || 'none'} instead of 002-row alone`)
         const rows = yield* sql`SELECT id FROM conformance_migrations`
         yield* expect(rows.length === 1, `the repaired batch left ${rows.length} rows in its table instead of the one it writes`)
         const retries = []

@@ -99,6 +99,12 @@ export const QuotaWindow = Schema.Struct({
   usedPercent: Percent,
   resetsAt: Schema.NullOr(Millis),
   windowMinutes: Schema.NullOr(Count),
+  /**
+   * The routes a spent window blocks, when the provider bills several lanes on one account: `<provider>/*` for a
+   * provider's models, `<provider>/<model>` for one of them, an account kind for a CLI lane. Absent on a plan window: it
+   * holds the whole account (`*`), which is every window a subscription CLI reports.
+   */
+  gates: Schema.optionalKey(Schema.Array(Schema.String)),
   used: Schema.optionalKey(Schema.Number),
   limit: Schema.optionalKey(Schema.Number),
   currency: Schema.optionalKey(Schema.String),
@@ -123,15 +129,28 @@ export const Quota = Schema.Struct({
   extraUsage: Schema.NullOr(ExtraUsage),
   /** The subscription plan the quota reply names (`pro`, `plus`); absent when it names none. */
   plan: Schema.optional(Schema.String),
-  /** The plan is spent (or a runtime reported a quota error) and routing skips the account until `exhaustedUntil`. */
+  /**
+   * Every lane the reading names is spent, so routing skips the account everywhere. A reading that bills several lanes
+   * (Mistral's API credit and Vibe & Studio allowance) is exhausted only once each of them is: a spent API credit says
+   * nothing about the Vibe lane, so it stays `false` and `limitedRoutes` names the lane that is really spent.
+   */
   exhausted: Schema.Boolean,
   exhaustedUntil: Schema.NullOr(Millis),
+  /** The lanes a spent window blocks right now (`mistral/*`, `vibe`); empty when none is spent or the reading names none. */
+  limitedRoutes: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Least remaining percent over the plan windows; null when no amount was read. */
   remainingPercent: Schema.NullOr(Percent),
   reason: Schema.NullOr(Schema.String),
   checkedAt: Millis,
 })
 export type Quota = typeof Quota.Type
+
+/** What is left of one plan window and when it resets. */
+const WindowLeft = Schema.Struct({ percent: Percent, resetsAt: Schema.NullOr(Millis) })
+
+/** What is left of the session and the week, read from the quota's first window of each kind; null without one. */
+export const QuotaLeft = Schema.Struct({ session: Schema.NullOr(WindowLeft), week: Schema.NullOr(WindowLeft) })
+export type QuotaLeft = typeof QuotaLeft.Type
 
 export const AccountView = Schema.Struct({
   account: Account,
@@ -144,6 +163,8 @@ export const AccountView = Schema.Struct({
    * nothing (turned off, or spent with no known end). A view refreshes then instead of on a timer.
    */
   readDueAt: Schema.NullOr(Millis),
+  /** The session and weekly windows of `quota` as what is left; the reads that list accounts set it. */
+  left: Schema.optionalKey(QuotaLeft),
 })
 export type AccountView = typeof AccountView.Type
 
@@ -329,7 +350,7 @@ export const accountsQuota = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing. Spends no tokens.',
+    'Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing, each window naming the routes it gates. Spends no tokens.',
   input: AccountRef,
   output: Quota,
   error: AccountsError,

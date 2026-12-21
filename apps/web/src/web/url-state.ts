@@ -15,26 +15,22 @@ import { Option, Schema, Stream } from 'effect'
 
 /**
  * The flags the shell's own boot paths read, before any view or connection exists; each is present or absent. A plugin's
- * page (`?gallery`, a pairing link, the sign-in screen, `?setup`) is a `PageRoute` that reads the address itself.
+ * page (`?gallery`, `?replay`, a pairing link, the sign-in screen, `?setup`) is a `PageRoute` that reads the address itself.
  */
 const BootSearch = Schema.Struct({
-  /** `?replay` asks for an archive file; `?replay=<url>` loads a served one. */
-  replay: Schema.optionalKey(Schema.String),
   /** `?relay=1`: connect through the relay with the credentials this browser paired with. */
   relay: Schema.optionalKey(Schema.String),
 })
 
-/** The boot path a search string asks for: the one place the entry, the replay page and the connection choice read it. */
+/** The boot path a search string asks for: the one place the connection choice reads it. */
 export interface BootFlagsState {
-  /** `undefined`: no replay; `''`: pick a file; otherwise the archive URL to load. */
-  readonly replay: string | undefined
   readonly relay: boolean
 }
 
 export class BootFlags {
   static readonly read = (search: string): BootFlagsState => {
     const found = Option.getOrElse(Schema.decodeUnknownOption(BootSearch)(Object.fromEntries(new URLSearchParams(search))), (): typeof BootSearch.Type => ({}))
-    return { replay: found.replay, relay: found.relay !== undefined }
+    return { relay: found.relay !== undefined }
   }
 }
 

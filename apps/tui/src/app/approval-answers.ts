@@ -1,5 +1,6 @@
 import type { ApprovalButton } from '@notrecode/runtime-contracts/approval-buttons'
-import { type ApprovalView, ApprovalViews, UiContribution } from '@notrecode/runtime-contracts/ui'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
+import { ApprovalViews, UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
 import { Option, Schema } from 'effect'
 import type { Model } from './model.ts'
 

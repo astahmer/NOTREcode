@@ -22,6 +22,7 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'threads.list',
     cli: { capabilities: [], flags: { includeArchived: 'all' } },
+    completes: { fields: ['threadId', 'thread'], rows: 'threads', label: 'title' },
     render: {
       _tag: 'Text',
       lines: [

@@ -1,4 +1,4 @@
-import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { Question } from '../src/question-contracts.ts'
 import type { ToolTiming, TurnSummary } from '../src/turn-summary-contracts.ts'
 

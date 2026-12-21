@@ -42,8 +42,9 @@ const projectedOf = (operation: ExposedOperation): Projection => {
   if (operation.title !== undefined) projected.title = operation.title
   if (operation.cli !== undefined) projected.cli = operation.cli
   if (operation.origin !== undefined) projected.origin = operation.origin
-  // The call's own fields: a dispatched command renders its result with `render` and completes a flag from `complete`.
+  // The call's own fields: a dispatched command renders its result with `render` (`brief` under `--brief`) and completes a flag from `complete`.
   if (operation.render !== undefined) projected.render = operation.render
+  if (operation.brief !== undefined) projected.brief = operation.brief
   if (operation.complete !== undefined) projected.complete = operation.complete
   // Kept for the one-shot boot: a hand-written command derives the built-ins its operations need from this list
   // (`apps/cli/src/exposed/command-boot.ts`), so that derivation costs no boot and no manifest read.

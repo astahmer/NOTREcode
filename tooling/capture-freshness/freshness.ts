@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { GateCache } from '../gate-cache/cache.ts'
-import { SceneIndex } from '../ui-scenes/discovery.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 
 /**
  * Whether the committed captures still show the code (r34: "screenshots must refresh when a view's code changes"). A

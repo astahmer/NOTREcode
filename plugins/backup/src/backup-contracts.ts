@@ -59,7 +59,7 @@ export type BackupManifest = typeof BackupManifest.Type
 export const BackupInput = Schema.Struct({
   /** Archive file to write. Default `<home>/backups/notrecode-<UTC timestamp>.tar.gz`. */
   out: Schema.optionalKey(Schema.NonEmptyString),
-  /** Also store `<home>/artifacts` (attachments, screenshots). Off by default: they can be large and are re-creatable. */
+  /** Also store `<home>/artifacts` (attachments, screenshots). Off by default because they can be large, yet they are not re-creatable: the database keeps only their hashes, so a backup without them restores rows whose content is gone. */
   artifacts: Schema.optionalKey(Schema.Boolean),
 })
 
@@ -147,4 +147,15 @@ export const installationRestore = defineOperation({
   error: BackupError,
 })
 
-export const backupOperations = [installationBackup, installationRestorePreview, installationRestore] as const
+export const installationRecentBackup = defineOperation({
+  id: 'installation.recentBackup',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'The newest backup archive in <home>/backups when its checksums verify and it is younger than `maxAgeHours`, else a new installation.backup, verified the same way. What a pass that deletes rows for good (usage and run archives) relies on. Runs only when the user asked or such a pass needs it.',
+  input: Schema.Struct({ maxAgeHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 })) }),
+  output: Schema.Struct({ archive: Schema.String, createdAt: Schema.Int, taken: Schema.Boolean }),
+  error: BackupError,
+})
+
+export const backupOperations = [installationBackup, installationRestorePreview, installationRestore, installationRecentBackup] as const

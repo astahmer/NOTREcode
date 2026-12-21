@@ -102,17 +102,17 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r66-memory/desktop-04-archived.png",
-          "phone": "apps/web/artifacts/r66-memory/phone-04-archived.png"
+          "desktop": "plugins/memory/artifacts/r66-memory/desktop-04-archived.png",
+          "phone": "plugins/memory/artifacts/r66-memory/phone-04-archived.png"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/memory-review.system.test.ts",
+          "file": "plugins/memory/test/memory-review.system.test.ts",
           "test": "Suggest clean-up proposes, Review applies one item, Archived keeps the dropped note and Unarchive brings it back"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/memory-review.txt"
+          "recording": "plugins/memory/artifacts/memory-review.txt"
         },
         {
           "kind": "system",
@@ -124,7 +124,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/memory-review.txt"]
+          "recordings": ["plugins/memory/artifacts/memory-review.txt"]
         }
       }
     },
@@ -152,24 +152,24 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/memory-review.system.test.ts",
+          "file": "plugins/memory/test/memory-review.system.test.ts",
           "test": "Suggest clean-up proposes, Review applies one item, Archived keeps the dropped note and Unarchive brings it back"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/r66-memory/desktop-03-applied.png",
-          "phone": "apps/web/artifacts/r66-memory/phone-05-selected.png"
+          "desktop": "plugins/memory/artifacts/r66-memory/desktop-03-applied.png",
+          "phone": "plugins/memory/artifacts/r66-memory/phone-05-selected.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/memory-review.txt"
+          "recording": "plugins/memory/artifacts/memory-review.txt"
         }
       ],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/memory-review.txt"]
+          "recordings": ["plugins/memory/artifacts/memory-review.txt"]
         }
       }
     },

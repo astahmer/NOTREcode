@@ -165,7 +165,20 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
                 ),
           landing: queue === undefined ? null : new Map(queue.flatMap(entry => landingFact(entry, now))),
         }
-        const branches = withinWindow(deriveBranches({ revisions: log.revisions, facts }), now - windowDays * day)
+        const listed = new Set(log.revisions.map(revision => revision.commitId))
+        // The work view lists main's head only: a workspace whose working copy already landed deeper in main is read apart.
+        const landedWorkingCopies = yield* kernel
+          .invoke(vcsLog, {
+            root: log.root,
+            revset: 'working_copies() & ::(trunk() | bookmarks("main") | bookmarks("master") | bookmarks("trunk"))',
+            limit: revisionLimit,
+          })
+          .pipe(
+            Effect.map(read => read.revisions.filter(revision => !listed.has(revision.commitId))),
+            Effect.orElseSucceed(() => []),
+          )
+        const revisions = [...log.revisions, ...landedWorkingCopies]
+        const branches = withinWindow(deriveBranches({ revisions, facts }), now - windowDays * day)
         const trunk = log.landmarks.find(landmark => landmark.id === 'trunk')?.label ?? 'main'
         const trunkSync = yield* syncOf(kernel, log)
 

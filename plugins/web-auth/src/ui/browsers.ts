@@ -1,7 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { webRevoke, webSessions, WebSession } from '../contracts.ts'
+import { ReachableOrigin, webLogin, webOrigins, webRevoke, webSessions, WebSession } from '../contracts.ts'
+import { reachLabels } from './pair-phone.ts'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -37,7 +38,8 @@ export class CurrentSession extends Context.Service<CurrentSession, { readonly i
 }
 
 export const SessionsMessage = UiSchema.TaggedEnum({
-  Loaded: { sessions: Schema.Array(WebSession), current: Schema.NullOr(Schema.String) },
+  /** `elsewhere`: the server's other origins, where a paired device can carry its sign-in before it leaves this network. */
+  Loaded: { sessions: Schema.Array(WebSession), current: Schema.NullOr(Schema.String), elsewhere: Schema.Array(ReachableOrigin) },
   ClickedSignOut: {},
   /** Sign out another browser or paired device this list shows: the owner's way to drop a lost phone. */
   ClickedSignOutOther: { id: Schema.String, name: Schema.String },
@@ -45,7 +47,11 @@ export const SessionsMessage = UiSchema.TaggedEnum({
   SignOut: { id: Schema.String },
   SignedOut: { id: Schema.String },
   Failed: { message: Schema.String },
+  ClickedSignInElsewhere: { origin: Schema.String },
 })
+
+/** Where a device link pairs: https or the tailnet. A plain-HTTP Wi-Fi origin only ever gets an ordinary session. */
+const pairable = (entry: typeof ReachableOrigin.Type): boolean => entry.origin.startsWith('https:') || entry.reach === 'tailnet'
 
 /** `web.sessions`: the live browser sessions, this page's own among them. Never a token. */
 export class LoadSessions extends Command.Service<LoadSessions>()('sessions-island/LoadSessions', {
@@ -59,9 +65,20 @@ export class LoadSessions extends Command.Service<LoadSessions>()('sessions-isla
       const session = yield* CurrentSession
 
       return () =>
-        client.invoke(webSessions, {}).pipe(
+        Effect.all({
+          sessions: client.invoke(webSessions, {}),
+          origins: client.invoke(webOrigins, {}).pipe(Effect.option),
+        }).pipe(
           Effect.match({
-            onSuccess: result => SessionsMessage.Loaded({ sessions: result.sessions, current: Option.getOrNull(session.id) }),
+            onSuccess: result =>
+              SessionsMessage.Loaded({
+                sessions: result.sessions.sessions,
+                current: Option.getOrNull(session.id),
+                elsewhere: Option.match(result.origins, {
+                  onNone: () => [],
+                  onSome: answer => answer.origins.filter(entry => entry.origin !== globalThis.location.origin && pairable(entry)),
+                }),
+              }),
             onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -104,8 +121,34 @@ export class RevokeSession extends Command.Service<RevokeSession>()('sessions-is
 
       return ({ id }: { readonly id: string }) =>
         client.invoke(webRevoke, { id, confirm: true }).pipe(
+          // Nothing of this person's threads stays on a device they signed out of.
+          Effect.tap(() => client.forget ?? Effect.void),
           Effect.match({
             onSuccess: () => SessionsMessage.SignedOut({ id }),
+            onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * Carries this paired device to another of the server's own origins: a device link minted for that origin, opened in
+ * this tab. The origin comes from `web.origins`, never from the URL, so nothing outside the server picks where a sign-in lands.
+ */
+export class SignInElsewhere extends Command.Service<SignInElsewhere>()('sessions-island/SignInElsewhere', {
+  args: { origin: Schema.String },
+  success: SessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ origin }: { readonly origin: string }) =>
+        client.invoke(webLogin, { origin, device: true }).pipe(
+          Effect.tap(login => Effect.sync(() => globalThis.location.assign(login.link))),
+          Effect.match({
+            onSuccess: () => SessionsMessage.Cancelled(),
             onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -126,11 +169,13 @@ const styles = {
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  elsewhere: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, marginBlockStart: '1.5rem' }),
 }
 
 const SessionsModel = Schema.Struct({
   sessions: Schema.Array(WebSession),
+  elsewhere: Schema.Array(ReachableOrigin),
   /** This page's own session id: the row it may end. `null` when no login link minted one. */
   current: Schema.NullOr(Schema.String),
   /** The first `web.sessions` has not answered: the list is unknown, so the view says it is reading. */
@@ -212,7 +257,20 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
           h.span.class(styles.facts).children(`${row.address ?? 'an unknown address'} · ${lastActivity(row)} · ${ending(row)}`),
         ),
       mine
-        ? h.p.class(styles.facts).children(deviceName(row))
+        ? [
+            h.p.class(styles.facts).children(deviceName(row)),
+            row.paired && model.elsewhere.length > 0
+              ? h.div.class(styles.elsewhere).children(
+                  ...model.elsewhere.map(entry =>
+                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignInElsewhere({ origin: entry.origin }) })
+                      .attr('data-sessions-action', 'sign-in-elsewhere')
+                      .attr('data-origin', entry.origin)
+                      .class(buttonClasses.secondarySm)
+                      .children(`Sign in on ${reachLabels[entry.reach]}`),
+                  ),
+                )
+              : null,
+          ]
         : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignOutOther({ id: row.id, name: deviceName(row) }) })
             .attr('data-sessions-action', 'sign-out-other')
             .class(buttonClasses.secondarySm)
@@ -221,10 +279,12 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
 })
 
 export const SessionsNoDeps = SessionsDef.make({
-  init: $ => $.set({ sessions: [], current: null, loading: true, confirming: false, signedOutId: null, error: '', busy: false }).run(LoadSessions.make()),
+  init: $ =>
+    $.set({ sessions: [], elsewhere: [], current: null, loading: true, confirming: false, signedOutId: null, error: '', busy: false }).run(LoadSessions.make()),
   update: {
-    Loaded: ($, { sessions, current }) =>
+    Loaded: ($, { sessions, current, elsewhere }) =>
       $.evolve({
+        elsewhere,
         // `web.sessions` may have been asked before the revoke landed: its answer still lists the row this page ended.
         sessions: $.model.signedOutId === null ? sessions : sessions.filter(row => row.id !== $.model.signedOutId),
         current,
@@ -245,6 +305,7 @@ export const SessionsNoDeps = SessionsDef.make({
         loading: false,
         sessions: $.model.sessions.filter(row => row.id !== id),
       }),
+    ClickedSignInElsewhere: ($, { origin }) => $.evolve({ busy: true, error: '' }).run(SignInElsewhere.make({ origin })),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
   },
   view: (h, model) =>
@@ -304,7 +365,7 @@ export const SessionsEvents = IslandEvents
  * other: the outer `CurrentSession` is what the two command layers read.
  */
 export const Sessions = SessionsNoDeps.pipe(
-  Component.provide([LoadSessions.layer, RevokeSession.layer, AskSignOut.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadSessions.layer, RevokeSession.layer, SignInElsewhere.layer, AskSignOut.layer.pipe(Layer.provide(PageDialog.layer))]),
   Component.provide(CurrentSession.layer),
 )
 

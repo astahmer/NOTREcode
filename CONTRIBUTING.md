@@ -94,6 +94,19 @@ Another plugin is reached through `Kernel.invoke`, or through its `contracts` an
 7. Main is fixed forward: a red on main gets a new fixing revision (or a quarantine) the same day, never a rewrite of
    landed history.
 
+## Issues and pull requests
+
+Bodies follow the [pull request template](.github/pull_request_template.md) and the
+[issue templates](.github/ISSUE_TEMPLATE/), including bodies written with `gh --body-file` or an agent, which GitHub
+does not fill:
+
+1. A TL;DR on top: **Why** and **How** for a pull request or a feature, **What breaks** and **Expected** for a bug.
+2. Screenshots or a video for a UI change, before and after, inline rather than a path to an artifact.
+3. Verification as one `command → result` line per check, then what stayed unverified.
+4. Everything else (root cause, file-by-file notes, traces, logs, known baselines) under `<details>`.
+
+`thread.pullRequest.open` without a `body` starts from the workspace's own pull request template.
+
 ## What stays out of the repository
 
 Council answers, seat outputs, agent transcripts and session logs stay outside the repository. A plan row or a change

@@ -1,7 +1,6 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import type { Panel } from '@notrecode/docklayout/tree'
-import { Layouts, Rails } from '@notrecode/docklayout/tree'
+import { type Panel, Layouts, Rails } from '@notrecode/runtime-contracts/layout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { SettingsGroups } from '../settings-groups.ts'
 import type { LayoutH, makeLayoutView } from '@notrecode/docklayout/ui/view'

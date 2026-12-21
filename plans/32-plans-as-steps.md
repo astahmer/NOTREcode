@@ -2,8 +2,8 @@
 
 Status: `DECIDED` 2026-11-28 for rows 1–5 in §1 (the user answered the open decisions of
 `.tmp/plans/goals-as-steps.md` (an unversioned working note)) and 2026-12-12 for row 6. The feature itself is
-`◐` in [VISION.md](../VISION.md) §8.7: the data, the operations and the step engine are built (§3.1); the step budget
-(B8) and the web/TUI surfaces stay open.
+`◐` in [VISION.md](../VISION.md) §8.7: the data, the operations and the step engine are built (§3.1), a step's own spend
+limit included; the web/TUI surfaces stay open.
 
 A goal is a loop whose stop rule is prose; a plan is the same loop with a condition per step and a position in a
 sequence. What a plan adds is only that: a step says what proves it done (a recorded check, a named event, a judge, or a
@@ -51,9 +51,9 @@ Rows that stay open or candidate:
 
 1. Chunk B **landed** (§3.1): the step runner (`checks.run` + `checks.done`, `awaitEvent` with one trigger per wait,
    `decide.ask` for `Judge`, `awaitApproval` with `mode: 'return'` so a rejection parks instead of failing), the stall
-   fingerprint, the round cap with its `plan.extend` wait, `onFail` repair rounds and `step.rollback` as the round's
-   saga step. `verification/acceptance/test/14-plan-steps.test.ts` is live (five cases, scratch home, scripted model). The step
-   budget is the one row left (`◐`, B8).
+   fingerprint, the round cap with its `plan.extend` wait, `onFail` repair rounds, `step.rollback` as the round's
+   saga step, and the step's own spend limit (`loop.maxCostMicros`, counted per round and parked like the cap).
+   `verification/acceptance/test/14-plan-steps.test.ts` is live (five cases, scratch home, scripted model).
 2. Chunk C already landed the records around it: the three example plans under `plugins/plans/examples/`, the catalog page, the
    `VISION.md` §7.12 and §8.7 lines, and one adopt row in [15-inspiration.md](15-inspiration.md).
 3. `runs.retention` can prune a settled plan run, and a plan is evidence: leave retention off for `plan.run`, or prune by
@@ -63,47 +63,52 @@ Rows that stay open or candidate:
 
 What chunk B promised (§3.1 above), what chunk A/C left behind, and what this chunk adds. Paths are from the repo root.
 
-| #   | Promised                                        | What exists before chunk B                                                                                                                     | Gap                                                                                                                      | Status |
-| --- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------ |
-| B1  | A plan runs its steps in order                  | `plugins/plans/src/run-kind.ts` journals one activity per step and completes: no round, no condition, nothing can park                         | `step-runner.ts`: one round at a time, each round its own activity, the plan passing only through its conditions         | `✓`    |
-| B2  | `Checks` = `checks.run` then `checks.done`      | `checks.*` exists (`plugins/project-checks/src/contracts.ts`); no plan ever calls it, `PlanStepView.receiptId` is always `null`                | `conditions.ts`: run the declared checks, then `checks.done`, read `status`, journal the receipt id                      | `✓`    |
-| B3  | `Judge` = `decide.ask`                          | `decide.ask` exists (`plugins/decide/src/contracts.ts`); nothing calls it from a plan                                                          | the judge turn with the round's evidence as `evidence`, `criteria` as the step's criterion                               | `✓`    |
-| B4  | `Event` = `awaitEvent`, one trigger per wait    | `awaitEvent` exists (`plugins/runs/src/waits.ts`), the condition's `where` and `timeoutHours` are stored but nothing matches or times them out | one wait per delivery, `where` matched with the trigger's own `Template.matchesAll`, `timeoutHours` as the wait deadline | `✓`    |
-| B5  | `Approval` = `awaitApproval` with `return`      | the gate and its approvers are checked by `plans.approve`/`plans.reject`, but no run ever parks on a person                                    | the step parks on `plan.<planId>.<stepKey>`; a rejection journals `rejected` and parks instead of failing                | `✓`    |
-| B6  | Stall fingerprint, round cap, `plan.extend`     | `loop` (rounds, stall, timeout, cost) is stored and never read; `plans.extend` has a wait to signal and no waiter                              | rounds counted per step, the stall fingerprint stopping a step that repeats, the cap parking on `plan.extend`            | `✓`    |
-| B7  | `onFail` repair rounds                          | stored, never read                                                                                                                             | a failed condition's next round uses `onFail.repair` instead of `do`                                                     | `✓`    |
-| B8  | The step budget                                 | `plan.budgetMicros` and `loop.maxCostMicros` are stored and never enforced                                                                     | `budgets.set` for the plan's run at `plans.start`; the step's own spend counted per round                                | `◐`    |
-| B9  | Acceptance 14                                   | `verification/acceptance/test/14-plan-steps.test.ts` was `describe.skip`                                                                       | its five cases prove the engine end to end on a scratch home, no tokens                                                  | `✓`    |
-| B10 | A step says what it changes, and what undoes it | `Step` has `do`, `run`, `condition`, `after`; no rollback, though the runs engine already has sagas (`activity({ compensate })`)               | `step.rollback`: `Undo` actions registered as the round's compensation, or `None` with the reason it has none            | `✓`    |
+| #   | Promised                                        | What exists before chunk B                                                                                                                     | Gap                                                                                                                                       | Status |
+| --- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| B1  | A plan runs its steps in order                  | `plugins/plans/src/run-kind.ts` journals one activity per step and completes: no round, no condition, nothing can park                         | `step-runner.ts`: one round at a time, each round its own activity, the plan passing only through its conditions                          | `✓`    |
+| B2  | `Checks` = `checks.run` then `checks.done`      | `checks.*` exists (`plugins/project-checks/src/contracts.ts`); no plan ever calls it, `PlanStepView.receiptId` is always `null`                | `conditions.ts`: run the declared checks, then `checks.done`, read `status`, journal the receipt id                                       | `✓`    |
+| B3  | `Judge` = `decide.ask`                          | `decide.ask` exists (`plugins/decide/src/contracts.ts`); nothing calls it from a plan                                                          | the judge turn with the round's evidence as `evidence`, `criteria` as the step's criterion                                                | `✓`    |
+| B4  | `Event` = `awaitEvent`, one trigger per wait    | `awaitEvent` exists (`plugins/runs/src/waits.ts`), the condition's `where` and `timeoutHours` are stored but nothing matches or times them out | one wait per delivery, `where` matched with the trigger's own `Template.matchesAll`, `timeoutHours` as the wait deadline                  | `✓`    |
+| B5  | `Approval` = `awaitApproval` with `return`      | the gate and its approvers are checked by `plans.approve`/`plans.reject`, but no run ever parks on a person                                    | the step parks on `plan.<planId>.<stepKey>`; a rejection journals `rejected` and parks instead of failing                                 | `✓`    |
+| B6  | Stall fingerprint, round cap, `plan.extend`     | `loop` (rounds, stall, timeout, cost) is stored and never read; `plans.extend` has a wait to signal and no waiter                              | rounds counted per step, the stall fingerprint stopping a step that repeats, the cap parking on `plan.extend`                             | `✓`    |
+| B7  | `onFail` repair rounds                          | stored, never read                                                                                                                             | a failed condition's next round uses `onFail.repair` instead of `do`                                                                      | `✓`    |
+| B8  | The step budget                                 | `plan.budgetMicros` and `loop.maxCostMicros` are stored and never enforced                                                                     | `budgets.set` for the plan's run at `plans.start`; the step's own spend summed per round from what its turn metered, parking past the cap | `✓`    |
+| B9  | Acceptance 14                                   | `verification/acceptance/test/14-plan-steps.test.ts` was `describe.skip`                                                                       | its five cases prove the engine end to end on a scratch home, no tokens                                                                   | `✓`    |
+| B10 | A step says what it changes, and what undoes it | `Step` has `do`, `run`, `condition`, `after`; no rollback, though the runs engine already has sagas (`activity({ compensate })`)               | `step.rollback`: `Undo` actions registered as the round's compensation, or `None` with the reason it has none                             | `✓`    |
 
-Resume here: B8 is the only row left (`◐`). `budgetMicros` sets one `budgets.set` row scoped to the plan's run, so a
-guard refuses an overspending call inside a step; what is missing is a _per-step_ `loop.maxCostMicros` accumulator, which
-needs the cost a round spent reported back by `agent.run` (today only `decide.ask` reports `costMicros`). Pick it up
-with the budget work in [plans/17 §BU](17-verification-debt.md#bu--budgets), not by guessing a cost in the step runner.
+B8 is done (`plugins/plans/src/step-runner.ts`). Each round's activity reads what its turn cost (`usage.report` grouped
+by run, the group whose key is the round's turn run id) and journals it as the round's `costMicros`, so a replay sums the
+same numbers. A step whose rounds reach its `loop.maxCostMicros` buys no further round and parks on `plan.extend` like the
+round cap, its reason naming what it spent and the cap; an extension grants it a fresh budget. A step that declares no
+`maxCostMicros` is untouched, and an installation with no usage recorder (or a store that cannot be read) counts nothing
+rather than parking on a cost nobody measured. The cost is left out of the stall fingerprint: a round that cost more but
+produced the same is still idle. `budgetMicros` keeps its own row: the plan's guard refuses an overspending call wherever
+it is made, the step's cap decides when the step stops asking.
 
 ## 4. Evidence
 
-| Claim                                                                | Proof                                                                                                                 |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| A plan runs as one durable run and projects onto its steps           | `plugins/plans/test/plans.test.ts` — "runs a plan as one durable run…"                                                |
-| A gate without a reason is refused, with the reasons it may name     | `plugins/plans/test/plans.test.ts` — "refuses an Approval step that names no reason…"                                 |
-| The owner and the named participants approve, nobody else            | `plugins/plans/test/plans.test.ts` — "refuses an agent, a stranger and whoever did the work"                          |
-| A device granted `runs.start` cannot start the plan kind             | `plugins/plans/test/plans.test.ts` — "refuses a caller granted runs.start but not plans.start…"                       |
-| The scratch list promotes into judged steps                          | `plugins/plans/test/plans.test.ts` — "promotes the thread’s open todos into one judged step each"                     |
-| A step takes a round, then its condition decides it                  | `plugins/plans/test/plans.test.ts` — "runs a plan as one durable run: each step parks…"                               |
-| A `Checks` step completes on the receipt it ran, and names it        | `plugins/plans/test/step-runner.test.ts` — "a Checks step runs the declared checks…"                                  |
-| A condition this installation cannot run parks, never fails          | `plugins/plans/test/step-runner.test.ts` — "a condition this installation cannot run parks…"                          |
-| A cancelled plan undoes a step that declared `rollback: Undo`        | `plugins/plans/test/step-runner.test.ts` — "a cancelled plan undoes the steps that declared a rollback…"              |
-| The engine end to end on a real installation, no tokens              | `verification/acceptance/test/14-plan-steps.test.ts` — five cases on scratch homes with the scripted model            |
-| A rambling judge is never a pass                                     | `plugins/decide/test/decide.test.ts` — "refuses prose instead of a verdict…"                                          |
-| A plugin can replace the judge by contribution                       | `plugins/decide/test/decide.test.ts` — "a plugin replaces the judge by overriding decide/judge-turn…"                 |
-| A probe that already holds spends zero agent rounds                  | `plugins/plans/test/probe.test.ts` — "a step whose checks already pass is done on its receipt, with zero agent turns" |
-| The same step without `probe` spends the round (the control)         | `plugins/plans/test/probe.test.ts` — "the same step without the field spends the round…"                              |
-| A failed probe is journaled and the round still runs                 | `plugins/plans/test/probe.test.ts` — "a probe that fails is journaled, then the round it proved necessary runs"       |
-| `probe: "first"` on anything but `Checks` is refused before spending | `plugins/plans/test/probe.test.ts` — "refuses `probe: \"first\"` on a Judge step…"                                    |
-| A plan's steps run in edge order, not declaration order              | `plugins/plans/test/graph.test.ts` — "runs a diamond A → B, A → C, B/C → D in edge order…"                            |
-| A predecessor that never passes holds its dependents                 | `plugins/plans/test/graph.test.ts` — "keeps a dependent step from running when a predecessor’s check never passes"    |
-| An edge naming no step, or a cycle, is refused before anything runs  | `plugins/plans/test/graph.test.ts` — "refuses a graph whose edge names no step of the plan, and one that loops…"      |
+| Claim                                                                 | Proof                                                                                                                 |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| A plan runs as one durable run and projects onto its steps            | `plugins/plans/test/plans.test.ts` — "runs a plan as one durable run…"                                                |
+| A gate without a reason is refused, with the reasons it may name      | `plugins/plans/test/plans.test.ts` — "refuses an Approval step that names no reason…"                                 |
+| The owner and the named participants approve, nobody else             | `plugins/plans/test/plans.test.ts` — "refuses an agent, a stranger and whoever did the work"                          |
+| A device granted `runs.start` cannot start the plan kind              | `plugins/plans/test/plans.test.ts` — "refuses a caller granted runs.start but not plans.start…"                       |
+| The scratch list promotes into judged steps                           | `plugins/plans/test/plans.test.ts` — "promotes the thread’s open todos into one judged step each"                     |
+| A step takes a round, then its condition decides it                   | `plugins/plans/test/plans.test.ts` — "runs a plan as one durable run: each step parks…"                               |
+| A `Checks` step completes on the receipt it ran, and names it         | `plugins/plans/test/step-runner.test.ts` — "a Checks step runs the declared checks…"                                  |
+| A condition this installation cannot run parks, never fails           | `plugins/plans/test/step-runner.test.ts` — "a condition this installation cannot run parks…"                          |
+| A step that outspends its `maxCostMicros` parks, naming spent and cap | `plugins/plans/test/step-runner.test.ts` — "a step stops at its own cost budget and parks on plan.extend…"            |
+| A cancelled plan undoes a step that declared `rollback: Undo`         | `plugins/plans/test/step-runner.test.ts` — "a cancelled plan undoes the steps that declared a rollback…"              |
+| The engine end to end on a real installation, no tokens               | `verification/acceptance/test/14-plan-steps.test.ts` — five cases on scratch homes with the scripted model            |
+| A rambling judge is never a pass                                      | `plugins/decide/test/decide.test.ts` — "refuses prose instead of a verdict…"                                          |
+| A plugin can replace the judge by contribution                        | `plugins/decide/test/decide.test.ts` — "a plugin replaces the judge by overriding decide/judge-turn…"                 |
+| A probe that already holds spends zero agent rounds                   | `plugins/plans/test/probe.test.ts` — "a step whose checks already pass is done on its receipt, with zero agent turns" |
+| The same step without `probe` spends the round (the control)          | `plugins/plans/test/probe.test.ts` — "the same step without the field spends the round…"                              |
+| A failed probe is journaled and the round still runs                  | `plugins/plans/test/probe.test.ts` — "a probe that fails is journaled, then the round it proved necessary runs"       |
+| `probe: "first"` on anything but `Checks` is refused before spending  | `plugins/plans/test/probe.test.ts` — "refuses `probe: \"first\"` on a Judge step…"                                    |
+| A plan's steps run in edge order, not declaration order               | `plugins/plans/test/graph.test.ts` — "runs a diamond A → B, A → C, B/C → D in edge order…"                            |
+| A predecessor that never passes holds its dependents                  | `plugins/plans/test/graph.test.ts` — "keeps a dependent step from running when a predecessor’s check never passes"    |
+| An edge naming no step, or a cycle, is refused before anything runs   | `plugins/plans/test/graph.test.ts` — "refuses a graph whose edge names no step of the plan, and one that loops…"      |
 
 ## 5. HarnessMM-style probe: ask the guard first
 
@@ -200,10 +205,53 @@ Found while running it:
 1. The first C1 (before `l-guards-scoped-checks`) spent 3 rounds on a tree that was already green: a probe that ran the
    wrong scope read red. Fixed and queued; the C runs above are after the fix.
 2. Cancelling a plan step's turn (`runs cancel <plan>-step-<id>-round-1-turn`) started round 2 instead of stopping, and
-   `runs cancel <plan>` printed "cancelled running" while the plan kept running. Cancel the plan first, then the turn.
-   Not fixed yet.
+   `runs cancel <plan>` printed "cancelled running" while the plan kept running. Fixed in `l-guards-plan-cancel`: a
+   round cancels its turn once the plan's cancel is recorded, and a round whose turn was cancelled parks the step.
 3. A project's `approvals.mode: full-access` cannot loosen the installation default `ask` (the strictest layer wins), so
-   an unattended plan step waits on an approval nobody answers. The scratch home sets it at installation scope.
+   an unattended plan step waits on an approval nobody answers. The scratch home sets it at installation scope. This
+   is deliberate: `approvals.mode` is the one `stricter` merge (`packages/runtime/src/config.ts` `mergeConfig`, rule 4)
+   so a cloned repository cannot lower the owner's approvals; every other scalar lets the project win. Left as is; a
+   trusted-project opt-in is the owner's call.
+4. `plans.start` drives the plan inline until it parks or settles and inserts the plan row only after, so `plans.get`
+   and `plans.cancel` cannot find a plan whose first round is still running. Cancel it through `runs cancel <run>`.
+
+#### PoC 2: a red that takes several fixes
+
+Same scratch rules (own home, port 7461, serve stopped after), claude-code/haiku. The fixture (artifacts in
+`.tmp/guards/2026-12-19/p2*`) has a `var` in two files, linted one file at a time, and 6 test cases whose expected values are sealed: each is
+encrypted with a key derived from the actual results of the cases before it, and only the first failure prints. No
+agent can see the whole answer up front, so it has to fix, rerun and fix again. Arm A is one `notre chat` ("make `node
+--run check` green"); arm B is a 2-step plan (lint, then tests, each `Checks`, probe first, at most 4 rounds).
+
+| Run | Result | Turns (rounds)      | Check runs in A | Tokens  | Output | Cost (µ$) |
+| --- | ------ | ------------------- | --------------- | ------- | ------ | --------- |
+| A1  | green  | 1                   | 8               | 340,364 | 5,165  | 10,784    |
+| A2  | red    | 1                   | 2               | 125,631 | 2,361  | 3,056     |
+| A3  | green  | 1                   | 5               | 232,248 | 4,498  | 5,704     |
+| B1  | green  | 3 (lint 1, tests 2) | —               | 622,300 | 7,408  | 15,145    |
+| B2  | green  | 2 (lint 1, tests 1) | —               | 535,213 | 5,906  | 9,864     |
+| B3  | green  | 2 (lint 1, tests 1) | —               | 479,357 | 6,608  | 9,813     |
+
+Verdict:
+
+1. **A loops, as wanted**: 5 and 8 fix-and-rerun cycles inside one turn in the green runs, with no reads of git
+   history or files outside the fixture.
+2. **B is more reliable**: green 3/3 against A's 2/3. A2 stopped after 2 cycles to ask which money format was right
+   (the global instructions say "ask, don't guess"), and nothing brought it back. In B1 the tests step's first round
+   ended red too; the `Checks` condition read it and round 2 finished the job with no human.
+3. **B misses the token bar, and is more expensive**: mean 545,623 tokens against A's 232,748 (234 %); cost 11,607 µ$
+   against 6,515 (178 %). Against A's green runs only (286,306 tokens, 8,244 µ$) B is still 191 % and 141 %.
+4. Why: probe-first saves a round only when a step is already green, and here neither step was. Each round is a fresh
+   agent session that re-reads the repo and the prompt, and the agent still loops inside its turn, so B pays A's
+   loop plus one session start per step and per extra round. The lint step is a whole session for a two-line fix.
+5. What that means for the bar: a plan step does not make a red-to-green task cheaper; it buys "keeps going until the
+   check passes" at the price of a session per round. The saving §5 claimed holds for guards that are already true
+   (PoC 1, C: 0 tokens) and for re-checks, not for doing the work. Coarser steps (one `Checks` step on `check`
+   instead of lint then tests) should cut the extra session; not measured.
+
+Two earlier PoC 2 fixtures were thrown away: one let the agent fix everything in one pass (`p2-invalid-onepass`), and
+one kept the green commit in the fixture's git history, which A1 read (`p2-invalid-peek`). A third had a source
+constant contradicting a test, so the agent rightly stopped to ask (`p2-invalid-ambiguous`).
 
 ## 6. Compiled guards: a deterministic check for a prose objective
 
@@ -530,13 +578,17 @@ itself.
 7. Disputes: a probe where the judge calls the work done beside a failing condition counts one; a stored answer that
    still stands counts too, and any other probe resets it. At `selfHeal.reviewAfter` in a row (default 2) the goal
    pauses with reason `disputed`, names each condition's review command and notifies its owner; resuming resets it.
+8. Judge completes (S4, owner decision 2026-12-20): with `selfHeal.complete` on, a probe where the judge calls the work
+   done beside every failing guard and red checks completes the goal. The evidence names each condition, its finding
+   and the judge's reason. It never overrules a `Judge`, `Approval` or `Event` condition: with one left, the goal
+   pauses as in 7 instead.
 
-| Slice                                                                                                                               | Status                       |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20            |
-| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20            |
-| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `DONE` 2026-12-20            |
-| S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `CANDIDATE`, owner to decide |
+| Slice                                                                                                                               | Status            |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| S1. `selfHeal` on create, the second opinion on `Guard` conditions, the `second-opinion` event                                      | `DONE` 2026-12-20 |
+| S2. `selfHeal` on `goals.update`; a second opinion on a red `Checks` (the check's own output as the evidence)                       | `DONE` 2026-12-20 |
+| S3. Pause for review (and notify the owner) after N disagreements, not spend rounds against a condition the judge calls wrong       | `DONE` 2026-12-20 |
+| S4. An opt-in `accept` mode: the judge's pass completes the goal, with the guard's residual and the reason recorded as the evidence | `DONE` 2026-12-20 |
 
 ### 7.6 Where else a cheap judge pays: decision callbacks, ranked (2026-12-20)
 
@@ -546,15 +598,17 @@ a verdict cache and an audit ledger. Guards add the memo per question and eviden
 (`guards.consult` and `guards.observe`). Ten callers are declared today. Most are off by default: backlog `readiness`,
 delegation `handback`, integration-queue `flake`, memory `supersede`, self-improve `signal`, watchtower
 `weak-detection`, goals `stall` and `selfHeal`, notification-routing `urgency`, tools `risk`, and plans `judge-step`.
+Owner decisions, 2026-12-20: delegation `handback` is on by default, and notification-routing `urgency` stays off.
 
 Rule for every new caller: the judge only advises. It may demote, label or suggest, and it never takes an irreversible
-step on a pass. A caller whose wrong pass destroys something may only use the judge as a veto.
+step on a pass. The one owner-approved exception is a goal's `selfHeal.complete` (7.5 point 8), opt-in per goal. A
+caller whose wrong pass destroys something may only use the judge as a veto.
 
 | #   | Place                                               | Decision                                                       | Evidence                                                          | Cost                      | Wrong call costs                                                                  | Status                                  |
 | --- | --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
 | 1   | integration-queue: a refused fleet land             | Did the change cause the red, or is it unrelated?              | The refusal note, the failed gate's log tail, the change's files  | 1 call per refusal        | "unrelated" on a real red: one wasted requeue; the gate still blocks it           | `DONE`: `refusalAdvice`, advisory note  |
 | 2   | agent-mail: mail received by an agent               | Does this mail need an answer or an action, or is it FYI?      | The mail body, its sender, whether it is a reply                  | 1 call per mail           | An ask read as FYI waits until the next turn; it is posted unread, never dropped  | `DONE`: `wakeAdvice`, FYI posts unwoken |
-| 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), off by default      |
+| 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), on by default       |
 | 4   | delegation/runs: a child run that failed            | Is the failure transient (rate limit, network, host lost)?     | The run's reason and last error, the host's state                 | 1 call per failed child   | A permanent failure restarted once (cap 1); a transient one waits for a person    | candidate                               |
 | 5   | questions: an open question whose answer went stale | Was the question answered, or made moot, by what followed?     | The question, the thread's messages since                         | 1 call per stale question | A live question closed: the asker asks again                                      | another child builds it on `decide.ask` |
 | 6   | notification-routing: route a notice                | Is it urgent for this person now?                              | The notice, the person's rules                                    | 1 call per notice         | A late notice, or an extra one                                                    | built (`urgency`), off by default       |

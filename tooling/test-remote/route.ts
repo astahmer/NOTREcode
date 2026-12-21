@@ -21,7 +21,7 @@ export const usage = [
   '--state <f>    write the partial result (reds of finished shards, missing shards) and resume only the missing ones',
   '--durations <f>  recorded per-file times for `--shards auto` (a vitest results.json or path<TAB>ms lines)',
   '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
-  '--allow-local  run a unit batch or typecheck on this machine when no worker answers (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
+  '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a shard rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows the system run rewrites come back the same way',
   "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
@@ -29,6 +29,8 @@ export const usage = [
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   '',
   'With no worker answering a run refuses and names the workers it tried; system, acceptance and preflight never run here.',
+  'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
+  "--nightly-main  the queue host's nightly main-system job (tooling/land-queue/main-system.ts) alone: a whole system run on main",
 ].join('\n')
 
 type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
@@ -45,7 +47,7 @@ export interface TestRequest {
   readonly durations?: string | undefined
   /** `--yield-lane <file>`: pause a worker whose host a lander lane file marks busy. */
   readonly yieldLane?: string | undefined
-  /** `--allow-local`: run a unit batch or typecheck on this machine when no worker answers. */
+  /** `--allow-local`: run the batch on this machine when no worker answers or every worker stays busy. */
   readonly allowLocal?: boolean | undefined
 }
 
@@ -81,11 +83,13 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
   let durations: string | undefined
   let yieldLane: string | undefined
   let allowLocal = false
+  let nightlyMain = false
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index] ?? ''
     if (arg === '--typecheck') typecheck = true
     else if (arg === '--changed') changed = true
     else if (arg === '--allow-local') allowLocal = true
+    else if (arg === '--nightly-main') nightlyMain = true
     else if (arg === '--shards') {
       const value = rest[index + 1]
       if (value === undefined) return { _tag: 'Usage', message: '--shards needs a count or `auto`' }
@@ -106,12 +110,18 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
     } else if (arg.startsWith('-'))
       return {
         _tag: 'Usage',
-        message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane, --allow-local and file filters`,
+        message: `unknown flag ${arg}: pass only --typecheck, --changed, --shards, --state, --durations, --yield-lane, --allow-local, --nightly-main and file filters`,
       }
     else files.push(arg)
   }
   if (changed && (first !== 'unit' || files.length > 0))
     return { _tag: 'Usage', message: '--changed picks unit files itself: use it with unit and no file filters' }
+  if (nightlyMain && first !== 'system') return { _tag: 'Usage', message: "--nightly-main is the queue host's nightly system run on main alone" }
+  if (!changed && !nightlyMain && files.length === 0)
+    return {
+      _tag: 'Usage',
+      message: `a whole ${first} project run is a full gate, and the owner never runs one: pass file filters, or unit --changed`,
+    }
   return {
     _tag: 'Request',
     project: first === 'unit' ? 'unit' : first === 'system' ? 'system' : 'acceptance',
@@ -153,7 +163,7 @@ export const allowLocalFrom = (input: { readonly flag?: boolean | undefined; rea
   input.flag === true || ['1', 'true', 'yes', 'on'].includes((input.env ?? '').trim().toLowerCase())
 
 const retryHint = 'Fix the worker connection, then rerun the same `node --run test:remote` command.'
-const localOptInHint = 'To run a unit batch or typecheck on this machine instead, pass `--allow-local` or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`.'
+const localOptInHint = 'To run it on this machine instead, pass `--allow-local` or set `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`.'
 
 export const routeWithoutWorkers = (input: {
   readonly request: TestRequest
@@ -174,12 +184,16 @@ export const routeWithoutWorkers = (input: {
       message: `${prefix}; the preflight (every static landing check at once) never runs on this machine`,
       hint: baseHint,
     }
-  if (input.request.project === 'system' || input.request.project === 'acceptance')
+  if (input.request.project === 'system' || input.request.project === 'acceptance') {
+    // Heavy by default: a system run drives browsers and served processes, so it stays on the fleet unless the person
+    // explicitly allowed this machine (`--allow-local`), which is what the refusal hint promises (2026-12-20).
+    if (input.allowLocal === true) return { _tag: 'Local', note: `[remote] ${prefix}: running here instead (local fallback explicitly allowed)` }
     return {
       _tag: 'Refuse',
       message: `${prefix}; ${input.request.project} tests never run on this machine`,
-      hint: baseHint,
+      hint: `${baseHint}\n${localOptInHint}`,
     }
+  }
   if (input.allowLocal === true) return { _tag: 'Local', note: `[remote] ${prefix}: running here instead (local fallback explicitly allowed)` }
 
   return {

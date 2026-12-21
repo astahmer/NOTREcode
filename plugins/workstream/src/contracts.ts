@@ -37,6 +37,7 @@ const ItemState = Schema.Literals(['done', 'partial', 'open', 'claimed', 'revert
 
 export const RecapItem = Schema.Struct({
   id: WorkId,
+  kind: Schema.Literals(['item', 'ask']).annotate({ description: 'A checklist item, or an ask a thread linked and a landed trailer named.' }),
   text: Schema.String,
   workstream: WorkId,
   workstreamTitle: Schema.String,
@@ -134,7 +135,7 @@ export const workstreamRecap = defineOperation({
   id: 'workstream.recap',
   kind: 'query',
   description:
-    'What landed between two tips, computed from the Work-Item / Work-Done / Work-Revert trailers of landed revisions and the work files read at both tips: each changed item with its state (done, partial, claimed, reverted, removed, open after a move), its workstream, plan and phases and the revisions that advanced it, plus revisions that name no item. The same tips always give the same answer. Read-only.',
+    'What landed between two tips, computed from the Work-Item / Work-Done / Work-Revert trailers of landed revisions and the work files read at both tips (asks captured outside the repository as they read now): each changed item or ask with its state (done, partial, claimed, reverted, removed, open after a move), its workstream, plan and phases and the revisions that advanced it, plus revisions that name no item. The same tips always give the same answer. Read-only.',
   input: RecapInput,
   output: RecapView,
   error: WorkstreamFailure,

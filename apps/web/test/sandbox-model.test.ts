@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { Link, Scenes } from '../sandbox/model.ts'
 import type { ListedPlugin, ListedScene } from '../sandbox/model.ts'
 import { sandboxIndex } from '../sandbox/serve.ts'
-import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
 
 /**
  * The viewer's list and its deep links, without a browser (`plans/sandbox.md` §5B): what it lists, which scene a

@@ -35,7 +35,7 @@
       "summary": "One row per session (never per call): who connected, how, from which address and host, when it opened and closed, and how many calls it made. Rows outlive the process that recorded them, and old closed rows are pruned.",
       "surfaces": ["cli", "agent", "server"],
       "operations": ["server.history"],
-      "settings": ["plugins.builtin.server-clients.config.historyDays"],
+      "settings": ["server-clients.historyDays"],
       "proof": [
         {
           "kind": "unit",
@@ -54,7 +54,7 @@
       "summary": "The owner's inbox gets one item the first time a remote client connects from a (participant, host) pair never seen before; the owner's own machine reconnecting sends nothing.",
       "surfaces": ["server"],
       "operations": ["server.clients"],
-      "settings": ["plugins.builtin.server-clients.config.notifyNewRemoteClient"],
+      "settings": ["server-clients.notifyNewRemoteClient"],
       "proof": [
         {
           "kind": "unit",
@@ -69,7 +69,7 @@
       "summary": "A status-bar chip counts the remote sessions and the turns running, and opens the list of sessions; a Clients panel lists one row per device (live ones first, with the threads each holds open; then the devices seen before), folding every session of a device into its count until the row is expanded. Both hide themselves when the caller's token lacks @admin or the process serves no server.",
       "surfaces": ["web"],
       "operations": ["server.clients", "server.history"],
-      "settings": ["plugins.builtin.server-clients.config.panel"],
+      "settings": ["server-clients.panel"],
       "proof": [
         {
           "kind": "unit",

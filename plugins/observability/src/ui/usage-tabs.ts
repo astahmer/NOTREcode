@@ -98,6 +98,7 @@ const styles = {
   callerCell: css.class({ whiteSpace: 'nowrap', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   caller: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }),
   callerIcon: css.class({ flex: 'none' }),
+  callerLegend: css.class({ display: 'flex', flexWrap: 'wrap', gap: 3, marginTop: 1.5, color: 'fg-muted', fontSize: 'sm' }),
   status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, whiteSpace: 'nowrap' }),
   dot: css.class({ width: '8px', height: '8px', borderRadius: 'full', flex: 'none', backgroundColor: 'currentColor' }),
   ok: css.class({ color: 'success-ink' }),
@@ -233,7 +234,8 @@ const customRange = (h: Html.H<UsageMsg>, model: UsageModel) => {
             .attr('step', '1')
             .attr('aria-label', 'How many')
             .class(styles.date, styles.amount)
-            .value(String(span.amount))
+            .value(model.spanAmount ?? String(span.amount))
+            .on('input', ({ value }) => UsageMessage.TypedSpanAmount({ text: value }))
             .on('change', ({ value }) => UsageMessage.ChoseSpan({ amount: Number(value), unit: span.unit })),
           SelectField(h, {
             key: 'span-unit',
@@ -472,6 +474,32 @@ const callerIcons = new Map([
   ['bot', iconMasks.command],
 ])
 
+/** Who each kind really is, read from the producers that stamp it; a kind with no line here is named by itself. */
+const callerMeanings = new Map([
+  ['human', 'A person, on the web page, the CLI or the TUI'],
+  ['agent', 'An agent’s turn: its tools, and the CLI calls its shell makes'],
+  ['service', 'A plugin’s own background work: timers, housekeeping, notices'],
+  ['mcp', 'An outside MCP client, such as another coding agent, on a person’s behalf'],
+  ['automation', 'A scheduled job'],
+  ['worker', 'A remote worker running a run'],
+  ['bot', 'A chat bridge relaying a message'],
+  ['webhook', 'A trigger’s webhook'],
+])
+
+const callerLegend = (h: Html.H<UsageMsg>, kinds: ReadonlyArray<string>) =>
+  h.div
+    .attr('id', 'usage-callers-legend')
+    .class(styles.callerLegend)
+    .children(
+      ...kinds.map(kind =>
+        h.span
+          .class(styles.caller)
+          .attr('data-caller-legend', kind)
+          .attr('data-tip', callerMeanings.get(kind) ?? kind)
+          .children(h.span.class(styles.callerIcon, callerIcons.get(kind) ?? iconMasks.dots).attr('aria-hidden', 'true'), kind),
+      ),
+    )
+
 /** The caller kinds the table splits Callers into, busiest over every row first, so each kind keeps one column. */
 const callerKinds = (operations: ReadonlyArray<OperationRow>) => {
   const totals = new Map<string, number>()
@@ -539,7 +567,8 @@ const operationsTable = (
                 .class(styles.td)
                 .children(h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / options.largest) * 100}%` }))),
               ...callerCells(h, row, options.kinds),
-              num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
+              num(h, row.failures === 0 ? '–' : UsageFormat.count(row.failures)),
+              num(h, row.failures === 0 ? '–' : UsageFormat.percent(row.failures, row.calls)),
               num(h, UsageFormat.duration(row.p50Ms)),
               num(h, UsageFormat.duration(row.p95Ms)),
               num(h, UsageFormat.bytes(row.bytesOut)),
@@ -579,6 +608,7 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
       operations.length === 0
         ? PanelParts.empty(h, { title: 'No operation traced in this window', text: 'Tracing stores spans while the tracing plugin is on.' })
         : h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-table', rows: waited, kinds, largest })),
+      kinds.length > 0 && callerLegend(h, kinds),
       openEnded.length > 0 &&
         UsageParts.card(
           h,

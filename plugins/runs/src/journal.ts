@@ -168,6 +168,47 @@ export const migrations: ReadonlyArray<Migration> = [
       )`,
     ),
   },
+  {
+    // What a prune archived before deleting (`run-archive.ts`), and how many runs of each kind settled each day, so the
+    // history outlives the rows.
+    id: '014-run-archive',
+    run: statements(
+      `CREATE TABLE run_archive_segments (
+        file TEXT PRIMARY KEY,
+        run_ids TEXT NOT NULL,
+        rows INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        archived_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE runs_daily (
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        state TEXT NOT NULL,
+        runs INTEGER NOT NULL,
+        PRIMARY KEY (day, kind, state)
+      ) WITHOUT ROWID`,
+    ),
+  },
+  {
+    id: '015-cold-steps',
+    run: statements(
+      `CREATE TABLE run_cold_steps (
+        run_id TEXT PRIMARY KEY,
+        file TEXT NOT NULL,
+        rows INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        archived_at INTEGER NOT NULL
+      ) WITHOUT ROWID`,
+    ),
+  },
+  {
+    // When a run last did new work: a step it had not reported before. A re-drive's claim and its replayed steps
+    // leave it, unlike `updated_at`, which every claim bumps.
+    id: '016-run-last-activity',
+    run: statements('ALTER TABLE runs ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0', 'UPDATE runs SET last_activity_at = updated_at'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -183,6 +224,8 @@ const RunRow = Schema.Struct({
   output: Schema.NullOr(Schema.fromJsonString(Schema.Json)),
   created_at: Schema.Number,
   updated_at: Schema.Number,
+  /** When the run last reported a step it had not reported before; its start until then. */
+  last_activity_at: Schema.Number,
   /** The process driving the run and until when; both null when no process drives it. */
   owner: Schema.NullOr(Schema.String),
   lease_until: Schema.NullOr(Schema.Number),
@@ -220,6 +263,7 @@ const summaryFields = {
   snapshot: StoredView,
   created_at: RunRow.fields.created_at,
   updated_at: RunRow.fields.updated_at,
+  last_activity_at: RunRow.fields.last_activity_at,
   parent_run_id: RunRow.fields.parent_run_id,
   compensation: RunRow.fields.compensation,
   compensation_error: RunRow.fields.compensation_error,
@@ -303,6 +347,7 @@ const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
 const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number })))
+const decodeStarts = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ starts: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -328,6 +373,9 @@ const decodeRecords = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String, at: Schema.Number, data: Schema.fromJsonString(Schema.Json) })),
 )
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
+const decodeHungCalls = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })),
+)
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
@@ -427,9 +475,15 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         Effect.gen(function* () {
           const at = yield* now
           const text = yield* encodeBody(event)
+          // A drive that re-reads a CLI's lines reports the calls it already reported: the same event is recorded once.
           const rows =
-            yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running' RETURNING seq`
-          if (rows.length > 0) yield* options.onEvent
+            yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running'
+              AND NOT EXISTS (SELECT 1 FROM run_events e WHERE e.run_id = ${runId} AND e.body = ${text}) RETURNING seq`
+          if (rows.length === 0) return
+          yield* sql`UPDATE runs SET last_activity_at = ${at} WHERE run_id = ${runId} AND NOT EXISTS (SELECT 1 FROM run_events
+              WHERE run_id = ${runId} AND at < ${at} AND json_extract(body, '$._tag') = 'Progress' AND json_extract(body, '$.key') = ${event.key}
+                AND json_extract(body, '$.phase') = ${event.phase})`
+          yield* options.onEvent
         }),
       ),
     /** False when the run already exists: `runs.start` is idempotent on `runId`. */
@@ -442,8 +496,8 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
           const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
           const dependsOn = run.dependsOn === undefined || run.dependsOn === null ? null : JSON.stringify(run.dependsOn)
           const rows =
-            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn})
+            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn})
               RETURNING run_id`
 
           return rows.length > 0
@@ -533,14 +587,17 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
     /**
      * Counts one restart recovery of this run and answers the new total, fenced on the claim epoch. The count is the
      * run's own row, so the process that redrives it next reads the number the crashed one wrote. A recovery that got
-     * past the point the last one died at (the run committed an activity since) starts the streak at 1 again.
+     * past the point the last one died at (the run committed an activity or reported a step since) starts the streak at
+     * 1 again, or at 0 after a handover. A handover that got nowhere counts like a crash: a run hung on one tool call is
+     * handed over at every deploy, and only this stops it (2026-12-19, run 6f515acc driven 24h).
      */
-    countRedrive: (options: { readonly runId: string; readonly epoch: number }) =>
+    countRedrive: (options: { readonly runId: string; readonly epoch: number; readonly handedOver: boolean }) =>
       query('countRedrive')(
         Effect.gen(function* () {
+          const point = sql`(SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) + (SELECT COUNT(*) FROM run_events WHERE run_id = ${options.runId} AND body LIKE '{"_tag":"Progress"%')`
           const rows = yield* sql`UPDATE runs SET
-              redrives = CASE WHEN (SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId}) > redrive_point THEN 1 ELSE redrives + 1 END,
-              redrive_point = (SELECT COUNT(*) FROM run_activities WHERE run_id = ${options.runId})
+              redrives = CASE WHEN ${point} > redrive_point THEN ${options.handedOver ? 0 : 1} ELSE redrives + 1 END,
+              redrive_point = ${point}
               WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING redrives`
           const counted = yield* decodeRedrives(rows)
           yield* fenced(options.runId, options.epoch)(counted)
@@ -549,7 +606,20 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         }),
       ),
 
-    /** Remembers a handover: the process that takes this run over spends no redrive on it. */
+    /** How many times earlier drives started this activity: a drive after a restart goes on from that attempt. */
+    activityStarts: (options: { readonly runId: string; readonly idempotencyKey: string }) =>
+      query('activityStarts')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT COUNT(*) AS starts FROM run_events WHERE run_id = ${options.runId} AND json_extract(body, '$._tag') = 'Activity'
+                AND json_extract(body, '$.status') = 'started' AND json_extract(body, '$.idempotencyKey') = ${options.idempotencyKey}`,
+            decodeStarts,
+          ),
+          rows => rows[0].starts,
+        ),
+      ),
+
+    /** Remembers a handover: the process that takes this run over spends no redrive on it unless it got nowhere. */
     markHandedOver: (options: { readonly runId: string }) =>
       query('markHandedOver')(sql`UPDATE runs SET handed_over = 1 WHERE run_id = ${options.runId} AND state = 'running'`),
 
@@ -564,6 +634,29 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
               AND COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before}
               ORDER BY r.updated_at LIMIT ${options.limit}`,
           decodeRunIds,
+        ),
+      ),
+
+    /**
+     * Running runs with a tool call that got no result while nothing moved since `before`: the call's `started` progress
+     * has no `succeeded` or `failed` after it, and the run's last progress is at or before `before`. A call started in
+     * the background never counts, and one with its own time limit counts only once that limit passed by `now`. One row
+     * per run, its oldest open call.
+     */
+    hungCalls: (options: { readonly before: number; readonly now: number; readonly limit: number }) =>
+      query('hungCalls')(
+        Effect.flatMap(
+          sql`SELECT r.run_id, MIN(s.seq) AS first, json_extract(s.body, '$.key') AS key, json_extract(s.body, '$.label') AS label
+              FROM runs r JOIN run_events s ON s.run_id = r.run_id
+              WHERE r.state = 'running'
+                AND (SELECT MAX(p.at) FROM run_events p WHERE p.run_id = r.run_id AND p.body LIKE '{"_tag":"Progress"%') <= ${options.before}
+                AND s.body LIKE '{"_tag":"Progress"%' AND json_extract(s.body, '$.phase') = 'started'
+                AND COALESCE(json_extract(s.body, '$.background'), 0) = 0
+                AND s.at + COALESCE(json_extract(s.body, '$.timeoutMillis'), 0) <= ${options.now}
+                AND NOT EXISTS (SELECT 1 FROM run_events t WHERE t.run_id = r.run_id AND t.seq > s.seq AND t.body LIKE '{"_tag":"Progress"%'
+                  AND json_extract(t.body, '$.key') = json_extract(s.body, '$.key') AND json_extract(t.body, '$.phase') IN ('succeeded', 'failed'))
+              GROUP BY r.run_id ORDER BY r.run_id LIMIT ${options.limit}`,
+          decodeHungCalls,
         ),
       ),
 
@@ -1005,6 +1098,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
             sql`DELETE FROM run_events WHERE run_id = ${runId}`,
             sql`DELETE FROM run_waits WHERE run_id = ${runId}`,
             sql`DELETE FROM run_records WHERE run_id = ${runId}`,
+            sql`DELETE FROM run_cold_steps WHERE run_id = ${runId}`,
             sql`DELETE FROM runs WHERE run_id = ${runId}`,
           ],
           statement => statement,

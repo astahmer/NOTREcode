@@ -83,6 +83,21 @@ describe('the notice of a subagent report', () => {
     }),
   )
 
+  // Owner, 2026-12-21: a subagent whose background task still ran was drawn red and counted as failed.
+  it.effect('a waiting subagent reads as waiting, with its own icon, and is not counted as failed', () =>
+    Effect.gen(function* () {
+      const waiting = { threadId: 'child-5', runId: 'run-5', title: 'Indexer', state: 'waiting', text: '', reason: 'A background task is still running' }
+      const s = yield* loaded([report(results([parser, lexer, waiting]), 'm1', at)])
+      s.expect(Locator.attr('data-part', 'subagent-reported')).toHaveText(`3 subagents reported back· 1 failed· 1 waiting${clock}`)
+      s.expect(row('child-5')).toHaveAttribute('data-state', 'waiting')
+      s.expect(partOf('child-5', 'subagent-result-outcome')).toHaveText('Waiting')
+      s.expect(partOf('child-5', 'subagent-result-detail')).toHaveText('A background task is still running')
+      s.expect(partOf('child-5', 'subagent-result-icon')).toHaveAttribute('data-outcome', 'waiting')
+      s.expect(partOf('child-2', 'subagent-result-icon')).toHaveAttribute('data-outcome', 'failed')
+      s.expect(partOf('child-1', 'subagent-result-icon')).toHaveAttribute('data-outcome', 'done')
+    }),
+  )
+
   it.effect('consecutive reports of one subagent each group into one row, listing every subagent once in report order', () =>
     Effect.gen(function* () {
       const s = yield* loaded([report(results([parser]), 'm1', at), report(results([lexer]), 'm2', later), report(results([parser]), 'm3', later)])

@@ -7,9 +7,9 @@ import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
  * The DSH plugins ported natively (plans/22-dsh-ports.md) on the CLI channel: each built-in enabled, its generated
  * commands run, and the output recorded under apps/cli/artifacts/ with `NOTRECODE_SCREENSHOTS=1`.
  */
-describe('notre policies, references, todos: native DSH ports', () => {
+describe('notre policies, references: native DSH ports', () => {
   it.live(
-    'enable each port, then save, list, check, attach and read through the generated commands',
+    'enable each port, then save, list, check and attach through the generated commands',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -36,7 +36,6 @@ describe('notre policies, references, todos: native DSH ports', () => {
 
         yield* step('dsh-ports-enable', 'plugins', 'enable', 'policies')
         yield* notre('plugins', 'enable', 'references')
-        yield* notre('plugins', 'enable', 'agent-plan')
 
         yield* step(
           'policies-save',
@@ -59,21 +58,8 @@ describe('notre policies, references, todos: native DSH ports', () => {
         const attached = yield* step('references-attach', 'references', 'attach', 'docs', '--thread', 't1')
         assert.include(attached.output, 'attached to t1: docs')
         yield* step('references-list', 'references', 'list', '--thread', 't1')
-
-        const written = yield* step(
-          'todos-write',
-          'todos',
-          'write',
-          '--thread',
-          't1',
-          '--todos',
-          '[{"content":"Read the code","status":"completed"},{"content":"Fix the rounding bug","status":"in_progress"},{"content":"Add a test","status":"pending"}]',
-        )
-        assert.include(written.output, 'Step 2 of 3')
-        const read = yield* step('todos-get', 'todos', 'get', '--thread', 't1')
-        assert.include(read.output, '[>] Fix the rounding bug')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Eleven commands, each booting the CLI runtime in-process with the ports' SQLite migrations.
+    // Eight commands, each booting the CLI runtime in-process with the ports' SQLite migrations.
     60_000,
   )
 })

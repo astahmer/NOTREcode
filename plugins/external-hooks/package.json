@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./format": "./src/format.ts",
     "./block": "./src/block.ts"
@@ -22,5 +23,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel-test": "workspace:*"
+  },
+  "notrecode": {
+    "id": "external-hooks"
   }
 }

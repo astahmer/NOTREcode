@@ -136,6 +136,14 @@ export const messageRows = (filename: string) =>
 
 export const messageCounts = (filename: string) => Effect.map(messageRows(filename), rows => rows.length)
 
+/** Moves a thread's archive back `days`, so the cold move takes it without waiting a month of wall clock. */
+export const backdateArchive = (options: { readonly filename: string; readonly thread: string; readonly days: number }) =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))
+    const sql = Context.get(context, SqlClient.SqlClient)
+    yield* sql`UPDATE threads SET archived_at = archived_at - ${options.days * 86_400_000} WHERE id = ${options.thread}`
+  }).pipe(Effect.scoped)
+
 const participantRef = (participant: Invocation['participant']): FederatedParticipant => {
   const base: FederatedParticipant = {
     id: participant.id,

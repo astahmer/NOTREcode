@@ -60,6 +60,24 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
     declares: entry.manifest?.capabilities?.operations ?? [],
     reverted: active.reverted[entry.id],
   }))
+  // A built-in this build names but carries no entry for (a core-only build): only its id is known here.
+  const catalogIds = new Set(control.catalog.map(entry => entry.id))
+  const uncarried: ReadonlyArray<Entry> = active.notInstalled
+    .filter(id => !catalogIds.has(id))
+    .map(id => ({
+      id,
+      section: 'builtin',
+      name: id,
+      description: '',
+      configured: config.plugins.builtin[id]?.enabled !== false,
+      members: [],
+      notInstalled: true,
+      version: null,
+      core: false,
+      hosts: [],
+      declares: [],
+      reverted: undefined,
+    }))
   const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
     id,
     section: 'installed',
@@ -74,7 +92,7 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
     declares: [],
     reverted: undefined,
   }))
-  return [...builtins, ...installed]
+  return [...builtins, ...uncarried, ...installed]
 })
 
 const statusOf = (entry: Entry, loaded: ReadonlySet<string>): PluginStatus => {

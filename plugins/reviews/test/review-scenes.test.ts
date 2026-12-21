@@ -5,8 +5,8 @@ import { ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
 import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { SceneIndex } from '@notrecode/ui-scenes/discovery'
+import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 
 /**
  * The scene tooling against the real Review island's declaration: each fixture answers `reviews.threadDiff` and decodes

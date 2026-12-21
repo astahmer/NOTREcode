@@ -28,7 +28,8 @@ import {
 import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Clock, ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -39,11 +40,13 @@ import {
   delegationRunning,
   delegationSettled,
   delegationPageTurnChildren,
+  delegationSubagentsWatch,
   delegationThreadSubagents,
   delegationLineage,
   delegationTurnChildren,
 } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
+import { ThreadSubagentsSource } from '../src/ui/thread-subagents-source.ts'
 
 const NoConfig = Schema.Struct({})
 const decodeRecap = Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.String, subagentsRunning: Schema.Number }))
@@ -184,6 +187,9 @@ const session = <A, E>(
 }
 
 const alice = human('alice', { correlationId: 'test' })
+
+/** Set while `delegation.threadSubagents` runs: the card test's read counter counts that call's reads only. */
+const Counted = Context.Reference<boolean>('test/Counted', { defaultValue: () => false })
 
 const whoami = defineOperation({
   id: 'fixture.whoami',
@@ -335,6 +341,12 @@ describe('coordinator and subagents', () => {
               ['apples', 'completed', true, 'apples: 3', 1],
               ['pears', 'completed', true, 'pears: 5', 1],
             ])
+            for (const child of children) {
+              assert.strictEqual(child.runState, 'completed', 'the latest run of the child thread, not only the delegated one')
+              assert.strictEqual(child.account, null, 'a scripted turn is routed to no account')
+              assert.strictEqual(child.model, 'scripted/default')
+              assert.isNumber(child.lastMessageAt)
+            }
             // Presence reads a subagent as its coordinator's agent (M38): each child run names the turn that delegated it.
             const lineage = yield* kernel.invoke(delegationLineage, { runIds: [...children.map(child => child.runId), first.runId] })
             assert.deepStrictEqual(
@@ -868,7 +880,9 @@ describe('the subagents of each running turn', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
-        const reads = yield* Ref.make({ messages: 0, runs: 0, largest: 0 })
+        // Once `thread` is set, only that thread's transcript reads count: the delegation's background fibers read a child's
+        // thread on their own clock, and a slower boot (more built-ins loaded) lands those reads inside the counted window.
+        const reads = yield* Ref.make<{ messages: number; runs: number; largest: number; thread?: string }>({ messages: 0, runs: 0, largest: 0 })
         const counter = definePlugin({
           id: 'fixture.fact-reads',
           version: '1.0.0',
@@ -877,7 +891,11 @@ describe('the subagents of each running turn', () => {
               name: 'count-messages-list',
               wrap: next => input =>
                 Effect.andThen(
-                  Ref.update(reads, count => ({ ...count, messages: count.messages + 1, largest: Math.max(count.largest, input.limit ?? 0) })),
+                  Ref.update(reads, count =>
+                    count.thread !== undefined && input.thread !== count.thread
+                      ? count
+                      : { ...count, messages: count.messages + 1, largest: Math.max(count.largest, input.limit ?? 0) },
+                  ),
                   next(input),
                 ),
             }),
@@ -1029,7 +1047,12 @@ describe('the subagents of each running turn', () => {
                 { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
               ],
             })
-            yield* Ref.set(reads, { messages: 0, runs: 0, largest: 0 })
+            // The wake turn above runs on its own: it reads this thread to build its prompt, so the window opens once it ended.
+            yield* kernel.stream(runsWatch, { runId: wake.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && ['completed', 'failed', 'cancelled'].includes(event.event.state)),
+              Stream.runHead,
+            )
+            yield* Ref.set(reads, { messages: 0, runs: 0, largest: 0, thread: thread.id })
             const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
             // Owner 2026-12-18: the page's facts poll read the parent's messages and runs once per recent turn (≈90
             // messages.list of 500 rows every 15 s) and grew serve past 1.5 GB. Two recent turns here: one read serves both.
@@ -1134,11 +1157,14 @@ describe('the Subagents card of a thread', () => {
           version: '1.0.0',
           operations: [],
           setup: Effect.succeed([
+            // Counts the card's own reads only: the delegation's background fibers read a child that just settled on
+            // their own clock, and a slower boot (more built-ins loaded) lands those reads inside the counted window.
+            contribute(delegationThreadSubagents).around({ name: 'count', wrap: next => input => Effect.provideService(next(input), Counted, true) }),
             contribute(runsGet).around({
               name: 'count',
               wrap: next => input =>
                 Effect.andThen(
-                  Ref.update(runReads, reads => [...reads, `get ${input.runId}`]),
+                  Effect.flatMap(Effect.service(Counted), card => (card ? Ref.update(runReads, reads => [...reads, `get ${input.runId}`]) : Effect.void)),
                   next(input),
                 ),
             }),
@@ -1146,6 +1172,7 @@ describe('the Subagents card of a thread', () => {
               name: 'count',
               wrap: next => input =>
                 Effect.gen(function* () {
+                  if (!(yield* Effect.service(Counted))) return yield* next(input)
                   yield* Ref.update(runReads, reads => [...reads, `list ${(input.runIds ?? []).join(',')}`])
                   // Holds the first read open so concurrent callers arrive while it runs, as they do over the network.
                   const held = yield* Ref.getAndSet(readGate, Option.none())
@@ -1229,6 +1256,114 @@ describe('the Subagents card of a thread', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
+  )
+})
+
+/** The page's client over a real kernel, naming every call it sends: what the browser would send over its socket. */
+const countingClient = (kernel: Kernel['Service'], calls: Array<string>): KernelClient['Service'] => ({
+  participant: { id: 'local', kind: 'human' },
+  invoke: (operation, input) =>
+    Effect.andThen(
+      Effect.sync(() => calls.push(operation.id)),
+      kernel.invoke(operation, input),
+    ),
+  invokeById: (operation, input) =>
+    Effect.andThen(
+      Effect.sync(() => calls.push(operation)),
+      kernel.invokeEncoded(operation, input),
+    ),
+  stream: (operation, input) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        calls.push(operation.id)
+        const encoded = yield* Effect.orDie(Schema.encodeEffect(operation.input)(input))
+
+        return kernel.streamEncoded(operation.id, encoded).pipe(
+          Stream.mapEffect(value => Schema.decodeUnknownEffect(operation.output)(value)),
+          Stream.orDie,
+        )
+      }),
+    ),
+  generations: Stream.empty,
+  status: Stream.empty,
+  nextAttempt: Stream.empty,
+  retryNow: Effect.void,
+  protocol: Effect.succeed(2),
+  backlog: Effect.succeed({ streams: 0, queued: 0 }),
+})
+
+// S9 (2026-12-20): a quiet page spent 356 calls in 5 min, 211 of them the thread rows' subagents: each active row read
+// `delegation.running`, watched its thread's runs and messages, and polled every 30 s.
+describe('the subagents of a whole thread list', () => {
+  it.live(
+    'one subscription follows every row, survives a reshuffle and draws a running child once it passed',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-watch-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lead = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+            const delegated = yield* kernel.invoke(agentDelegate, {
+              threadId: lead.id,
+              tasks: [{ task: 'Task: hold the line', title: 'held', agent: 'holder' }],
+            })
+            const [held] = delegated.children
+            assert.isDefined(held)
+            const quiet = yield* Effect.forEach(
+              Array.from({ length: 26 }, (_, index) => `quiet ${String(index)}`),
+              title => kernel.invoke(threadsCreate, { title }),
+            )
+
+            const first = yield* kernel.stream(delegationSubagentsWatch, { threads: [lead.id, quiet[0]?.id ?? ''] }).pipe(Stream.take(2), Stream.runCollect)
+            assert.deepStrictEqual(
+              [...first].map(event => [event.threadId, event.answer.rows.map(row => [row.name, row.mark])]),
+              [
+                [lead.id, [['held', 'running']]],
+                [quiet[0]?.id, []],
+              ],
+              'the server answers each followed thread once on subscribe',
+            )
+
+            const calls: Array<string> = []
+            const client = countingClient(kernel, calls)
+            const follow = (threadId: string) =>
+              ThreadSubagentsSource.follow(threadId).pipe(Stream.runDrain, Effect.provideService(KernelClient, client), Effect.forkScoped)
+            const rows = yield* Effect.forEach([lead, ...quiet], thread => follow(thread.id))
+            const running = yield* ThreadSubagentsSource.follow(lead.id).pipe(
+              Stream.filter(answer => answer.running === 1),
+              Stream.runHead,
+              Effect.provideService(KernelClient, client),
+            )
+            assert.deepStrictEqual(
+              Option.map(running, answer => answer.rows.map(row => row.name)),
+              Option.some(['held']),
+            )
+
+            // The list re-arranges: a row unmounts and mounts again with its next params.
+            const [moved] = rows.splice(4, 1)
+            assert.isDefined(moved)
+            yield* Fiber.interrupt(moved)
+            yield* follow(quiet[3]?.id ?? '')
+
+            const passed = yield* ThreadSubagentsSource.follow(lead.id).pipe(
+              Stream.filter(answer => answer.rows[0]?.mark === 'passed'),
+              Stream.runHead,
+              Effect.provideService(KernelClient, client),
+              Effect.forkScoped,
+            )
+            yield* Deferred.succeed(released, undefined)
+            assert.isTrue(Option.isSome(yield* Fiber.join(passed)), 'a child that ends reaches the row through the same subscription')
+            // The child's end lands seconds after the reshuffle: a subscription the reshuffle started again would show here.
+            assert.deepStrictEqual(calls, ['delegation.subagentsWatch'], '27 rows, a reshuffle: one subscription, no read, run watch or message watch')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
   )
 })
 
@@ -1456,7 +1591,7 @@ describe('a child whose turn ends while its work still runs', () => {
             yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
             const thread = yield* kernel.invoke(threadsCreate, { title: 'background child' })
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
-            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
             const reportWith = (heading: string) =>
               kernel.stream(messagesWatch, { thread: thread.id }).pipe(
                 Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
@@ -1473,6 +1608,9 @@ describe('a child whose turn ends while its work still runs', () => {
             assert.include(JSON.stringify(resultsOf(waiting)), '"state":"waiting"')
             const [child] = yield* kernel.invoke(agentChildren, { threadId: thread.id })
             assert.deepInclude(child, { runId: 'fixture-background', reported: false }, 'the child follows the work that still runs')
+            // Owner 2026-12-21: a child parked on its background work read "Still running after the turn", as if stuck.
+            const [row] = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
+            assert.deepInclude(row, { state: 'running', waitingOn: 'Its background work still runs' }, 'its turn row says what it waits on')
 
             yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
             const done = yield* reportWith('### bg — completed')
@@ -1603,6 +1741,65 @@ describe('a child nobody waits on', () => {
           [backgroundFixture, claudeRuntime(asked)],
           { stalledMinutes: stalledMillis / 60_000 },
         ).pipe(Effect.provideService(Tracer.Tracer, recording))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
+
+  // #63, 2026-12-19: a batch of 8 whose last 2 children never started (the process exited mid-stagger) held 8 of 8 slots
+  // and its batch report for good: the open count and the trigger both waited on runs nothing would start.
+  it.live(
+    'that never started frees its slot and lets its siblings report together',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const stalledMillis = 600
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'batch with a child that never started' })
+            const coordinator = agent('agent:coordinator', { scope: { thread: parent.id }, correlationId: 'none' })
+            const delegated = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: parent.id,
+                tasks: [
+                  { task: 'Task: count apples', agent: 'worker', title: 'apples' },
+                  { task: 'Task: count pears', agent: 'worker', title: 'pears' },
+                  { task: 'Task: review', model: 'claude-code/claude-opus-5-5', title: 'review' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator))
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: delegated.children[2]?.threadId ?? '' }), 0, 'the last child never started')
+
+            const together = yield* kernel.stream(messagesWatch, { thread: parent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.map(textOf),
+              Stream.filter(text => text.includes('apples: 3') && text.includes('pears: 5')),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+              Effect.timeout('10 seconds'),
+            )
+            assert.include(together, 'Subagent results (2 reported)', 'the started siblings report in one message')
+
+            const again = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: parent.id,
+                tasks: [
+                  { task: 'Task: nothing 1', agent: 'worker' },
+                  { task: 'Task: nothing 2', agent: 'worker' },
+                  { task: 'Task: nothing 3', agent: 'worker' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator))
+            assert.lengthOf(again.children, 3, 'the child that never started holds no slot of maxChildren 3')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [claudeRuntime(asked)],
+          { stalledMinutes: stalledMillis / 60_000, maxChildren: 3 },
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
     20_000,

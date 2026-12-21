@@ -1,4 +1,5 @@
 import type { UsageEntry, UsagePurpose } from '@notrecode/runtime-contracts/usage'
+import { modelKeyOf } from './usage-model-key.ts'
 import type { UsageBucket, UsageDashboard, UsageDashboardQuery, UsageDimension, UsageGrain, UsageShare, UsageTotals } from './usage-contracts.ts'
 
 /**
@@ -195,7 +196,7 @@ const tokensOf = (slot: UsageSlot) => slot.inputTokens + slot.outputTokens
 const keyOf = (slot: UsageSlot, dimension: UsageDimension): string | null => {
   switch (dimension) {
     case 'model':
-      return slot.model
+      return modelKeyOf(slot)
     case 'provider':
       return slot.provider
     case 'account':

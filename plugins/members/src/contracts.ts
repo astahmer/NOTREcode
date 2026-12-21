@@ -19,7 +19,7 @@ export const builtinRoles = ['owner', 'admin', 'member', 'commenter', 'viewer'] 
 export type BuiltinRole = (typeof builtinRoles)[number]
 
 export const RoleName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
-export const OrgId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/))
+const OrgId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/))
 /** An operation id or a `prefix.*` / `*` pattern. */
 export const OperationPattern = Schema.String.check(Schema.isPattern(/^(\*|[a-z][A-Za-z0-9-]*(\.[a-z][A-Za-z0-9-]*)*(\.\*)?)$/))
 
@@ -100,8 +100,8 @@ export const HiringPolicy = Schema.Literals(['open', 'approval'])
 export type HiringPolicy = typeof HiringPolicy.Type
 
 /** Where a request to join an organization stands. `open` joins land `allowed` with no person deciding them. */
-export const RequestState = Schema.Literals(['pending', 'allowed', 'refused', 'withdrawn'])
-export type RequestState = typeof RequestState.Type
+const RequestState = Schema.Literals(['pending', 'allowed', 'refused', 'withdrawn'])
+type RequestState = typeof RequestState.Type
 
 /**
  * One request about an organization, filed by the participant it names. Asking twice answers the same pending

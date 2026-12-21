@@ -4,7 +4,7 @@
  * rest (Recent threads). The page knows no scope by name, so a plugin that is off takes its scope with it. The scope chip
  * (`palette-component.ts`) lists them; a typed `<prefix>:` picks one without opening it.
  */
-import { PaletteFallback, PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { PaletteFallback, PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'

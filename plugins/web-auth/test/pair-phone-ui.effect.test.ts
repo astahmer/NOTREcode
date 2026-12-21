@@ -78,7 +78,7 @@ describe('Pair a phone', () => {
     }),
   )
 
-  it('Wi-Fi comes first and is the default; a kind a plugin can turn on is a choice too, reachable ones open at once', () => {
+  it('Wi-Fi comes first; a kind a plugin can turn on is a choice too, reachable ones open at once', () => {
     const listed = {
       origins: [
         { reach: 'tailnet' as const, origin: 'https://box-a.tail0000.ts.net:8444' },
@@ -98,6 +98,15 @@ describe('Pair a phone', () => {
     })
     const loopbackOnly = { origins: [], enable: [{ reach: 'tailnet' as const, operation: 'tailscale.serve.start' }, offLan] }
     assert.deepStrictEqual(PairingFlow.choices(loopbackOnly).choices, [offLan, { reach: 'tailnet', operation: 'tailscale.serve.start' }])
+  })
+
+  it('Tailscale is the default pick when a phone reaches it now, else the first choice', () => {
+    const tailnetUp = { reach: 'tailnet' as const, operation: null }
+    const tailnetOff = { reach: 'tailnet' as const, operation: 'tailscale.serve.start' }
+    assert.strictEqual(PairingFlow.defaultReach([{ reach: 'lan', operation: null }, tailnetUp]), 'tailnet')
+    assert.strictEqual(PairingFlow.defaultReach([{ reach: 'lan', operation: null }, tailnetOff]), 'lan')
+    assert.strictEqual(PairingFlow.defaultReach([offLan, tailnetOff]), 'lan')
+    assert.strictEqual(PairingFlow.defaultReach([]), null)
   })
 
   it.effect('scene: with Wi-Fi and Tailscale both reachable, Wi-Fi is drawn first and the picker mints on the one picked', () =>
@@ -133,7 +142,7 @@ describe('Pair a phone', () => {
     }),
   )
 
-  it.effect('scene: Wi-Fi not listening yet is the default choice; its press is the consent, and Tailscale stays one click away', () =>
+  it.effect('scene: Wi-Fi not listening yet draws its button; its press is the consent, and Tailscale stays one click away', () =>
     Effect.gen(function* () {
       const choices = [offLan, { reach: 'tailnet' as const, operation: null }]
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})

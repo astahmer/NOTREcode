@@ -60,13 +60,11 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/kit': 'this kit',
     '@notrecode/web-plugin/kit-entries': 'this kit',
     '@notrecode/docklayout': 'the layout plugin',
-    '@notrecode/docklayout/tree': 'layout data',
     '@notrecode/docklayout/contracts': 'operations',
     '@notrecode/docklayout/plugin': 'the layout plugin',
     '@notrecode/docklayout/sources': 'panel sources',
     '@notrecode/docklayout/ui/body': 'the panel registry',
     '@notrecode/docklayout/actions': 'page commands',
-    '@notrecode/docklayout/order': 'ordering',
     '@notrecode/docklayout/ui/model': "the dock's model",
     '@notrecode/docklayout/ui/update': "the dock's update",
     // Measured 2026-12-06 (`node apps/web/src/bundle-size.ts`): any lazy chunk loading the dock's view, statically or

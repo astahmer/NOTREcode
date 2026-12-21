@@ -18,11 +18,8 @@ import {
   layoutPresetsRemove,
   layoutPresetsSave,
   LayoutStorageFailure,
-} from './contracts.ts'
-import { LayoutDocument } from './layout/document.ts'
-import { Documents } from './layout/migrate.ts'
-import { Layouts } from './layout/ops.ts'
-import type { PresetShape } from './layout/schema.ts'
+} from '@notrecode/runtime-contracts/layout-operations'
+import { LayoutDocument, Documents, Layouts, type PresetShape } from '@notrecode/runtime-contracts/layout'
 
 const migrations: ReadonlyArray<Migration> = [
   {

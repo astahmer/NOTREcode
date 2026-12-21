@@ -262,7 +262,7 @@ describe('the ownership ledger', () => {
             {
               id: 'owned:job/shell-1',
               removed: false,
-              message: 'Not a current leftover: run leftovers.list again (a record whose owner is gone is listed after the grace period).',
+              message: 'Not a current leftover: run leftovers.list again.',
             },
           ])
         }),

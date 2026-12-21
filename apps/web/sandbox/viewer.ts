@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import 'yumcss:css'
 import index from 'notrecode:scene-index'
-import { SceneIndex, type SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
+import { SceneIndex, type SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
 import { schemaFit } from './fixtures.ts'
 import { SandboxReadFailed } from './islands.ts'
 import { Features, Link, Plugins, Scenes, type ListedFeature, type ListedPlugin, type ListedScene, type Scheme, type Viewport } from './model.ts'
@@ -159,7 +159,7 @@ const refusal = (options: { readonly scene: string; readonly reason: string; rea
 /** What the fixture check says about a scene: an empty list when every declared answer decodes. */
 const fixtureProblems = (plugin: string, scene: ListedScene, file: string): ReadonlyArray<string> => {
   const declared = Scenes.declarationOf(index, plugin)?.scenes.find(each => each.id === scene.id)
-  if (declared === undefined) return [`${scene.id} is not in ${file}: re-run discovery (node tooling/ui-scenes/main.ts).`]
+  if (declared === undefined) return [`${scene.id} is not in ${file}: re-run discovery (node packages/ui-scenes/src/main.ts).`]
   return declared.fixtures.flatMap(fixture =>
     schemaFit(fixture).fits ? [] : [`${fixture.operation}: the fixture does not decode as its output — ${schemaFit(fixture).whyNot.join('; ')}`],
   )

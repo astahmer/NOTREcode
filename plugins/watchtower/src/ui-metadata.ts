@@ -30,7 +30,7 @@ export const watchtowerStatus = {
   plugin: 'watchtower',
   id: 'new',
   title: 'Watchtower',
-  query: { operation: 'watchtower.diff', field: 'newCommits', watch: 'watchtower.watch' },
+  query: { operation: 'watchtower.diff', field: 'newCommits', watch: 'watchtower.watch', watchSnapshot: false },
   label: ['Watchtower · {count} new'],
   command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
 } satisfies UiContribution

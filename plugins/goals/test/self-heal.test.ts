@@ -13,7 +13,13 @@ import { goalWhere, roundOf, session, supervise } from './harness.ts'
  */
 const red: CheckDefinition = { id: 'tests', command: 'sh', args: ['-c', 'echo "cart total: expected 11, got 8" >&2; exit 1'] }
 
-const run = (input: { readonly selfHeal: 'create' | 'update' | 'never'; readonly maxRounds: number; readonly reviewAfter?: number }) =>
+const run = (input: {
+  readonly selfHeal: 'create' | 'update' | 'never'
+  readonly maxRounds: number
+  readonly reviewAfter?: number
+  readonly complete?: boolean
+  readonly withJudgeCondition?: boolean
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-home-' })
@@ -36,10 +42,20 @@ const run = (input: { readonly selfHeal: 'create' | 'update' | 'never'; readonly
         const created = yield* kernel.invoke(goalsCreate, {
           threadId: thread.id,
           objective: 'Make the cart total right.',
-          doneWhen: [{ _tag: 'Checks', checks: ['tests'] }],
+          doneWhen: [
+            { _tag: 'Checks', checks: ['tests'] },
+            ...(input.withJudgeCondition === true ? [{ _tag: 'Judge' as const, criteria: 'The cart total is right for every basket.' }] : []),
+          ],
           maxRounds: input.maxRounds,
           start: input.selfHeal !== 'update',
-          ...(input.selfHeal === 'create' ? { selfHeal: input.reviewAfter === undefined ? {} : { reviewAfter: input.reviewAfter } } : {}),
+          ...(input.selfHeal === 'create'
+            ? {
+                selfHeal: {
+                  ...(input.reviewAfter === undefined ? {} : { reviewAfter: input.reviewAfter }),
+                  ...(input.complete === undefined ? {} : { complete: input.complete }),
+                },
+              }
+            : {}),
         })
         if (input.selfHeal === 'update') {
           const on = yield* kernel.invoke(goalsUpdate, { id: created.id, selfHeal: {} })
@@ -49,7 +65,7 @@ const run = (input: { readonly selfHeal: 'create' | 'update' | 'never'; readonly
           yield* kernel.invoke(goalsUpdate, { id: created.id, selfHeal: {} })
           yield* kernel.invoke(goalsContinue, { goalId: created.id, runId: null, state: 'plan-completed' })
         }
-        const goal = yield* goalWhere(kernel, thread.id, (each: Goal) => each.phase !== 'active' && each.rounds > 0)
+        const goal = yield* goalWhere(kernel, thread.id, (each: Goal) => each.phase === 'complete' || (each.phase !== 'active' && each.rounds > 0))
         const { events } = yield* kernel.invoke(goalsGet, { id: goal.id })
 
         return { goal, opinions: events.filter(event => event.kind === 'second-opinion'), judgeCalls: yield* Ref.get(judgeCalls) }
@@ -99,6 +115,30 @@ describe('self-heal on a red Checks condition', () => {
       Effect.gen(function* () {
         const result = yield* run({ selfHeal: 'create', maxRounds: 6, reviewAfter: 3 })
         assert.deepStrictEqual([result.goal.phase, result.goal.reason?.code, result.goal.rounds], ['paused', 'disputed', 2])
+      }),
+    30_000,
+  )
+
+  it.live(
+    'with selfHeal.complete on, a judge calling the work done beside red checks completes the goal, its reason the evidence',
+    () =>
+      Effect.gen(function* () {
+        const result = yield* run({ selfHeal: 'create', maxRounds: 6, complete: true })
+        assert.deepStrictEqual([result.goal.phase, result.goal.reason], ['complete', null])
+        assert.include(result.goal.evidence ?? '', 'self-heal: the judge called the work done')
+        assert.include(result.goal.evidence ?? '', 'checks tests')
+        assert.include(result.goal.evidence ?? '', 'expected 11, got 8')
+        assert.strictEqual(result.judgeCalls, 1, 'one judge call decided it')
+      }),
+    30_000,
+  )
+
+  it.live(
+    'selfHeal.complete never overrules a Judge condition the red checks kept from being asked',
+    () =>
+      Effect.gen(function* () {
+        const result = yield* run({ selfHeal: 'create', maxRounds: 6, complete: true, withJudgeCondition: true })
+        assert.deepStrictEqual([result.goal.phase, result.goal.reason?.code], ['paused', 'disputed'])
       }),
     30_000,
   )

@@ -4,7 +4,7 @@ import { Html } from '@effect/ui/html'
 import { describe, it } from '@effect/vitest'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { Effect, Option, Schema } from 'effect'
-import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '../src/layout/index.ts'
+import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '@notrecode/runtime-contracts/layout'
 import { type Body, createRegistry } from '../src/ui/body.ts'
 import { appeared, mounted } from './ui-host.ts'
 

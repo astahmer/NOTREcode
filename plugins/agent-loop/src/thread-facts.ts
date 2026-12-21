@@ -14,6 +14,16 @@ import { questionsList } from './question-contracts.ts'
 const working: ReadonlyArray<string> = ['queued', 'running']
 const waiting: ReadonlyArray<string> = ['waitingApproval', 'waiting', 'paused']
 
+/** What a row waits on while its turn is parked on a spent plan's reset (an external turn's `quota-reset:<n>` wait). */
+const quotaWait = 'quota'
+
+/**
+ * The reset a turn every account refused for quota waits for: its run is parked on a `quota-reset:<n>` timer (a strict
+ * turn, or the follow-up `agent-runtimes.quotaResume` starts). `null` for any other run.
+ */
+const quotaResetOf = (run: { readonly state: string; readonly pendingWait?: { readonly key: string; readonly until: number | null } | null } | undefined) =>
+  run !== undefined && run.state === 'waiting' && run.pendingWait?.key.startsWith('quota-reset:') === true ? run.pendingWait.until : null
+
 /** `Using fs.read` while a tool call has no result yet, `Thinking` otherwise. */
 const activityOf = (threadId: string) =>
   Effect.gen(function* () {
@@ -95,6 +105,8 @@ type RunPlacement = Pick<ThreadFacts, 'state' | 'waitingOn' | 'empty'>
 const stateFromRuns = (input: {
   readonly waitingOn: string | undefined
   readonly last: { readonly state: string } | undefined
+  /** The reset the last turn waits for when it is parked on a spent quota (`quotaResetOf`). */
+  readonly quotaReset: number | null
   readonly live: 'working' | 'waiting' | null
   readonly empty: boolean
   readonly anyRun: boolean
@@ -105,6 +117,7 @@ const stateFromRuns = (input: {
   const waitingOn = input.base.waitingOn
   if (input.waitingOn !== undefined && (last === undefined || !working.includes(last.state)))
     return { state: 'waiting', waitingOn: input.waitingOn, empty: false }
+  if (input.quotaReset !== null) return { state: 'waiting', waitingOn: quotaWait, empty: false }
   if (last === undefined)
     return input.live !== null ? { state: input.live, waitingOn, empty: false } : { state: input.base.state, waitingOn, empty: input.empty && !input.anyRun }
   if (working.includes(last.state)) return { state: 'working', waitingOn, empty: false }
@@ -127,8 +140,9 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
   const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
   const live = asksPerson || turnGoes ? null : liveOf(runs.goingOf.get(base.thread) ?? [])
   const anyRun = base.empty && runs.used.has(base.thread)
-  const placed = stateFromRuns({ waitingOn, last, live, empty: base.empty, anyRun, base })
-  return { last, asksPerson, turnGoes, live, placed }
+  const quotaReset = asksPerson ? null : quotaResetOf(last)
+  const placed = stateFromRuns({ waitingOn, last, quotaReset, live, empty: base.empty, anyRun, base })
+  return { last, asksPerson, turnGoes, live, placed, quotaReset }
 }
 
 /** A row's facts from the bulk runs: `activity` is read only for a thread that works right now. */
@@ -136,7 +150,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
   Effect.forEach(
     input.base,
     base => {
-      const { last, asksPerson, turnGoes, live, placed } = placedOf(base, input.runs)
+      const { last, asksPerson, turnGoes, live, placed, quotaReset } = placedOf(base, input.runs)
       // The model of the thread's newest run of any kind: an external CLI's turn (`agent.external.*`) names one too.
       const model = input.runs.latestOf.get(base.thread)?.agent?.model ?? last?.agent?.model ?? base.model
       // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
@@ -156,6 +170,7 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
                 endedAt: turnGoes ? null : last.updatedAt,
                 model,
               }
+      if (quotaReset !== null) return Effect.succeed({ ...withActivity('Quota spent'), resumesAt: quotaReset })
       if (placed.waitingOn !== '') return Effect.succeed(withActivity('Waiting for you'))
       if (placed.state === 'working') return Effect.map(activityOf(base.thread), withActivity)
       if (placed.state !== 'waiting') return Effect.succeed(withActivity(base.activity))

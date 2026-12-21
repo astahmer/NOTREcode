@@ -6,7 +6,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Schema, Stream } from 'effect'
 import { Queue } from './queue.ts'
-import { LandingFleet } from './landing-fleet.ts'
+import { LandingFleet, landingPin } from './landing-fleet.ts'
 
 /**
  * The Landing queue panel: one panel over the two landing sources — the thread workspaces this installation queues
@@ -44,19 +44,31 @@ type Model = typeof Model.Type
 
 const styles = {
   root: css.class({ display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0, boxSizing: 'border-box' }),
+  /**
+   * The source filter, pinned at the panel's top: the tabs stay put while the lines scroll, and the section head under
+   * them (`landingPin`, which the list reads for its own `top`) never shows a row through.
+   */
   bar: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 2,
     display: 'flex',
     alignItems: 'center',
     width: '100%',
     maxWidth: '880px',
     minWidth: 0,
+    minHeight: landingPin.bar,
     marginInline: 'auto',
     paddingTop: 1.5,
     paddingBottom: 0.5,
     paddingInline: 3,
     boxSizing: 'border-box',
+    backgroundColor: 'bg',
+    // A side dock paints the sidebar's surface, so a bar stuck there wears it too, as the page's own header does.
+    '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
     paneNarrow: { paddingInline: 1.5 },
-    phone: { paddingInline: 1.5 },
+    phone: { paddingInline: 1.5, minHeight: landingPin.touchBar },
+    touch: { minHeight: landingPin.touchBar },
   }),
   view: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
 }

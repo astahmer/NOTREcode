@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./contracts/turn-triggers": "./src/turn-triggers.ts",
+    "./contracts/message-archive": "./src/message-archive-contracts.ts",
     "./portable": "./src/portable.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./cli/message-text": "./src/cli/message-text.ts",
@@ -23,11 +24,11 @@
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
     "./thread-feed": "./src/ui/thread-feed.ts",
-    "./ui/holds": "./src/ui/holds.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
+    "./ui/setup-project": "./src/ui/setup-project.ts",
     "./timeline": "./src/ui/timeline.ts",
     "./latest-messages": "./src/ui/latest-messages.ts",
     "./web/clone-draft": "./src/ui/clone-draft.ts",
@@ -125,7 +126,11 @@
       "./seen",
       "./thread-sections",
       "./web/queue-change",
-      "./web/start-memory"
+      "./web/start-memory",
+      "./web/scrubber",
+      "./web/thread-view-part",
+      "./web/timeline-component",
+      "./web/timeline-facts"
     ],
     "cli": [
       {

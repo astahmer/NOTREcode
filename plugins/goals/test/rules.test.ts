@@ -90,6 +90,13 @@ describe('goal rules', () => {
     assert.include(GoalRules.stallMessage({ idleRounds: 3, failure: 'EMPTY_RESPONSE' }), 'the last one failed: EMPTY_RESPONSE')
   })
 
+  it('spends a round only on a turn that started with the prompt: a turn already running is joined', () => {
+    const postedAt = 1_000
+    assert.isFalse(GoalRules.roundUsed({ runCreatedAt: postedAt - 1, postedAt }), 'a turn that was already running uses no round')
+    assert.isTrue(GoalRules.roundUsed({ runCreatedAt: postedAt, postedAt }), 'a turn created as the prompt was posted is this round’s')
+    assert.isTrue(GoalRules.roundUsed({ runCreatedAt: postedAt + 1, postedAt }), 'a turn created after the prompt is this round’s')
+  })
+
   it('tells the agent the round, the objective and the tools', () => {
     const prompt = roundPrompt({ objective: 'Ship it.', round: 2, maxRounds: 5, blockedAfterRounds: 3 })
     assert.match(prompt, /^<goal_round>\nGoal: Ship it\.\nRound: 2\/5\n/)
@@ -172,6 +179,38 @@ describe('done-when rules', () => {
     })
   })
 
+  it('reads the numbered done-when items of an objective, from (1) and only after "done when"', () => {
+    assert.deepStrictEqual(GoalRules.doneWhenItems('Ship the release notes.'), [], 'no list at all')
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('Land the sync engine. Done when ALL hold: (1) the queue drains, (2) the panel shows it, (3) the log is clean.'),
+      [1, 2, 3],
+    )
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('Done when: (1) it builds, (3) it runs.'),
+      [1],
+      'a gap stops the list: (3) alone does not make it three items',
+    )
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('(1) something I already did. Done when ALL hold: (1) it builds, (2) it runs.'),
+      [1, 2],
+      'a marker before "done when" is not part of the list',
+    )
+    assert.deepStrictEqual(GoalRules.doneWhenItems('DONE WHEN: (1) a, (2) b'), [1, 2], 'case-insensitive')
+    assert.deepStrictEqual(
+      GoalRules.doneWhenItems('Done when (2) the second step, (1) the first step'),
+      [1],
+      'the list runs (1), (2), … in order, so (2) before (1) leaves it out',
+    )
+  })
+
+  it('names the done-when items an evidence does not cite', () => {
+    const items = [1, 2, 3]
+    assert.deepStrictEqual(GoalRules.missingItems({ items, evidence: '(1) the queue drained, see the drain log' }), [2, 3])
+    assert.deepStrictEqual(GoalRules.missingItems({ items, evidence: '(1) drained; (3) the log is clean' }), [2])
+    assert.deepStrictEqual(GoalRules.missingItems({ items, evidence: '(1) a, (2) b, (3) c' }), [])
+    assert.deepStrictEqual(GoalRules.missingItems({ items: [], evidence: 'nothing cited' }), [], 'no list, nothing to cite')
+  })
+
   it('the round prompt carries what is still failing', () => {
     const prompt = roundPrompt({
       objective: 'Ship it.',
@@ -181,5 +220,98 @@ describe('done-when rules', () => {
       residual: { status: 'unmet', residual: 'check test failed' },
     })
     assert.include(prompt, 'Still failing: check test failed')
+  })
+})
+
+describe('brief rules', () => {
+  const minutes = (count: number) => count * 60_000
+  const now = 100 * 60 * 60_000
+
+  it('a goal is stalled at exactly its threshold, and not a minute before', () => {
+    assert.isTrue(GoalRules.stale({ lastRoundAt: now - minutes(120), now, afterMinutes: 120 }))
+    assert.isFalse(GoalRules.stale({ lastRoundAt: now - minutes(119), now, afterMinutes: 120 }))
+    assert.isFalse(GoalRules.stale({ lastRoundAt: now, now, afterMinutes: 120 }))
+    assert.isFalse(GoalRules.stale({ lastRoundAt: null, now, afterMinutes: 120 }), 'a goal with no recorded round is not called stale')
+  })
+
+  it('renders the thread’s own goal, then its children’s, with what still fails and which stalled', () => {
+    const text = GoalRules.brief({
+      now,
+      afterMinutes: 120,
+      goals: [
+        {
+          threadId: 'mine',
+          objective: 'Ship the release notes.',
+          rounds: 3,
+          maxRounds: 30,
+          phase: 'active',
+          lastRoundAt: now - minutes(120),
+          residual: 'check test failed',
+          own: true,
+        },
+        {
+          threadId: 'child-1',
+          objective: 'Land the migration.',
+          rounds: 1,
+          maxRounds: 60,
+          phase: 'paused',
+          lastRoundAt: now - minutes(16 * 60),
+          residual: null,
+          own: false,
+        },
+      ],
+    })
+    assert.strictEqual(
+      text,
+      [
+        '<goals>',
+        'Your goal, round 3/30, last round 2h ago, stalled: Ship the release notes.',
+        'Done-when still failing: check test failed',
+        'Goals of threads you delegated to:',
+        '- thread:child-1 round 1/60, paused, last round 16h ago, stalled: Land the migration.',
+        'A stalled goal needs a step this turn, or goals_pause with the reason.',
+        '</goals>',
+      ].join('\n'),
+    )
+  })
+
+  it('counts the own goal’s done-when items, the ones goals_complete must cite', () => {
+    const goal = {
+      threadId: 'mine',
+      objective: 'Fix the parser. Done when (1) the test is red then green, (2) the fix landed.',
+      rounds: 1,
+      maxRounds: 30,
+      phase: 'active',
+      lastRoundAt: now,
+      residual: null,
+      own: true,
+    }
+    assert.include(GoalRules.brief({ now, afterMinutes: 120, goals: [goal] }) ?? '', 'Done-when items: 2; cite each as (k) in goals_complete.')
+    assert.notInclude(
+      GoalRules.brief({ now, afterMinutes: 120, goals: [{ ...goal, own: false }] }) ?? '',
+      'Done-when items',
+      'a child’s goal is closed by its own thread',
+    )
+    assert.notInclude(GoalRules.brief({ now, afterMinutes: 120, goals: [{ ...goal, objective: 'Fix the parser.' }] }) ?? '', 'Done-when items')
+  })
+
+  it('prints nothing when no thread it saw has an open goal, and never more than six', () => {
+    assert.isNull(GoalRules.brief({ now, afterMinutes: 120, goals: [] }))
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      threadId: `child-${index}`,
+      objective: `Task ${index}.`,
+      rounds: 0,
+      maxRounds: 30,
+      phase: 'active',
+      lastRoundAt: now,
+      residual: null,
+      own: index === 0,
+    }))
+    assert.strictEqual(
+      GoalRules.brief({ now, afterMinutes: 120, goals: many })
+        ?.split('\n')
+        .filter(line => line.includes('round 0/30')).length,
+      6,
+    )
   })
 })

@@ -33,7 +33,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@notrecode/observability": "workspace:*"
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*"
   },
   "notrecode": {
     "id": "budgets",

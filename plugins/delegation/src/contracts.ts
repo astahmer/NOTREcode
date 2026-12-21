@@ -32,6 +32,13 @@ export const ChildStatus = Schema.Struct({
   /** The child's last agent message, clipped. */
   result: Schema.NullOr(Schema.String),
   triggerId: Schema.NullOr(Schema.String),
+  /** The state of the child thread's most recently updated run: a steer or a resume runs after the delegated one. */
+  runState: Schema.NullOr(Schema.String),
+  /** The account and model the child's latest agent turn was routed to. */
+  account: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+  /** When the child's last agent message with text was posted. */
+  lastMessageAt: Schema.NullOr(Schema.Number),
 })
 export type ChildStatus = typeof ChildStatus.Type
 
@@ -183,6 +190,8 @@ export const TurnChild = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   /** What a running child does now, its latest tool call on one line (`Run sleep 30`); null otherwise. */
   current: Schema.NullOr(Schema.String),
+  /** What a running child's run is parked on (`A background task is still running`); absent while its turn works. */
+  waitingOn: Schema.optionalKey(Schema.String),
   /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for NOTREcode, whose thread is its transcript. */
   steps: Schema.Array(SubagentStep),
   /**
@@ -212,6 +221,11 @@ export const TurnChild = Schema.Struct({
    * context column) can name it. Absent on rows read before it existed.
    */
   turnRunId: Schema.optionalKey(Schema.String),
+  /**
+   * A failed delegation its coordinator delegated again under the same title: the newest later one (its run id and
+   * thread), so a view links the redo and stops counting this one as failed. Absent otherwise.
+   */
+  redoneBy: Schema.optionalKey(Schema.Struct({ id: Schema.String, threadId: Schema.String })),
 })
 export type TurnChild = typeof TurnChild.Type
 
@@ -343,6 +357,18 @@ export const delegationThreadSubagents = defineOperation({
   error: DelegationError,
 })
 
+export const delegationSubagentsWatch = defineOperation({
+  id: 'delegation.subagentsWatch',
+  kind: 'subscription',
+  description:
+    "Several threads' subagents, live: each thread's answer as `delegation.threadSubagents` gives it, then that thread's answer again whenever it changes. One subscription for a whole thread list, so a page never reads or watches thread by thread. Read-only.",
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The threads to follow, up to 100.' }),
+  }),
+  output: Schema.Struct({ threadId: Schema.String, answer: delegationThreadSubagents.output }),
+  error: DelegationError,
+})
+
 /** One background command as the context column's Background jobs card lists it (`BackgroundJobs.of`). */
 const ThreadBackgroundJob = Schema.Struct({
   callId: Schema.String,
@@ -378,6 +404,40 @@ export const delegationReport = defineOperation({
     'Internal: posts the finished children’s results to their coordinator thread and wakes the coordinator agent. The trigger agent.delegate creates calls it. Runs only when a delegation trigger fired.',
   input: Schema.Struct({ parentThreadId: Schema.String, runIds: Schema.Array(Schema.String) }),
   output: Schema.Struct({ messageId: Schema.String, runId: Schema.NullOr(Schema.String), reported: Schema.Array(Schema.String) }),
+  error: DelegationError,
+})
+
+/** A child whose latest turn failed or was cancelled, and that nobody retried, superseded or resolved since. */
+export const OpenFailure = Schema.Struct({
+  threadId: Schema.String,
+  runId: Schema.String,
+  title: Schema.String,
+  state: Schema.Literals(['failed', 'cancelled']),
+  reason: Schema.NullOr(Schema.String),
+  endedAt: Schema.Number,
+})
+export type OpenFailure = typeof OpenFailure.Type
+
+export const delegationUnresolved = defineOperation({
+  id: 'delegation.unresolved',
+  kind: 'query',
+  description:
+    'The subagents of a thread whose latest turn failed or was cancelled and that are still open: not retried to completion, not resolved with delegation.resolve. Every later report repeats them until they close. Read-only.',
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }) }),
+  output: Schema.Array(OpenFailure),
+  error: DelegationError,
+})
+
+export const delegationResolve = defineOperation({
+  id: 'delegation.resolve',
+  kind: 'mutation',
+  description:
+    'Closes a failed or cancelled subagent without retrying it: say why (superseded by another thread, landed elsewhere, dropped by the owner). Retrying it with a new message that completes closes it on its own.',
+  input: Schema.Struct({
+    childThreadId: Schema.String,
+    note: Schema.NonEmptyString.annotate({ description: 'Why it needs nothing more, e.g. "superseded by thread <id>" or "owner dropped it".' }),
+  }),
+  output: Schema.Struct({ childThreadId: Schema.String, resolvedAt: Schema.Number }),
   error: DelegationError,
 })
 
@@ -434,8 +494,11 @@ export const operations = [
   delegationPageTurnChildren,
   delegationRunning,
   delegationThreadSubagents,
+  delegationSubagentsWatch,
   delegationThreadBackgroundJobs,
   delegationCallSubagents,
   delegationReport,
+  delegationUnresolved,
+  delegationResolve,
   delegationSettled,
 ]

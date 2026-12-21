@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { PanelBadges, UiContribution } from '../src/ui.ts'
+import { PanelBadges } from '../src/ui.ts'
+import { UiContribution } from '../src/ui-contribution.ts'
 
 /** A panel kind's count pill (`PanelKind.badge`): its declaration decodes, and the page reads the count it names. */
 

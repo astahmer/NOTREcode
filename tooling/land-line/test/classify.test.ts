@@ -32,7 +32,7 @@ const rows: ReadonlyArray<{ readonly path: string; readonly expected: string }> 
   { path: 'apps/cli/artifacts/render-parity/foo.txt', expected: 'line' },
   { path: 'apps/tui/test/__screens__/flow-awake-80x24.txt', expected: 'line' },
   { path: 'research/README.md', expected: 'main-regen' },
-  { path: 'tooling/ui-scenes/index.json', expected: 'main-regen' },
+  { path: 'packages/ui-scenes/index.json', expected: 'main-regen' },
   { path: 'packages/sdk/src/generated/operations.ts', expected: 'main-regen' },
   { path: 'apps/cli/src/exposed/builtin-operations.gen.ts', expected: 'main-regen' },
   { path: 'plans/31-deferred.md', expected: 'merge' },

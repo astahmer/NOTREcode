@@ -1,11 +1,13 @@
+import { Host } from '@notrecode/host/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Effect, type FileSystem, Layer, type Path } from 'effect'
+import { Deferred, Effect, type FileSystem, Layer, Option, type Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import * as Digest from 'effect/crypto/Digest'
-import { backupOperations, installationBackup, installationRestore, installationRestorePreview } from './backup-contracts.ts'
+import { backupOperations, installationBackup, installationRecentBackup, installationRestore, installationRestorePreview } from './backup-contracts.ts'
 import { backupSection } from './ui-metadata.ts'
 
 const restoreLine = '{action}\t{path}'
@@ -84,6 +86,11 @@ export const backupPlugin = (options: BackupOptions) =>
       const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>()
 
       const current = { home: options.home, sqlite: options.sqlite }
+      // The runtime provides a spawner; a bare kernel (tests) checks archives in process instead.
+      const host = yield* Host
+      const spawner = Option.getOrUndefined(
+        Option.map(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner), service => ({ service, execPath: host.execPath })),
+      )
       // The archive code is imported on the first call: a boot pays for the contracts only.
       const archive = <A, E>(
         use: (
@@ -95,6 +102,21 @@ export const backupPlugin = (options: BackupOptions) =>
           Effect.provideContext(digest),
           Effect.provideContext(services),
         )
+      const take = (maxAgeMillis: number) =>
+        archive(backup => backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis, spawner }))
+      // One gate backup per process: a pass that asks while another's backup runs waits for it instead of racing it.
+      // The backup runs in the plugin's scope, so a caller interrupted mid-wait leaves it to finish for the others.
+      const scope = yield* Effect.scope
+      let running: Deferred.Deferred<Effect.Success<ReturnType<typeof take>>, Effect.Error<ReturnType<typeof take>>> | undefined
+      const recent = (maxAgeMillis: number) =>
+        Effect.suspend(() => {
+          if (running !== undefined) return Deferred.await(running)
+          const done = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof take>>, Effect.Error<ReturnType<typeof take>>>()
+          running = done
+          const settled = take(maxAgeMillis).pipe(Effect.ensuring(Effect.sync(() => (running = undefined))))
+
+          return Effect.andThen(Effect.forkIn(Deferred.into(settled, done), scope), Deferred.await(done))
+        })
       const contributions = [
         contribute(installationBackup).impl({
           name: 'archive',
@@ -108,8 +130,13 @@ export const backupPlugin = (options: BackupOptions) =>
           name: 'archive',
           run: input => archive(backup => backup.restore({ archive: input.archive, home: input.home ?? options.home, current })),
         }),
+        contribute(installationRecentBackup).impl({
+          name: 'archive',
+          run: input => recent(input.maxAgeHours * 3_600_000),
+        }),
         contributeUi({ plugin: 'backup', entries: [backupSection] }),
       ]
+
       return options.expose ? [...contributions, backupExposures] : contributions
     }),
   })

@@ -5,7 +5,7 @@
     "packages/conformance/src/adapters/index.ts": "package subpath `@notrecode/conformance/adapters` forwards values from 5 modules; 2 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "packages/conformance/src/index.ts": "plugin entry `@notrecode/conformance` forwards values from 3 modules; 5 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/docklayout/src/index.ts": "plugin entry `@notrecode/docklayout` forwards values from 4 modules; 21 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/docklayout/src/layout/index.ts": "package subpath `@notrecode/docklayout/tree` forwards values from 7 modules and 3 whole module(s) with `export *`; 21 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
+    "packages/runtime-contracts/src/layout/index.ts": "package subpath `@notrecode/runtime-contracts/layout` forwards values from 7 modules and 3 whole module(s) with `export *`; 21 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "packages/fanout/src/index.ts": "plugin entry `@notrecode/fanout` forwards values from 2 modules; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "packages/host/src/index.ts": "plugin entry `@notrecode/host` forwards values from 6 modules; 245 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "packages/language-host/src/index.ts": "plugin entry `@notrecode/language-host` forwards values from 5 modules; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
@@ -114,7 +114,6 @@
     "plugins/web-app/src/index.ts": "plugin entry `@notrecode/web-app` forwards values from 4 modules; 2 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/web-auth/src/index.ts": "plugin entry `@notrecode/web-auth` forwards values from 5 modules; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/web-tools/src/index.ts": "plugin entry `@notrecode/web-tools` forwards values from 3 modules; 2 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/webmcp/src/index.ts": "plugin entry `@notrecode/webmcp` forwards values from 5 modules; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workflows/src/index.ts": "plugin entry `@notrecode/workflows` forwards values from 3 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workspace/src/contracts.ts": "package subpath `@notrecode/workspace/contracts` forwards values from 2 modules; 31 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/workstream/src/index.ts": "plugin entry `@notrecode/workstream` forwards values from 10 modules; 16 files import it, each needs its own subpath export and a rewrite: not mechanical in this line"

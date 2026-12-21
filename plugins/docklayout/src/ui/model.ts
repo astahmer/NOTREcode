@@ -1,8 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Gesture, PanelSource } from '../gesture-schema.ts'
-import { RailEdit } from '../layout/rail-edit.ts'
-import { DockSide, DropTarget, LayoutDocumentShape, LayoutShape, PresetShape, Rect } from '../layout/schema.ts'
+import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
 export const KeyCommand = Schema.Literals([

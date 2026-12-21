@@ -25,6 +25,11 @@ export const ThreadsConfig = Schema.Struct({
       "Minutes without a write before a thread nothing was ever sent in (the list's Empty drafts) is archived; 0 waits for archiveAfterDays like any thread. Default 60.",
     default: 60,
   }),
+  archiveMessagesAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3650 }))).annotate({
+    description:
+      'Days after a thread was archived before its messages move to a compressed segment beside the database; search still finds them and opening the thread restores them. 0 keeps them in the database. Default 30.',
+    default: 30,
+  }),
   respectHolds: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Never auto-archive a thread that still holds unfinished work (an open goal, a failed last turn, a pending question, unlanded revisions). Default true.',
@@ -46,16 +51,18 @@ export const threadsOptionsOf = (config: ThreadsConfig) => {
   const settleAfter = Duration.hours(config.settleAfterHours ?? 6)
   const detectProjectImages = config.detectProjectImages !== false
   return config.autoArchive === false
-    ? { settleAfter, detectProjectImages }
+    ? { settleAfter, detectProjectImages, requireBackup: true }
     : {
         settleAfter,
         detectProjectImages,
+        requireBackup: true,
         housekeeping: {
           settleAfter,
           archiveAfter: Duration.days(config.archiveAfterDays ?? 7),
           sweepEvery: Duration.minutes(config.sweepEveryMinutes ?? 60),
           ...((config.archiveEmptyAfterMinutes ?? 60) === 0 ? {} : { archiveEmptyAfter: Duration.minutes(config.archiveEmptyAfterMinutes ?? 60) }),
           respectHolds: config.respectHolds !== false,
+          ...((config.archiveMessagesAfterDays ?? 30) === 0 ? {} : { archiveMessagesAfterDays: config.archiveMessagesAfterDays ?? 30 }),
           keep: (thread: string) =>
             resolveSetting({ key: 'threads.autoArchive', threadId: thread, schema: Schema.Boolean }).pipe(
               Effect.map(setting => Option.getOrElse(setting, () => true) === false),
