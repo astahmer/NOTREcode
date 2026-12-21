@@ -289,6 +289,7 @@ describe('comments', () => {
                 Effect.forkScoped,
               )
               assert.strictEqual((yield* Queue.take(events))._tag, 'Snapshot')
+
               return (kind: string) =>
                 Effect.gen(function* () {
                   for (;;) {
