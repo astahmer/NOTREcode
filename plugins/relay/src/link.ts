@@ -51,6 +51,47 @@ export const PairingLinks = {
   },
 }
 
+/**
+ * M58: what a thread's relay link carries, in its fragment like a pairing link: the relay, the rendezvous and the pinned
+ * installation did, and the thread a phone asks to view or comment on. No pairing id and no secret: the link opens no
+ * door by itself, the person who shares the thread decides every request it raises. The thread never reaches the hub; it
+ * travels inside the encrypted channel.
+ */
+export const ThreadLink = Schema.Struct({
+  relay: Schema.String,
+  rendezvous: Schema.String,
+  installation: Schema.String.check(Schema.isStartingWith('did:key:z')),
+  thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+})
+export type ThreadLink = typeof ThreadLink.Type
+
+const decodeThreadLink = Schema.decodeUnknownOption(ThreadLink)
+
+export const ThreadLinks = {
+  /** `<appUrl>#relay=…&rv=…&did=…&th=…`; any fragment `appUrl` had is replaced. */
+  format: (appUrl: string, link: ThreadLink): string => {
+    const params = new URLSearchParams([
+      [fields.relay, link.relay],
+      [fields.rendezvous, link.rendezvous],
+      [fields.installation, link.installation],
+      [fields.thread, link.thread],
+    ])
+    return `${appUrl.split('#')[0]}#${params.toString()}`
+  },
+  /** The thread link of a URL or a bare fragment; `None` for a pairing link (it holds a pairing id) or a malformed one. */
+  parse: (urlOrFragment: string) => {
+    const hash = urlOrFragment.includes('#') ? urlOrFragment.slice(urlOrFragment.indexOf('#') + 1) : urlOrFragment
+    const params = new URLSearchParams(hash)
+    if (params.has(fields.pairing) || params.has(fields.secret)) return decodeThreadLink(undefined)
+    return decodeThreadLink({
+      relay: params.get(fields.relay),
+      rendezvous: params.get(fields.rendezvous),
+      installation: params.get(fields.installation),
+      thread: params.get(fields.thread),
+    })
+  },
+}
+
 /** `relays://host[:port]/v1/rendezvous/<id>?installation=<did>`: the transport URL of an installation behind a relay. */
 export const relayUrlOf = (options: { readonly relay: string; readonly rendezvous: string; readonly installation: string }): string => {
   const base = options.relay.replace(/^wss:/, 'relays:').replace(/^ws:/, 'relay:').replace(/\/+$/, '')

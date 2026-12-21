@@ -132,8 +132,80 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Appended (M58): a phone with no invitation asks to view or comment on one thread through the relay. A thread takes
+    // such requests only while someone who may manage it opened it to them (`relay_ask_threads`, who and when); each
+    // request lives five minutes in `relay_asks` with the two words both screens show, and an approval names the device
+    // it became. New tables only: nothing an installation already holds changes.
+    id: '010-relay-ask-m58',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(
+        [
+          'CREATE TABLE IF NOT EXISTS relay_ask_threads (thread TEXT PRIMARY KEY, opened_by TEXT NOT NULL, opened_at INTEGER NOT NULL)',
+          'CREATE TABLE IF NOT EXISTS relay_asks (id TEXT PRIMARY KEY, thread TEXT NOT NULL, role TEXT NOT NULL, did TEXT NOT NULL, name TEXT NOT NULL, code TEXT NOT NULL, status TEXT NOT NULL, device_id TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)',
+          'CREATE INDEX IF NOT EXISTS relay_asks_thread ON relay_asks (thread, status)',
+        ],
+        statement => sql.unsafe(statement),
+        { discard: true, concurrency: 1 },
+      ),
+    ),
+  },
 ]
 const maxPairingAttempts = 5
+
+/** Phones one thread holds waiting at once (M58). Beyond it the thread answers busy until someone decides or they leave. */
+const maxAsksPerThread = 3
+
+/** Phones the whole installation holds waiting at once (M58), across every thread opened to requests. */
+const maxAsks = 20
+
+/** How long a decided or abandoned request is kept for the phone still reading it, before the next request sweeps it. */
+const askKeptMs = 60 * 60 * 1_000
+
+/** A phone's request to view or comment on one thread (M58), and what became of it. */
+export interface AskRow {
+  readonly id: string
+  readonly thread: string
+  readonly role: 'viewer' | 'commenter'
+  readonly did: string
+  /** The name the person typed on the phone. */
+  readonly name: string
+  /** The two words both screens show. */
+  readonly code: string
+  readonly status: 'pending' | 'allowed' | 'refused' | 'expired' | 'gone'
+  readonly deviceId: string | null
+  readonly createdAt: number
+  readonly expiresAt: number
+}
+
+const AskDbRow = Schema.Struct({
+  id: Schema.String,
+  thread: Schema.String,
+  role: Schema.Literals(['viewer', 'commenter']),
+  did: Schema.String,
+  name: Schema.String,
+  code: Schema.String,
+  status: Schema.Literals(['pending', 'allowed', 'refused', 'expired', 'gone']),
+  device_id: Schema.NullOr(Schema.String),
+  created_at: Schema.Number,
+  expires_at: Schema.Number,
+})
+const decodeAsks = Schema.decodeUnknownEffect(Schema.Array(AskDbRow))
+const decodeOpeners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ opened_by: Schema.String })))
+
+/** A pending request past its five minutes reads as expired, whether or not a sweep wrote it yet. */
+const askOf = (row: typeof AskDbRow.Type, now: number): AskRow => ({
+  id: row.id,
+  thread: row.thread,
+  role: row.role,
+  did: row.did,
+  name: row.name,
+  code: row.code,
+  status: row.status === 'pending' && row.expires_at <= now ? 'expired' : row.status,
+  deviceId: row.device_id,
+  createdAt: row.created_at,
+  expiresAt: row.expires_at,
+})
 
 /** A door the owner refused this many times is burned: a code that keeps being declined stops being a way in. */
 const maxRefusedRequests = 5
@@ -655,6 +727,140 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     return handed
   })
 
+  const askColumns = sql`id, thread, role, did, name, code, status, device_id, created_at, expires_at`
+
+  /**
+   * M58: opens one thread to phones asking through the relay, remembering who opened it (they hear of each request), or
+   * closes it again. Closing refuses the next phone at once; a request already waiting stays for its sharer to decide.
+   */
+  const setAskThread = (options: { readonly thread: string; readonly by: string; readonly open: boolean }) =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      run(
+        options.open
+          ? sql`INSERT INTO relay_ask_threads (thread, opened_by, opened_at) VALUES (${options.thread}, ${options.by}, ${now}) ON CONFLICT (thread) DO UPDATE SET opened_by = excluded.opened_by, opened_at = excluded.opened_at`
+          : sql`DELETE FROM relay_ask_threads WHERE thread = ${options.thread}`,
+      ),
+    )
+
+  /** Who opened this thread to requests, or `undefined` while it takes none. */
+  const askOpener = (thread: string) =>
+    run(sql`SELECT opened_by FROM relay_ask_threads WHERE thread = ${thread}`.pipe(Effect.flatMap(decodeOpeners))).pipe(Effect.map(rows => rows[0]?.opened_by))
+
+  /**
+   * Parks one phone's request, or says why not: `closed` when the thread takes no requests (or does not exist: the store
+   * cannot tell, and the phone must not either), `busy` when this phone already waits on it, the thread holds
+   * `maxAsksPerThread` waiting phones, or the installation `maxAsks`. With the request, who opened the thread.
+   */
+  const createAsk = Effect.fn('relay ask create')(function* (options: {
+    readonly thread: string
+    readonly role: 'viewer' | 'commenter'
+    readonly did: string
+    readonly name: string
+    readonly code: string
+    readonly ttlMs: number
+  }) {
+    const now = yield* Clock.currentTimeMillis
+    return yield* transaction(
+      Effect.gen(function* () {
+        yield* sql`UPDATE relay_asks SET status = 'expired' WHERE status = 'pending' AND expires_at <= ${now}`
+        yield* sql`DELETE FROM relay_asks WHERE status != 'pending' AND created_at < ${now - askKeptMs}`
+        const opener = (yield* sql`SELECT opened_by FROM relay_ask_threads WHERE thread = ${options.thread}`.pipe(Effect.flatMap(decodeOpeners)))[0]
+        if (opener === undefined) return { _tag: 'Closed' } as const
+        const pending = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending'`.pipe(Effect.flatMap(decodeAsks))
+        const onThread = pending.filter(row => row.thread === options.thread)
+        if (onThread.some(row => row.did === options.did) || onThread.length >= maxAsksPerThread || pending.length >= maxAsks) return { _tag: 'Busy' } as const
+        const id = yield* randomId('ask_', 9)
+        const expiresAt = now + options.ttlMs
+        yield* sql`INSERT INTO relay_asks (id, thread, role, did, name, code, status, created_at, expires_at) VALUES (${id}, ${options.thread}, ${options.role}, ${options.did}, ${options.name}, ${options.code}, 'pending', ${now}, ${expiresAt})`
+        const ask: AskRow = { ...options, id, status: 'pending', deviceId: null, createdAt: now, expiresAt }
+
+        return { _tag: 'Parked', ask, opener: opener.opened_by } as const
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
+  /** One request as it stands now. */
+  const ask = (id: string) =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      run(sql`SELECT ${askColumns} FROM relay_asks WHERE id = ${id}`.pipe(Effect.flatMap(decodeAsks))).pipe(
+        Effect.map(rows => (rows[0] === undefined ? undefined : askOf(rows[0], now))),
+      ),
+    )
+
+  /** The requests still waiting, oldest first: on these threads, or everywhere. */
+  const pendingAsks = (threads?: ReadonlyArray<string>) =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      run(
+        (threads === undefined
+          ? sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending' AND expires_at > ${now} ORDER BY created_at`
+          : threads.length === 0
+            ? sql`SELECT ${askColumns} FROM relay_asks WHERE 0`
+            : sql`SELECT ${askColumns} FROM relay_asks WHERE status = 'pending' AND expires_at > ${now} AND ${sql.in('thread', threads)} ORDER BY created_at`
+        ).pipe(Effect.flatMap(decodeAsks)),
+      ).pipe(Effect.map(rows => rows.map(row => askOf(row, now)))),
+    )
+
+  /** Ends a request that is still waiting: turned down, out of time, or its phone hung up. The row it ends as, if any. */
+  const endAsk = (id: string, status: 'refused' | 'expired' | 'gone') =>
+    Effect.andThen(run(sql`UPDATE relay_asks SET status = ${status} WHERE id = ${id} AND status = 'pending'`), ask(id))
+
+  /**
+   * The sharer's approval: the waiting request becomes a confirmed device bound to the invitation guest it was admitted
+   * as (D122), under the guest ceiling, ending at `expiresBy` at the latest. Like a `code` door's approval, no token is
+   * kept: the channel that still holds the phone's handshake mints the one it hands over (`handOverAskToken`).
+   * `undefined` when the request no longer waits (decided twice, expired, or the phone left).
+   */
+  const allowAsk = Effect.fn('relay ask allow')(function* (options: {
+    readonly id: string
+    readonly guest: string
+    readonly invite: string
+    readonly label: string
+    readonly deviceTtlMs: number
+    readonly expiresBy: number
+  }) {
+    const now = yield* Clock.currentTimeMillis
+    return yield* transaction(
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT ${askColumns} FROM relay_asks WHERE id = ${options.id} AND status = 'pending' AND expires_at > ${now}`.pipe(
+          Effect.flatMap(decodeAsks),
+        )
+        const row = rows[0]
+        if (row === undefined) return undefined
+        const device = yield* insertDevice({
+          did: row.did,
+          name: row.name,
+          grant: { expose: ['@guest'], deviceTtlMs: options.deviceTtlMs, approve: false },
+          confirmedAt: now,
+          sas: null,
+          pairing: null,
+          now,
+          bind: { guest: options.guest, invite: options.invite, label: options.label },
+          expiresBy: options.expiresBy,
+        })
+        yield* sql`UPDATE relay_asks SET status = 'allowed', device_id = ${device.device.id} WHERE id = ${options.id}`
+
+        return device.device
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
+  /** The token for the device an approved request became, minted for the channel holding that phone; see `handOverToken`. */
+  const handOverAskToken = Effect.fn('relay ask token')(function* (id: string) {
+    const minted = yield* mintToken
+    return yield* transaction(
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT device_id FROM relay_asks WHERE id = ${id} AND status = 'allowed' AND device_id IS NOT NULL`.pipe(
+          Effect.flatMap(decodeDeviceIds),
+        )
+        const deviceId = rows[0]?.device_id
+        if (deviceId === undefined) return undefined
+        const updated = yield* sql`UPDATE relay_devices SET token_hash = ${minted.hash} WHERE id = ${deviceId} AND revoked_at IS NULL RETURNING id`
+
+        return updated.length === 0 ? undefined : { deviceId, token: minted.token }
+      }),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(storageFailure))
+  })
+
   /** The device one pairing link produced, for a client that follows an offer to its device. */
   const deviceByPairing = (pairing: string) =>
     run(sql`SELECT ${deviceColumns} FROM relay_devices WHERE pairing = ${pairing}`.pipe(Effect.flatMap(decodeDevices))).pipe(
@@ -689,6 +895,14 @@ export const makeDeviceStore = (sql: SqlClient.SqlClient) => {
     )
 
   return {
+    setAskThread,
+    askOpener,
+    createAsk,
+    ask,
+    pendingAsks,
+    endAsk,
+    allowAsk,
+    handOverAskToken,
     createPairing,
     createDoor,
     door,

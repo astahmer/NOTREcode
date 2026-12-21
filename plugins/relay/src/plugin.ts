@@ -1,7 +1,7 @@
 import { FederationEvents, KeyIdentities, loadInstallationIdentity, LocalInstallation, makeFederationApp } from '@notrecode/federation'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { raiseNotice } from '@notrecode/kernel/notices'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -19,6 +19,9 @@ import { type HeadStarts, pairDevice } from './client.ts'
 import { RelayPeerApp, type RelayOptions } from './config.ts'
 import {
   type Device,
+  devicesAskDecide,
+  devicesAsks,
+  devicesAskThread,
   devicesConfirm,
   devicesInvited,
   devicesList,
@@ -38,12 +41,13 @@ import {
 import { entries as catalogRows } from './exposures.ts'
 import { installationAddress, listenDirect, runRelayHost } from './host.ts'
 import { deviceExposure } from './device-exposure.ts'
-import { PairingLinks } from './link.ts'
+import { PairingLinks, ThreadLinks } from './link.ts'
 import { relayPairingMethods } from './pairing-methods.ts'
+import { askRefusals } from './refusals.ts'
 import { type PeerApp, PeerUrls } from './peer.ts'
 import { defaultPortalPacing } from './pace.ts'
 import { terminalQr } from './qr.ts'
-import { deviceGuest, deviceRefusal, holdsInvite, inviteHeld, makeDeviceStore, migrations } from './store.ts'
+import { type AskRow, deviceGuest, deviceRefusal, holdsInvite, inviteHeld, makeDeviceStore, migrations } from './store.ts'
 import { devicesSettingsSection } from './ui-metadata.ts'
 
 export interface RelayPluginOptions extends RelayOptions {
@@ -67,6 +71,8 @@ export interface RelayPluginOptions extends RelayOptions {
    * stop at the server, so the sweep only tidies what the owner's database keeps.
    */
   readonly guestPushSweep?: Duration.Input | undefined
+  /** How long a phone's request for a thread waits for its sharer (M58). Default five minutes, the sign-in page's. */
+  readonly askTtl?: Duration.Input | undefined
 }
 
 /** How many device paths `relay.status` keeps: the recent ones a person checks, not a history. */
@@ -108,6 +114,21 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: devicesRevokeInvited.id,
       reason: 'invite plumbing: Revoke and Remove in Share end the phones and unused pairing links of an invitation; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: devicesAskThread.id,
+      reason: 'invite plumbing: invites.askLink opens a thread to phone requests once it checked the caller manages it; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: devicesAsks.id,
+      reason: 'invite plumbing: Share and the inbox list the waiting phone requests of threads the caller manages; in-process only, never a tool',
+    },
+    {
+      _tag: 'Internal',
+      operation: devicesAskDecide.id,
+      reason: 'invite plumbing: invites.decide binds or turns down a phone request after checking the caller manages its thread; in-process only, never a tool',
     },
   ],
 })
@@ -607,6 +628,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
                     : Effect.void,
                 ),
               connected: recordPath,
+              asks: askDoor(kernel),
             }
             // Beside the relay, while this stream runs: each registered carrier listens and serves its peers the same way.
             const reaches = yield* listenDirect({ ...hostOptions, kernel, rendezvous: address.rendezvous, carriers: yield* currentCarriers }).pipe(
@@ -658,6 +680,59 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
             )
       }
 
+      /** What `devices.asks` and `devices.askDecide` answer: the row without the phone's key or device. */
+      const askView = (row: AskRow) => ({
+        id: row.id,
+        thread: row.thread,
+        role: row.role,
+        name: row.name,
+        code: row.code,
+        status: row.status,
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+      })
+      const askTtlMs = Duration.toMillis(Duration.fromInputUnsafe(options.askTtl ?? Duration.minutes(5)))
+
+      /**
+       * M58: a phone asking for a thread from its relay link. The thread must be open to requests (`devices.askThread`);
+       * a closed one and one that does not exist read the same to the phone. A parked request is raised to whoever opened
+       * the thread (`invites.relayAsked`); when that cannot be told, the request is ended rather than left unseen.
+       */
+      const askDoor = (kernel: KernelShape) => ({
+        raise: (ask: { readonly thread: string; readonly role: 'viewer' | 'commenter'; readonly name: string; readonly did: string; readonly code: string }) =>
+          Effect.gen(function* () {
+            const parked = yield* store.createAsk({ ...ask, ttlMs: askTtlMs }).pipe(withCrypto)
+            if (parked._tag === 'Closed') return { _tag: 'Refused', reason: askRefusals.closed } as const
+            if (parked._tag === 'Busy') return { _tag: 'Refused', reason: askRefusals.busy } as const
+            const told = yield* kernel
+              .invokeEncoded('invites.relayAsked', {
+                id: parked.ask.id,
+                thread: parked.ask.thread,
+                role: parked.ask.role,
+                name: parked.ask.name,
+                matchCode: parked.ask.code,
+                expiresAt: parked.ask.expiresAt,
+                openedBy: parked.opener,
+              })
+              .pipe(Effect.result)
+            if (told._tag === 'Failure') {
+              yield* Effect.logDebug('relay: a phone request could not be raised, so it ends', { cause: String(told.failure) })
+              yield* store.endAsk(parked.ask.id, 'refused')
+              return { _tag: 'Refused', reason: askRefusals.closed } as const
+            }
+            return { _tag: 'Parked', id: parked.ask.id } as const
+          }).pipe(
+            Effect.catchTag('RelayFailure', error =>
+              Effect.as(Effect.logWarning('relay: a phone request could not be stored', error.message), { _tag: 'Refused', reason: askRefusals.busy } as const),
+            ),
+          ),
+        ended: (id: string) =>
+          kernel.invokeEncoded('invites.joinClosed', { id }).pipe(
+            Effect.asVoid,
+            Effect.catchCause(cause => Effect.logDebug('relay: the row for an ended phone request stays until it expires', { cause: String(cause) })),
+          ),
+      })
+
       /** The instant up to which expired guest phones were already forgotten; 0 at process start, so each serve looks once. */
       const sweptUntil = yield* Ref.make(0)
       const sweepExpiredGuests = Effect.gen(function* () {
@@ -692,6 +767,63 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               const devices = yield* store.byInvites([input.invite])
 
               return { devices: devices.filter(device => bound.some(each => each.id === device.id)), pairings }
+            }),
+        }),
+        contribute(devicesAskThread).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if (!input.open) {
+                yield* store.setAskThread(input)
+                return { thread: input.thread, open: false, link: null }
+              }
+              if (options.url === undefined) return yield* notConfigured('url')
+              if (options.appUrl === undefined) return yield* notConfigured('appUrl')
+              yield* store.setAskThread(input)
+              // No secret and no door: the link only says where to ask. The thread is sent inside the channel, never to the hub.
+              const link = ThreadLinks.format(options.appUrl, {
+                relay: options.url,
+                rendezvous: address.rendezvous,
+                installation: identity.did,
+                thread: input.thread,
+              })
+              return { thread: input.thread, open: true, link }
+            }),
+        }),
+        contribute(devicesAsks).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if (input.id !== undefined) {
+                const one = yield* store.ask(input.id)
+                return { asks: one === undefined ? [] : [askView(one)] }
+              }
+              return { asks: (yield* store.pendingAsks(input.threads)).map(askView) }
+            }),
+        }),
+        contribute(devicesAskDecide).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if (input._tag === 'Deny') {
+                const ended = yield* store.endAsk(input.id, 'refused')
+                return { ask: ended?.status === 'refused' ? askView(ended) : null, device: null }
+              }
+              const device = yield* store
+                .allowAsk({
+                  id: input.id,
+                  guest: input.guest,
+                  invite: input.invite,
+                  label: input.label,
+                  deviceTtlMs: guestDeviceTtlSeconds * 1_000,
+                  expiresBy: input.expiresBy,
+                })
+                .pipe(withCrypto)
+              const ask = yield* store.ask(input.id)
+              return { ask: device === undefined || ask === undefined ? null : askView(ask), device: device ?? null }
             }),
         }),
         contribute(devicesList).impl({

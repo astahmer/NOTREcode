@@ -179,3 +179,14 @@ yellow you young youth zebra zero zone zoo
 `
   .trim()
   .split(/\s+/u)
+
+/**
+ * The two words two screens compare before a person approves: the served sign-in page's request (web-auth) and a phone
+ * asking through the relay (M58). Not a secret: approval is a person's explicit act. Three bytes give 24 bits; the top
+ * 22 pick two of the 2048 words without modulo bias. Exported (`notrecode.extends`) so both doors show the same kind of
+ * code and the relay derives its words from the same list.
+ */
+export const wordCodeOf = (bytes: Uint8Array): string => {
+  const bits = ((bytes[0] ?? 0) << 16) | ((bytes[1] ?? 0) << 8) | (bytes[2] ?? 0)
+  return [matchWords[(bits >>> 13) & 0x7ff], matchWords[(bits >>> 2) & 0x7ff]].join('-')
+}

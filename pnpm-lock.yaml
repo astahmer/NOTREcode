@@ -7665,6 +7665,9 @@ importers:
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@notrecode/web-auth':
+        specifier: workspace:*
+        version: link:../web-auth
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -7705,9 +7708,6 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
-      '@notrecode/web-auth':
-        specifier: workspace:*
-        version: link:../web-auth
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

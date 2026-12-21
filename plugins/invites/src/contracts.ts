@@ -415,6 +415,53 @@ export const invitesRelayGuest = defineOperation({
   error: InviteFailure,
 })
 
+/**
+ * M58 (VISION §6 item 20): opens one thread to phones asking for View or Comment through the relay, and answers the link
+ * that does it, or closes it again. A phone holding the link asks with its own name and role; whoever opened the thread
+ * hears of each request in the inbox and in Share, and Approve makes the phone a one-person invitation's guest. With
+ * the thread closed, a phone is refused and nothing is raised.
+ */
+export const invitesAskLink = defineOperation({
+  id: 'invites.askLink',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Open one thread to phones asking for View or Comment through the relay and return its link (`<relay.appUrl>#…`, no secret in it), or close it with `close`. A phone that opens the link shows two words; each request waits five minutes in the inbox and in `notre invites pending <thread>` for Approve or Deny. Needs the relay with relay.url and relay.appUrl, and manage on the thread or the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: ThreadRef,
+    close: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Stop taking requests: the next phone on the link is refused.' })),
+  }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    /** Whether the thread takes requests now. */
+    open: Schema.Boolean,
+    /** The link a phone opens; null once closed. */
+    link: Schema.NullOr(Schema.String),
+  }),
+  error: InviteFailure,
+})
+
+/**
+ * Internal (M58): the relay parked a phone's request for a thread; raise it to whoever opened the thread to requests and
+ * to the installation owner, with the two words and Approve and Deny. In-process only, never a tool.
+ */
+export const invitesRelayAsked = defineOperation({
+  id: 'invites.relayAsked',
+  kind: 'mutation',
+  description: 'In-process: a phone asks through the relay to view or comment on a thread; notify who opened it to requests.',
+  input: Schema.Struct({
+    id: Schema.String.check(Schema.isMaxLength(100)),
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+    role: Schema.Literals(['viewer', 'commenter']),
+    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
+    matchCode: Schema.String.check(Schema.isMaxLength(100)),
+    expiresAt: Schema.Int,
+    openedBy: Schema.String.check(Schema.isMaxLength(200)),
+  }),
+  output: Schema.Struct({ notified: Schema.Boolean }),
+  error: InviteFailure,
+})
+
 export const operations = [
   invitesCreate,
   invitesList,
@@ -432,4 +479,6 @@ export const operations = [
   invitesJoinClosed,
   invitesAdmit,
   invitesRelayGuest,
+  invitesAskLink,
+  invitesRelayAsked,
 ] as const

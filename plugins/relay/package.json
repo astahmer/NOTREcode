@@ -37,6 +37,7 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/web-auth": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "uqr": "0.1.3"
@@ -52,7 +53,6 @@
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/threads": "workspace:*",
-    "@notrecode/web-auth": "workspace:*",
     "happy-dom": "catalog:",
     "jsqr": "1.4.0"
   },

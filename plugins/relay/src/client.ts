@@ -6,6 +6,7 @@ import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, Carrie
 import {
   Bytes,
   channelError,
+  askCodeOf,
   ClientAuth,
   ChannelMessages,
   HostAuth,
@@ -16,10 +17,10 @@ import {
   startClient,
 } from './channel.ts'
 import type { PairingDoor } from './door.ts'
-import { type PairingLink, parseRelayUrl, relayUrlOf } from './link.ts'
+import { type PairingLink, parseRelayUrl, relayUrlOf, type ThreadLink } from './link.ts'
 import { defaultHeadStarts, raceCarriers } from './race.ts'
 
-export { PairingLinks, type PairingLink } from './link.ts'
+export { PairingLinks, type PairingLink, ThreadLinks, type ThreadLink } from './link.ts'
 export { relayCryptoLayer } from './channel.ts'
 
 /**
@@ -311,6 +312,71 @@ export const pairByCode = Effect.fn('relay device pair by code')(function* (opti
     path: channel.path,
     // What a resume races first: the address this device reached the installation on, so the next connection skips the relay.
     reaches: reachesOfPath(channel.path),
+  }
+  return credentials
+}, Effect.scoped)
+
+/**
+ * M58: asks for one thread from its relay link, with no invitation: a `request`-mode handshake with no door (the
+ * installation's did pinned, no secret mixed in), the two words read off that handshake for its person to compare, then
+ * a wait for the person who shares the thread. The thread and the name travel inside the channel only. Fails with the
+ * installation's own words (`askRefusals`) when the thread takes no requests, the request is turned down or runs out;
+ * approved, it answers the credentials of a guest of that thread and the thread to open.
+ */
+export const askForThread = Effect.fn('relay device ask for thread')(function* (options: {
+  readonly link: ThreadLink
+  readonly role: 'viewer' | 'commenter'
+  readonly name: string
+  /** The phone's key; a fresh one by default. A phone that asks again keeps its key, so it holds one request per thread. */
+  readonly device?: KeyIdentity | undefined
+  /** Called once the handshake fixed the two words, before anyone decides: they are what the phone shows. */
+  readonly onCode?: ((code: string) => Effect.Effect<void>) | undefined
+  readonly headStarts?: HeadStarts | undefined
+}) {
+  const identities = yield* KeyIdentities
+  const device = options.device ?? (yield* identities.generate)
+  const channel = yield* openChannel({
+    carrier: yield* dialInstallation({
+      relay: options.link.relay,
+      rendezvous: options.link.rendezvous,
+      installation: options.link.installation,
+      identity: device,
+      reaches: [],
+      carriers: [],
+      headStarts: options.headStarts,
+    }),
+    rendezvous: options.link.rendezvous,
+    installation: options.link.installation,
+    mode: 'request',
+  })
+  // Derived from this handshake alone: a relay that terminated two handshakes would make the two screens read two codes.
+  const code = yield* askCodeOf(channel.session.transcriptHash)
+  if (options.onCode !== undefined) yield* options.onCode(code)
+  const auth: ClientAuth = {
+    _tag: 'Ask',
+    device: device.did,
+    name: options.name,
+    sig: yield* device.sign(ChannelMessages.devicePayload(channel.session.transcriptHash)),
+    thread: options.link.thread,
+    role: options.role,
+  }
+  yield* channel.send(ChannelMessages.encode(ClientAuth, auth))
+  // The installation ends the wait: an answer, its own expiry, or the channel closing when it goes away.
+  const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
+  if (answer._tag !== 'Paired') return yield* channelError('refused', answer._tag === 'Refused' ? answer.reason : 'unexpected answer')
+
+  const credentials: PairResult & { readonly thread: string } = {
+    relay: options.link.relay,
+    rendezvous: options.link.rendezvous,
+    installation: answer.installation,
+    deviceId: answer.deviceId,
+    name: options.name,
+    seed: Base64Url.encode(device.seed),
+    token: answer.token,
+    sas: answer.sas,
+    path: channel.path,
+    reaches: reachesOfPath(channel.path),
+    thread: options.link.thread,
   }
   return credentials
 }, Effect.scoped)

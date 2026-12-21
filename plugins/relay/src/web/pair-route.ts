@@ -2,8 +2,9 @@ import { PageRoutes } from '@notrecode/web-plugin/page-route'
 import { Effect, Option } from 'effect'
 
 /**
- * `#<pairing link>`: the page a phone opens from `notre pair`. The link and the relay client load only when the page has
- * a fragment; a fragment that is no pairing link (a login link's `#login=`) leaves the page to the next route.
+ * `#<pairing link>`: the page a phone opens from `notre pair`; `#<thread link>` (M58): the page a phone with no invitation
+ * opens to ask for one thread. The links and the relay client load only when the page has a fragment; a fragment that is
+ * neither (a login link's `#login=`) leaves the page to the next route.
  */
 export default PageRoutes.detached({
   id: 'pair',
@@ -12,7 +13,15 @@ export default PageRoutes.detached({
       ? Effect.promise(() => import('./pairing.ts')).pipe(
           Effect.flatMap(({ Pairing }) =>
             Option.match(Pairing.linkOf(input.address.hash), {
-              onNone: () => Effect.succeed(false),
+              onNone: () =>
+                Option.match(Pairing.threadLinkOf(input.address.hash), {
+                  onNone: () => Effect.succeed(false),
+                  onSome: link =>
+                    Effect.promise(() => import('./ask-page.ts')).pipe(
+                      Effect.map(page => page.mountAsk(link, input.container)),
+                      Effect.as(true),
+                    ),
+                }),
               onSome: link =>
                 Effect.promise(() => import('./pair-page.ts')).pipe(
                   Effect.map(page => page.mountPairing(link, input.container)),

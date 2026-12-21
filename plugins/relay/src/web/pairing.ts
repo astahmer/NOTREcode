@@ -1,4 +1,4 @@
-import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket } from '../client.ts'
+import { DeviceCredentials, type PairingLink, PairingLinks, RelaySocket, type ThreadLink, ThreadLinks } from '../client.ts'
 import { waitingRefusal } from '../refusals.ts'
 import { Effect, Option, Schema } from 'effect'
 
@@ -27,6 +27,9 @@ const rememberCredentials = (credentials: DeviceCredentials): void => globalThis
 /** The pairing link in this page's fragment, if it holds one. */
 const pairingLinkOf = (hash: string): Option.Option<PairingLink> => (hash.length > 1 ? PairingLinks.parse(hash) : Option.none())
 
+/** M58: the thread link in this page's fragment, if it holds one and no pairing link: a phone asking for that thread. */
+const threadLinkOf = (hash: string): Option.Option<ThreadLink> => (hash.length > 1 ? ThreadLinks.parse(hash) : Option.none())
+
 /**
  * Leaves the pairing page for the app, which connects through the relay with the stored credentials. A phone paired from
  * an invitation (D122) opens on the one thread it was invited to, as a browser guest opens `/?thread=<id>`.
@@ -45,4 +48,4 @@ const showRefused = (options: { readonly container: HTMLElement; readonly thread
     page => page.mountAccessEnded({ container: options.container, thread: options.thread, waiting: options.reason === waitingRefusal }),
   )
 
-export const Pairing = { linkOf: pairingLinkOf, transport: storedTransport, remember: rememberCredentials, openApp, showRefused }
+export const Pairing = { linkOf: pairingLinkOf, threadLinkOf, transport: storedTransport, remember: rememberCredentials, openApp, showRefused }

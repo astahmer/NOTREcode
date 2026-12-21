@@ -182,6 +182,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "instructions.list",
   "instructions.resolve",
   "invites.approve",
+  "invites.askLink",
   "invites.audit",
   "invites.code",
   "invites.create",
@@ -1123,6 +1124,7 @@ export interface ExposedOperations {
   readonly "instructions.list": { readonly kind: "query"; readonly input: InstructionsListInput; readonly output: { readonly workspaceRoot: string; readonly entries: ReadonlyArray<{ readonly path: string; readonly scope: "global" | "project" | "directory"; readonly reason: GlobalRoot | Ancestor | Nested | Imported | NativeGlobal; readonly status: { readonly _tag: "Loaded" } | { readonly _tag: "NotApplicable" } | { readonly _tag: "Skipped"; readonly problem: string; readonly recovery: string }; readonly applyTo?: ReadonlyArray<string>; readonly alwaysApply?: boolean; readonly description?: string; readonly matched?: Matched; readonly hash?: string; readonly bytes?: number; readonly fromCache?: boolean }>; readonly diagnostics: ReadonlyArray<string> } }
   readonly "instructions.resolve": { readonly kind: "query"; readonly input: InstructionsListInput; readonly output: { readonly workspaceRoot: string; readonly documents: ReadonlyArray<{ readonly path: string; readonly scope: "global" | "project" | "directory"; readonly content: string; readonly reason: GlobalRoot | Ancestor | Nested | Imported | NativeGlobal; readonly applyTo?: ReadonlyArray<string>; readonly matched?: Matched; readonly hash: string }> } }
   readonly "invites.approve": { readonly kind: "mutation"; readonly input: { readonly code: string }; readonly output: InvitesApproveOutput }
+  readonly "invites.askLink": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly close?: boolean }; readonly output: { readonly thread: string; readonly open: boolean; readonly link: string | null } }
   readonly "invites.audit": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly events: ReadonlyArray<{ readonly invite: string | null; readonly thread: string; readonly kind: "created" | "joined" | "revoked" | "removed" | "refused"; readonly participant: string | null; readonly reason: string | null; readonly at: number }> } }
   readonly "invites.code": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly code: string; readonly joinUrl: string; readonly expiresAt: number } }
   readonly "invites.create": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly role?: "viewer" | "commenter" | "member"; readonly target: "person" | "anyone"; readonly name?: string; readonly ttlSeconds?: number; readonly maxUses?: number; readonly approve?: boolean; readonly origin?: string; readonly idempotencyKey?: string }; readonly output: InvitesCreateOutput }
