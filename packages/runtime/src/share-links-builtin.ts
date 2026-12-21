@@ -1,5 +1,5 @@
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
-import { ShareLinksOptions } from '@notrecode/share-links/contracts'
+import { ShareLinksOptions } from '@notrecode/share-links/config'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'

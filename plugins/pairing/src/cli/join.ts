@@ -1,9 +1,47 @@
 import { Caller, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
+import { isTeamLink, joinTargetOf, joinTeamBy } from '@notrecode/plugin-manager/join-flow'
 import { Effect, Ref, Schema } from 'effect'
 import { PairingCodes, pairingAccept, pairingMethods } from '../contracts.ts'
 
 /** The pairing method a joined value names: a one-time link is opened, a door code is pasted. */
 const methodOf = (value: string): 'link' | 'code' => (value.trim().startsWith('notre-door-1:') ? 'code' : 'link')
+
+/** The part of `runtime.info`'s answer the team join reads: which built-ins this installation runs. */
+const Running = Schema.Struct({ plugins: Schema.Struct({ builtin: Schema.Array(Schema.String) }) })
+
+/**
+ * `notre join <invite link>` (multiplayer M55): a teammate's `notre://…/team/…` link joins their team, the same steps
+ * the palette's "Join with a code" takes (`@notrecode/plugin-manager/join-flow`). The team plugin need not be on: like
+ * Share, the join turns on sharing, federation and the team plugin first, and an installation that already runs the team
+ * plugin writes nothing. Every call goes by id, since this plugin imports neither the team plugin nor the manager's
+ * contracts; `runtime.info` says whether the team plugin already runs. Asking it also keeps the command's boot whole (a
+ * narrowed boot would answer a different list), so the team plugin `plugins.enable` loads live serves `team.join` here:
+ * the row lists no `team.*` id, since the CLI registers no team contract to check one against.
+ */
+const joinTeamLink = Effect.fn('pairing join team')(function* (value: string) {
+  const caller = yield* Caller
+  const out = yield* Output
+  const target = joinTargetOf(value)
+  if ('hint' in target) return yield* failure('that invite link cannot be joined', target.hint, 'invalid_value')
+  const running = yield* Effect.flatMap(caller.invokeEncoded('runtime.info', {}), Schema.decodeUnknownEffect(Running))
+  const joined = yield* joinTeamBy(caller.invokeEncoded, target, running.plugins.builtin.includes('team'))
+  yield* render(
+    joined,
+    Effect.gen(function* () {
+      yield* out.line(`${joined.team}\t${joined.name}`)
+      yield* out.status(
+        [
+          `Joined ${joined.name}.`,
+          joined.started ? 'Sharing is on.' : '',
+          joined.enabled ? 'Federation and the Team plugin are on.' : '',
+          '`notre team list` shows it.',
+        ]
+          .filter(part => part !== '')
+          .join(' '),
+      )
+    }),
+  )
+})
 
 /**
  * `notre join` is the only command that makes this installation a device of someone else's, so it never reaches a server
@@ -17,6 +55,7 @@ const methodOf = (value: string): 'link' | 'code' => (value.trim().startsWith('n
  * is that both people read the same code, so showing it after the answer would compare nothing.
  */
 const join = Effect.fn('pairing join')(function* (options: { readonly value: string; readonly name: string; readonly method?: 'link' | 'code' | undefined }) {
+  if (options.method === undefined && isTeamLink(options.value)) return yield* joinTeamLink(options.value)
   const caller = yield* Caller
   const out = yield* Output
   // Joining runs the pairing methods the relay plugin contributes: an installation with the relay off says so instead
@@ -63,7 +102,8 @@ const join = Effect.fn('pairing join')(function* (options: { readonly value: str
 export const joinCommand = defineCliCommand({
   args: Schema.Struct({
     value: Schema.String.annotate({
-      description: 'The `notre-door-1:` code the other machine printed (`notre get-help --method code`), or the whole pairing link `notre pair` printed.',
+      description:
+        'The `notre-door-1:` code the other machine printed (`notre get-help --method code`), the whole pairing link `notre pair` printed, or a teammate’s `notre://…/team/…` invite link.',
     }),
   }),
   flags: Schema.Struct({

@@ -6,6 +6,7 @@ import {
   type BuiltinPlugin,
   isBuiltinEnabled,
   type OnboardingStep,
+  profileSets,
   type PluginManifest,
   pluginApiVersion,
   requiredPlugins,
@@ -41,6 +42,7 @@ import {
   type Requirement,
   SetupPlace,
   type SharingHold,
+  type SharingSet,
   type SharingStatus,
   SharingStopRefused,
   sharingSummary,
@@ -1044,6 +1046,29 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   const peopleSwitchesIn = (file: JsonObject) =>
     control.catalog.filter(entry => entry.people === true && Store.pluginSettings(file, 'builtin', entry.id)['enabled'] === true).map(entry => entry.id)
 
+  /** The `enabled` a person wrote for one built-in in the installation or the project file, the project's winning. */
+  const ownSwitch = (files: ReadonlyArray<JsonObject>, id: string): boolean | undefined =>
+    files.reduce<boolean | undefined>((decided, file) => {
+      const enabled = Store.pluginSettings(file, 'builtin', id)['enabled']
+      return typeof enabled === 'boolean' ? enabled : decided
+    }, undefined)
+
+  /**
+   * Each mode's plugin set as the runtime declares it (`profileSets`, M55): what solo leaves off and what the team profile
+   * turns on, each built-in marked where the person's own switch keeps it as they set it, so the list never promises a
+   * change the switch overrides (a solo home keeps what they turned on, a team home what they turned off, M44).
+   */
+  const sharingSets = Effect.gen(function* () {
+    const files = [yield* readFile(control.files.installation), yield* readFile(control.files.project)]
+    const sets = profileSets(control.catalog)
+    const entryOf = (id: string) => control.catalog.find(entry => entry.id === id)
+    const row = (id: string, yours: 'on' | 'off' | undefined) => ({ id, name: entryOf(id)?.manifest?.name ?? id, ...(yours === undefined ? {} : { yours }) })
+    return [
+      { profile: 'solo', plugins: sets.solo.map(id => row(id, ownSwitch(files, id) === true ? 'on' : undefined)) },
+      { profile: 'team', plugins: sets.team.map(id => row(id, ownSwitch(files, id) === false ? 'off' : undefined)) },
+    ] satisfies ReadonlyArray<SharingSet>
+  })
+
   const readFile = (file: string | null) =>
     file === null
       ? Effect.succeed<JsonObject>({})
@@ -1121,7 +1146,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     const profile = config.profile?.name ?? null
     const mode: SharingStatus['mode'] = !state.on ? 'solo' : profile === 'team' ? 'team' : 'shared'
     const holds = state.on ? yield* sharingHolds(config) : []
-    return { ...state, summary: sharingSummary({ ...state, mode }), adds, mode, profile, holds } satisfies SharingStatus
+    const sets = yield* sharingSets
+    return { ...state, summary: sharingSummary({ ...state, mode }), adds, mode, profile, holds, sets } satisfies SharingStatus
   })
 
   /**
@@ -1163,14 +1189,17 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     })
 
   /**
-   * Back to solo (multiplayer M42): `sharing: false`, the `team` default and the people switches of the installation file
-   * removed, applied as one generation that unloads the people built-ins; threads, runs and accounts live in tables and
-   * files no people built-in owns, so they stay. Refused while anything is shared with someone, listing each: hiding it
-   * would strand the people it was shared with. A solo home writes nothing.
+   * Back to solo (multiplayer M42): `sharing: false` and the `team` default removed, applied as one generation that
+   * unloads what sharing and the team profile turned on; threads, runs and accounts live in tables and files no people
+   * built-in owns, so they stay. Refused while anything is shared with someone, listing each: hiding it would strand the
+   * people it was shared with. A solo home writes nothing.
+   *
+   * A people switch the person wrote in the installation file is theirs, not the profile's (M55, D136 amends D111): the
+   * way back turns off exactly what the team profile turned on, so that switch stays and the answer lists it in `kept`.
    */
   const sharingStop = Effect.gen(function* () {
     const before = yield* sharingStatus
-    if (!before.on) return { files: [], generation: null, status: before }
+    if (!before.on) return { files: [], generation: null, status: before, kept: [] }
     if (before.holds.length > 0)
       return yield* new SharingStopRefused({
         holds: before.holds,
@@ -1184,15 +1213,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       ...(defaultProfileOf(installation) === 'team'
         ? [{ file, change: 'profile.default removed', update: (config: JsonObject) => withDefaultProfile(config, undefined) }]
         : []),
-      ...peopleSwitchesIn(installation).map((id): Edit => ({
-        file,
-        change: `plugins.builtin.${id}.enabled removed`,
-        update: config => Store.withPluginSetting({ config, section: 'builtin', id, key: 'enabled', value: undefined }),
-      })),
     ]
-    if (edits.length === 0) return { files: [], generation: null, status: before }
+    const kept = peopleSwitchesIn(installation).map(id => ({ id, label: `${id} stays on: you switched it on in config.json` }))
+    if (edits.length === 0) return { files: [], generation: null, status: before, kept }
     const result = yield* transact({ edits })
-    return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus }
+    return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus, kept }
   })
 
   /** Fetches a source, copies its content to its content-addressed directory and returns the lock entry and shim. */

@@ -29,7 +29,7 @@ import {
   RoleName,
   RuleRole,
 } from '../contracts.ts'
-import { Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -64,6 +64,11 @@ export const MembersMessage = UiSchema.TaggedEnum({
      * means the read was refused: the section then shows no invitations list rather than an empty one that would lie.
      */
     invitations: Schema.optionalKey(Schema.Array(Invitation)),
+    /**
+     * When the invitations were read, from the island's clock (M55): the model has none, and an invitation past its
+     * expiry then is closed, since the server refuses it on accept. Sent with the invitations.
+     */
+    now: Schema.optionalKey(Schema.Number),
   },
   /** Project rules (D70): every rule the caller may see, read on its own so the roster never waits on it. */
   RulesLoaded: { rules: Schema.Array(ProjectRule) },
@@ -111,6 +116,7 @@ const loaded = (input: {
   readonly roles: ReadonlyArray<Role>
   readonly projects?: ReadonlyArray<string>
   readonly invitations?: ReadonlyArray<Invitation>
+  readonly now?: number
 }) =>
   MembersMessage.Loaded({
     ...input,
@@ -142,8 +148,8 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
             if (selected === '') return Effect.succeed(loaded({ enforced: listed.enforced, orgs: listed.orgs, org: '', members: [], roles: [] }))
             const team = listed.orgs.some(found => found.id === selected && found.team !== undefined)
             const invitations = team ? Effect.succeedNone : Effect.option(client.invoke(membersInvitations, { org: selected }))
-            return Effect.all([client.invoke(orgsGet, { org: selected }), invitations], { concurrency: 'unbounded' }).pipe(
-              Effect.map(([detail, open]) =>
+            return Effect.all([client.invoke(orgsGet, { org: selected }), invitations, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
+              Effect.map(([detail, open, now]) =>
                 loaded({
                   enforced: listed.enforced,
                   orgs: listed.orgs,
@@ -151,7 +157,7 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
                   members: detail.members,
                   roles: detail.roles,
                   projects: detail.projects,
-                  ...(Option.isSome(open) ? { invitations: open.value } : {}),
+                  ...(Option.isSome(open) ? { invitations: open.value, now } : {}),
                 }),
               ),
             )
@@ -519,6 +525,8 @@ const MembersModel = Schema.Struct({
   rules: Schema.Array(ProjectRule),
   /** `undefined` while the caller may not read them: no list is drawn, so nobody reads "none open" into a refusal. */
   invitations: Schema.optional(Schema.Array(Invitation)),
+  /** When `invitations` were read (the island's clock): what an invitation's expiry is compared with. */
+  now: Schema.Number,
   newProject: Schema.String,
   ruleProject: Schema.String,
   ruleOrg: Schema.String,
@@ -553,8 +561,12 @@ export const operationsLabel = (operations: ReadonlyArray<string>): string =>
         ? operations.join(', ')
         : `${operations.length} operations`
 
-/** An invitation someone could still use: not accepted, not revoked. Expired ones the server refuses on accept. */
-const isOpen = (invitation: Invitation) => invitation.acceptedBy === null && invitation.revokedAt === null
+/**
+ * An invitation someone could still use at `now`: not accepted, not revoked, not past its expiry. The server refuses an
+ * expired one on accept, so listing it as open (or letting it keep its role from being deleted) promised a door that no
+ * longer opens (M55).
+ */
+const isOpen = (now: number) => (invitation: Invitation) => invitation.acceptedBy === null && invitation.revokedAt === null && invitation.expiresAt > now
 
 const day = (at: number) => new Date(at).toISOString().slice(0, 10)
 
@@ -620,7 +632,7 @@ const holders = (model: MembersModel, role: string) => model.members.filter(memb
 const keepsRole = (model: MembersModel, role: string): string | undefined => {
   const held = holders(model, role)
   if (held > 0) return `${held} ${held === 1 ? 'member holds' : 'members hold'} ${role}: give them another role first.`
-  const promised = (model.invitations ?? []).filter(invitation => invitation.role === role && isOpen(invitation))
+  const promised = (model.invitations ?? []).filter(invitation => invitation.role === role && isOpen(model.now)(invitation))
   const [first] = promised
   if (first === undefined) return undefined
   return promised.length === 1
@@ -738,7 +750,7 @@ const rolesView = MembersDef.fragment((h, model: MembersModel) =>
 
 /** Invitations nobody used yet, without their codes (the server keeps only a hash); Revoke closes one. */
 const invitationsView = MembersDef.fragment((h, model: MembersModel, invitations: ReadonlyArray<Invitation>) => {
-  const open = invitations.filter(isOpen)
+  const open = invitations.filter(isOpen(model.now))
   return h.div
     .attr('data-members-invitations', String(open.length))
     .class(styles.section)
@@ -1028,6 +1040,7 @@ export const MembersNoDeps = MembersDef.make({
       error: '',
       busy: true,
       loaded: false,
+      now: 0,
       projects: [],
       rules: [],
       newProject: '',
@@ -1038,7 +1051,7 @@ export const MembersNoDeps = MembersDef.make({
       roleOperations: '',
     }).run(LoadMembers.make({ org: '' })),
   update: {
-    Loaded: ($, { enforced, orgs, org, members, roles, projects, invitations }) =>
+    Loaded: ($, { enforced, orgs, org, members, roles, projects, invitations, now }) =>
       $.evolve({
         enforced,
         orgs,
@@ -1047,6 +1060,7 @@ export const MembersNoDeps = MembersDef.make({
         roles,
         projects: projects ?? [],
         invitations,
+        now: now ?? $.model.now,
         role: chosenRole(roles, $.model.role),
         inviteRole: chosenRole(roles, $.model.inviteRole),
         busy: false,

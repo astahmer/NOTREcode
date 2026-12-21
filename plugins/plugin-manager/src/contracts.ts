@@ -400,6 +400,28 @@ export class SharingStopRefused extends Schema.TaggedError<SharingStopRefused>()
 }) {}
 
 /**
+ * One sharing mode's plugin set (multiplayer M55, D136), as `profileSets` in the runtime declares it: `solo` lists what a
+ * solo home leaves off, `team` what the team profile turns on. `yours` marks a built-in whose switch the person wrote
+ * themselves, which the set never overrides: `on` stays on in solo, `off` stays off in team.
+ */
+export const SharingSet = Schema.Struct({
+  profile: Schema.Literals(['solo', 'team']),
+  plugins: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      yours: Schema.optionalKey(
+        Schema.Literals(['on', 'off']).annotate({ description: 'The switch the person wrote in a config file, which this set leaves as it is.' }),
+      ),
+    }),
+  ),
+})
+export type SharingSet = typeof SharingSet.Type
+
+/** A people switch the person turned on themselves, which `sharing.stop` leaves on (M55): the id, and why in words. */
+export const SharingKept = Schema.Struct({ id: Schema.String, label: Schema.String })
+
+/**
  * Whether the installation shares, and what the first Share would turn on (solo-and-team M1, multiplayer M34). A solo
  * home leaves the people built-ins off; the Share entry reads this to say what one click changes before it changes it.
  */
@@ -423,6 +445,12 @@ export const SharingStatus = Schema.Struct({
   holds: Schema.Array(SharingHold).annotate({
     description: 'What switching back to solo would strand, so `sharing.stop` refuses while any is listed. Empty on a solo home.',
   }),
+  sets: Schema.optionalKey(
+    Schema.Array(SharingSet).annotate({
+      description:
+        'What each mode changes (M55): `solo` the built-ins it leaves off, `team` those the team profile turns on, each marked with the person’s own switch. Absent from a server older than M55.',
+    }),
+  ),
 })
 export type SharingStatus = typeof SharingStatus.Type
 
@@ -483,9 +511,14 @@ export const sharingStop = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Switch back to solo: write `sharing: false`, drop the `team` profile default and the people switches of the installation file, and unload the people plugins live; threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the user asked.',
+    'Switch back to solo: write `sharing: false` and drop the `team` profile default, which unloads live what sharing and the team profile turned on; a people plugin the person switched on themselves stays on and is listed in `kept`, and threads, runs and accounts stay. Refused, with each reason, while people data or another person’s token is here. Runs only when the user asked.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ files: Schema.Array(FileChange), generation: Schema.NullOr(GenerationChange), status: SharingStatus }),
+  output: Schema.Struct({
+    files: Schema.Array(FileChange),
+    generation: Schema.NullOr(GenerationChange),
+    status: SharingStatus,
+    kept: Schema.Array(SharingKept).annotate({ description: 'The people plugins the person switched on themselves, left on (M55).' }),
+  }),
   error: Schema.Union([PluginManagerError, SharingStopRefused]),
 })
 

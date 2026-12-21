@@ -10,7 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
-import { pluginsEnable, sharingStart, sharingStatus } from '../contracts.ts'
+import { type JoinTarget, joinTargetOf, joinTeamBy } from '../join-flow.ts'
 
 /**
  * "Join with a code" from the command palette (multiplayer M39, D105): the one form that joins a team from any page, on
@@ -19,55 +19,19 @@ import { pluginsEnable, sharingStart, sharingStatus } from '../contracts.ts'
  * runs `team.join` with what the teammate's link carries. Nothing is written before Join is pressed.
  *
  * It lives in the plugin manager, which is always loaded and owns the two switches it may need; the team plugin's own
- * operations are called by id, since this plugin does not depend on it.
+ * operations are called by id, since this plugin does not depend on it. The steps are `../join-flow.ts`'s, which
+ * `notre join <link>` runs too (M55).
  */
 
-/** What a teammate's link joins with: the owner's address and a single-use code, or the link alone (an open team). */
-export type JoinTarget = { readonly url: string; readonly code: string } | { readonly link: string }
+export { type JoinTarget, joinTargetOf } from '../join-flow.ts'
 
 /**
- * The invite link a teammate sends (`notre://<owner>/team/<id>?at=<url>#code=<code>`) read into `team.join`'s input. A
- * link without a code is still a link: an open team takes it alone, and an invite-only owner answers with what to ask
- * for. Anything else gets the sentence that says what to paste.
+ * The whole join (`joinTeamBy`) over the page's client: sharing, then federation and the team plugin, then the join and
+ * the pick, so the Team panel opens on the team just joined (D105). `served` is whether the page already serves
+ * `team.join`.
  */
-export const joinTargetOf = (text: string): JoinTarget | { readonly hint: string } => {
-  const value = text.trim()
-  if (!value.startsWith('notre://') || !value.includes('/team/'))
-    return { hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.' }
-  const hash = value.indexOf('#')
-  const body = hash === -1 ? value : value.slice(0, hash)
-  const query = body.indexOf('?')
-  const named = new URLSearchParams(query === -1 ? '' : body.slice(query + 1))
-  const url = named.get('at') ?? ''
-  if (url === '') return { hint: 'That link carries no address: paste the whole line, which has `?at=<the owner’s url>` in it.' }
-  const code = (hash === -1 ? null : new URLSearchParams(value.slice(hash + 1)).get('code')) ?? named.get('code') ?? ''
-  return code === '' ? { link: body } : { url, code }
-}
-
-/** The part of `team.join`'s answer this form reads: the team it landed in. */
-const Joined = Schema.Struct({ roster: Schema.Struct({ team: Schema.String, name: Schema.String }) })
-
-/**
- * The whole join, in the order a solo home needs it: sharing first (a team is a second person), then the team plugin,
- * then the join itself, then the pick, so the Team panel opens on the team just joined (D105). `served` says whether the
- * page already serves `team.join`, so a home that has the team plugin writes no config. The team plugin requires
- * federation and `plugins.enable` refuses it while federation is off, so federation is switched on first: a no-op where
- * it already runs.
- */
-export const joinTeam = (client: Pick<KernelClient['Service'], 'invoke' | 'invokeById'>, target: JoinTarget, served: boolean) =>
-  Effect.gen(function* () {
-    const status = yield* client.invoke(sharingStatus, {})
-    if (!status.on) yield* client.invoke(sharingStart, {})
-    if (!served) {
-      yield* client.invoke(pluginsEnable, { id: 'federation' })
-      yield* client.invoke(pluginsEnable, { id: 'team' })
-    }
-    const answer = yield* client.invokeById('team.join', target)
-    const joined = yield* Schema.decodeUnknownEffect(Joined)(answer)
-    // The pick is a convenience: a refused one leaves the person in the team, which is what they asked for.
-    yield* client.invokeById('team.pick', { team: joined.roster.team }).pipe(Effect.ignore)
-    return { team: joined.roster.team, name: joined.roster.name, started: !status.on, enabled: !served }
-  })
+export const joinTeam = (client: Pick<KernelClient['Service'], 'invokeById'>, target: JoinTarget, served: boolean) =>
+  joinTeamBy(client.invokeById, target, served)
 
 export const JoinTeamMessage = UiSchema.TaggedEnum({
   Typed: { text: Schema.String },
