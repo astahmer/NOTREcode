@@ -52,11 +52,18 @@ export class AvatarPictures {
         const borrowed = new Set(aliased.map(askedAs).filter(id => !ids.includes(id)))
         const byFace = (found: Record.ReadonlyRecord<string, string>) => ({
           ...Record.filter(found, (_, id) => !borrowed.has(id)),
-          ...Object.fromEntries(aliased.flatMap(id => (found[askedAs(id)] === undefined ? [] : [[id, found[askedAs(id)]]]))),
+          ...Object.fromEntries(
+            aliased.flatMap((id): ReadonlyArray<readonly [string, string]> => {
+              const value = found[askedAs(id)]
+              return value === undefined ? [] : [[id, value]]
+            }),
+          ),
         })
         return {
           colors: byFace(Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color]))),
-          avatars: byFace(Object.fromEntries(answer.profiles.flatMap(profile => (profile.avatar === null ? [] : [[profile.participant, profile.avatar.hash]])))),
+          avatars: byFace(
+            Object.fromEntries(answer.profiles.flatMap(profile => (profile.avatar === null ? [] : [[profile.participant, profile.avatar.hash]]))),
+          ),
         }
       }),
       Effect.orElseSucceed(() => ({ colors: {}, avatars: {} })),
