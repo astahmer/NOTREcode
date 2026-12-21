@@ -44,12 +44,14 @@ export const ownSignerProfiles = (store: Pick<FederationStore, 'nameByDid'>): Ea
       band: 'outermost',
       wrap: next => input =>
         Effect.gen(function* () {
+          // `participants.resolve` is a query: what comes next is an effect, never a stream.
+          const resolve = (ids: unknown) => next(ids) as Effect.Effect<unknown, unknown, Kernel>
           const asked = Option.getOrUndefined(decodeResolveInput(input))
           // A peer's own request is answered as asked: whose key a did is stays this installation's business.
-          if (asked === undefined || Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return yield* next(input)
+          if (asked === undefined || Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return yield* resolve(input)
           const people = yield* Effect.forEach(asked.ids, id => personOf(store, id), { concurrency: 4 })
-          if (people.every((person, index) => person === asked.ids[index])) return yield* next(input)
-          const answer = yield* next({ ...(input as object), ids: people }) as Effect.Effect<unknown, unknown, Kernel>
+          if (people.every((person, index) => person === asked.ids[index])) return yield* resolve(input)
+          const answer = yield* resolve({ ...(input as object), ids: people })
           const read = Option.getOrUndefined(decodeResolveAnswer(answer))
           if (read === undefined) return answer
           return {

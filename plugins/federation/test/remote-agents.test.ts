@@ -3,7 +3,7 @@ import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { timelineItems } from '@notrecode/threads/timeline'
 import { Effect, Queue, Schedule, Schema, Stream } from 'effect'
 // The participants and presence plugins, by path: federation routes their operations by id and takes no package dependency on them.
@@ -16,7 +16,7 @@ import { nodeFederationLayer } from '../src/platform.ts'
 import { RemoteRunIds } from '../src/remote-run-ids.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { startAgentInstallation } from './agent-installation.ts'
-import { as, invocationOf, overTheWire, text, watchMessages } from './harness.ts'
+import { as, invocationOf, overTheWire, text } from './harness.ts'
 
 /**
  * Multiplayer M54 (VISION §6 item 33): bob, on installation B, co-edits a thread alice's installation A hosts. His
@@ -302,8 +302,8 @@ describe("federation: a person's own peer key reads as that person on their inst
       Effect.gen(function* () {
         const b = yield* startAgentInstallation({ name: 'b', turns: [] })
         const a = yield* startAgentInstallation({ name: 'a', turns: [] })
-        const bob = { id: 'bob', kind: 'human' as const, installation: null }
-        const carol = { id: 'carol', kind: 'human' as const, installation: null }
+        const bob = { id: 'bob', kind: 'human' } as const
+        const carol = { id: 'carol', kind: 'human' } as const
         yield* b.kernel.invoke(participantsSet, { name: 'Bob Martin', color: 'green' }).pipe(as(bob))
         const signer = yield* b.kernel.invoke(identitiesEnsure, { name: 'bob' })
         const stranger = yield* a.participant('alice')
@@ -358,7 +358,12 @@ describe("federation: a page's send in a thread a third installation hosts settl
         const before = yield* seen({ participant: bob, installation: b })
         const after = before.messages.at(-1)?.seq ?? 0
         // B's page follows the thread live: what it draws arrives through this watch, not only a read.
-        const watch = yield* watchMessages(b, resource, invocationOf(bob, 'watch'), after)
+        const live = yield* Queue.unbounded<MessagesEvent>()
+        yield* b.kernel.stream(messagesWatch, { thread: resource, cursor: after }).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(bob, 'watch')),
+          Stream.runForEach(event => Queue.offer(live, event)),
+          Effect.forkScoped,
+        )
 
         // Each page names its send as the composer does: the web client's own id, carried as the invocation's.
         const bobsSend = 'send:bob-tab:1'
@@ -400,7 +405,7 @@ describe("federation: a page's send in a thread a third installation hosts settl
 
         const followed: Array<string> = []
         while (followed.length < 2) {
-          const event = yield* watch.take
+          const event = yield* Queue.take(live)
           for (const message of event._tag === 'Snapshot' ? event.messages : [event.message]) followed.push(message.correlationId)
         }
         assert.deepStrictEqual(followed, ['send:carol-tab:1', bobsSend], "the live copies carry each send's correlation id too")
