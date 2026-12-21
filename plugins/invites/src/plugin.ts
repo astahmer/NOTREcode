@@ -687,11 +687,11 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const waitingOnRelay = (device: RelayDevice) => device.revokedAt === null && device.confirmedAt === null && device.sas !== null
 
       /**
-       * Revokes every live relay device bound to this invitation (or only to one of its guests), and drops the pairing
+       * Revokes every live relay device bound to this invitation, and drops the pairing
        * links minted for it that no phone opened yet, so a link handed out earlier cannot pair a phone afterwards. How
        * many devices it revoked; none while the relay is not loaded.
        */
-      const revokeRelayDevices = (input: { readonly invite: string; readonly guest?: string }) =>
+      const revokeRelayDevices = (input: { readonly invite: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const output = yield* kernel.invokeEncoded('devices.revokeInvited', input).pipe(
@@ -1009,17 +1009,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             `List who joined with \`notre invites list ${row.thread}\` and remove one of the guests it names.`,
           )
           if (!input.guest.startsWith(`${prefixOf(row.id)}:`)) return yield* noGuest
-          // D122: a phone paired through the relay as this guest leaves with it, whatever the invitation's target. A named
-          // person's invitation stays live, so the sharer can let the same person in again from a fresh pairing.
-          const phones = yield* revokeRelayDevices({ invite: row.id, guest: input.guest })
-          if (phones > 0) {
-            yield* store.event(
-              { invite: row.id, thread: row.thread, kind: 'removed', participant: invocation.participant.id, reason: input.guest, at: yield* now },
-              settings.auditEvents,
-            )
-            if (row.target === 'person') return yield* describe(row)
-          }
           // A named person's invitation is that one guest: removing it alone would leave a live invitation nobody holds (D29).
+          // Whether they joined from a browser or a relay phone (D122) is the same answer, so revoke cuts both together; only
+          // a person's invitation binds a phone, so nothing below has one to remove.
           if (row.target === 'person')
             return yield* invalid(
               `${row.id} is an invitation for one person, so its guest is the whole invitation`,

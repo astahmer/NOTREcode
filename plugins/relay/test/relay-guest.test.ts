@@ -33,7 +33,8 @@ import { relayPlugin } from '../src/plugin.ts'
  * D107/D122: a phone paired through the relay from a named person's invitation is that invitation's guest, not one of the
  * owner's devices. It waits in Share with the relay's match code like a browser waiting on the link, runs as
  * `guest:<invite>:1` under the `@guest` ceiling once the sharer lets it in, reaches only the invited thread (the members
- * rule confines a guest), and loses the installation the moment the invitation is revoked or its guest removed. The
+ * rule confines a guest), and loses the installation the moment the invitation is revoked, which is the one way out for
+ * a person's guest, phone or browser (D29). The
  * plugins are the real ones an installation composes: threads, participants, members, web-auth, invites and the relay.
  */
 
@@ -209,31 +210,38 @@ describe('a relay device paired from an invitation (D122)', () => {
   )
 
   it.live(
-    'invites.removeGuest revokes the device bound to that guest, and Deny refuses a waiting one',
+    'Deny refuses a waiting phone, and invites.removeGuest treats a joined phone as it treats a browser: the person is the whole invitation',
     () =>
       provided(
         Effect.gen(function* () {
           const { kernel, invited, invite, pairGuest } = yield* installation
           const first = yield* pairGuest
-          yield* kernel.invoke(invitesApprove, { code: first.credentials.sas.toLowerCase() }).pipe(asRoot)
-          yield* clientOf(first.credentials)
-          yield* kernel.invoke(invitesRemoveGuest, { id: invite.id, guest: `guest:${invite.id}:1`, confirm: true }).pipe(asRoot)
-          const removed = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(
-            each => each.id === first.credentials.deviceId,
-          )
-          assert.isNotNull(removed?.revokedAt ?? null)
-          assert.strictEqual((yield* Effect.flip(clientOf(first.credentials)))._tag, 'Unauthenticated')
-
-          // The invitation itself stays: the sharer can let the same person in again from a fresh pairing.
-          const second = yield* pairGuest
           const waiting = (yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending
-          assert.strictEqual(waiting[0]?.matchCode, second.credentials.sas)
+          assert.strictEqual(waiting[0]?.matchCode, first.credentials.sas)
           yield* kernel.invoke(invitesDeny, { code: waiting[0]?.id ?? '' }).pipe(asRoot)
-          const denied = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(
-            each => each.id === second.credentials.deviceId,
-          )
+          const denied = (yield* kernel.invoke(devicesList, { includeRevoked: true }).pipe(asRoot)).devices.find(each => each.id === first.credentials.deviceId)
           assert.isNotNull(denied?.revokedAt ?? null, 'a denied phone is revoked, never left waiting')
           assert.lengthOf((yield* kernel.invoke(invitesPending, { thread: invited.id }).pipe(asRoot)).pending, 0)
+
+          // The invitation stays live after a Deny: the sharer pairs again and lets the right phone in.
+          const second = yield* pairGuest
+          yield* kernel.invoke(invitesApprove, { code: second.credentials.sas.toLowerCase() }).pipe(asRoot)
+          yield* clientOf(second.credentials)
+
+          // D29 for a browser guest on a person's invitation: removing the guest alone would leave a live invitation nobody
+          // holds, so it is refused and points at revoke. The phone gets the same answer and keeps its access.
+          const refused = yield* Effect.flip(kernel.invoke(invitesRemoveGuest, { id: invite.id, guest: `guest:${invite.id}:1`, confirm: true }).pipe(asRoot))
+          assert.include(refused.message, 'whole invitation')
+          assert.include(refused.hint, `notre invites revoke ${invite.id}`)
+          const kept = (yield* kernel.invoke(devicesList, {}).pipe(asRoot)).devices.find(each => each.id === second.credentials.deviceId)
+          assert.isNull(kept?.revokedAt ?? null, 'a refused removal revokes nothing')
+          assert.strictEqual((yield* clientOf(second.credentials)).participant.id, `guest:${invite.id}:1`)
+          const listed = (yield* kernel.invoke(invitesList, { thread: invited.id }).pipe(asRoot)).invites.find(each => each.id === invite.id)
+          assert.strictEqual(listed?.status, 'joined', 'the invitation and its phone stay together')
+
+          // Revoke is the one way out, and it cuts the phone with the invitation.
+          yield* kernel.invoke(invitesRevoke, { id: invite.id, confirm: true }).pipe(asRoot)
+          assert.strictEqual((yield* Effect.flip(clientOf(second.credentials)))._tag, 'Unauthenticated')
         }),
       ),
     20_000,
