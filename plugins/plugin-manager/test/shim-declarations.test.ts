@@ -1,7 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { pathToFileURL } from 'node:url'
 import type { LockEntry } from '../src/contracts.ts'
 import { Store } from '../src/store.ts'
 
@@ -19,6 +18,14 @@ const entry: LockEntry = {
   entry: 'index.mjs',
 }
 
+/** The exports of a generated shim these tests read: the host takes each as it comes, so none has a shape to check here. */
+type ShimModule = {
+  readonly default?: unknown
+  readonly notificationKinds?: unknown
+  readonly isolated?: unknown
+  readonly polyglot?: unknown
+}
+
 const installed = (text: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -29,7 +36,11 @@ const installed = (text: string) =>
     yield* fs.writeFileString(path.join(content, entry.entry), text)
     const shim = path.join(directory, 'doorbell.plugin.mjs')
     yield* fs.writeFileString(shim, Store.shimText({ id: 'doorbell', entry, source: '/somewhere/doorbell' }))
-    return (yield* Effect.promise(() => import(pathToFileURL(shim).href))) as Record<string, unknown>
+
+    const url = (yield* path.toFileUrl(shim)).href
+    const module: ShimModule = yield* Effect.promise(() => import(/* @vite-ignore */ url))
+
+    return module
   })
 
 describe('the shim of an installed trusted package', () => {
@@ -83,7 +94,11 @@ const importedWith = (text: string, files: Readonly<Record<string, string>> = {}
     }
     const shim = path.join(directory, 'chime.plugin.mjs')
     yield* fs.writeFileString(shim, text)
-    return (yield* Effect.promise(() => import(pathToFileURL(shim).href))) as Record<string, unknown>
+
+    const url = (yield* path.toFileUrl(shim)).href
+    const module: ShimModule = yield* Effect.promise(() => import(/* @vite-ignore */ url))
+
+    return module
   })
 
 describe('the shim of a plugin whose manifest declares notification kinds', () => {

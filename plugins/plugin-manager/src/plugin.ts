@@ -596,7 +596,7 @@ export const makePluginManagerPlugin = (options: {
       const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
       // A join record an M61 binary left in config.json moves to the plugin manager's own file (M64, D154), so restoring an
       // older binary still boots. A failure leaves the key where it is: it is still read from there, and moved next boot.
-      yield* manager.moveLegacyJoined.pipe(
+      yield* manager.moveProfileJoined.pipe(
         Effect.provideContext(services),
         Effect.catch(error => Effect.logWarning(`the join record stays in config.json for now: ${error.message}`)),
       )

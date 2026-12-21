@@ -46,8 +46,7 @@ import {
   type SharingSet,
   type SharingStatus,
   SharingStopRefused,
-  sharingSummary,
-  desktopNotifierAdvice,
+  SharingWords,
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
@@ -116,13 +115,13 @@ const stringsOf = (value: Schema.Json | undefined): ReadonlyArray<string> =>
  * `profile.joined` as an M61 binary wrote it in the installation file (multiplayer M61, D148): read only to move it into
  * the plugin manager's own file on the first boot (M64, D154), since an M60 binary refuses a config.json holding it.
  */
-const legacyJoinedOf = (file: JsonObject): ReadonlyArray<string> => {
+const profileJoinedOf = (file: JsonObject): ReadonlyArray<string> => {
   const profile = file['profile']
   return isJsonObject(profile) ? stringsOf(profile['joined']) : []
 }
 
 /** `file` without `profile.joined`, an emptied `profile` dropped with it. */
-const withoutLegacyJoined = (file: JsonObject): JsonObject => {
+const withoutProfileJoined = (file: JsonObject): JsonObject => {
   const { profile, ...rest } = file
   const { joined: _joined, ...others } = isJsonObject(profile) ? profile : {}
   return Object.keys(others).length === 0 ? rest : { ...rest, profile: others }
@@ -137,7 +136,7 @@ const withJoinedRecord = (record: JsonObject, joined: ReadonlyArray<string>): Js
 const matchesOperation = Anatomy.matchesOperation
 
 /** How a refusal names a people table's rows, one and many: the words a person would use, not the table. */
-const peopleRows: Readonly<Record<string, readonly [string, string]>> = {
+const peopleRows = {
   members_orgs: ['organization', 'organizations'],
   members_memberships: ['membership', 'memberships'],
   members_grants: ['thread grant', 'thread grants'],
@@ -146,7 +145,10 @@ const peopleRows: Readonly<Record<string, readonly [string, string]>> = {
   share_links: ['share link', 'share links'],
   // Only someone else's count (multiplayer D114): the owner's own comments never hold.
   comments: ['comment by someone else', 'comments by other people'],
-}
+} satisfies Readonly<Record<string, readonly [string, string]>>
+
+/** Whether a hold's id is a people table a refusal has words for. */
+const isWordedTable = (id: string): id is keyof typeof peopleRows => Object.hasOwn(peopleRows, id)
 
 /** What to do about each kind of hold, in the order they are listed. */
 const stopHint = (holds: ReadonlyArray<SharingHold>) => {
@@ -963,6 +965,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     Effect.gen(function* () {
       if (!edits.some(edit => edit.file === control.files.installation)) return edits
       const joined = yield* joinedIds
+
       if (!ids.some(id => joined.includes(id))) return edits
       return [...edits, ...(yield* joinedEdits(joined.filter(id => !ids.includes(id))))]
     })
@@ -1155,7 +1158,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   const joinedIds = Effect.gen(function* () {
     const record = yield* readFile(joinedFile)
     const installation = yield* readFile(control.files.installation)
-    return [...new Set([...stringsOf(record['joined']), ...legacyJoinedOf(installation)])]
+
+    return [...new Set([...stringsOf(record['joined']), ...profileJoinedOf(installation)])]
   })
 
   /**
@@ -1166,7 +1170,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     Effect.gen(function* () {
       const installation = yield* readFile(control.files.installation)
       const profile = installation['profile']
-      const legacy = isJsonObject(profile) && Object.hasOwn(profile, 'joined')
+      const holdsProfileJoined = isJsonObject(profile) && Object.hasOwn(profile, 'joined')
+
       return [
         {
           file: joinedFile,
@@ -1174,7 +1179,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
           update: (record: JsonObject) => withJoinedRecord(record, joined),
           removeWhenEmpty: true,
         },
-        ...(legacy ? [{ file: control.files.installation, change: 'profile.joined moved out', update: withoutLegacyJoined }] : []),
+        ...(holdsProfileJoined ? [{ file: control.files.installation, change: 'profile.joined moved out', update: withoutProfileJoined }] : []),
       ] satisfies ReadonlyArray<Edit>
     })
 
@@ -1183,7 +1188,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
    * record and leaves config.json, so a binary rolled back to M60, which decodes config.json strictly, still boots. A
    * file without the key is not touched. The empty record an M64 binary's back to solo left (`{}`) goes too (M67).
    */
-  const moveLegacyJoined = Effect.gen(function* () {
+  const moveProfileJoined = Effect.gen(function* () {
     const installation = yield* readFile(control.files.installation)
     const profile = installation['profile']
     if (!isJsonObject(profile) || !Object.hasOwn(profile, 'joined')) {
@@ -1192,10 +1197,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       return false
     }
     const existing = yield* readFile(joinedFile)
-    const record = withJoinedRecord(existing, [...new Set([...stringsOf(existing['joined']), ...legacyJoinedOf(installation)])])
+    const record = withJoinedRecord(existing, [...new Set([...stringsOf(existing['joined']), ...profileJoinedOf(installation)])])
     // An M61 `profile.joined: []` moves to no file at all (M67): the record exists only while a join holds a switch.
     if (Object.keys(record).length > 0) yield* Store.writeJson(joinedFile, record)
-    yield* Store.writeJson(control.files.installation, withoutLegacyJoined(installation))
+    yield* Store.writeJson(control.files.installation, withoutProfileJoined(installation))
+
     return true
   })
 
@@ -1207,6 +1213,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     const installation = yield* readFile(control.files.installation)
     const project = yield* readFile(control.files.project)
     const joined = yield* joinedIds
+
     return control.catalog
       .filter(entry => entry.people === true && ownSwitch([installation, project], entry.id, joined) === true)
       .map(entry => ({
@@ -1223,6 +1230,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   const sharingSets = Effect.gen(function* () {
     const files = [yield* readFile(control.files.installation), yield* readFile(control.files.project)]
     const joined = yield* joinedIds
+
     const sets = profileSets(control.catalog)
     const entryOf = (id: string) => control.catalog.find(entry => entry.id === id)
     const row = (id: string, yours: 'on' | 'off' | undefined) => ({ id, name: entryOf(id)?.manifest?.name ?? id, ...(yours === undefined ? {} : { yours }) })
@@ -1266,6 +1274,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const installation = yield* readFile(control.files.installation)
       const files = [installation, yield* readFile(control.files.project)]
       const joined = yield* joinedIds
+
       const profile = config.profile
       const dropsProfile = profile?.name === 'team' && profile.selectedBy === 'installation' && defaultProfileOf(installation) === 'team'
       const switches = control.catalog
@@ -1279,7 +1288,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const worded = probed.map((hold): SharingHold => {
         switch (hold.kind) {
           case 'data': {
-            const [one, many] = peopleRows[hold.id] ?? ['row', 'rows']
+            const [one, many] = isWordedTable(hold.id) ? peopleRows[hold.id] : ['row', 'rows']
             const open = hold.open === undefined || hold.open === 0 ? '' : ` (${hold.open} open ${hold.open === 1 ? 'discussion' : 'discussions'})`
             return { kind: 'data', id: hold.id, label: `${hold.count} ${hold.count === 1 ? one : many}${open}` }
           }
@@ -1315,14 +1324,15 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     const holds = state.on ? yield* sharingHolds(config) : []
     const sets = yield* sharingSets
     const notifier = control.catalog.find(entry => entry.id === 'notification-os')
-    const optional = desktopNotifierAdvice({
+    const optional = SharingWords.desktopNotifierAdvice({
       platform: (yield* Host).platform,
       entry: notifier === undefined ? undefined : { id: notifier.id, name: notifier.manifest?.name ?? notifier.id },
       enabled: notifier !== undefined && isBuiltinEnabled(notifier, config),
     })
+
     return {
       ...state,
-      summary: sharingSummary({ ...state, mode }),
+      summary: SharingWords.summary({ ...state, mode }),
       adds,
       mode,
       profile,
@@ -1399,6 +1409,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       ]
       if (edits.length === 0) return { files: [], generation: null, status: yield* sharingStatus, ...joinedAnswer }
       const result = yield* transact({ edits })
+
       return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus, ...joinedAnswer }
     })
 
@@ -1440,6 +1451,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     const kept = [...(yield* keptSwitches), ...joined.kept]
     if (edits.length === 0) return { files: [], generation: null, status: before, kept }
     const result = yield* transact({ edits })
+
     return { files: result.files, generation: changeOf(result.info), status: yield* sharingStatus, kept }
   })
 
@@ -1454,6 +1466,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       if (listed.length === 0) return { removed: [], kept: [] }
       const collected = yield* collect
       const files = [installation, yield* readFile(control.files.project)]
+
       const unloads = control.catalog.filter(entry => entry.people === true && ownSwitch(files, entry.id, recorded) !== true).map(entry => entry.id)
       const leaving = new Set([...listed, ...unloads])
       const keeperOf = (id: string) =>
@@ -2064,7 +2077,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     sharingStatus,
     sharingStart,
     sharingStop,
-    moveLegacyJoined,
+    moveProfileJoined,
     ...packs,
     presetsList: presets.list,
     presetsPreview: presets.preview,

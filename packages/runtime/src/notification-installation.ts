@@ -55,7 +55,7 @@ export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinP
  * drops or replaces an entry to compose that plugin its own way (a test harness, an embedder) still runs the producer,
  * and the runtime's old list kept registering its kinds; that must not make the center refuse them.
  */
-export const declaringEntries = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly distribution?: ReadonlyArray<BuiltinPlugin> }) => {
+const declaringEntries = (options: { readonly catalog: ReadonlyArray<BuiltinPlugin>; readonly distribution?: ReadonlyArray<BuiltinPlugin> }) => {
   const own = new Map((options.distribution ?? []).map(entry => [entry.id, entry]))
   const listed = new Set(options.catalog.map(entry => entry.id))
   const hosted = options.catalog.map(entry => {
@@ -122,7 +122,7 @@ const isKindData = Schema.is(NotificationKindData)
  * else is refused here, so the file does not load, instead of reaching the inbox, whose setup refuses a conflicting
  * registration by failing, which would serve the generation without the center.
  */
-export const acceptPluginFileKinds = (request: {
+const acceptPluginFileKinds = (request: {
   readonly plugin: string
   readonly value: unknown
   readonly builtin: ReadonlyArray<ProducedNotificationKind>
@@ -131,7 +131,8 @@ export const acceptPluginFileKinds = (request: {
   if (!Array.isArray(request.value)) return refuse('must be an array of { kind: NotificationKinds.define(…), owner } or { id, title, severity }')
   const taken = new Map(request.builtin.map(entry => [entry.kind.id, entry.kind.producer]))
   const kept = new Map<string, ProducedNotificationKind>()
-  for (const value of request.value as ReadonlyArray<unknown>) {
+  const values: ReadonlyArray<unknown> = request.value
+  for (const value of values) {
     // A kind as data is a fresh definition each time, so the same id and version twice is a second declaration of it.
     const data = isKindData(value)
     const entry = data ? fromData(request.plugin, value) : value
@@ -171,7 +172,7 @@ const ReconciledKinds = Schema.Struct({
  * publishes, resolves or reconciles kinds its file declared, under its own id and at a declared version; any other
  * `notify.*` call is refused with why. Every other operation stays its caller's. The grant must still list the operation.
  */
-export const bridgedNotify = (request: {
+const bridgedNotify = (request: {
   readonly plugin: string
   readonly declared: unknown
   readonly operationId: string
@@ -225,11 +226,13 @@ export const bridgedNotify = (request: {
  * `compose` before each generation, which the inbox and the router then read like any other kind. A file taken out (or
  * switched off) is not in the next set, so its kinds go with it.
  */
-export const makePluginFileKinds = (options: { readonly builtin: Effect.Effect<ReadonlyArray<ProducedNotificationKind>> }) =>
+const makePluginFileKinds = (options: { readonly builtin: Effect.Effect<ReadonlyArray<ProducedNotificationKind>> }) =>
   Effect.map(Ref.make<ReadonlyArray<ProducedNotificationKind>>([]), composed => {
     const declarations: PluginDeclarations = {
       export: 'notificationKinds',
       accept: request => Effect.flatMap(options.builtin, builtin => acceptPluginFileKinds({ plugin: request.plugin, value: request.value, builtin })),
+      // SAFETY: each declared value is what `accept` above returned for its file (`acceptPluginFileKinds`, an array of
+      // produced kinds); the host only carries it back here.
       compose: declared =>
         Ref.set(
           composed,
@@ -239,6 +242,17 @@ export const makePluginFileKinds = (options: { readonly builtin: Effect.Effect<R
     }
     return { kinds: Ref.get(composed), declarations }
   })
+
+/**
+ * Where the kinds the center registers come from beyond the build's own list (M62, M65, M73): the entries whose kinds a
+ * host's catalog declares, and the plugin files' declarations with the isolated plugins' `notify.*` calls they allow.
+ */
+export class KindDeclarations {
+  static readonly declaringEntries = declaringEntries
+  static readonly acceptPluginFileKinds = acceptPluginFileKinds
+  static readonly bridgedNotify = bridgedNotify
+  static readonly makePluginFileKinds = makePluginFileKinds
+}
 
 /**
  * What the inbox and the router read about notifications from this runtime, against the configuration as it is now. A

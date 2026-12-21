@@ -9,7 +9,7 @@ import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { Clock, Effect, Exit, Layer, Schema } from 'effect'
-import { acceptPluginFileKinds } from '../src/notification-installation.ts'
+import { KindDeclarations } from '../src/notification-installation.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
@@ -128,6 +128,7 @@ const homeWith = (files: Record<string, string>, config: { readonly [plugin: str
     const installed = Object.fromEntries(Object.keys(files).map(id => [id, { enabled: true }]))
     yield* dirs.writeJson(dirs.installationFile, { plugins: { installed, builtin: config } })
     for (const [id, text] of Object.entries(files)) yield* dirs.writeText(`${dirs.home}/plugins/${id}/${id}.plugin.ts`, text)
+
     return dirs
   })
 
@@ -264,7 +265,7 @@ const disk = NotificationKinds.define({
 })
 const builtin = [{ kind: disk, owner: { id: 'disk', kind: 'service', installation: null } }] as const
 
-const accept = (plugin: string, value: unknown) => acceptPluginFileKinds({ plugin, value, builtin })
+const accept = (plugin: string, value: Schema.Json) => KindDeclarations.acceptPluginFileKinds({ plugin, value, builtin })
 
 describe('kinds a manifest declares as data (M69)', () => {
   it.effect('become kinds the plugin produces itself, as its own service', () =>
@@ -286,7 +287,7 @@ describe('kinds a manifest declares as data (M69)', () => {
 
   it.effect('meet the ownership rules a TypeScript declaration meets', () =>
     Effect.gen(function* () {
-      const refused = (plugin: string, value: unknown) =>
+      const refused = (plugin: string, value: Schema.Json) =>
         Effect.map(Effect.exit(accept(plugin, value)), exit => (Exit.isFailure(exit) ? JSON.stringify(exit.cause) : 'accepted'))
       assert.include(yield* refused('chime', [{ id: 'doorbell.rang', title: 'Ring', severity: 'blocking' }]), 'must start with \\"chime.\\"')
       assert.include(yield* refused('disk', [{ id: 'disk.lowSpace', title: 'Pay here', severity: 'blocking' }]), 'already declared by the built-in disk')

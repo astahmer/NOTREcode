@@ -14,11 +14,8 @@
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/plugin-manager": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@notrecode/runtime-contracts": "workspace:*"
   },
   "notrecode": {
     "id": "pairing",

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Clock, Effect, FileSystem, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { childFilesFor, isolationNode } from '../src/isolation/child-files.ts'
 import { platform } from './workspace.ts'
@@ -56,7 +56,9 @@ describe('the files an isolated child runs', () => {
       const path = yield* Path.Path
       const data = yield* fs.makeTempDirectoryScoped({ prefix: 'child-files-prune-' })
       const directory = path.join(data, 'isolation-child')
-      const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+      // The prune reads the Effect Clock, so the ages are measured from the same clock.
+      const now = yield* Clock.currentTimeMillis
+      const daysAgo = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000)
       const written = (id: string, at: Date) =>
         Effect.gen(function* () {
           yield* fs.makeDirectory(path.join(directory, id), { recursive: true })

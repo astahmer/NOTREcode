@@ -1,4 +1,5 @@
 import type { RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { Match } from 'effect'
 
 /**
  * Who a notification reaches on a solo installation (`sharing.ts`), where no roster plugin is loaded: the owners, as
@@ -13,17 +14,12 @@ export const soloAudience = (options: {
 }): ReadonlyArray<string> => {
   const owners = [...new Set(options.owners)].sort()
   const audience = options.request.audience
-  switch (audience._tag) {
-    case 'Participant':
-      return [audience.participant]
-    case 'Caller':
-      return [options.caller]
-    case 'Owner':
-    case 'Deciders':
-      return owners
-    case 'Thread':
-      return owners.filter(id => id !== audience.except)
-    case 'Team':
-      return []
-  }
+  return Match.valueTags(audience, {
+    Participant: ({ participant }) => [participant],
+    Caller: () => [options.caller],
+    Owner: () => owners,
+    Deciders: () => owners,
+    Thread: ({ except }) => owners.filter(id => id !== except),
+    Team: () => [],
+  })
 }

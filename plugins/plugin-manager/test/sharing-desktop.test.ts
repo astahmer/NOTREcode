@@ -4,7 +4,7 @@ import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, FileSystem, Path } from 'effect'
-import { desktopNotifierAdvice, sharingStatus, type SharingStatus } from '../src/contracts.ts'
+import { sharingStatus, type SharingStatus, SharingWords } from '../src/contracts.ts'
 import { sharingStatusRender } from '../src/plugin.ts'
 import { scratch, session } from './harness.ts'
 
@@ -31,7 +31,7 @@ const lines = (status: SharingStatus) => (renderOutput({ spec: sharingStatusRend
 
 describe('the desktop notifier in sharing.status (M62)', () => {
   it('lists the notifier on macOS while it is off, with the command that turns it on', () => {
-    assert.deepStrictEqual(desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false }), [
+    assert.deepStrictEqual(SharingWords.desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false }), [
       {
         id: 'notification-os',
         name: 'OS notifications',
@@ -42,13 +42,13 @@ describe('the desktop notifier in sharing.status (M62)', () => {
   })
 
   it('lists nothing on Linux, once it is on, or when this build does not ship it', () => {
-    assert.deepStrictEqual(desktopNotifierAdvice({ platform: 'linux', entry, enabled: false }), [])
-    assert.deepStrictEqual(desktopNotifierAdvice({ platform: 'darwin', entry, enabled: true }), [])
-    assert.deepStrictEqual(desktopNotifierAdvice({ platform: 'darwin', entry: undefined, enabled: false }), [])
+    assert.deepStrictEqual(SharingWords.desktopNotifierAdvice({ platform: 'linux', entry, enabled: false }), [])
+    assert.deepStrictEqual(SharingWords.desktopNotifierAdvice({ platform: 'darwin', entry, enabled: true }), [])
+    assert.deepStrictEqual(SharingWords.desktopNotifierAdvice({ platform: 'darwin', entry: undefined, enabled: false }), [])
   })
 
   it('prints one line for it, and none when the status carries no advice', () => {
-    const advice = desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false })
+    const advice = SharingWords.desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false })
     assert.include(
       lines({ ...solo, optional: advice }),
       '  OS notifications (notification-os) is off: a browser’s sign-in request reaches the inbox only, not a macOS notification. Turn it on: `notre plugins enable notification-os`',
@@ -76,7 +76,10 @@ describe('the desktop notifier in sharing.status (M62)', () => {
     'a booted runtime lists it on a Mac while it is off, and not once it is on nor on Linux',
     () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual((yield* statusOn({ platform: 'darwin' })).optional, desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false }))
+        assert.deepStrictEqual(
+          (yield* statusOn({ platform: 'darwin' })).optional,
+          SharingWords.desktopNotifierAdvice({ platform: 'darwin', entry, enabled: false }),
+        )
         assert.notProperty(yield* statusOn({ platform: 'linux' }), 'optional')
         const on = yield* statusOn({ platform: 'darwin', config: { plugins: { builtin: { 'notification-os': { enabled: true } } } } })
         assert.notProperty(on, 'optional')

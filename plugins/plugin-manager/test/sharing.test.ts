@@ -12,6 +12,13 @@ import { scratch, session } from './harness.ts'
 // Each test boots a runtime (SQLite, built-ins): seconds, not milliseconds.
 const boots = 30_000
 
+/** What these tests read of the encoded answers they get from other plugins' operations. */
+const Identified = Schema.Struct({ id: Schema.String })
+const decodeIdentified = Schema.decodeUnknownSync(Identified)
+const decodeTitled = Schema.decodeUnknownSync(Schema.Struct({ title: Schema.String }))
+const decodeInvited = Schema.decodeUnknownSync(Schema.Struct({ invite: Identified }))
+const decodeListed = Schema.decodeUnknownSync(Schema.Struct({ comments: Schema.Array(Identified) }))
+
 const loaded = Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin))
 
 /**
@@ -301,7 +308,7 @@ describe('sharing: the team profile and back to solo', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const thread = (yield* kernel.invokeEncoded('threads.create', { title: 'kept' }).pipe(owner)) as { readonly id: string }
+            const thread = decodeIdentified(yield* kernel.invokeEncoded('threads.create', { title: 'kept' }).pipe(owner))
             const before = yield* kernel.invoke(sharingStatus, {})
             assert.deepStrictEqual([before.mode, before.holds], ['team', []], 'a thread is not people data')
 
@@ -320,7 +327,7 @@ describe('sharing: the team profile and back to solo', () => {
             for (const id of ['members', 'invites', 'presence', 'multiplayer']) assert.notInclude(now, id, `${id} unloads live`)
             assert.include(now, 'comments', 'the switch the person turned on stays on')
             assert.include(now, 'threads')
-            const kept = (yield* kernel.invokeEncoded('threads.get', { thread: thread.id }).pipe(owner)) as { readonly title: string }
+            const kept = decodeTitled(yield* kernel.invokeEncoded('threads.get', { thread: thread.id }).pipe(owner))
             assert.strictEqual(kept.title, 'kept')
 
             const again = yield* kernel.invoke(sharingStop, {})
@@ -637,12 +644,10 @@ describe('sharing: the team profile and back to solo', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const thread = (yield* kernel.invokeEncoded('threads.create', { title: 'invited' }).pipe(owner)) as { readonly id: string }
-            const invite = (yield* kernel
-              .invokeEncoded('invites.create', { thread: thread.id, target: 'person', name: 'Bob', origin: 'https://notre.example' })
-              .pipe(owner)) as {
-              readonly invite: { readonly id: string }
-            }
+            const thread = decodeIdentified(yield* kernel.invokeEncoded('threads.create', { title: 'invited' }).pipe(owner))
+            const invite = decodeInvited(
+              yield* kernel.invokeEncoded('invites.create', { thread: thread.id, target: 'person', name: 'Bob', origin: 'https://notre.example' }).pipe(owner),
+            )
             const held = yield* kernel.invoke(sharingStatus, {})
             assert.deepStrictEqual(
               held.holds.map(each => each.label),
@@ -673,13 +678,13 @@ describe('sharing: the team profile and back to solo', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const thread = (yield* kernel.invokeEncoded('threads.create', { title: 'noted' }).pipe(owner)) as { readonly id: string }
-            const message = (yield* kernel
-              .invokeEncoded('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Use a queue for the retries.' }] })
-              .pipe(owner)) as { readonly id: string }
-            const mine = (yield* kernel.invokeEncoded('comments.add', { thread: thread.id, message: message.id, text: 'cap them at three' }).pipe(owner)) as {
-              readonly id: string
-            }
+            const thread = decodeIdentified(yield* kernel.invokeEncoded('threads.create', { title: 'noted' }).pipe(owner))
+            const message = decodeIdentified(
+              yield* kernel.invokeEncoded('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Use a queue for the retries.' }] }).pipe(owner),
+            )
+            const mine = decodeIdentified(
+              yield* kernel.invokeEncoded('comments.add', { thread: thread.id, message: message.id, text: 'cap them at three' }).pipe(owner),
+            )
             assert.deepStrictEqual((yield* kernel.invoke(sharingStatus, {})).holds, [], 'only the owner commented: nobody is stranded')
 
             const stopped = yield* kernel.invoke(sharingStop, {})
@@ -687,9 +692,7 @@ describe('sharing: the team profile and back to solo', () => {
             assert.notInclude(yield* loaded, 'comments', 'solo hides comments')
 
             yield* kernel.invoke(sharingStart, { team: true })
-            const listed = (yield* kernel.invokeEncoded('comments.list', { thread: thread.id }).pipe(owner)) as {
-              readonly comments: ReadonlyArray<{ readonly id: string }>
-            }
+            const listed = decodeListed(yield* kernel.invokeEncoded('comments.list', { thread: thread.id }).pipe(owner))
             assert.deepStrictEqual(
               listed.comments.map(each => each.id),
               [mine.id],

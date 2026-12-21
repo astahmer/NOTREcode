@@ -34,6 +34,7 @@ const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(Conf
 const builtins = await Effect.runPromise(
   Effect.gen(function* () {
     const kernel = yield* Kernel
+
     return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
   }).pipe(Effect.provide(local({ project: home, pluginLoad: 'off' }).pipe(Layer.provide(environment))), Effect.scoped),
 )

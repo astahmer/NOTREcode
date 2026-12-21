@@ -11,6 +11,7 @@ const opened = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'router.sqlite')
+
   return { filename, sql: yield* openSyncSqlite(filename) }
 })
 

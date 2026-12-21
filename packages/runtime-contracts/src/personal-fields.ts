@@ -13,12 +13,12 @@ type Json = Schema.Json
  * lives here, `federated` ones by installation id, then participant id. A caller from installation B reads their own row
  * of the federated field and none of the local one, so the `alice` who lives here is never shown to an `alice` from B.
  */
-const personalFields: Readonly<Record<string, ReadonlyArray<{ readonly field: string; readonly keyed: 'local' | 'federated' }>>> = {
+const personalFields = {
   'inbox.email': [
     { field: 'recipients', keyed: 'local' },
     { field: 'federatedRecipients', keyed: 'federated' },
   ],
-}
+} satisfies Readonly<Record<string, ReadonlyArray<{ readonly field: string; readonly keyed: 'local' | 'federated' }>>>
 
 /** Whose rows a non-owner read keeps: the caller's participant id and installation, null for this one. */
 export interface PersonalViewer {

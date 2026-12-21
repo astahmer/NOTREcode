@@ -154,22 +154,22 @@ type Loaded = {
 /** This server as the lock and the router name it: its host and installation home. */
 const instanceOf = Effect.gen(function* () {
   const host = yield* Host
+
   return { host: (yield* host.hostname) ?? 'unknown host', home: (yield* PluginControl).home, id: String(host.pid) }
 })
 
 /** The router's own file in the home (M60), opened for this generation; one it cannot open leaves the server alone. */
-const routerOf = (loaded: Loaded, home: string) =>
-  Effect.gen(function* () {
-    if (loaded.syncSqlite === undefined) return undefined
-    const path = yield* Path.Path
-    return yield* loaded.syncSqlite
-      .openSyncSqlite(path.join(home, 'chat-bridge-router.sqlite'))
-      .pipe(
-        Effect.catchTag('SyncSqliteFailed', error =>
-          Effect.as(Effect.logWarning(`the chat-bridge router did not open, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
-        ),
-      )
-  })
+const routerOf = Effect.fn('chat-bridge router open')(function* (loaded: Loaded, home: string) {
+  if (loaded.syncSqlite === undefined) return undefined
+  const path = yield* Path.Path
+  return yield* loaded.syncSqlite
+    .openSyncSqlite(path.join(home, 'chat-bridge-router.sqlite'))
+    .pipe(
+      Effect.catchTag('SyncSqliteFailed', error =>
+        Effect.as(Effect.logWarning(`the chat-bridge router did not open, so this server listens alone: ${error.message}; ${error.hint}`), undefined),
+      ),
+    )
+})
 
 type DiscordPlugin = NonNullable<Loaded['discord']>
 
