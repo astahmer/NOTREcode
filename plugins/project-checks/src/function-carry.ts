@@ -2,23 +2,41 @@
  * Function-level carry: which test files a source edit can reach once we know which function bodies each test file
  * executed, not only which modules it loaded (land's "covered function bodies", ataraxy-labs/shipbench `CarrySound`).
  *
- * A module is cut into its **skeleton** (the text outside every function, comments and type-only statements removed) and
- * its **functions**, each named by its path in the nesting tree (`3`, `3.0`, `3.0.2`: the fourth top-level function, its
- * first nested function, …) and hashed by its own text with every nested function cut out. A test file that loaded the
- * module observed its skeleton and the functions V8 saw it call. An edit leaves that observation intact when the skeleton
- * hashes the same and every function it called still sits at the same path with the same own hash: the code that test
- * ran is byte for byte the code it would run now. An edit to a function it never called cannot change what it observed.
+ * A module is cut three ways, comments and type-only statements removed first:
  *
- * Why paths stay stable: a top-level function's index only moves when the skeleton moves, and a nested function's index
- * only moves when its parent's own text moves, which the parent's hash catches (a nested function runs only after its
- * parent ran, so the parent is in the same observation). That is why the recording run must isolate test files: with
- * one module graph per worker a file can call a closure another file's run created, and its parent is then missing.
+ * - its **bindings**: every top-level statement that only declares names and runs nothing when the module loads (an
+ *   import, a function or method-only class declaration, a `const` or `let` whose value is a literal, a function or an
+ *   object or array of those). Each binding is hashed by its statement's text with its functions cut out, and keeps
+ *   how many skeleton statements precede it (moving it across one changes what the module may read before it exists).
+ * - its **skeleton**: every other top-level statement (what loading the module runs), in order, with its functions cut
+ *   out, and the ordered list of modules it imports (a new import loads a module the recording never saw).
+ * - its **functions**, each named by the statement that holds it and its path in the nesting tree under it (`@limit:0`,
+ *   the first function in the declaration of `limit`; `#3:0.1`, the second function nested in the first one of the
+ *   fourth skeleton statement), hashed by its own text with every nested function cut out.
+ *
+ * A test file that loaded the module observed its skeleton, the functions V8 saw it call, and every name the code it ran
+ * reads (the names in the skeleton and the called functions, then the names in the bindings those name, until none is
+ * new): the binding's hash, or that no top-level binding had that name. An edit leaves that observation intact when the
+ * skeleton hashes the same, every called function still sits at its path with its own hash, and every name it read
+ * still resolves to the same binding at the same place, or still to none. That is the code the test ran, byte for byte:
+ * an edit to a function it never called, or a binding nothing it ran names, cannot change what it observed.
+ *
+ * Names are compared as names, not resolved through scopes: a local that shares a top-level binding's name only makes
+ * the observation larger. Across modules, a binding another observed module imports by name is read by that module, so
+ * the recorder adds those names to what each module observed, and every export when a module is reached by a namespace,
+ * a re-export or a dynamic import (see `observe`).
+ *
+ * Why paths stay stable: a function's index under its statement only moves when that statement's text moves, which its
+ * binding hash or the skeleton catches, and a nested function's index only moves when its parent's own text moves,
+ * which the parent's hash catches (a nested function runs only after its parent ran, so the parent is in the same
+ * observation). That is why the recording run must isolate test files: with one module graph per worker a file can
+ * call a closure another file's run created, and its parent is then missing.
  *
  * Pure and synchronous (oxc-parser's `parseSync`), so the recording worker (tooling/vitest/trace-coverage.ts) and the
  * selector share one definition of "the same code".
  */
 import { ContentHash } from '@notrecode/kernel/hash'
-import { type ArrowFunctionExpression, type Directive, type Function as FunctionNode, parseSync, type Statement, Visitor } from 'oxc-parser'
+import { type ArrowFunctionExpression, type Directive, type Expression, type Function as FunctionNode, parseSync, type Statement, Visitor } from 'oxc-parser'
 
 /** One function of a module, in preorder: its nesting path, its span, and the hash of its own text. */
 export interface FunctionEntry {
@@ -28,16 +46,38 @@ export interface FunctionEntry {
   readonly own: string
 }
 
-/** A module cut for comparison: the skeleton's hash and every function, or `undefined` when it does not parse. */
+/**
+ * One top-level binding: how many skeleton statements precede it and its statement's hash, the names it reads, and for
+ * an import the name it imports.
+ */
+interface Binding {
+  readonly signature: string
+  readonly reads: ReadonlyArray<string>
+  readonly imports: string | undefined
+}
+
+/** A module cut for comparison (see the top of this file). */
 export interface EntityTable {
   readonly skeleton: string
   readonly functions: ReadonlyArray<FunctionEntry>
+  readonly bindings: ReadonlyMap<string, Binding>
+  /** The names the skeleton reads, and the names each function's own text reads, by path. */
+  readonly skeletonReads: ReadonlyArray<string>
+  readonly functionReads: ReadonlyMap<string, ReadonlyArray<string>>
+  /** The local names of the bindings this module exports. */
+  readonly exported: ReadonlyArray<string>
+  /** The names this module re-exports from another module. */
+  readonly reexported: ReadonlyArray<string>
+  /** The modules whose exports this one reaches whole (a namespace, a dynamic import), and whether it reaches one it cannot name. */
+  readonly wholeTargets: ReadonlyArray<string>
+  readonly whole: boolean
 }
 
-/** What a test file observed of one module: the skeleton it loaded and the own hashes of the functions it called. */
+/** What a test file observed of one module: its skeleton, the functions it called, and what each name it read resolved to. */
 export interface ModuleObservation {
   readonly skeleton: string
   readonly called: Readonly<Record<string, string>>
+  readonly bindings: Readonly<Record<string, string>>
 }
 
 /**
@@ -74,6 +114,82 @@ const typeOnly = (statement: Statement | Directive): boolean => {
   }
 }
 
+/** A value whose evaluation runs no code and reads no name: a literal, a function, or an object or array of those. */
+const inert = (expression: Expression | null): boolean => {
+  if (expression === null) return true
+  switch (expression.type) {
+    case 'Literal':
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression':
+      return true
+    case 'TemplateLiteral':
+      return expression.expressions.length === 0
+    case 'UnaryExpression':
+      return (expression.operator === '-' || expression.operator === '+') && expression.argument.type === 'Literal'
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
+    case 'TSNonNullExpression':
+    case 'TSTypeAssertion':
+      return inert(expression.expression)
+    case 'ArrayExpression':
+      return expression.elements.every(element => element === null || (element.type !== 'SpreadElement' && inert(element)))
+    case 'ObjectExpression':
+      return expression.properties.every(
+        property => property.type === 'Property' && !property.computed && !property.shorthand && property.kind === 'init' && inert(property.value),
+      )
+    default:
+      return false
+  }
+}
+
+/**
+ * The names a top-level statement declares when it only declares (see the top of this file), with the sources an import
+ * names; `undefined` for a statement loading the module runs. A binding's value is the text that defines it here.
+ */
+const declares = (
+  statement: Statement | Directive,
+): ReadonlyArray<readonly [string, { readonly source: string; readonly name: string } | undefined]> | undefined => {
+  const declaration = statement.type === 'ExportNamedDeclaration' && statement.source === null ? statement.declaration : statement
+  if (declaration === null) return undefined
+  switch (declaration.type) {
+    case 'ImportDeclaration':
+      if (declaration.specifiers.length === 0) return undefined
+      return declaration.specifiers.flatMap(specifier =>
+        specifier.type === 'ImportSpecifier' && specifier.importKind === 'type'
+          ? []
+          : [
+              [
+                specifier.local.name,
+                {
+                  source: declaration.source.value,
+                  name: specifier.type === 'ImportSpecifier' ? moduleName(specifier.imported) : specifier.type === 'ImportDefaultSpecifier' ? 'default' : '*',
+                },
+              ] as const,
+            ],
+      )
+    case 'FunctionDeclaration':
+      return declaration.id === null || declaration.body === null ? undefined : [[declaration.id.name, undefined]]
+    case 'ClassDeclaration':
+      return declaration.id !== null &&
+        declaration.superClass === null &&
+        declaration.decorators.length === 0 &&
+        declaration.body.body.every(
+          member => (member.type === 'MethodDefinition' && !member.computed && member.decorators.length === 0) || member.type === 'TSIndexSignature',
+        )
+        ? [[declaration.id.name, undefined]]
+        : undefined
+    case 'VariableDeclaration':
+      return (declaration.kind === 'const' || declaration.kind === 'let') &&
+        declaration.declarations.every(declarator => declarator.id.type === 'Identifier' && inert(declarator.init))
+        ? declaration.declarations.flatMap(declarator => (declarator.id.type === 'Identifier' ? [[declarator.id.name, undefined] as const] : []))
+        : undefined
+    default:
+      return undefined
+  }
+}
+
+const moduleName = (name: { readonly type: string; readonly name?: string; readonly value?: unknown }) => name.name ?? String(name.value)
+
 /** Comments a tool acts on stay part of the code (the same set `comment-only.ts` keeps). */
 const actedOn = /[@#]__PURE__|__NO_SIDE_EFFECTS__|@vite-ignore|@vitest-environment|@jsx|@license|@preserve|webpack[A-Z]|sourceMappingURL|<reference/u
 
@@ -95,9 +211,12 @@ const langs: ReadonlyArray<readonly [string, 'tsx' | 'jsx' | 'js']> = [
 ]
 const lang = (path: string) => langs.find(([extension]) => path.endsWith(extension))?.[1] ?? 'ts'
 
+/** Whether an import source names a module of this checkout, whose exports a namespace or a re-export reaches whole. */
+const local = (source: string) => source.startsWith('.') || source.startsWith('@notrecode/') || source.startsWith('/')
+
 /**
- * A module's skeleton and functions, or `undefined` when it does not parse (the caller then compares it whole). Offsets
- * are UTF-16 indices into `text`, the unit V8 and source maps count in.
+ * A module's cut (see the top of this file), or `undefined` when it does not parse (the caller then compares it whole).
+ * Offsets are UTF-16 indices into `text`, the unit V8 and source maps count in.
  */
 const entityTable = (path: string, text: string): EntityTable | undefined => {
   const parsed = parseSync(path, text, { lang: lang(path), range: false, preserveParens: false })
@@ -105,7 +224,8 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
   const cuts: Array<readonly [number, number]> = []
   for (const comment of parsed.comments) if (!actedOn.test(comment.value)) cuts.push([comment.start, comment.end])
   for (const statement of parsed.program.body) if (typeOnly(statement)) cuts.push([statement.start, statement.end])
-  // Every function with a body, nested as the source nests them: a function's children are the functions inside it.
+  cuts.sort((left, right) => left[0] - right[0])
+  // Every function with a body, nested as the source nests them, and every name read, with where it is read.
   const tops: Array<Raw> = []
   const open: Array<{ readonly node: FunctionNode | ArrowFunctionExpression; readonly raw: Raw }> = []
   const enter = (node: FunctionNode | ArrowFunctionExpression) => {
@@ -117,6 +237,15 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
   const exit = (node: FunctionNode | ArrowFunctionExpression) => {
     if (open.at(-1)?.node === node) open.pop()
   }
+  // A property name after a dot or before a colon is not a read of a binding.
+  const keys = new Set<object>()
+  const reads: Array<{ readonly name: string; readonly at: number; readonly in: Raw | undefined }> = []
+  const read = (node: { readonly name: string; readonly start: number }) => {
+    if (!keys.has(node)) reads.push({ name: node.name, at: node.start, in: open.at(-1)?.raw })
+  }
+  let whole = false
+  const wholeTargets: Array<string> = []
+  const reexported: Array<string> = []
   new Visitor({
     FunctionDeclaration: enter,
     'FunctionDeclaration:exit': exit,
@@ -124,8 +253,37 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
     'FunctionExpression:exit': exit,
     ArrowFunctionExpression: enter,
     'ArrowFunctionExpression:exit': exit,
+    MemberExpression: node => {
+      if (!node.computed) keys.add(node.property)
+    },
+    Property: node => {
+      if (!node.computed && !node.shorthand) keys.add(node.key)
+    },
+    MethodDefinition: node => {
+      if (!node.computed) keys.add(node.key)
+    },
+    PropertyDefinition: node => {
+      if (!node.computed) keys.add(node.key)
+    },
+    Identifier: read,
+    JSXIdentifier: read,
+    ImportExpression: node => {
+      if (node.source.type === 'Literal' && typeof node.source.value === 'string') wholeTargets.push(node.source.value)
+      else if (node.source.type === 'TemplateLiteral' && node.source.expressions.length === 0) wholeTargets.push(node.source.quasis[0]?.value.cooked ?? '')
+      else whole = true
+    },
+    ImportDeclaration: node => {
+      if (node.specifiers.some(specifier => specifier.type === 'ImportNamespaceSpecifier')) wholeTargets.push(node.source.value)
+    },
+    ExportNamedDeclaration: node => {
+      if (node.source !== null) for (const specifier of node.specifiers) reexported.push(moduleName(specifier.local))
+    },
+    ExportAllDeclaration: node => {
+      // `export * from` passes each name on as itself, which the names other modules read already cover; `export * as`
+      // hands out the namespace.
+      if (node.exported !== null) wholeTargets.push(node.source.value)
+    },
   }).visit(parsed.program)
-  cuts.sort((left, right) => left[0] - right[0])
   /** The text of [start, end) without the cuts and with each hole replaced by one NUL, so a moved hole moves the hash. */
   const textOf = (start: number, end: number, holes: ReadonlyArray<Raw>) => {
     const spans = cuts.filter(([from, to]) => from >= start && to <= end).map(([from, to]) => ({ from, to, mark: '' }))
@@ -141,14 +299,71 @@ const entityTable = (path: string, text: string): EntityTable | undefined => {
     return out + text.slice(at, end)
   }
   const functions: Array<FunctionEntry> = []
-  const walk = (nodes: ReadonlyArray<Raw>, prefix: string) =>
+  const functionReads = new Map<string, Array<string>>()
+  const pathOf = new Map<Raw, string>()
+  const walk = (nodes: ReadonlyArray<Raw>, prefix: string, separator: string) =>
     nodes.forEach((node, index) => {
-      const path = prefix === '' ? String(index) : `${prefix}.${String(index)}`
+      const path = `${prefix}${separator}${String(index)}`
+      pathOf.set(node, path)
+      functionReads.set(path, [])
       functions.push({ path, start: node.start, end: node.end, own: hash(textOf(node.start, node.end, node.children)) })
-      walk(node.children, path)
+      walk(node.children, path, '.')
     })
-  walk(tops, '')
-  return { skeleton: hash(textOf(0, text.length, tops)), functions }
+  const bindings = new Map<string, Binding>()
+  const exported: Array<string> = []
+  const skeletonParts: Array<string> = []
+  const sources: Array<string> = []
+  const skeletonReads: Array<string> = []
+  const readsIn = (start: number, end: number) => reads.filter(entry => entry.in === undefined && entry.at >= start && entry.at < end).map(entry => entry.name)
+  for (const statement of parsed.program.body) {
+    if (typeOnly(statement)) continue
+    if (
+      statement.type === 'ImportDeclaration' ||
+      ((statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportAllDeclaration') && statement.source !== null)
+    )
+      sources.push(String(statement.source?.value))
+    const inside = tops.filter(node => node.start >= statement.start && node.end <= statement.end)
+    const names = declares(statement)
+    if (names === undefined || names.length === 0) {
+      walk(inside, `#${String(skeletonParts.length)}`, ':')
+      skeletonParts.push(textOf(statement.start, statement.end, inside))
+      skeletonReads.push(...readsIn(statement.start, statement.end))
+      continue
+    }
+    walk(inside, `@${names.map(([name]) => name).join(',')}`, ':')
+    const own = hash(textOf(statement.start, statement.end, inside))
+    const statementReads = readsIn(statement.start, statement.end).filter(name => !names.some(([declared]) => declared === name))
+    // An import is bound before any statement runs; anything else exists only once the statements before it ran.
+    const place = statement.type === 'ImportDeclaration' ? 'import' : String(skeletonParts.length)
+    for (const [name, from] of names)
+      bindings.set(name, {
+        signature: `${place}:${from === undefined ? own : hash(`${from.source}\u0000${from.name}`)}`,
+        reads: statementReads,
+        imports: from?.name,
+      })
+    if (statement.type === 'ExportNamedDeclaration') exported.push(...names.map(([name]) => name))
+  }
+  walk(
+    tops.filter(node => !pathOf.has(node)),
+    '#',
+    ':',
+  )
+  for (const entry of reads) {
+    if (entry.in === undefined) continue
+    const path = pathOf.get(entry.in)
+    if (path !== undefined) functionReads.get(path)?.push(entry.name)
+  }
+  return {
+    skeleton: hash(`${sources.join('\n')}\u0001${skeletonParts.join('\u0002')}`),
+    functions,
+    bindings,
+    skeletonReads: [...new Set(skeletonReads)],
+    functionReads,
+    exported,
+    reexported: [...new Set(reexported)],
+    wholeTargets: [...new Set(wholeTargets)].filter(local),
+    whole,
+  }
 }
 
 /**
@@ -170,14 +385,94 @@ const functionAt = (table: EntityTable, start: number, end: number): FunctionEnt
   return table.functions.find(entry => entry.start === start)
 }
 
+/** What a name resolves to in a module: its binding's place and hash, or `free` when no top-level binding has it. */
+const resolved = (table: EntityTable, name: string) => table.bindings.get(name)?.signature ?? 'free'
+
 /**
- * Whether what a test file observed of a module is intact in this version of it: same skeleton, and every function it
- * called still at its path with the same own hash. A module that no longer parses is never intact.
+ * What a test file observed of a module it loaded, given the functions V8 saw it call and the names other observed
+ * modules import (`all` when one reaches a module's exports whole): the skeleton, the called functions' own hashes, and
+ * what every name the run could read resolved to, followed through the bindings it reaches.
+ */
+const observe = (table: EntityTable, called: ReadonlyArray<string>, importedElsewhere: ReadonlySet<string> | 'all'): ModuleObservation => {
+  const own = new Map(table.functions.map(entry => [entry.path, entry.own]))
+  const calledHashes: Record<string, string> = {}
+  for (const path of called) calledHashes[path] = own.get(path) ?? ''
+  const pending = [
+    ...table.skeletonReads,
+    ...called.flatMap(path => table.functionReads.get(path) ?? []),
+    ...table.exported.filter(name => importedElsewhere === 'all' || importedElsewhere.has(name)),
+  ]
+  const bindings: Record<string, string> = {}
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    if (Object.hasOwn(bindings, name)) continue
+    bindings[name] = resolved(table, name)
+    pending.push(...(table.bindings.get(name)?.reads ?? []))
+  }
+  return { skeleton: table.skeleton, called: calledHashes, bindings }
+}
+
+/** The names a module's observation reads from other modules: its imports the run reached, and what it re-exports. */
+const importsRead = (table: EntityTable, observation: ModuleObservation): ReadonlyArray<string> => [
+  ...table.reexported,
+  ...Object.keys(observation.bindings).flatMap(name => {
+    const imports = table.bindings.get(name)?.imports
+    return imports === undefined ? [] : [imports]
+  }),
+]
+
+/**
+ * What a test file observed of every module it loaded, given the functions V8 saw it call in each: an export is read
+ * when a module's observation reads it by name, which can make another export read, so this runs until no name is
+ * new. A module another one reaches as a namespace or a dynamic import has every export read: `resolve` names it from
+ * the importer's path and the specifier, and for an import whose specifier is computed, `loaded` names every module the
+ * importer loaded in this run (the module runner's record, static imports included). `whole` (a module it could not
+ * cut, a target it cannot name) reads every export of every module.
+ */
+const observeAll = (
+  modules: ReadonlyArray<{ readonly path: string; readonly table: EntityTable; readonly called: ReadonlyArray<string> }>,
+  graph: {
+    readonly resolve: (from: string, specifier: string) => string | undefined
+    readonly loaded: (from: string) => ReadonlyArray<string> | undefined
+  },
+  whole: boolean,
+): ReadonlyArray<ModuleObservation> => {
+  const all = () => modules.map(module => observe(module.table, module.called, 'all'))
+  if (whole) return all()
+  const reachedWhole = new Set<string>()
+  for (const module of modules) {
+    if (module.table.whole) {
+      const loaded = graph.loaded(module.path)
+      if (loaded === undefined) return all()
+      for (const target of loaded) reachedWhole.add(target)
+    }
+    for (const specifier of module.table.wholeTargets) {
+      const target = graph.resolve(module.path, specifier)
+      if (target === undefined) return all()
+      reachedWhole.add(target)
+    }
+  }
+  const read = new Set<string>()
+  for (;;) {
+    const observations = modules.map(module => observe(module.table, module.called, reachedWhole.has(module.path) ? 'all' : read))
+    const before = read.size
+    for (const [index, module] of modules.entries()) {
+      const observation = observations[index]
+      if (observation !== undefined) for (const name of importsRead(module.table, observation)) read.add(name)
+    }
+    if (read.size === before) return observations
+  }
+}
+
+/**
+ * Whether what a test file observed of a module is intact in this version of it: same skeleton, every function it
+ * called still at its path with the same own hash, and every name it read resolving as it did. A module that no longer
+ * parses is never intact.
  */
 const observationHolds = (observation: ModuleObservation, now: EntityTable | undefined): boolean => {
   if (now === undefined || now.skeleton !== observation.skeleton) return false
   const byPath = new Map(now.functions.map(entry => [entry.path, entry.own]))
   for (const [path, own] of Object.entries(observation.called)) if (byPath.get(path) !== own) return false
+  for (const [name, signature] of Object.entries(observation.bindings)) if (resolved(now, name) !== signature) return false
   return true
 }
 
@@ -215,6 +510,8 @@ export class FunctionCarry {
   static readonly entityFile = entityFile
   static readonly entityTable = entityTable
   static readonly functionAt = functionAt
+  static readonly observe = observe
+  static readonly observeAll = observeAll
   static readonly observationHolds = observationHolds
   static readonly carries = carries
   static readonly hash = hash

@@ -2,6 +2,8 @@
 import fs from 'node:fs'
 // oxlint-disable-next-line no-restricted-imports -- V8's precise coverage is only reachable through the inspector protocol
 import inspector from 'node:inspector'
+// oxlint-disable-next-line no-restricted-imports -- Node's own resolver names the module a workspace specifier loads, the way the run loaded it
+import { createRequire } from 'node:module'
 import { afterAll, type RunnerTask } from 'vitest'
 import { type EntityTable, type FileCoverage, FunctionCarry, type FunctionEntry, type ModuleRecord } from '@notrecode/project-checks/function-carry'
 
@@ -28,7 +30,8 @@ declare global {
         readonly filepath?: string | undefined
         readonly config?: { readonly isolate?: boolean } | undefined
         readonly evaluatedModules?: {
-          readonly fileToModulesMap: Map<string, Set<{ readonly id: string }>>
+          readonly fileToModulesMap: Map<string, Set<{ readonly id: string; readonly imports: Set<string> }>>
+          getModuleById(id: string): { readonly file: string | null } | undefined
           getModuleSourceMapById(id: string): { readonly map: { readonly mappings: string; readonly sourcesContent?: ReadonlyArray<string | null> } } | null
         }
       }
@@ -230,6 +233,25 @@ const mappedOf = (script: ScriptCoverage, file: string): Mapped | null => {
   return mapped
 }
 
+/** The checkout path an import specifier names from a module of the checkout, `undefined` when it names none. */
+const resolveFrom = (from: string, specifier: string): string | undefined => {
+  try {
+    const resolved = createRequire(`${root}/${from}`).resolve(specifier)
+    return resolved.startsWith(`${root}/`) ? resolved.slice(root.length + 1) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The checkout paths a module loaded in this run, static and dynamic imports alike, as the module runner recorded them. */
+const loadedBy = (from: string): ReadonlyArray<string> | undefined => {
+  const nodes = worker?.evaluatedModules?.fileToModulesMap.get(`${root}/${from}`)
+  if (nodes === undefined) return undefined
+  const ids = [...nodes].flatMap(node => [...node.imports])
+  const files = ids.map(id => worker?.evaluatedModules?.getModuleById(id)?.file ?? undefined)
+  return files.flatMap(file => (file?.startsWith(`${root}/`) === true ? [file.slice(root.length + 1)] : []))
+}
+
 /** Whether every test the file ran passed: a skipped or todo test ran nothing, a failed or unfinished one did not pass. */
 const passed = (task: RunnerTask): boolean =>
   task.type === 'suite'
@@ -244,6 +266,7 @@ afterAll(({}, suite) => {
   const taken = post<{ result: ReadonlyArray<ScriptCoverage> }>(session, 'Profiler.takePreciseCoverage')
   if (taken === undefined) return
   const modules: Record<string, ModuleRecord> = {}
+  const observed: Array<{ readonly path: string; readonly blob: string; readonly table: EntityTable; readonly called: ReadonlyArray<string> }> = []
   for (const script of taken.result) {
     if (!script.url.startsWith(`file://${root}/`)) continue
     const path = decodeURIComponent(script.url.slice(`file://${root}/`.length))
@@ -256,7 +279,7 @@ afterAll(({}, suite) => {
       modules[path] = { blob, opaque: 'no source map' }
       continue
     }
-    const called: Record<string, string> = {}
+    const called = new Set<string>()
     let opaque: string | undefined
     for (const fn of script.functions) {
       const range = fn.ranges[0]
@@ -277,15 +300,18 @@ afterAll(({}, suite) => {
         opaque = `unmapped ${starts.join('/')}..${ends.join('/')} ${JSON.stringify(generatedText(script, range).slice(0, 80))}`
         break
       }
-      called[entry.path] = entry.own
+      called.add(entry.path)
       // A nested function ran inside its parents: their own text is part of what this file observed.
-      for (let parent = entry.path.lastIndexOf('.'); parent > 0; parent = entry.path.lastIndexOf('.', parent - 1)) {
-        const parentPath = entry.path.slice(0, parent)
-        const parentEntry = mapped.table.functions.find(candidate => candidate.path === parentPath)
-        if (parentEntry !== undefined) called[parentPath] = parentEntry.own
-      }
+      for (let parent = entry.path.lastIndexOf('.'); parent > 0; parent = entry.path.lastIndexOf('.', parent - 1)) called.add(entry.path.slice(0, parent))
     }
-    modules[path] = opaque === undefined ? { blob, skeleton: mapped.table.skeleton, called } : { blob, opaque }
+    if (opaque === undefined) observed.push({ path, blob, table: mapped.table, called: [...called] })
+    else modules[path] = { blob, opaque }
+  }
+  // An export is read where an importer's run reads it; a namespace, a re-export of everything or a dynamic import reads them all.
+  const uncut = Object.values(modules).some(module => 'opaque' in module && module.opaque === 'no source map')
+  for (const [index, observation] of FunctionCarry.observeAll(observed, { resolve: resolveFrom, loaded: loadedBy }, uncut).entries()) {
+    const entry = observed[index]
+    if (entry !== undefined) modules[entry.path] = { blob: entry.blob, ...observation }
   }
   // Every other repository file the run evaluated (a JSON, a `?raw` text, a module V8 reported nothing for): only the
   // same text carries it.

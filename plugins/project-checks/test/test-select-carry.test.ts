@@ -17,7 +17,9 @@ const root = '/checkout'
 const before = [
   "import { helper } from './helper.ts'",
   '',
-  'export const used = (name: string): string => `hello ${name}`',
+  "const greeting = 'hello'",
+  '',
+  'export const used = (name: string): string => `${greeting} ${name}`',
   '',
   'export function unused(value: number): number {',
   '  const twice = (n: number) => n * 2',
@@ -26,20 +28,24 @@ const before = [
   '',
   'export const settings = { retries: 3 }',
   '',
+  "export const registry = new Map([['a', helper]])",
+  '',
 ].join('\n')
 
 const helper = 'export const helper = 1\n'
 
-/** What `src/a.test.ts` observed when recorded: it loaded `src/a.ts` and called `used` only. */
-const observed = (text: string, called: ReadonlyArray<string>): FileCoverage => {
+/**
+ * What `src/a.test.ts` observed when recorded: it loaded `src/a.ts`, called the functions at `called` (`@used:0` is
+ * `used`), and the other modules it loaded import `importedElsewhere` from it.
+ */
+const observed = (text: string, called: ReadonlyArray<string>, importedElsewhere: ReadonlySet<string> = new Set()): FileCoverage => {
   const table = FunctionCarry.entityTable('src/a.ts', text)
   if (table === undefined) throw new Error('fixture does not parse')
-  const own = new Map(table.functions.map(entry => [entry.path, entry.own]))
   return {
     file: 'src/a.test.ts',
     passed: true,
     modules: {
-      'src/a.ts': { blob: FunctionCarry.hash(text), skeleton: table.skeleton, called: Object.fromEntries(called.map(path => [path, own.get(path) ?? ''])) },
+      'src/a.ts': { blob: FunctionCarry.hash(text), ...FunctionCarry.observe(table, called, importedElsewhere) },
       'src/helper.ts': { blob: FunctionCarry.hash(helper), opaque: 'not observed' },
     },
   }
@@ -78,33 +84,58 @@ const answerFor = (input: { readonly after: string; readonly coverage: FileCover
 describe('function-level carry', () => {
   it.effect('an edit to a function the recorded run never called carries the file', () =>
     Effect.gen(function* () {
-      const answer = yield* answerFor({ after: before.replace('+ 1', '+ 2'), coverage: observed(before, ['0']) })
+      const answer = yield* answerFor({ after: before.replace('+ 1', '+ 2'), coverage: observed(before, ['@used:0']) })
       if (answer._tag !== 'Selected') return expect.fail(`forced ${answer.reason}`)
       expect(answer.files).toStrictEqual([])
       expect(answer.carried).toStrictEqual(['src/a.test.ts'])
     }),
   )
 
-  it.effect('an edit to a function the recorded run called selects the file', () =>
+  it.effect('an edit to a function the recorded run called, or to a binding it read, selects the file', () =>
     Effect.gen(function* () {
-      const answer = yield* answerFor({ after: before.replace('hello', 'hi'), coverage: observed(before, ['0']) })
-      if (answer._tag !== 'Selected') return expect.fail(`forced ${answer.reason}`)
-      expect(answer.files).toStrictEqual(['src/a.test.ts'])
-      expect(answer.carried).toBeUndefined()
+      const coverage = observed(before, ['@used:0'])
+      for (const after of [before.replace('} ${name}', '}, ${name}'), before.replace("'hello'", "'hi'")]) {
+        const answer = yield* answerFor({ after, coverage })
+        if (answer._tag !== 'Selected') return expect.fail(`forced ${answer.reason}`)
+        expect(answer.files).toStrictEqual(['src/a.test.ts'])
+        expect(answer.carried).toBeUndefined()
+      }
     }),
   )
 
-  it.effect('an edit to the module body outside every function selects the file', () =>
+  it.effect('an edit to what loading the module runs selects the file', () =>
     Effect.gen(function* () {
-      const answer = yield* answerFor({ after: before.replace('retries: 3', 'retries: 4'), coverage: observed(before, ['0']) })
+      const answer = yield* answerFor({ after: before.replace("['a', helper]", "['b', helper]"), coverage: observed(before, ['@used:0']) })
       if (answer._tag !== 'Selected') return expect.fail(`forced ${answer.reason}`)
       expect(answer.files).toStrictEqual(['src/a.test.ts'])
+    }),
+  )
+
+  it.effect('a binding nothing the run executed reads carries, unless another module it loaded imports it', () =>
+    Effect.gen(function* () {
+      const after = before.replace('retries: 3', 'retries: 4')
+      const unread = yield* answerFor({ after, coverage: observed(before, ['@used:0']) })
+      const imported = yield* answerFor({ after, coverage: observed(before, ['@used:0'], new Set(['settings'])) })
+      expect(unread._tag === 'Selected' && unread.carried).toStrictEqual(['src/a.test.ts'])
+      expect(imported._tag === 'Selected' && imported.files).toStrictEqual(['src/a.test.ts'])
+    }),
+  )
+
+  it.effect('a new binding that takes a name the run read, or a binding moved past what loading runs, selects the file', () =>
+    Effect.gen(function* () {
+      const coverage = observed(before, ['@used:0'])
+      const shadowed = yield* answerFor({ after: `${before}export const name = 'x'\n`, coverage })
+      const moved = yield* answerFor({ after: `${before.replace("const greeting = 'hello'", '')}const greeting = 'hello'\n`, coverage })
+      const added = yield* answerFor({ after: `${before}export const limit = 5\n`, coverage })
+      expect(shadowed._tag === 'Selected' && shadowed.files).toStrictEqual(['src/a.test.ts'])
+      expect(moved._tag === 'Selected' && moved.files).toStrictEqual(['src/a.test.ts'])
+      expect(added._tag === 'Selected' && added.carried).toStrictEqual(['src/a.test.ts'])
     }),
   )
 
   it.effect('a nested function the run called keeps its parent observed', () =>
     Effect.gen(function* () {
-      const nested = observed(before, ['1', '1.0'])
+      const nested = observed(before, ['@unused:0', '@unused:0.0'])
       const parentEdit = yield* answerFor({ after: before.replace('+ 1', '+ 2'), coverage: nested })
       const childEdit = yield* answerFor({ after: before.replace('n * 2', 'n * 3'), coverage: nested })
       expect(parentEdit._tag === 'Selected' && parentEdit.files).toStrictEqual(['src/a.test.ts'])
@@ -115,9 +146,9 @@ describe('function-level carry', () => {
   it.effect('a failed recording, a missing one, or a moved module it saw only whole carries nothing', () =>
     Effect.gen(function* () {
       const edit = before.replace('+ 1', '+ 2')
-      const failed = yield* answerFor({ after: edit, coverage: { ...observed(before, ['0']), passed: false } })
+      const failed = yield* answerFor({ after: edit, coverage: { ...observed(before, ['@used:0']), passed: false } })
       const missing = yield* answerFor({ after: edit, coverage: undefined })
-      const opaque = yield* answerFor({ after: edit, coverage: observed(before, ['0']), helperAfter: 'export const helper = 2\n' })
+      const opaque = yield* answerFor({ after: edit, coverage: observed(before, ['@used:0']), helperAfter: 'export const helper = 2\n' })
       for (const answer of [failed, missing, opaque]) expect(answer._tag === 'Selected' && answer.files).toStrictEqual(['src/a.test.ts'])
     }),
   )
@@ -127,8 +158,52 @@ describe('function-level carry', () => {
     // The cut is exact: whitespace around a comment or a type is still text, which only costs a carry, never a miss.
     const edited = FunctionCarry.entityTable('src/a.ts', `${before.replace('const twice', '/* doubled */const twice')}export type Name = string`)
     if (table === undefined) return expect.fail('fixture does not parse')
-    const observation = { skeleton: table.skeleton, called: Object.fromEntries(table.functions.map(entry => [entry.path, entry.own])) }
+    const observation = FunctionCarry.observe(
+      table,
+      table.functions.map(entry => entry.path),
+      'all',
+    )
     expect(FunctionCarry.observationHolds(observation, edited)).toBe(true)
     expect(FunctionCarry.carries({ coverage: undefined, reached: [], head: () => undefined, table: () => undefined })).toBe(false)
+  })
+
+  it('an export is observed when the run of a module that imports it reads it, not when that module only imports it', () => {
+    const exporter = FunctionCarry.entityTable('src/a.ts', 'export const limit = 5\nexport const other = 1\n')
+    const importer = FunctionCarry.entityTable('src/b.ts', "import { limit, other } from './a.ts'\nexport const read = () => limit\n")
+    if (exporter === undefined || importer === undefined) return expect.fail('fixture does not parse')
+    const [ofExporter] = FunctionCarry.observeAll(
+      [
+        { path: 'src/a.ts', table: exporter, called: [] },
+        { path: 'src/b.ts', table: importer, called: ['@read:0'] },
+      ],
+      { resolve: () => undefined, loaded: () => undefined },
+      false,
+    )
+    expect(Object.keys(ofExporter?.bindings ?? {})).toStrictEqual(['limit'])
+    const lazy = FunctionCarry.entityTable('src/c.ts', "export const load = () => import('./a.ts')\n")
+    if (lazy === undefined) return expect.fail('fixture does not parse')
+    const [whole] = FunctionCarry.observeAll(
+      [
+        { path: 'src/a.ts', table: exporter, called: [] },
+        { path: 'src/c.ts', table: lazy, called: [] },
+      ],
+      { resolve: (_from, specifier) => (specifier === './a.ts' ? 'src/a.ts' : undefined), loaded: () => undefined },
+      false,
+    )
+    expect(Object.keys(whole?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
+    const computed = FunctionCarry.entityTable('src/d.ts', 'export const load = (url: string) => import(url)\n')
+    if (computed === undefined) return expect.fail('fixture does not parse')
+    const twoModules = (loaded: ReadonlyArray<string> | undefined) =>
+      FunctionCarry.observeAll(
+        [
+          { path: 'src/a.ts', table: exporter, called: [] },
+          { path: 'src/d.ts', table: computed, called: [] },
+        ],
+        { resolve: () => undefined, loaded: () => loaded },
+        false,
+      )[0]
+    expect(Object.keys(twoModules(['src/a.ts'])?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
+    expect(Object.keys(twoModules([])?.bindings ?? {})).toStrictEqual([])
+    expect(Object.keys(twoModules(undefined)?.bindings ?? {}).toSorted()).toStrictEqual(['limit', 'other'])
   })
 })

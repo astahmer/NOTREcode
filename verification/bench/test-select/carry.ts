@@ -56,7 +56,10 @@ const undone = (commit: string): ReadonlyMap<string, string> => {
 
 /** The slice of vitest's JSON results this reads: each unit file's duration in milliseconds. */
 const Results = Schema.Struct({
-  projects: Schema.Record(Schema.String, Schema.Struct({ files: Schema.Record(Schema.String, Schema.Struct({ duration: Schema.optionalKey(Schema.Number) })) })),
+  projects: Schema.Record(
+    Schema.String,
+    Schema.Struct({ files: Schema.Record(Schema.String, Schema.Struct({ duration: Schema.optionalKey(Schema.Number) })) }),
+  ),
 })
 
 /** One replayed change: how many covered files the selector picks without and with carry, and their recorded seconds. */
@@ -87,7 +90,17 @@ const program = Effect.gen(function* () {
   }
   const seconds = (files: ReadonlyArray<string>) => Math.round(files.reduce((sum, file) => sum + (durations.get(file) ?? 0), 0))
   const count = Number(flag('commits') ?? '40')
-  const commits = sh('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'log', '--no-graph', '-r', `ancestors(@-, ${String(count)}) ~ root()`, '-T', 'commit_id.short(12) ++ " " ++ description.first_line() ++ "\\n"'])
+  const commits = sh('jj', [
+    '--no-pager',
+    '--color=never',
+    '--ignore-working-copy',
+    'log',
+    '--no-graph',
+    '-r',
+    `ancestors(@-, ${String(count)}) ~ root()`,
+    '-T',
+    'commit_id.short(12) ++ " " ++ description.first_line() ++ "\\n"',
+  ])
     .split('\n')
     .filter(Boolean)
   const universe = [...covered]

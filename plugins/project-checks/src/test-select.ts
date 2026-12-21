@@ -158,7 +158,12 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
 const coverageFile = 'coverage.json'
 const coverageFolder = 'coverage'
 const ModuleRecord = Schema.Union([
-  Schema.Struct({ blob: Schema.String, skeleton: Schema.String, called: Schema.Record(Schema.String, Schema.String) }),
+  Schema.Struct({
+    blob: Schema.String,
+    skeleton: Schema.String,
+    called: Schema.Record(Schema.String, Schema.String),
+    bindings: Schema.Record(Schema.String, Schema.String),
+  }),
   Schema.Struct({ blob: Schema.String, opaque: Schema.String }),
 ])
 const CoveredFile = Schema.Struct({ file: Schema.String, passed: Schema.Boolean, modules: Schema.Record(Schema.String, ModuleRecord) })
