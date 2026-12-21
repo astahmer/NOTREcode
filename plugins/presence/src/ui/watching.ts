@@ -740,7 +740,9 @@ export const WatchingNoDeps = WatchingDef.make({
       $.evolve({ shareWhere, status: status ?? $.model.status, showIdle: showIdle ?? $.model.showIdle, error: null }).run(
         ...(!shareWhere && $.model.presenting ? [PublishPresent.make({ on: false })] : []),
       ),
-    VisibilityFailed: ($, { error }) => $.evolve({ error }),
+    // `PickedStatus` drew the choice before the server held it: a refusal reads back the one it holds, or the list
+    // would keep claiming Invisible (or Visible) for a person the others see otherwise.
+    VisibilityFailed: ($, { error }) => $.evolve({ error }).run(ReadVisibility.make()),
     // A heartbeat that landed after the tab was hidden renewed the lease: leave again, schedule nothing.
     Seen: ($, { answer, sent }) => {
       if ($.model.hidden) return $.run(Leave.make({ session: $.model.session }))

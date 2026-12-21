@@ -205,6 +205,23 @@ describe('the watching chip', () => {
     s.expect(idle).toBeAbsent()
   })
 
+  it('a status the server refused goes back to the one it holds, so the header never claims Invisible it is not', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.click(status('invisible'))
+    s.expectHas(SetStatus.make({ status: 'invisible' }))
+    s.resolve(SetStatus, WatchingMessage.VisibilityFailed({ error: 'Presence could not be changed' }))
+    s.expect(Locator.attr('data-presence', 'error')).toHaveAttribute('data-tip', 'Presence could not be changed')
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true, status: 'visible', showIdle: true }))
+    s.resolve(Watch, seen([ada, bea]))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.expect(status('visible')).toHaveAttribute('aria-checked', 'true')
+    s.expect(status('invisible')).toHaveAttribute('aria-checked', 'false')
+  })
+
   it('“Show when I’m idle” is on by default and writes the choice alone', () => {
     const s = HtmlScene.start(WatchingNoDeps, {})
     s.resolve(Watch, seen([ada, bea]))
