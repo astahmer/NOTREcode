@@ -148,7 +148,10 @@ describe('the paired-device guard', () => {
           // `devices.self` and the approval operations still check the row and the grant.
           const reachable = yield* kernel.explain(devicesSelf, device)
           assert.isTrue(gated(reachable), 'devices.self is device-reachable')
-          assert.isNotEmpty(reachable.steps.filter(step => step.contribution.startsWith('relay')), 'relay steps are named for relay')
+          assert.isNotEmpty(
+            reachable.steps.filter(step => step.contribution.startsWith('relay')),
+            'relay steps are named for relay',
+          )
           assert.isTrue(gated(yield* kernel.explain(runsApprove, device)), 'an approval always checks the grant')
           assert.isTrue(gated(yield* kernel.explain(reviewsAccept, device)), 'accepting a review always checks the grant')
         }),
