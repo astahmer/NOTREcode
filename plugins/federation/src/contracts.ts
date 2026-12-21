@@ -1,5 +1,5 @@
 import { type ParticipantKind } from '@notrecode/kernel/invocation'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { Message, Thread } from '@notrecode/threads/contracts'
 import { Context, Schema } from 'effect'
 import { FederationError } from './errors.ts'
@@ -228,7 +228,8 @@ export const hostingExport = defineOperation({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),
     confirm: Schema.optionalKey(Schema.Literal(true)),
-    unredacted: Schema.optionalKey(Schema.Literal(true)).annotate({
+    /** Its own flag (`--unredacted`), never set by `--yes`: that one confirms the move, not what it ships (M72, D171). */
+    unredacted: Schema.optionalKey(PlainOptIn).annotate({
       description: 'Ship messages and thread settings as stored, skipping the redaction rules. Only when the user asked for an unredacted move.',
     }),
   }),

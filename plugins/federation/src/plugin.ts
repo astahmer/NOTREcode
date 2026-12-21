@@ -1059,7 +1059,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                     ? ' Redaction is off for this move: messages and thread settings leave as stored.'
                     : redactedValues === 0
                       ? ''
-                      : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (the whole input: --input '{"unredacted":true}') only if the user asked to move them as stored.`
+                      : ` ${redactedValues} value(s) will be redacted (${shipped.redacted.map(each => `${each.rule} ×${each.values}`).join(', ')}); pass unredacted: true (--unredacted) only if the user asked to move them as stored.`
                 if (host === undefined)
                   return {
                     _tag: 'Preview',

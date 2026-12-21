@@ -49,17 +49,19 @@ export const standingApprovalMigration: Migration = {
 export const validPattern = /^[A-Za-z][\w-]*(?:\.[\w-]+)*(?:\.\*)?$/u
 
 /**
- * Whether an operation is destructive by its own input: `confirm: true` is the opt-in a person gives per call, so an
- * operation that takes one is never one a standing approval runs unasked.
+ * Whether an operation is destructive by its own input: a `true`-only field (`confirm: true`, `unredacted: true`) is the
+ * opt-in a person gives per call, so an operation that takes one is never one a standing approval runs unasked. Every
+ * such field counts, whatever its role (D171): a plain opt-in such as `unredacted` is as much a person's call as the
+ * confirm, and only the CLI's `--yes` tells them apart.
  */
 export const confirmsInput = (operation: AnyOperation) =>
   // Loaded on the first covered call, not at boot: every command that boots this plugin (`notre status` among them) would
   // otherwise load the generated-command field reader with it.
   Effect.map(
     Effect.promise(() => import('@notrecode/runtime-contracts/schema-fields')),
-    ({ fieldsOf }) => {
+    ({ optInsOf }) => {
       const document = Schema.toJsonSchemaDocument(operation.input)
-      return fieldsOf({ ...document.schema, $defs: document.definitions }).some(field => field.confirm)
+      return optInsOf({ ...document.schema, $defs: document.definitions }).length > 0
     },
   )
 

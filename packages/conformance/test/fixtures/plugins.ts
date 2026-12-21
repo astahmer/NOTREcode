@@ -1,6 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { invoke } from '@notrecode/kernel/kernel-service'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
@@ -110,6 +110,43 @@ export const badContractsPlugin = definePlugin({
         { _tag: 'Tool', operation: 'bad.wipe', destructive: true },
         { _tag: 'Tool', operation: 'bad.find' },
         { _tag: 'Internal', operation: 'bad.opaque', reason: 'fixture' },
+      ],
+    }),
+  ]),
+})
+
+/**
+ * A third-party plugin written before M72 (D170): its destructive opt-in is a `true`-only field under another name, not
+ * declared `ConfirmOptIn`. It is still an explicit opt-in nobody sets by leaving a field out, so it passes with a warning
+ * that `--yes` no longer sets it; a declared plain opt-in (`unredacted`) is no confirmation, so `legacy.ship` fails.
+ */
+const legacyPurge = defineOperation({
+  id: 'legacy.purge',
+  kind: 'mutation',
+  description: 'Purges the cache; without `apply: true` it only previews. Runs only when the user asked.',
+  input: Schema.Struct({ apply: Schema.optionalKey(Schema.Literal(true)) }),
+  output: Schema.Void,
+})
+const legacyShip = defineOperation({
+  id: 'legacy.ship',
+  kind: 'mutation',
+  description: 'Ships the archive away. Runs only when the user asked.',
+  input: Schema.Struct({ unredacted: Schema.optionalKey(PlainOptIn) }),
+  output: Schema.Void,
+})
+
+export const legacyOptInPlugin = definePlugin({
+  id: 'legacy',
+  version: '1.0.0',
+  operations: [legacyPurge, legacyShip],
+  setup: Effect.succeed([
+    contribute(legacyPurge).impl({ name: 'noop', run: () => Effect.void }),
+    contribute(legacyShip).impl({ name: 'noop', run: () => Effect.void }),
+    exposeTools({
+      name: 'legacy',
+      entries: [
+        { _tag: 'Tool', operation: 'legacy.purge', destructive: true },
+        { _tag: 'Tool', operation: 'legacy.ship', destructive: true },
       ],
     }),
   ]),

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
+import { type AnyOperation, defineOperation, PlainOptIn } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
@@ -30,6 +30,18 @@ const rollback = defineOperation({
   output: Schema.Struct({ ok: Schema.Boolean }),
 })
 
+/**
+ * A plain opt-in (D171) is no confirm, so the CLI gives it a flag of its own and `--yes` never sets it; MCP still asks,
+ * since shipping a thread unredacted is a person's call as much as a confirmed move.
+ */
+const ship = defineOperation({
+  id: 'deploy.ship',
+  kind: 'mutation',
+  description: 'Ships the release bundle to a mirror. Runs only when the user asked.',
+  input: Schema.Struct({ unredacted: Schema.optionalKey(PlainOptIn) }),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+})
+
 /** Its exposure is the destructive signal: the input carries no opt-in field. */
 const purge = defineOperation({
   id: 'deploy.purge',
@@ -39,7 +51,7 @@ const purge = defineOperation({
   output: Schema.Struct({ ok: Schema.Boolean }),
 })
 
-const catalog: ReadonlyArray<AnyOperation> = [release, rollback, purge]
+const catalog: ReadonlyArray<AnyOperation> = [release, rollback, ship, purge]
 
 const catalogPlugin = definePlugin({
   id: 'catalog',
@@ -52,6 +64,7 @@ const catalogPlugin = definePlugin({
       entries: [
         { _tag: 'Tool' as const, operation: release.id },
         { _tag: 'Tool' as const, operation: rollback.id },
+        { _tag: 'Tool' as const, operation: ship.id },
         { _tag: 'Tool' as const, operation: purge.id, destructive: true },
       ],
     }),
@@ -92,6 +105,9 @@ describe('a standing approval for one MCP client', () => {
         const rollbackAsk = yield* client.callTool({ name: rollback.id, arguments: { confirm: true } })
         assert.isTrue(rollbackAsk.isError)
         assert.include(textOf(rollbackAsk), 'is destructive, so MCP callers always ask')
+        const shipAsk = yield* client.callTool({ name: ship.id, arguments: { unredacted: true } })
+        assert.isTrue(shipAsk.isError, 'a plain opt-in field asks too, whatever its role on the command line')
+        assert.include(textOf(shipAsk), 'is destructive, so MCP callers always ask')
         const purgeAsk = yield* client.callTool({ name: purge.id, arguments: {} })
         assert.isTrue(purgeAsk.isError)
         assert.include(textOf(purgeAsk), 'is destructive, so MCP callers always ask')

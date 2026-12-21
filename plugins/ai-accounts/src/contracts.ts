@@ -1,6 +1,6 @@
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -606,7 +606,7 @@ export const accountsMergeHomes = defineOperation({
   description:
     "Folds the account ids that share one CLI home into one account, since a CLI home is one login. Lists the ids sharing a home (from before accounts.add refused a second id on a home). Without `apply: true` it changes nothing. With it, each group keeps its oldest id, which takes the others' thread pins, usage and every stored reference (runs, threads, config files); a folded id stays an alias of the kept one. Runs only when the user asked.",
   input: Schema.Struct({
-    apply: Schema.optionalKey(Schema.Literal(true)).annotate({ description: 'Fold each group into its oldest id; without it, only the preview.' }),
+    apply: Schema.optionalKey(ConfirmOptIn).annotate({ description: 'Fold each group into its oldest id; without it, only the preview.' }),
   }),
   output: Schema.Struct({
     applied: Schema.Boolean,

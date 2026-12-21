@@ -1,4 +1,4 @@
-import type { Effect, Schema, Stream } from 'effect'
+import { type Effect, Schema, type Stream } from 'effect'
 
 export type UnaryKind = 'query' | 'mutation'
 export type StreamKind = 'stream' | 'subscription'
@@ -105,3 +105,26 @@ export const defineOperation = <I, O, E = never, K extends Kind = Kind>(def: Ope
 
 /** What an implementation, decorator or caller produces: an Effect for unary kinds, a Stream for streaming kinds. */
 export type RunOf<K extends Kind, O, E, R> = K extends UnaryKind ? Effect.Effect<O, E, R> : Stream.Stream<O, E, R>
+
+/**
+ * A `true`-only input field (`Schema.Literal(true)`) reads two ways. It is the confirm opt-in: the one `--yes` (or a
+ * terminal's "yes") sets, with no flag of its own, after the call without it previewed what it would do. Or it is a plain
+ * opt-in a person asks for by its own flag (`--unredacted`, `--replace`). A generated command used to take the first such
+ * field as the confirm, so the order of the fields decided what `--yes` meant (multiplayer M72, D170). The role is now
+ * declared: the JSON Schema `format` of the field says which it is, since `format` is the annotation every JSON Schema
+ * document of a contract keeps, through `tools.list`, `notre ops describe` and the generated manifest alike. They live
+ * here, beside `defineOperation`, since every contract already loads this module.
+ */
+export const confirmFormat = 'confirm'
+/** The JSON Schema `format` of a plain opt-in: its own flag, never set by `--yes`. */
+export const optInFormat = 'opt-in'
+/** A `true`-only field with one of these names is the confirm without a declaration: the name says what it is. */
+export const confirmNames: ReadonlyArray<string> = ['confirm', 'yes']
+
+/** The confirm opt-in under another name (`apply`, `asNew`, `revoke`): `--yes` sets it. */
+export const ConfirmOptIn = Schema.Literal(true).annotate({ format: confirmFormat })
+/**
+ * A `true`-only field that is not a confirmation (`unredacted`, `replace`): a flag of its own. It stays `true`-only, not a
+ * Boolean, where `false` would mean nothing, and an MCP caller is still asked before a call that sets it.
+ */
+export const PlainOptIn = Schema.Literal(true).annotate({ format: optInFormat })

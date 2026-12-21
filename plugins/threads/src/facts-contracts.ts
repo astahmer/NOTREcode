@@ -235,8 +235,11 @@ export const threadsMark = defineOperation({
     snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)).annotate({
       description: 'Snooze the thread until this epoch time in ms; `null` wakes it.',
     }),
-    /** `true` moves the caller's place back before the newest message someone else posted (DSH's Mark unread). */
-    unread: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * `true` moves the caller's place back before the newest message someone else posted (DSH's Mark unread); `false` does
+     * nothing. A Boolean, not `true`-only: a generated command read that as the confirm, so `--yes` marked a thread unread.
+     */
+    unread: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Mark the thread unread for the caller.' }),
   }),
   output: Schema.Struct({ thread: Schema.String, pinned: Schema.Boolean, done: Schema.Boolean, snoozedUntil: Schema.NullOr(Schema.Number) }),
   error: ReadError,

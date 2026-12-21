@@ -1,6 +1,6 @@
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { type ParticipantKind } from '@notrecode/kernel/invocation'
-import { defineOperation } from '@notrecode/kernel/operation'
+import { ConfirmOptIn, defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'
@@ -395,7 +395,7 @@ export const threadsImport = defineOperation({
   exposure: ['admin'],
   description:
     'Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source ids as `importedFrom`. Requires `asNew: true`; runs only when the user asked.',
-  input: Schema.Struct({ document: ThreadExport, asNew: Schema.Literal(true) }),
+  input: Schema.Struct({ document: ThreadExport, asNew: ConfirmOptIn }),
   output: Thread,
   error: ThreadsStorageFailure,
 })
