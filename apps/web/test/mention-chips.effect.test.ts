@@ -12,6 +12,7 @@ import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { MentionCards, Timeline, TimelineMessage } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
 import { appeared } from './fixtures/appeared.ts'
+import { agentsMentionSource } from '@notrecode/agent-loop/ui-metadata'
 
 /**
  * Owner rounds 11 and 13: a picked `@` reference reads as DSH's inline reference, not as `@thread:<uuid>` and not as a
@@ -66,26 +67,8 @@ const sources = [
       open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
     },
   },
-  {
-    _tag: 'MentionSource',
-    plugin: 'agent-loop',
-    id: 'agent-loop.agents',
-    kind: 'agent',
-    title: 'Agents',
-    icon: 'bot',
-    rank: 40,
-    operation: 'agents.list',
-    input: {},
-    target: 'id',
-    chip: {
-      read: { operation: 'agents.list', input: {}, match: 'id' },
-      label: ['{name}', '{id}'],
-      prefix: '@',
-      card: ['{description}'],
-      tone: 'tone',
-      glyph: 'glyph',
-    },
-  },
+  // The agent-loop plugin's own source: the page caches the first sources it reads, so every test reads the real one.
+  agentsMentionSource,
   {
     _tag: 'MentionSource',
     plugin: 'skills',
@@ -538,6 +521,48 @@ describe("an agent's chip draws its glyph beside its name", () => {
       s.expect(chip).toHaveText('@Vibe')
       s.expect(chip).toHaveAttribute('data-agent-tone', '2')
       s.expect(Locator.inside(chip, Locator.attr('data-part', 'chip-glyph'))).toHaveAttribute('data-agent-glyph', 'pen')
+    }).pipe(Effect.scoped),
+  )
+})
+
+// M54 (VISION §6 item 33): in a thread another installation shares, `@` offers its agents by identity (`scout@<did>`), and
+// the chip of one reads the name, glyph and tone its own installation gives it, as an agent of this one reads.
+describe("another installation's agent reads as its own chip", () => {
+  it.effect('`@agent:scout@<did>` draws `@Scout` with its glyph and tone, the whole identity as its target', () =>
+    Effect.gen(function* () {
+      defineComposerEditor()
+      const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
+      const scout = { ...agent, id: `scout@${did}`, name: 'Scout', glyph: 'search', tone: 3, description: 'Finds what the thread needs.', model: null }
+      const scene = yield* SceneKernel.make({
+        scene: 'mention-chips-peer-agent',
+        fixtures: [
+          { operation: 'ui.contributions', reply: { ok: true, output: sources } },
+          { operation: 'agents.list', reply: { ok: true, output: [agent, scout] } },
+        ],
+      })
+      const asked: Array<unknown> = []
+      const recording = {
+        ...scene.client,
+        invokeById: (operation: string, input: Parameters<typeof scene.client.invokeById>[1]) => {
+          if (operation === 'agents.list') asked.push(input)
+          return scene.client.invokeById(operation, input)
+        },
+      }
+      const field = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const created = document.createElement(ComposerEditor.tag)
+          assert.instanceOf(created, ComposerEditor)
+          return document.body.appendChild(created)
+        }),
+        created => Effect.sync(() => created.remove()),
+      )
+      field.value = `ask @agent:scout@${did} to look`
+      yield* bindReferences({ field }).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(recording))), Effect.forkScoped)
+      const chip = yield* appeared(field, `[data-mention-chip="agent"][data-mention-target="scout@${did}"][data-state="known"]`, '@Scout')
+      assert.strictEqual(chip.querySelector('[data-part="chip-glyph"]')?.getAttribute('data-agent-glyph'), 'search')
+      assert.strictEqual(chip.getAttribute('data-agent-tone'), '3')
+      assert.strictEqual(field.value, `ask @agent:scout@${did} to look`, 'the draft keeps the identity as its token')
+      assert.deepInclude(asked, { agents: [`scout@${did}`] }, 'the chip asks for the identity it names, so its installation is read')
     }).pipe(Effect.scoped),
   )
 })

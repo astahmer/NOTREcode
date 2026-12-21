@@ -18,7 +18,7 @@ import {
   threadsRename,
   threadsUnarchive,
 } from '@notrecode/threads/contracts'
-import { Effect, Match, Option, Result, Schema, Stream } from 'effect'
+import { Clock, Effect, Match, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentity } from './identity.ts'
@@ -26,6 +26,7 @@ import { PeerClient } from './peer-client.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
+import { agentFollowOperation, agentRunOperation, hostAgentCall, remoteAgentContributions } from './remote-agents.ts'
 import { draftKeyedOperations, draftThreadOperation, remoteDraftContributions } from './remote-drafts.ts'
 import {
   presenceFollowOperation,
@@ -82,6 +83,9 @@ const claimedText: ReadonlyArray<ReadonlyArray<string>> = [['input', 'text']]
  * the reason, and following it live. Anyone else keeps the lease here, as before.
  */
 const coEditingOperations = ['messages.send', 'messages.watch'] as const
+
+/** The share a person needs to read another installation's agents and follow them in its thread (M54): reading it live. */
+const readingOperations = ['messages.list', 'messages.watch'] as const
 
 /** The runs journal's own page size when a caller names none (`runs.list`). */
 const defaultRunsPageSize = 100
@@ -233,6 +237,8 @@ export const remoteThreadRoutes = (options: {
   readonly contributions: ReadonlyArray<Contribution>
   readonly drafts: ReadonlyArray<EachContribution>
   readonly presence: ReadonlyArray<EachContribution>
+  readonly agents: ReadonlyArray<Contribution>
+  readonly agentsById: ReadonlyArray<EachContribution>
 } => {
   const { self, store, deps } = options
 
@@ -252,7 +258,11 @@ export const remoteThreadRoutes = (options: {
   /** The host's own operation and input, after the checks only it can make: it hosts the thread and owns the run. */
   const prepared = (
     call: ForwardedThreadCall,
-  ): Effect.Effect<{ readonly operation: string; readonly input: Record<string, Json> }, PeerError | InvokeError, Kernel> =>
+  ): Effect.Effect<
+    { readonly operation: string; readonly input: Record<string, Json>; readonly answer?: ((json: Json) => Json) | undefined },
+    PeerError | InvokeError,
+    Kernel
+  > =>
     Effect.gen(function* () {
       const parsed = ResourceIds.parse(call.thread)
       if (parsed === undefined) {
@@ -277,6 +287,9 @@ export const remoteThreadRoutes = (options: {
           hint: `call ${call.operation} with an object input; the peer app sends the caller's encoded input`,
         })
       }
+      // This installation's own agents (M54): who they are, a message written to one, where one works in the thread.
+      const agentCall = yield* hostAgentCall({ self: self.did, operation: call.operation, thread: parsed.thread, resource: call.thread, input: fields.value })
+      if (agentCall !== undefined) return agentCall
       if (threadKeyedOperations.has(call.operation)) return { operation: call.operation, input: { ...fields.value, threadId: parsed.thread } }
       if (call.operation === presenceWatchOperation) {
         // A person from another installation keeps a lease here to co-edit, nothing more: presenting would offer everyone
@@ -352,7 +365,8 @@ export const remoteThreadRoutes = (options: {
       const ready = yield* prepared(call)
       // As this installation's own work: the peer participant stays (its membership applies), the peer envelope does not.
       const answer = yield* OwnWork.of(kernel.invokeEncoded(ready.operation, ready.input)).pipe(Effect.mapError(failedWire(ready.operation)))
-      return yield* asJson(answer)
+      const json = yield* asJson(answer)
+      return ready.answer === undefined ? json : ready.answer(json)
     })
 
   const hostWatch = (call: ForwardedThreadCall) =>
@@ -361,7 +375,12 @@ export const remoteThreadRoutes = (options: {
         const kernel = yield* Kernel
         const ready = yield* prepared(call)
 
-        return OwnWork.stream(kernel.streamEncoded(ready.operation, ready.input)).pipe(Stream.mapError(failedWire(ready.operation)), Stream.mapEffect(asJson))
+        const shaped = ready.answer
+        return OwnWork.stream(kernel.streamEncoded(ready.operation, ready.input)).pipe(
+          Stream.mapError(failedWire(ready.operation)),
+          Stream.mapEffect(asJson),
+          Stream.map(json => (shaped === undefined ? json : shaped(json))),
+        )
       }),
     )
 
@@ -380,7 +399,8 @@ export const remoteThreadRoutes = (options: {
 
   const peerOperationOf = (operation: string): string => {
     if (draftWrites.has(operation) || presenceLeaseOperations.has(operation)) return peersThreadAct.id
-    if (operation === presenceFollowOperation) return peersThreadWatch.id
+    if (operation === presenceFollowOperation || operation === agentFollowOperation) return peersThreadWatch.id
+    if (operation === agentRunOperation) return peersThreadAct.id
     switch (operation) {
       case runsApprove.id:
       case runsReject.id:
@@ -768,9 +788,42 @@ export const remoteThreadRoutes = (options: {
       return held !== undefined && coEditingOperations.every(operation => held.capability.operations.includes(operation))
     })
 
+  /** The installation a thread lives on: its host record's, else its owner's (a storage failure reads as the owner). */
+  const hostOf = (resource: string): Effect.Effect<string> =>
+    Effect.gen(function* () {
+      const known = yield* store.hostRecord(resource).pipe(Effect.orElseSucceed(() => undefined))
+      return known?.record.installation ?? ResourceIds.ownerOf(resource) ?? resource
+    })
+
+  /**
+   * A thread `did` hosts that the caller's share lets them read live, by the key they sign peer calls with: where that
+   * installation's agents are asked about (their profiles, where they work). None when nothing is shared with them.
+   */
+  const readableThreadOf = (did: string): Effect.Effect<string | undefined, never, Kernel> =>
+    Effect.gen(function* () {
+      const invocation = yield* Effect.serviceOption(CurrentInvocation)
+      if (Option.isNone(invocation)) return undefined
+      const signer = yield* PeerClient.resolveSigner(deps, invocation.value.participant).pipe(Effect.orElseSucceed(() => undefined))
+      if (signer === undefined) return undefined
+      const held = yield* store.heldCapabilities().pipe(Effect.orElseSucceed(() => []))
+      const now = yield* Clock.currentTimeMillis
+      for (const signed of held) {
+        const capability = signed.capability
+        if (capability.grantee !== signer.key.did || capability.expiresAt <= now) continue
+        if (!readingOperations.every(operation => capability.operations.includes(operation))) continue
+        if (ResourceIds.parse(capability.resource) === undefined || (yield* hostOf(capability.resource)) !== did) continue
+        return capability.resource
+      }
+      return undefined
+    })
+
+  const agents = remoteAgentContributions({ self: self.did, routeOf, hostOf, coEditor, readableThreadOf, callPeer, watchPeer, qualified })
+
   return {
     contributions,
     drafts: remoteDraftContributions({ routeOf, callPeer, watchPeer }),
     presence: remotePresenceContributions({ routeOf, coEditor, callPeer, watchPeer }),
+    agents: agents.contributions,
+    agentsById: agents.byId,
   }
 }

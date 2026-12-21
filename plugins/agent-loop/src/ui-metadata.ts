@@ -243,3 +243,41 @@ export const runningToolItem = {
   title: 'Running tool',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/running-tool' },
 } satisfies UiContribution
+
+/**
+ * The composer's `@` lists the agents the Agents panel shows (`available` not false: a CLI agent whose CLI this machine
+ * lacks is left out of both), minus the ones turned off there; each row wears its agent's glyph. In a thread another
+ * installation hosts and shares to write in, that installation's agents join the list by identity (`scout@<did>`, M54),
+ * and a chip naming one reads it back from that installation.
+ */
+export const agentsMentionSource = {
+  _tag: 'MentionSource',
+  plugin: 'agent-loop',
+  id: 'agent-loop.agents',
+  kind: 'agent',
+  title: 'Agents',
+  icon: 'bot',
+  iconField: 'glyph',
+  rank: 40,
+  operation: 'agents.list',
+  input: { thread: '{threadId}' },
+  target: 'id',
+  // The Agents panel's row: its name, its @handle beside it, then its description.
+  label: ['{name}', '{id}'],
+  handle: ['@{id}'],
+  detail: ['{description}'],
+  search: ['{id} {name} {description}'],
+  skip: [
+    { field: 'enabled', equals: false },
+    { field: 'available', equals: false },
+  ],
+  chip: {
+    // The targets ride along: one naming another installation's agent is read back from that installation.
+    read: { operation: 'agents.list', input: { agents: '{targets}' }, match: 'id' },
+    label: ['{name}', '{id}'],
+    prefix: '@',
+    card: ['{description}', '{model}'],
+    tone: 'tone',
+    glyph: 'glyph',
+  },
+} satisfies UiContribution

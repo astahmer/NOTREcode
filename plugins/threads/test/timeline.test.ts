@@ -93,6 +93,25 @@ describe('timeline', () => {
     assert.deepInclude(drawn[0], { text: 'Fix the banner', pending: true })
   })
 
+  // Multiplayer M54: a message written in a thread another installation hosts comes back under the writer's peer key (a
+  // did), never this page's `me`; the bubble stayed "Sending…" under the sent copy once its turn ran on the host.
+  it('settles a message sent in a thread another installation hosts when its copy comes back under the peer key', () => {
+    const peerKey = { id: 'did:key:z6MkiL5PPcjh6S214Xq7n6aPtuwvT4hFbsvGyEZpkB8rWHyg', kind: 'human', installation: null } as const
+    const host = { id: 'josselin', kind: 'human', installation: null } as const
+    const sending = { after: 1, text: 'Ask the scout', files: [], underPeerKey: true }
+    const pendingOf = (messages: ReadonlyArray<ThreadMessage>) =>
+      rows(input({ messages, sending })).flatMap(item => (item._tag === 'User' ? [`${item.text}:${item.pending === true}`] : []))
+    const before = [message(1, host, [{ _tag: 'Text', text: 'Retries?' }])]
+    assert.deepStrictEqual(pendingOf(before), ['Retries?:false', 'Ask the scout:true'])
+    assert.deepStrictEqual(pendingOf([...before, message(2, peerKey, [{ _tag: 'Text', text: 'Ask the scout' }])]), ['Retries?:false', 'Ask the scout:false'])
+    // A person of the host writing meanwhile is not this page's copy.
+    assert.deepStrictEqual(pendingOf([...before, message(2, host, [{ _tag: 'Text', text: 'Hold on' }])]), [
+      'Retries?:false',
+      'Hold on:false',
+      'Ask the scout:true',
+    ])
+  })
+
   it('ends each finished agent turn with a footer row, not the one still running', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'One' }]),

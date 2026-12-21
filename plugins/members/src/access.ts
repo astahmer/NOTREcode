@@ -240,6 +240,9 @@ const decodeCommentPeople = Schema.decodeUnknownOption(CommentPeople)
 /** Who is on a thread now (`presence.list`): a heartbeat lease, an open view or a run, by participant id alone. */
 const PresentPeople = Schema.Struct({ watchers: Schema.Array(Schema.Struct({ participant: Schema.String })) })
 const decodePresentPeople = Schema.decodeUnknownOption(PresentPeople)
+/** The shares this installation signed for its threads (`shares.list`, federation's), as far as the guest scope reads them. */
+const IssuedShares = Schema.Array(Schema.Struct({ resource: Schema.String, grantee: Schema.String, expiresAt: Schema.Number, revoked: Schema.Boolean }))
+const decodeIssuedShares = Schema.decodeUnknownOption(IssuedShares)
 
 /** The ids a `participants.*` call names, read loosely: the guard sits on another plugin's operations by id. */
 const ProfileIds = Schema.Struct({ ids: Schema.Array(Schema.String) })
@@ -652,6 +655,9 @@ export const makeAccess = (options: AccessOptions) => {
    * M49: whoever commented there, resolved a discussion there, or is there now (a presence lease, an open view) is one of
    * its people too: the guest's page shows them. Those lookups and the paging are skipped, for `absentMillis`, for an id
    * they already failed to find; each one is best effort, so a thread without comments or presence finds nobody there.
+   *
+   * M54: a person of another installation holding a live share of the thread (their did, the share's grantee) is one of
+   * its people too, since M49 lets them co-edit it and watch it from their own installation.
    */
   const guestSees = (options_: { readonly snapshot: Snapshot; readonly invocation: Invocation; readonly ids: ReadonlyArray<string> }) =>
     Effect.gen(function* () {
@@ -692,10 +698,25 @@ export const makeAccess = (options: AccessOptions) => {
         }
       }
       const now = yield* Clock.currentTimeMillis
+      const kernel = yield* Kernel
+      // M54: a person of another installation is in the thread through the share this one signed them (their key is
+      // the grantee), as a local person is through a grant: whatever they co-edit or watch there reaches the guest's
+      // page. One read of the shares answers every such id; a revoked or expired share reaches nobody. Not remembered:
+      // a share is revoked in a moment.
+      if (readable.length > 0 && missing().some(id => id.startsWith('did:'))) {
+        const shares = yield* kernel.invokeEncoded('shares.list', { kind: 'thread' }).pipe(
+          asLookup,
+          Effect.map(output => Option.getOrElse(decodeIssuedShares(output), () => [])),
+          Effect.orElseSucceed(() => []),
+        )
+        const suffixes = readable.map(id => `/thread/${id}`)
+        for (const share of shares)
+          if (!share.revoked && share.expiresAt > now && wanted.has(share.grantee) && suffixes.some(suffix => share.resource.endsWith(suffix)))
+            seen.add(share.grantee)
+      }
       const absentKey = (id: string) => `${subject} ${id}`
       const looked = new Set(missing().filter(id => (absent.get(absentKey(id)) ?? 0) <= now))
       const unfound = () => missing().filter(id => looked.has(id))
-      const kernel = yield* Kernel
       const people = <A>(operation: string, thread: string, decode: (output: unknown) => Option.Option<A>) =>
         kernel.invokeEncoded(operation, { thread }).pipe(
           asLookup,

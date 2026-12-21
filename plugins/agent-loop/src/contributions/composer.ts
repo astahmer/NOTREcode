@@ -1,5 +1,6 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
+import { agentsMentionSource } from '../ui-metadata.ts'
 import type { ContributionDomain } from './sources.ts'
 
 /**
@@ -15,38 +16,7 @@ export const composerDomain: ContributionDomain = {
         plugin: 'agent-loop',
         part: 'commands',
         entries: [
-          // The composer's `@` lists the agents the Agents panel shows (`available` not false: a CLI agent whose CLI this
-          // machine lacks is left out of both), minus the ones turned off there; each row wears its agent's glyph.
-          {
-            _tag: 'MentionSource',
-            plugin: 'agent-loop',
-            id: 'agent-loop.agents',
-            kind: 'agent',
-            title: 'Agents',
-            icon: 'bot',
-            iconField: 'glyph',
-            rank: 40,
-            operation: 'agents.list',
-            input: {},
-            target: 'id',
-            // The Agents panel's row: its name, its @handle beside it, then its description.
-            label: ['{name}', '{id}'],
-            handle: ['@{id}'],
-            detail: ['{description}'],
-            search: ['{id} {name} {description}'],
-            skip: [
-              { field: 'enabled', equals: false },
-              { field: 'available', equals: false },
-            ],
-            chip: {
-              read: { operation: 'agents.list', input: {}, match: 'id' },
-              label: ['{name}', '{id}'],
-              prefix: '@',
-              card: ['{description}', '{model}'],
-              tone: 'tone',
-              glyph: 'glyph',
-            },
-          },
+          agentsMentionSource,
           {
             _tag: 'ComposerCommand',
             plugin: 'agent-loop',

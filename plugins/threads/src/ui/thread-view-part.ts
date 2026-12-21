@@ -17,6 +17,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -39,6 +40,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import {
   AuthorName,
   CallGroups,
+  echoesSend,
   type Item,
   type SteerStatus,
   type TimelineInput,
@@ -1876,7 +1878,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
   // A message this page sent shows at once, marked as sending, instead of a bare "Working": a new thread waits seconds
   // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
   // own status.
-  return timelineItems(model.ownSend === null ? input : { ...input, sending: model.ownSend })
+  return timelineItems(model.ownSend === null ? input : { ...input, sending: { ...model.ownSend, ...underPeerKey(model) } })
 }
 
 /** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
@@ -2040,6 +2042,14 @@ const sentAgent = (model: ThreadViewModel): ThreadViewModel['agent'] => {
 }
 
 /**
+ * The agent of another installation a message is written to (M54): the first `@agent:<handle>@<did>` it mentions,
+ * offered by the `@` list in a thread that installation shares. Its turn runs where that agent lives, on its model, so
+ * the send names it in place of this page's pick (and no route of this page's): the message is delivered to it there.
+ */
+const peerAgentOf = (text: string): string | undefined =>
+  Mentions.parse(text).find(mention => mention.kind === 'agent' && /^[^@]+@did:[^@]+$/u.test(mention.target))?.target
+
+/**
  * A press while the last send is still unanswered: Send already emptied the field, so what it holds now (and the files
  * added since) goes to the thread's queue in order instead of being dropped. A press with nothing new does nothing.
  */
@@ -2100,6 +2110,8 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         }),
       ],
     }
+  const peer = peerAgentOf(text)
+  const sent = peer === undefined ? sentAgent(model) : { id: peer, model: '' }
   return {
     // The previous run is over: a run id set again means this send's run, or another page's that won the revision. Its
     // step goes too, or the finished turn reads as running until the new one starts and its footer blinks out and back.
@@ -2108,10 +2120,10 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
       SendMessage.make({
         threadId: model.threadId,
         text,
-        agentId: sentAgent(model).id,
-        model: sentAgent(model).model,
+        agentId: sent.id,
+        model: sent.model,
         effort: model.effort,
-        route: model.route,
+        route: peer === undefined ? model.route : null,
         keepRoute: false,
         files: model.pending,
         correlationId,
@@ -2137,6 +2149,9 @@ const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewMod
   return author.kind !== 'human' || author.id === model.me ? model : { ...model, others: { participant: author.id, kind: 'sent', at: event.message.at } }
 }
 
+/** A thread another installation hosts is opened by its resource id: this page's messages come back under its peer key. */
+const underPeerKey = (model: ThreadViewModel) => ({ underPeerKey: model.threadId.startsWith('notre://') })
+
 /**
  * The server's copy of this page's send shows the pictures the person picked, by their bytes, until nothing: its
  * thumbnails would otherwise blank the pictures the sending bubble already showed while they load.
@@ -2144,7 +2159,8 @@ const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewMod
 const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage>): Record<string, string> => {
   const sent = model.ownSend
   if (sent === null) return {}
-  const echoes = (message: ThreadMessage) => message.seq > sent.after && message.author.kind === 'human' && (model.me === '' || message.author.id === model.me)
+  const echoes = (message: ThreadMessage) =>
+    message.seq > sent.after && message.author.kind === 'human' && echoesSend(message.author.id, model.me, underPeerKey(model))
   const echo = arrived.find(echoes)
   if (echo === undefined || model.messages.some(echoes)) return {}
   const picked = sent.files.filter(file => Attachments.isImage(file.mediaType))

@@ -95,3 +95,28 @@ describe("the composer's agent select beside the model picker", () => {
     assert.strictEqual(ThreadViewPart.roleOf(cli), '')
   })
 })
+
+/**
+ * Multiplayer M54 (VISION §6 item 33): in a thread another installation hosts, `@` offers that installation's agents by
+ * identity (`<handle>@<did>`). A message written to one names it as the agent to run, with no model of this installation:
+ * it runs on its own installation, with that installation's model, so a picked route here never travels with it.
+ */
+describe("a message written to another installation's agent", () => {
+  const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
+
+  it('names the agent by its identity, with no model and no route of this installation', () => {
+    const ready = { ...view(pickOpus(page('t1')).model), draft: `@agent:scout@${did} find the config` }
+    const sent = ThreadViewPart.update(ready, ThreadViewMessage.Submitted({}))
+    const args = argsOf(sent.commands.find(command => command.name === 'SendMessage'))
+    assert.include(args, `"agentId":"scout@${did}"`)
+    assert.include(args, '"model":""')
+    assert.include(args, '"route":null')
+  })
+
+  it('a mention of an agent of this installation keeps the role and the picked route', () => {
+    const ready = { ...view(pickRole(pickOpus(page('t1')).model, 'reviewer').model), draft: '@agent:scout look' }
+    const args = argsOf(ThreadViewPart.update(ready, ThreadViewMessage.Submitted({})).commands.find(command => command.name === 'SendMessage'))
+    assert.include(args, '"agentId":"reviewer"')
+    assert.include(args, '"model":"claude-code/opus"')
+  })
+})

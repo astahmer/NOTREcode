@@ -45,6 +45,14 @@ export interface AgentInstallationOptions {
   readonly builtins?: ReadonlyArray<BuiltinPlugin> | undefined
   /** The model the loop's own agent names (and a person's new thread starts on); any name under the scripted provider. */
   readonly defaultModel?: string
+  /** More agents beside `default`, each on the scripted model unless it names one (M54: a host's agents seen from a peer). */
+  readonly agents?: ReadonlyArray<{
+    readonly id: string
+    readonly name?: string
+    readonly glyph?: string
+    readonly tone?: number
+    readonly description?: string
+  }>
 }
 
 /**
@@ -118,7 +126,10 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
       plugins: () => [
         agentLoopPlugin({
           defaultModel: options.defaultModel ?? scriptedModel,
-          agents: [{ id: 'default', model: options.defaultModel ?? scriptedModel }],
+          agents: [
+            { id: 'default', model: options.defaultModel ?? scriptedModel },
+            ...(options.agents ?? []).map(agent => ({ ...agent, model: options.defaultModel ?? scriptedModel })),
+          ],
         }),
       ],
     }),

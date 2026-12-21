@@ -1,0 +1,180 @@
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
+import { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { builtin } from '@notrecode/runtime'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, Queue, Schedule, Schema, Stream } from 'effect'
+// The participants and presence plugins, by path: federation routes their operations by id and takes no package dependency on them.
+import { participantsResolve } from '../../participants/src/contracts.ts'
+import { presenceWhereabouts, type Whereabouts } from '../../presence/src/contracts.ts'
+import { makePresencePlugin } from '../../presence/src/plugin.ts'
+import { Invitation, capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
+import { nodeFederationLayer } from '../src/platform.ts'
+import { RemoteRunIds } from '../src/remote-run-ids.ts'
+import { ResourceIds } from '../src/resources.ts'
+import { startAgentInstallation } from './agent-installation.ts'
+import { as, invocationOf, overTheWire, text } from './harness.ts'
+
+/**
+ * Multiplayer M54 (VISION §6 item 33): bob, on installation B, co-edits a thread alice's installation A hosts. His
+ * composer's `@` offers A's agents by identity (`<handle>@<A's did>`), their chips read A's name, glyph and tone through
+ * `participants.resolve`, a message written to one runs it on A (A's model, A's guards, as bob's peer identity), and
+ * following it from B follows its runs on A. A share that only reads lists none and runs none.
+ */
+
+const coEditing = ['messages.list', 'messages.watch', 'messages.send'] as const
+const readOnly = ['messages.list', 'messages.watch'] as const
+
+const presenceBuiltin = builtin({
+  id: 'presence',
+  description: 'Presence.',
+  enabledByDefault: true,
+  config: Schema.Struct({}),
+  plugins: () => [makePresencePlugin()],
+})
+
+const scout = { id: 'scout', name: 'Scout', glyph: 'search', tone: 3, description: 'Finds what the thread needs.' }
+
+const startShared = (operations: readonly [string, ...ReadonlyArray<string>]) =>
+  Effect.gen(function* () {
+    const a = yield* startAgentInstallation({ name: 'a', turns: [{ text: ['found it'] }], builtins: [presenceBuiltin], agents: [scout] })
+    const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['local'] }], builtins: [presenceBuiltin] })
+    const alice = yield* a.participant('alice')
+    const bob = yield* b.participant('bob')
+    const thread = yield* a.kernel.invoke(threadsCreate, { title: 'shared agents' }).pipe(as(alice))
+    const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+    const invitation = yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: [...operations], ttlMs: 3_600_000 }).pipe(as(alice))
+    yield* b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, invitation))
+
+    return { a, b, alice, bob, thread, resource }
+  })
+
+const expectDenied = (error: unknown): OperationDenied => {
+  if (!Schema.is(OperationDenied)(error)) throw new Error(`expected an OperationDenied, got ${JSON.stringify(error)}`)
+  return error
+}
+
+/** Retries `read` until `done` holds, for the few seconds a scripted turn on the host takes. */
+const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean) =>
+  read.pipe(
+    Effect.flatMap(value => (done(value) ? Effect.succeed(value) : Effect.fail('not yet' as const))),
+    Effect.retry({ schedule: Schedule.spaced('100 millis'), times: 100 }),
+  )
+
+describe("federation: another installation's agent, written to and followed by its identity (multiplayer M54)", () => {
+  it.live(
+    "bob's composer in A's shared thread lists A's agents by identity, and their profiles read A's name, glyph and tone",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(coEditing)
+        const listed = yield* shared.b.kernel.invoke(agentsList, { thread: shared.resource }).pipe(as(shared.bob))
+        const identity = `scout@${shared.a.did}`
+        const row = listed.find(agent => agent.id === identity)
+        assert.isDefined(row, "A's scout is offered under its identity")
+        assert.strictEqual(row?.name, 'Scout')
+        assert.strictEqual(row?.glyph, 'search')
+        assert.strictEqual(row?.tone, 3)
+        assert.strictEqual(row?.description, scout.description)
+        assert.strictEqual(row?.systemPrompt, '', "nothing A's agent runs with leaves A")
+        assert.isTrue(
+          listed.some(agent => agent.id === 'default'),
+          "B's own agents stay offered",
+        )
+        const plain = yield* shared.b.kernel.invoke(agentsList, {}).pipe(as(shared.bob))
+        assert.isFalse(
+          plain.some(agent => agent.id.includes('@')),
+          'a list for no thread is the installation’s own, as before',
+        )
+
+        const resolved = yield* shared.b.kernel.invoke(participantsResolve, { ids: [`agent:${identity}`] }).pipe(as(shared.bob))
+        const profile = resolved.profiles[0]
+        assert.strictEqual(profile?.name, 'Scout', "the chip reads A's name for its agent")
+        assert.strictEqual(profile?.agent?.glyph, 'search')
+        assert.strictEqual(profile?.agent?.tone, 3)
+        assert.strictEqual(profile?.agent?.identity, `agent:${identity}`)
+        assert.strictEqual(profile?.installation, shared.a.did)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+
+  it.live(
+    "a message bob writes to A's agent runs it on A, under the resource's run id, and its answer is A's agent's",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(coEditing)
+        const identity = `scout@${shared.a.did}`
+        yield* shared.b.kernel.invoke(messagesSend, { thread: shared.resource, parts: [text(`@agent:${identity} find the config`)] }).pipe(as(shared.bob))
+        const started = yield* shared.b.kernel.invoke(agentRun, { threadId: shared.resource, agent: identity }).pipe(as(shared.bob))
+        const run = RemoteRunIds.parse(started.runId)
+        assert.isDefined(run, 'the run id names the shared resource, so B follows it on A')
+        assert.strictEqual(run?.resource, shared.resource)
+
+        const onHost = yield* eventually(shared.a.kernel.invoke(messagesList, { thread: shared.thread.id }).pipe(as(shared.alice)), page =>
+          page.messages.some(message => message.author.kind === 'agent'),
+        )
+        const answer = onHost.messages.find(message => message.author.kind === 'agent')
+        assert.strictEqual(answer?.author.id, 'agent:scout', "A's scout answered, on A")
+        // Bob's message names the scout by its identity: on A, that chip reads A's own scout, not an unknown agent.
+        const chip = yield* shared.a.kernel.invoke(agentsList, { agents: [identity] }).pipe(as(shared.alice))
+        assert.deepStrictEqual(
+          chip.filter(agent => agent.id === identity).map(agent => [agent.name, agent.glyph, agent.tone]),
+          [['Scout', 'search', 3]],
+        )
+
+        const onPeer = yield* shared.b.kernel.invoke(messagesList, { thread: shared.resource }).pipe(as(shared.bob))
+        const seen = onPeer.messages.find(message => message.author.kind === 'agent')
+        assert.strictEqual(seen?.author.id, `agent:${identity}`, "B shows the answer as A's agent, never as its own scout or default")
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+
+  it.live(
+    "a share that only reads lists none of A's agents and cannot run them; a thread A does not host runs none of them",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(readOnly)
+        const identity = `scout@${shared.a.did}`
+        const listed = yield* shared.b.kernel.invoke(agentsList, { thread: shared.resource }).pipe(as(shared.bob))
+        assert.isFalse(listed.some(agent => agent.id === identity))
+
+        const refused = yield* shared.b.kernel.invoke(agentRun, { threadId: shared.resource, agent: identity }).pipe(as(shared.bob), Effect.flip)
+        assert.match(expectDenied(refused).reason, /share/u)
+
+        const own = yield* shared.b.kernel.invoke(threadsCreate, { title: 'bob alone' }).pipe(as(shared.bob))
+        const elsewhere = yield* shared.b.kernel.invoke(agentRun, { threadId: own.id, agent: identity }).pipe(as(shared.bob), Effect.flip)
+        assert.match(expectDenied(elsewhere).reason, /does not host this thread/u)
+
+        // Reading who it is rides the read share: a chip in a message still names A's agent, and only the ones asked.
+        const named = yield* shared.b.kernel.invoke(agentsList, { agents: [identity, `ghost@${shared.a.did}`, 'default'] }).pipe(as(shared.bob))
+        const peers = named.filter(agent => agent.id.includes('@'))
+        assert.deepStrictEqual(
+          peers.map(agent => [agent.id, agent.name, agent.glyph, agent.description]),
+          [[identity, 'Scout', 'search', scout.description]],
+          "a chip's read of A's scout answers that row, and an agent A does not have answers none",
+        )
+        const resolved = yield* shared.b.kernel.invoke(participantsResolve, { ids: [`agent:${identity}`] }).pipe(as(shared.bob))
+        assert.strictEqual(resolved.profiles[0]?.name, 'Scout')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+
+  it.live(
+    "following A's agent from B, from A's shared thread, follows it on A instead of answering nowhere",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(readOnly)
+        const participant = `agent:scout@${shared.a.did}`
+        const moves = yield* Queue.unbounded<Whereabouts>()
+        yield* shared.b.kernel.stream(presenceWhereabouts, { participant, thread: shared.resource }).pipe(
+          Stream.provideService(CurrentInvocation, invocationOf(shared.bob)),
+          Stream.runForEach(move => Queue.offer(moves, move)),
+          Effect.forkScoped,
+        )
+        const first = yield* Queue.take(moves).pipe(Effect.timeout('10 seconds'))
+        assert.strictEqual(first.participant, participant, 'the follow binds to the identity bob asked for')
+        assert.strictEqual(first.thread, shared.resource, 'the agent rests in the shared thread, read on A under its resource id')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    60_000,
+  )
+})

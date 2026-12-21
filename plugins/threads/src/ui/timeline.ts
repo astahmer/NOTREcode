@@ -270,8 +270,17 @@ export interface TimelineInput {
     readonly after: number
     readonly text: string
     readonly files: ReadonlyArray<{ readonly name: string; readonly mediaType: string; readonly dataUrl: string; readonly imageRef?: string }>
+    /**
+     * The thread is another installation's (M49): the copy comes back under the person's peer key, a did, never `me`, so
+     * the first human message under a did after `after` is it. The host's own people write under their plain ids.
+     */
+    readonly underPeerKey?: boolean
   }
 }
+
+/** Whether a human message under `author` is this page's own send coming back (`TimelineInput.sending`). */
+export const echoesSend = (author: string, me: string, sending: { readonly underPeerKey?: boolean }): boolean =>
+  me === '' || author === me || (sending.underPeerKey === true && author.startsWith('did:'))
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
 const stepKind = 'agent.step'
@@ -464,7 +473,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (isHuman || MailTexts.parse(text) !== null) {
       const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
-      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && (input.me === '' || message.author.id === input.me)
+      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && echoesSend(message.author.id, input.me, sending)
       if (echo) echoed = true
       const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
