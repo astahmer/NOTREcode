@@ -115,3 +115,6 @@ comment, or in a ` ```notreui ` or ` ```ui ` fence); a paste that draws nothing 
 real kernel: replies, locking, Change, pin, copy), `test/card-closed.effect.test.ts` (Closed, with the real threads
 plugin), `test/store.test.ts`, `test/host.test.ts` (Saved cards panel),
 `test/scenes.test.ts` (the sandbox scenes in `ui/scenes.ts`, mounted on their fake kernel).
+
+Captures from the running app: `artifacts/live-notreui-*` (a dashboard and a choice, dark and light, desktop and a
+390 px phone) and `artifacts/showcase-*` (revenue, traffic, deploy, plan, meeting, table, calendar, phone).
