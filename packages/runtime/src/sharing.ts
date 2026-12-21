@@ -74,28 +74,31 @@ export const sharingFromConfig = (options: { readonly catalog: ReadonlyArray<Bui
 }
 
 /** Signal 4: the first people table holding a row. An unreadable database answers "shares": a guess never hides data. */
-const sharingFromData = (options: { readonly sqlite: string; readonly database: Layer.Layer<SqlClient.SqlClient, unknown> }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    // A home that never opened its database holds nothing anyone shared, and the probe must not create the file.
-    if (!(yield* fs.exists(options.sqlite).pipe(Effect.orElseSucceed(() => false)))) return { on: false, reason: 'solo' } satisfies SharingState
-    return yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      const present = new Set(
-        (yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND ${sql.in('name', peopleTables)}`).map(row => row.name),
-      )
-      for (const table of peopleTables) {
-        if (!present.has(table)) continue
-        if ((yield* sql.unsafe<{ readonly found: number }>(`SELECT 1 AS found FROM "${table}" LIMIT 1`)).length > 0)
-          return { on: true, reason: 'data', detail: table } satisfies SharingState
-      }
-      return { on: false, reason: 'solo' } satisfies SharingState
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(options.database),
-      Effect.catchCause(() => Effect.succeed({ on: true, reason: 'data', detail: 'unreadable' } satisfies SharingState)),
+const sharingFromData = Effect.fn('sharing data probe')(function* (options: {
+  readonly sqlite: string
+  readonly database: Layer.Layer<SqlClient.SqlClient, unknown>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  // A home that never opened its database holds nothing anyone shared, and the probe must not create the file.
+  if (!(yield* fs.exists(options.sqlite).pipe(Effect.orElseSucceed(() => false)))) return { on: false, reason: 'solo' } satisfies SharingState
+  return yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const present = new Set(
+      (yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND ${sql.in('name', peopleTables)}`).map(row => row.name),
     )
-  })
+    for (const table of peopleTables) {
+      if (!present.has(table)) continue
+      if ((yield* sql.unsafe<{ readonly found: number }>(`SELECT 1 AS found FROM "${table}" LIMIT 1`)).length > 0)
+        return { on: true, reason: 'data', detail: table } satisfies SharingState
+    }
+
+    return { on: false, reason: 'solo' } satisfies SharingState
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(options.database),
+    Effect.catchCause(() => Effect.succeed({ on: true, reason: 'data', detail: 'unreadable' } satisfies SharingState)),
+  )
+})
 
 /** Whether the installation shares, from its configuration and, when that says nothing, its database (read-only). */
 export const resolveSharing = Effect.fn('sharing resolve')(function* (options: {
@@ -171,28 +174,30 @@ export const sharingHolds = Effect.fn('sharing holds')(function* (options: {
     const present = new Set(
       (yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND ${sql.in('name', peopleTables)}`).map(row => row.name),
     )
-    const holds: Array<SharingHold> = []
     const live: Partial<Record<(typeof peopleTables)[number], readonly [string, ReadonlyArray<string | number>] | null>> = stillShares({ now, owner })
-    for (const table of peopleTables) {
-      const where = live[table]
-      if (!present.has(table) || where === null) continue
-      const [row] =
-        where === undefined
-          ? yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}"`)
-          : yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE ${where[0]}`, where[1])
-      const count = Number(row?.count ?? 0)
-      if (count === 0) continue
-      if (table !== 'comments') holds.push({ kind: 'data', id: table, count })
-      else {
+    const holds = yield* Effect.forEach(peopleTables, table =>
+      Effect.gen(function* () {
+        const where = live[table]
+        if (!present.has(table) || where === null) return []
+        const [row] =
+          where === undefined
+            ? yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}"`)
+            : yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE ${where[0]}`, where[1])
+        const count = Number(row?.count ?? 0)
+        if (count === 0) return []
+        if (table !== 'comments') return [{ kind: 'data', id: table, count } satisfies SharingHold]
         const [open] = yield* sql.unsafe<{ readonly count: number }>(openDiscussions, [owner])
-        holds.push({ kind: 'data', id: table, count, open: Number(open?.count ?? 0) })
-      }
-    }
-    return holds
+
+        return [{ kind: 'data', id: table, count, open: Number(open?.count ?? 0) } satisfies SharingHold]
+      }),
+    )
+
+    return holds.flat()
   }).pipe(
     Effect.scoped,
     Effect.provide(options.database),
     Effect.catchCause(() => Effect.succeed<ReadonlyArray<SharingHold>>([{ kind: 'unreadable', id: 'database' }])),
   )
+
   return [...data, ...tokens]
 })

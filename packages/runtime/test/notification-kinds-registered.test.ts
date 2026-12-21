@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { distributionBuiltins } from '../src/builtins.ts'
-import { declaringEntries, installedNotificationKinds } from '../src/notification-installation.ts'
+import { installedNotificationKinds, KindDeclarations } from '../src/notification-installation.ts'
 
 /**
  * The center accepts a kind only from the owner the installation registers it under (the kinds each built-in entry
@@ -132,11 +132,11 @@ describe('notification kinds', () => {
         const kinds = (entries: ReadonlyArray<(typeof distribution)[number]>) =>
           Effect.promise(() => installedNotificationKinds(entries)).pipe(Effect.map(found => found.map(entry => entry.kind.id)))
         assert.notInclude(yield* kinds(hosted), 'goals.stopped')
-        assert.include(yield* kinds(declaringEntries({ catalog: hosted, distribution })), 'goals.stopped')
+        assert.include(yield* kinds(KindDeclarations.declaringEntries({ catalog: hosted, distribution })), 'goals.stopped')
         // A host entry that replaces it without declaring kinds keeps the distribution's; one that declares its own is read once.
         const { notificationKinds: _declared, ...bare } = goals
-        assert.include(yield* kinds(declaringEntries({ catalog: [...hosted, bare], distribution })), 'goals.stopped')
-        const replaced = declaringEntries({ catalog: [{ ...goals, notificationKinds: async () => [] }], distribution })
+        assert.include(yield* kinds(KindDeclarations.declaringEntries({ catalog: [...hosted, bare], distribution })), 'goals.stopped')
+        const replaced = KindDeclarations.declaringEntries({ catalog: [{ ...goals, notificationKinds: async () => [] }], distribution })
         assert.deepStrictEqual(replaced.filter(entry => entry.id === 'goals').length, 1)
         assert.notInclude(yield* kinds(replaced.filter(entry => entry.id === 'goals')), 'goals.stopped')
       }),

@@ -19,5 +19,6 @@ export const homeSharing = Effect.fn('home sharing')(function* (options: { reado
     config,
     database: Layer.unwrap(openStorage({ drivers: [sqliteDriver], filename: config.sqlite, settings: config.storage, readonly: true })),
   })
+
   return { sharing, enabled: enabledBuiltinIds({ builtins: catalog, config: { ...config, sharing: sharing.on } }) }
 })

@@ -7,7 +7,7 @@ import { local } from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { Clock, Effect, Layer, type Schema } from 'effect'
-import { acceptPluginFileKinds, bridgedNotify } from '../src/notification-installation.ts'
+import { KindDeclarations } from '../src/notification-installation.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**
@@ -217,7 +217,7 @@ describe('an isolated plugin raising the kinds its manifest declares (M73)', () 
 
 describe('whose call an isolated plugin’s notify call is (bridgedNotify)', () => {
   const declared = Effect.runSync(
-    acceptPluginFileKinds({
+    KindDeclarations.acceptPluginFileKinds({
       plugin: 'chime',
       value: [
         { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' },
@@ -226,7 +226,7 @@ describe('whose call an isolated plugin’s notify call is (bridgedNotify)', () 
       builtin: [],
     }),
   )
-  const as = (operationId: string, input: Schema.Json, plugin = 'chime') => bridgedNotify({ plugin, declared, operationId, input })._tag
+  const as = (operationId: string, input: Schema.Json, plugin = 'chime') => KindDeclarations.bridgedNotify({ plugin, declared, operationId, input })._tag
   const event = (kind: string, kindVersion: number, producer = 'chime') => ({ producer, kind, kindVersion })
 
   it('lets it publish, resolve and reconcile its declared kinds as itself, at their declared versions', () => {
@@ -242,7 +242,10 @@ describe('whose call an isolated plugin’s notify call is (bridgedNotify)', () 
 
   it('refuses another plugin’s kinds, any receiver operation, and leaves every other operation its caller’s', () => {
     assert.strictEqual(as('notify.publish', event('chime.rang', 1), 'gong'), 'Refused', 'gong declared nothing of the chime’s')
-    assert.strictEqual(bridgedNotify({ plugin: 'chime', declared: undefined, operationId: 'notify.publish', input: event('chime.rang', 1) })._tag, 'Refused')
+    assert.strictEqual(
+      KindDeclarations.bridgedNotify({ plugin: 'chime', declared: undefined, operationId: 'notify.publish', input: event('chime.rang', 1) })._tag,
+      'Refused',
+    )
     assert.strictEqual(as('notify.act', {}), 'Refused')
     assert.strictEqual(as('notify.route', {}), 'Refused')
     assert.strictEqual(as('threads.list', {}), 'AsCaller')

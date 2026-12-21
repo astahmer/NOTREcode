@@ -41,8 +41,6 @@ export const profileSets = (catalog: ReadonlyArray<Pick<BuiltinPlugin, 'id' | 'p
     const entry = catalog.find(each => each.id === id)
     return entry !== undefined && isBuiltinEnabled(entry, { plugins: { builtin: {} }, sharing: false })
   }
-  return {
-    solo: catalog.filter(entry => entry.people === true).map(entry => entry.id),
-    team: teamBuiltins.filter(id => !soloLoads(id)) as ReadonlyArray<string>,
-  }
+  const team: ReadonlyArray<string> = teamBuiltins.filter(id => !soloLoads(id))
+  return { solo: catalog.filter(entry => entry.people === true).map(entry => entry.id), team }
 }

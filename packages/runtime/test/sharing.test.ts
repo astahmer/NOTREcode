@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { orgsCreate } from '@notrecode/members/contracts'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, Layer, type Schema } from 'effect'
+import { Clock, Effect, Layer, type Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { distributionBuiltins, isBuiltinEnabled, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
@@ -42,6 +42,7 @@ const loadedOn = (options: { readonly config?: Schema.Json; readonly before?: (h
       profile,
       use: Effect.gen(function* () {
         const kernel = yield* Kernel
+
         return (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
       }),
     })
@@ -136,6 +137,7 @@ describe('sharing: solo by default', () => {
             const owner = human('local', { correlationId: 'corr-sharing-tables' })
             yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(owner))
             yield* kernel.invokeEncoded('invites.list', {}).pipe(withInvocation(owner))
+
             return (yield* kernel.invoke(runtimeInfo, {})).sqlite
           }),
         })
@@ -224,7 +226,8 @@ describe('sharing: solo by default', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const sqlite = `${dirs.project}/holds.db`
-      const now = Date.now()
+      // sharingHolds reads the Effect Clock, so the rows' times are set from the same clock.
+      const now = yield* Clock.currentTimeMillis
       const day = 86_400_000
       // The columns the probe reads, as the people built-ins create them; the rows a revoke, an expiry or Keep private
       // leave behind (none of them deletes), beside one live row of each.

@@ -81,7 +81,7 @@ import {
 } from './config.ts'
 import { makeLockAdmit } from './content-hash.ts'
 import { ConfigStores } from './config-store.ts'
-import { declaringEntries, installedNotificationKinds, makePluginFileKinds, notificationInstallationLayer } from './notification-installation.ts'
+import { installedNotificationKinds, KindDeclarations, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
 import { HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { makeWebAppMount } from './web-mount.ts'
@@ -558,8 +558,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           ? yield* makeConnectionRegistry({ httpIdleMillis: settingsFrom(config).httpIdleMillis })
           : undefined
       // What the plugin files of each generation declare (M65): refused when one claims a kind any built-in declares.
-      const pluginFileKinds = yield* makePluginFileKinds({
-        builtin: Effect.promise(() => installedNotificationKinds(declaringEntries({ catalog, distribution }))),
+      const pluginFileKinds = yield* KindDeclarations.makePluginFileKinds({
+        builtin: Effect.promise(() => installedNotificationKinds(KindDeclarations.declaringEntries({ catalog, distribution }))),
       })
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
