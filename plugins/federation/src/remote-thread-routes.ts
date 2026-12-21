@@ -28,7 +28,7 @@ import type { KeyIdentity } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
-import type { FederationDeps } from './remote.ts'
+import { type FederationDeps, localAuthors } from './remote.ts'
 import { agentFollowOperation, agentRunOperation, hostAgentCall, remoteAgentContributions } from './remote-agents.ts'
 import { draftKeyedOperations, draftThreadOperation, remoteDraftContributions } from './remote-drafts.ts'
 import {
@@ -827,9 +827,11 @@ export const remoteThreadRoutes = (options: {
         Effect.gen(function* () {
           if ((yield* routeOf(input.threadId)) !== 'remote') return yield* next(input)
           // A fork of a shared thread is the caller's own copy (D175): read from the host as the caller, through their
-          // read share, then written here by the threads plugin's own fork. The host's project means nothing here.
+          // read share, then written here by the threads plugin's own fork. The host's project means nothing here. Its
+          // authors read as the shared thread reads here (`messages.list`): the host's agent under its identity, so the
+          // copy never hands its messages to this installation's agent of the same handle.
           const document = sharedExport(yield* exportRemote({ resource: input.threadId, input: { threadId: input.threadId } }), input.threadId)
-          const source = { thread: { ...document.thread, project: null }, messages: document.messages }
+          const source = { thread: { ...document.thread, project: null }, messages: yield* localAuthors(deps, document.messages) }
           return yield* next(input).pipe(Effect.provideService(ForkSource, source))
         }),
     }),

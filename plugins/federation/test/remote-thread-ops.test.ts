@@ -99,6 +99,28 @@ describe('federation: thread operations on a shared thread (M74)', () => {
   )
 
   it.live(
+    "a fork names who wrote each message as the shared thread reads here: the host's agent is not this installation's own",
+    () =>
+      Effect.gen(function* () {
+        const { a, b, alice, bob, source, resource } = yield* startTwo
+        // The host's agent answers under its bare handle there; here that handle is this installation's own agent.
+        const hostAgent = { id: 'agent:default', kind: 'agent' as const }
+        yield* a.kernel.invoke(messagesSend, { thread: source.id, parts: [text('from the host agent')] }).pipe(as(hostAgent))
+        yield* share({ from: a, as: alice, to: b, grantee: bob.id, resource, operations: ['messages.list', 'messages.watch'] })
+
+        const authorsOf = (page: { readonly messages: ReadonlyArray<{ readonly author: { readonly id: string } }> }) =>
+          page.messages.map(message => message.author.id)
+        const shared = authorsOf(yield* b.kernel.invoke(messagesList, { thread: resource }).pipe(as(bob)))
+        assert.strictEqual(shared.at(-1), `agent:default@${a.did}`, "the shared thread reads the host's agent by its identity")
+
+        const fork = yield* b.kernel.invoke(threadsFork, { threadId: resource }).pipe(as(bob))
+        const copied = authorsOf(yield* b.kernel.invoke(messagesList, { thread: fork.id }).pipe(as(bob)))
+        assert.deepStrictEqual(copied, shared, 'the copy keeps the authors the shared thread showed, never a local agent in their place')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
     "a person's own marks on a shared thread (pin, done, read place) stay on their installation and never reach the host",
     () =>
       Effect.gen(function* () {
