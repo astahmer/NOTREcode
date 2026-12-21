@@ -93,6 +93,15 @@ export class DiscordRequestFailed extends Schema.TaggedError<DiscordRequestFaile
 const Created = Schema.Struct({ id: Schema.String })
 const decodeCreated = Schema.decodeUnknownEffect(Created)
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Array(DiscordMessagePayload))
+/** A history message as `earlier` reads it: a thread's starter line names the post it was opened from. */
+const EarlierMessage = Schema.Struct({
+  ...DiscordMessagePayload.fields,
+  message_reference: Schema.optionalKey(Schema.Struct({ channel_id: Schema.optionalKey(Schema.String), message_id: Schema.optionalKey(Schema.String) })),
+})
+const decodeEarlier = Schema.decodeUnknownEffect(Schema.Array(EarlierMessage))
+const decodeEarlierOne = Schema.decodeUnknownEffect(EarlierMessage)
+/** Discord's `THREAD_STARTER_MESSAGE`: the first line of a thread opened from a post, empty, pointing at that post. */
+const threadStarterMessage = 21
 const historyPageSize = 100
 const ChannelMessage = Schema.Struct({
   id: Schema.String,
@@ -434,10 +443,26 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
         ),
         'read earlier Discord messages',
       ).pipe(
-        Effect.flatMap(value => decodeHistory(value).pipe(Effect.mapError(() => unexpected('read earlier Discord messages')))),
-        Effect.map(page =>
-          page
-            .toReversed()
+        Effect.flatMap(value => decodeEarlier(value).pipe(Effect.mapError(() => unexpected('read earlier Discord messages')))),
+        // A thread opened from a post starts with Discord's empty starter line; the post itself, usually the question the
+        // whole conversation answers, stays in the parent channel, so it is read there and takes that line's place.
+        // Unreadable (deleted, no access), it is left out and the rest still comes.
+        Effect.flatMap(page =>
+          Effect.forEach(page.toReversed(), message => {
+            const reference = message.message_reference
+            if (message.type !== threadStarterMessage || reference?.channel_id === undefined || reference.message_id === undefined)
+              return Effect.succeed(message)
+            return call(
+              HttpClientRequest.get(`/channels/${reference.channel_id}/messages/${reference.message_id}`),
+              'read the post that opened the thread',
+            ).pipe(
+              Effect.flatMap(value => decodeEarlierOne(value)),
+              Effect.orElseSucceed(() => message),
+            )
+          }),
+        ),
+        Effect.map(messages =>
+          messages
             .filter(message => message.content.trim() !== '')
             .map(message => ({
               id: message.id,

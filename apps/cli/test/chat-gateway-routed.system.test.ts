@@ -45,13 +45,15 @@ interface StoredMessage {
   readonly type: number
   content: string
   readonly author: { readonly id: string; readonly username: string; readonly bot?: boolean }
+  readonly message_reference?: { readonly channel_id: string; readonly message_id: string; readonly guild_id: string }
 }
 
 /**
  * Discord's REST API on a loopback socket, every channel kept in memory: the bot's user and application, posting,
  * editing, deleting and pinning messages (the single-listener lock lives in the bridged channel), history pages
- * (`after`, `before`, `limit`, newest first), a thread opened from a post (its id is the post's, as on Discord), and
- * command registration. Every call is recorded with its query, so the test reads what each server asked.
+ * (`after`, `before`, `limit`, newest first), a thread opened from a post (its id is the post's, and it starts with
+ * Discord's empty starter line pointing at the post, as on Discord), and command registration. Every call is recorded
+ * with its query, so the test reads what each server asked.
  */
 const fakeDiscord = Effect.gen(function* () {
   const messages: Array<StoredMessage> = []
@@ -87,7 +89,21 @@ const fakeDiscord = Effect.gen(function* () {
           return HttpServerResponse.jsonUnsafe({ items: items.map(message => ({ message })), has_more: false })
         }
         const thread = /^\/channels\/([^/]+)\/messages\/([^/]+)\/threads$/u.exec(path)
-        if (thread !== null) return HttpServerResponse.jsonUnsafe({ id: thread[2], guild_id: guild, parent_id: thread[1], type: 11, name: 'thread' })
+        if (thread !== null) {
+          const [, parent = '', post = ''] = thread
+          // Discord opens the thread with an empty starter line pointing at the post, which stays in the parent channel.
+          if (!messages.some(message => message.channel_id === post))
+            messages.push({
+              id: nextId(),
+              channel_id: post,
+              guild_id: guild,
+              type: 21,
+              content: '',
+              author: { id: bot, username: 'notre', bot: true },
+              message_reference: { channel_id: parent, message_id: post, guild_id: guild },
+            })
+          return HttpServerResponse.jsonUnsafe({ id: post, guild_id: guild, parent_id: parent, type: 11, name: 'thread' })
+        }
         const one = /^\/channels\/([^/]+)\/messages\/([^/]+)$/u.exec(path)
         if (one !== null) {
           const index = messages.findIndex(message => message.channel_id === one[1] && message.id === one[2])
@@ -430,6 +446,12 @@ describe('two notre serve processes on one Discord bot, one holding its Gateway 
         // A's own copy of the conversation starts with what was said before it moved, then the moved message.
         const adopted = yield* eventually(holding(a, 'Who owns the rollback plan?'), 'A has no thread with the moved message', both)
         assert.include(adopted, 'Earlier in this Discord thread, before it moved to this server:')
+        assert.include(adopted, 'josselin: Plan the release notes', 'the post that opened the thread, kept in the parent channel')
+        assert.isBelow(
+          adopted.indexOf('josselin: Plan the release notes'),
+          adopted.indexOf('josselin: Add the migration notes too'),
+          'the opening post comes first',
+        )
         assert.include(adopted, 'josselin: Add the migration notes too')
         assert.include(adopted, 'josselin: And the upgrade steps')
         assert.include(adopted, 'Answered by server B.')
